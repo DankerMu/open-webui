@@ -627,7 +627,7 @@ Minimal mergeable slice: task 1.1, the selection rules with their tests. No entr
       - any digit left unmasked is a bare figure.
       - A label is masked only where it occurs verbatim. A token or label that leaves a digit next to it unmasked does not hide that digit: `12026年` leaves `1` bare, and `Q34` leaves `4` bare.
     - **The bare figure.**
-      - The run is the maximal run of digits, `.`, `．`, `,` and `，` on the original segment that contains the first unmasked digit, with trailing points and commas trimmed. It is extended one character to the left when a sign of step 3's sign set stands there.
+      - The run is the maximal run of digits, `.`, `．`, `,` and `，` on the original segment that contains the first unmasked digit, with leading and trailing points and commas trimmed (so `完成率，93%` gives `93%` and its suggestion, not `，93`). It is extended one character to the left when a sign of step 3's sign set stands there.
       - For suggestions, the segment from the run's start is taken with task 2.3's thousands separators removed. An id is suggested when its `display` is a prefix there and the match ends at a boundary, under task 2.3's after-match rules:
         - for a non-empty unit, no optional whitespace run followed by a magnitude character;
         - for an empty unit, step 3's after-expansion rules for an empty unit, plus a magnitude character after an optional whitespace run (so `1'260` suggests no unitless `1`).
@@ -667,7 +667,7 @@ Minimal mergeable slice: task 1.1, the selection rules with their tests. No entr
       - `{a}，{b}` with `a` `1260万元` and `b` `18%`.
 
     - **Braces.** `{Sales}`, `{sales`, `sales}`, `{{sales}}` and `{}` are refused with the brace message. `{foo}` gives the unknown-id message. `{foo}，{Sales` gives the brace message, because check order beats text order.
-    - **Period tokens.** Each of the seven passes alone, and `11月份销售` passes. These give bare figures, with no suggestion: `12026年` (`12026`), `Q34` (`34`), `H3` (`3`), `第5季度` (`5`), `123月` (`123`), `q3` (`3`) and `共1260,其中` (`1260`).
+    - **Period tokens.** Each of the seven passes alone, and `11月份销售` passes. These give bare figures, with no suggestion: `12026年` (`12026`), `Q34` (`34`), `H3` (`3`), `第5季度` (`5`), `123月` (`123`), `q3` (`3`) and `共1260,其中` (`1260`). With `rate` displaying `93%`, `完成率，93%` and `完成率.93%` give `has the bare figure 93%; use {rate}`.
     - **Labels.** These pass verbatim, from an inline table:
       - a row label `产品A1`;
       - a column `B2销量`;
