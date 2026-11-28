@@ -1222,7 +1222,12 @@ Minimal mergeable slice: task 2.1. The CSV path, the parser and the table format
       - Probe output: `bin/probe.mjs` and `src/` are untouched by the PR (asserted from `git diff --stat f485e29`). The probe's script, timeline and scene inputs are pinned by the golden, and its theme by `themeRule`. The render tests run in the image (Verification).
     - **report-data** (`tests/report-data.test.mjs`).
       - `UNIT` refuses `万`, U+200B, `元`; `万`, U+00AD, `元`; `万`, U+2060, `元`; U+FEFF, `元`; and `万`, U+034F, `元`, each with the new unit message. `万元`, `%`, `个百分点` and `""` still pass.
-      - Quote: with value `260`, the quote `1`, U+034F, `260万元` and the quote `1`, U+3164, `260万元` each fail with `data item a: 260 does not occur in its quote` (item `a`, unit `""`); with value `1260`, both pass.
+      - Quote, for X in U+034F and U+3164 (item `a`):
+        - unit `""`, quote `1`, X, `260`: value `260` fails with `data item a: 260 does not occur in its quote`, and value `1260` passes;
+        - unit `万元`, quote `1`, X, `260万元`: value `260` fails with `data item a: 260万元 does not occur in its quote`, and value `1260` passes.
+
+        (Amended after the PR 283 review: a unitless value followed by `万` never matches, so the earlier `""`-unit, `260万元` case could not go red or green.)
+
       - Touching:
         - `同比 - {sales_growth}`, `负 {sales_growth}`, `同比−` with a tab and `{sales_growth}`, and `±`, U+3000, `{sales_growth}` give the touching problem;
         - `增长 – {sales_growth}` and `华东 {east}` pass.
@@ -1238,6 +1243,7 @@ Minimal mergeable slice: task 2.1. The CSV path, the parser and the table format
         - each unknown-id problem, and the check order above.
       - `resolveTable`: its cells for `华东`/`华南` × `销售额`/`备注` (with a text cell and `null`), and each problem with its path.
       - `cellText`'s messages: the existing `from` tests pass unchanged.
+
     - **check-rules** (`tests/check-rules.test.mjs`).
       - `themeRule({preset: "report"})` gives exactly the theme reason and `theme: undefined`.
       - `themeRule({})` gives `KIT_THEME`.
@@ -1248,18 +1254,21 @@ Minimal mergeable slice: task 2.1. The CSV path, the parser and the table format
       - `tests/registry-approvals.test.mjs`: its private `schemaScenes` (`:74`) moves, unchanged except that it takes a parsed schema, into a shared test helper `tests/schema-scenes.mjs`. The registry test imports it and passes the committed `script.schema.json`, so its assertions are unchanged, and the report tests import the same helper. It is not copied;
       - `tests/explainer-scenes.test.mjs:289` becomes `["zod", "./escape-line.mjs", "./report-data.mjs"]`. Lines 290–291 are unchanged;
       - `tests/report-data.test.mjs:68` becomes `"^(?![\\s.．+\\p{Pd}−±])[^\\p{N}\\p{Cc}\\p{Cf}\\p{Co}\\p{Cs}\\p{Default_Ignorable_Code_Point}]*$"`;
-      - `tests/report-data.test.mjs:527` and `:532` become the new unit message, `holds a number, control, format or default-ignorable character, or starts with a space, a point or a sign`.
+      - `tests/report-data.test.mjs:527` and `:532` become the new unit message, `holds a number, control, format or default-ignorable character, or starts with a space, a point or a sign`;
+      - the echo-escape case in `expandText: bare figures` (base `:838`) used the unit `元` plus a line feed, which the new `UNIT` refuses. It becomes the unit `元` plus U+2028, with the text `有5元` plus U+2028 and the problem `has the bare figure 5元\u2028; use {odd}`, so it still proves the echo is escaped onto one line. (Amended after the PR 283 review.)
+
   - Residual risk:
-    - A sign that stands apart (`华东 - {east}`) now refuses a dash written as a separator. The model must use `：` or `——`.
+    - A sign that stands apart (`华东 - {east}`) now refuses a dash written as a separator. The model must use `：` or `——`. Words ending in `负` before a space (`减负 {x}`, `胜负 {x}`, `正负 {x}`) are refused the same way.
+    - Line and paragraph separators (U+2028, U+2029) are not refused in a unit or in report text; they are visible line breaks, not invisible joiners, so they cannot join two figures into one.
     - A table series over a unitless column shows its points with no unit, relying on the header to carry it.
     - An emoji with VS16 is refused in report text, and the model must drop the selector.
   - Verification:
     - `node --test "remotion-template/tests/*.test.mjs"` from the repository root;
     - `./tests/test-project-structure.sh`;
-    - in the workspace image built from the PR's commit, `tests/render/check.test.mjs`, `probe.test.mjs`, `render.test.mjs` and `explainer.test.mjs`, each run with the invocation its file header gives. The PR records the image digest, each file's pass count at `f485e29` as the baseline, and each file's count after;
+    - for PR B and PR C (PR A changes no module the render path imports), in the workspace image built from the PR's commit, `tests/render/check.test.mjs`, `probe.test.mjs`, `render.test.mjs` and `explainer.test.mjs`, each run with the invocation its file header gives. The PR records the image digest, each file's pass count at `f485e29` as the baseline, and each file's count after;
     - the diff touches no file under `remotion-template/src/` and not `bin/probe.mjs`.
   - **Delivery in three PRs**, all under #963, in this order. Each PR keeps every test green and declares which of the required tests above it adds. The required tests above state PR C's final expectations; PR B's differ only where listed below.
-    - **PR A**, `report-data.mjs` only: the quote deletion, `UNIT` and touching changes, with their `report-data` tests and the three declared `report-data.test.mjs` updates.
+    - **PR A**, `report-data.mjs` only: the quote deletion, `UNIT` and touching changes, with their `report-data` tests and the four declared `report-data.test.mjs` updates.
     - **PR B**:
       - the `preset` dispatch, the kind sets, `reportSchema`, `reportJsonSchema`, `validateScript(text, tables, {reportKinds})`, the report top level, data items, sources and stages, the error form, `sceneWhere`;
       - `LIMITS.report` at its full final value (its deep-equal test is final);
