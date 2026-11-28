@@ -369,7 +369,7 @@ Minimal mergeable slice: task 1.1, the selection rules with their tests. No entr
     - `./tests/test-project-structure.sh`.
     - The PR states that the OCU workflows have not triggered since 2026-11-23, so the issue's "in CI" acceptance is met only by the host and in-image runs. The CI step is checked by review and by running its commands locally.
 
-- [ ] 2.3 The data module (design Decisions 2–4), a plain `.mjs` with no `node:` import, taking a script's `data` and a table map:
+- [x] 2.3 The data module (design Decisions 2–4), a plain `.mjs` with no `node:` import, taking a script's `data` and a table map:
   - value strings and the quote rule: separators, unit adjacency, 一半;
   - `from` resolution and its failures;
   - the six operations with the percent convention, unit rules, cycles and zero divisors;
@@ -567,6 +567,129 @@ Minimal mergeable slice: task 1.1, the selection rules with their tests. No entr
   - expanded-length measurement.
 
   Verify with unit tests for each scenario of "Narration and on-screen text carry figures only by placeholder" that needs no schema.
+
+  **Task 2.4 required evidence** (issue #961; authoritative where it is more specific than the bullets above):
+  - Triage: feature (one more function in the data module of task 2.3). Fixture level expanded, as the group declares.
+  - Governing invariant: in a report string, every figure on screen or in speech comes from a placeholder. After `expandText` accepts a string, no digit is left in it outside an expansion, a period token or a verbatim table label.
+  - Declared divergences from design Decision 5 and the spec:
+    - a digit is any number character `\p{N}` except `〇` (U+3007), so full-width `１２６０`, superscript `¹²⁶⁰`, `⑫` and `Ⅻ` are bare figures too, while `二〇二六年` stays a Chinese numeral. The period tokens use ASCII digits only;
+    - a placeholder's expansion may not touch a figure next to it. Otherwise `{a}{b}` (`1` and `260`) would show `1260`, and `{c}亿元` (`3万`) would show `3万亿元`, a figure no item holds;
+    - a table label is allowed verbatim only when it holds at least one letter (`\p{L}`). A label such as `2023`, `1`, `+5`, `(5)` or `５％` would let any matching number through. `7月`, `Q3`, `2号店` and `产品A1` are allowed;
+    - a `{` or `}` that is not part of a valid placeholder is refused. Otherwise a typo such as `{Sales}` would show on screen as written;
+    - the bare-figure message names the ids whose `display` begins at the figure's start, including one sign before it;
+    - only the first problem of a string is reported.
+  - Risk packs:
+    - Input validation — selected: the strings come from the model. Every echoed string is escaped with `escapeLine`. Items are looked up in the null-prototype `items` object with `Object.hasOwn`.
+    - Schema / contract — selected: tasks 3.2 and 3.3 call `expandText` on every narration block and on-screen string field of a report. They prefix the field's location to the problem, and they use the expanded text everywhere afterwards.
+    - Legacy compatibility — selected: `resolveData`, `derivedLines` and every message of task 2.3 are unchanged. Explainers never call `expandText`.
+    - Not selected:
+      - which fields are checked, and the raw-length exemption in the schema: task 3.2. Raw report strings must not hit zod's `.max` before expansion; the expanded text is measured instead. A note is posted on #963 with this change;
+      - stems, captions, timing and probes seeing the expanded text: task 3.3;
+      - Chinese numerals (`第三季度`, `一半`): allowed, a stated gap that the material check covers.
+  - Shape (OCU repository, `remotion-template/bin/report-data.mjs`):
+    - **Export.** `expandText(text, items, tables, limit)`:
+      - `items` is the `items` of a successful `resolveData`;
+      - `tables` is the same table map;
+      - `limit` is a code-point limit, or `undefined` for none.
+
+      It returns `{ok: true, text}` with the expanded string, or `{ok: false, problem}`, with no location prefix.
+
+    - **Placeholders.** A placeholder is `{` followed by an id matching `ITEM_ID`'s body and then `}`. It expands to that item's `display`.
+    - **Refusals and their order.** The first failing check, in this order, gives the problem; within one check, the first occurrence in text order.
+      1. A `{` or `}` outside a placeholder: `has { or } outside a placeholder {<id>}`.
+      2. An unknown id: `{foo} names no data item`.
+      3. An expansion touching a figure: `{a} touches the figure next to it; put words or punctuation between them`. It is judged on the expanded text, where adjacent placeholders count after both expand. In these rules:
+         - a sign is one of `-`, `－`, `−`, `⁻`, `₋`, `±` or `负`. Dashes used as punctuation (`—`, `–`, `〜`) are not signs here;
+         - a grouping character is `\p{Zs}`, U+0009, `'` or `’`;
+         - a separator group is `,` or `，` followed by exactly three ASCII digits and no fourth, as task 2.3 removes it.
+
+         Before the expansion, the text must not end with:
+         - a digit, `.`, `．` or a sign;
+         - a digit followed by a run of grouping characters;
+         - a digit followed by `,` or `，`, when the expansion begins with exactly three ASCII digits and no fourth.
+
+         After the expansion, for any unit, the text must not begin with an optional whitespace run followed by a magnitude character (`十百千万亿兆`).
+
+         After the expansion, when the item's unit is empty (its display ends in a digit), the text must not begin with any of these:
+         - a digit;
+         - `.` or `．` followed by a digit;
+         - a run of grouping characters followed by a digit;
+         - a separator group;
+         - an optional whitespace run followed by `%`, `％` or `‰`.
+
+      4. A bare figure: `has the bare figure 93%; use {collection}`. With several matching ids, it reads `use {a} or {b}`, in `items` order. With none, it reads `has the bare figure 1068; add it to data and use its placeholder`.
+      5. The limit: `expands to "12345.67万元，同比增长18%", 18 characters; the limit is 16`, with the expanded text escaped.
+
+    - **The digit rule.** It runs on the raw text with every placeholder removed, one segment between placeholders at a time, so no match spans a placeholder. In each segment:
+      - the mask is the union of every allowed occurrence found on the original segment. Each period token is tried with a sticky pattern at every index, and every occurrence of every allowed label is found with `indexOf`. The result does not depend on the order in which they are tried. The allowed spans are:
+        - the period tokens `[0-9]{4}年度`, `[0-9]{4}年`, `[0-9]{1,2}月份`, `[0-9]{1,2}月`, `Q[1-4]`, `H[12]` and `第[1-4]季度`;
+        - every allowed table label of `tables` (each table's `label_header`, its `columns` and its row labels);
+      - any digit left unmasked is a bare figure.
+      - A label is masked only where it occurs verbatim. A token or label that leaves a digit next to it unmasked does not hide that digit: `12026年` leaves `1` bare, and `Q34` leaves `4` bare.
+    - **The bare figure.**
+      - The run is the maximal run of digits, `.`, `．`, `,` and `，` on the original segment that contains the first unmasked digit, with trailing points and commas trimmed. It is extended one character to the left when a sign of step 3's sign set stands there.
+      - For suggestions, the segment from the run's start is taken with task 2.3's thousands separators removed. An id is suggested when its `display` is a prefix there and the match ends at a boundary, under task 2.3's after-match rules:
+        - for a non-empty unit, no optional whitespace run followed by a magnitude character;
+        - for an empty unit, step 3's after-expansion rules for an empty unit, plus a magnitude character after an optional whitespace run (so `1'260` suggests no unitless `1`).
+      - The message echoes the longest suggested `display`. With none, it echoes the run.
+    - **Echoes.** Every echoed string (a run, a display, an expanded text) is cut to `ECHO_LIMIT` code points plus `…`, then escaped.
+      - `ECHO_LIMIT = 40` and `echoLine(text, limit)` move into `bin/escape-line.mjs`, from `script-schema.mjs`'s private `echo`, so there is one implementation.
+      - `script-schema.mjs` sets `LIMITS.echo` to `ECHO_LIMIT` and calls `echoLine`, and its messages are unchanged.
+      - The bundle-boundary specifiers of task 2.3 are unchanged.
+    - **Length.** Code points of the expanded text, as `LIMITS` counts.
+
+  - Required tests (in `remotion-template/tests/report-data.test.mjs`; red first against `e03b5b5`, then green). Every problem assertion is exact:
+    - **Spec scenarios without a schema.**
+      - Bare figure in narration: `回款率达到93%` gives `has the bare figure 93%; use {collection}`;
+      - Period on the cover: `2026年第三季度` passes, unchanged;
+      - Bare figure in a label: `去年同期1068万` gives `has the bare figure 1068; add it to data and use its placeholder`;
+      - Expanded block too long: `{sales}，同比增长{sales_growth}`, with `sales` displaying `12345.67万元` and `sales_growth` `18%`, gives the limit message above with limit 16;
+      - Raw block over 16 that expands within 16: `销售额{sales_total_q3}` (19 code points raw), with the item displaying `1260万元`, passes with limit 16 and expands to `销售额1260万元` (9 code points).
+    - **Expansion.** Two placeholders and literal text expand in place, and `2026年Q3，{sales}` expands. An expansion's digits are never checked.
+    - **Touching.** Each of these gives the touching message:
+      - `{a}{b}` (`1`, `260`);
+      - `{a}.{b}`;
+      - `{c}亿元` (`3万`);
+      - `{a}万元` with a unitless `a`;
+      - `{a}%` with a unitless `a`;
+      - `-{x}`;
+      - `产品A1{x}`;
+      - `2026年Q3{sales}`;
+      - `{a} {b}` and `{a}'{b}` (`1`, `260`);
+      - `{a}，{b}` (`1`, `260`, which reads as `1，260`);
+      - `1,{x}` with `x` displaying `260`.
+
+      These pass:
+      - `{east}，{south}` (`630万元`, `250万元`);
+      - `{sales}元`;
+      - `2026年Q3，{sales}` (`1260万元`);
+      - `销售额——{sales}`;
+      - `{a}，{b}` with `a` `1260万元` and `b` `18%`.
+
+    - **Braces.** `{Sales}`, `{sales`, `sales}`, `{{sales}}` and `{}` are refused with the brace message. `{foo}` gives the unknown-id message. `{foo}，{Sales` gives the brace message, because check order beats text order.
+    - **Period tokens.** Each of the seven passes alone, and `11月份销售` passes. These give bare figures, with no suggestion: `12026年` (`12026`), `Q34` (`34`), `H3` (`3`), `第5季度` (`5`), `123月` (`123`), `q3` (`3`) and `共1260,其中` (`1260`).
+    - **Labels.** These pass verbatim, from an inline table:
+      - a row label `产品A1`;
+      - a column `B2销量`;
+      - a `label_header` `2号店`.
+
+      None of these is covered by a period token. `产品A12` gives the bare figure `12`. Labels `A1B` and `B2C` both pass in `A1B2C`, because the mask is a union. A row label `2023` does not allow `2023`, nor does a label `(5)` allow `(5)`. The committed `q3-销售.json` labels hold no digit.
+
+    - **Bare figures.**
+      - Full-width `１２６０万元`, superscript `¹²⁶⁰`, `⑫` and `Ⅻ` are bare, and `二〇二六年` passes;
+      - `-5%` suggests an item displaying `-5%`;
+      - two items with the same display give `use {a} or {b}`;
+      - `1,260万元`, with `sales` displaying `1260万元`, gives `has the bare figure 1260万元; use {sales}`;
+      - an item `80` with no unit is not suggested for `800万`, which gives the bare figure `800`;
+      - a 60-digit run echoes 40 digits and `…`;
+      - only the first bare figure is reported.
+    - **Order.** `93%…{` gives the brace message. A string with a bare figure and an over-limit expansion gives the bare figure, and without the bare figure it gives the limit. `去年1068，{a}{b}` (`1`, `260`) gives the touching message, because check order beats text order.
+    - **Echo move.** Every existing test of `script-schema.mjs` messages passes unchanged.
+    - **Unchanged.** Every existing `report-data.test.mjs` test passes unchanged.
+
+  - Verification:
+    - `node --test "remotion-template/tests/*.test.mjs"` from the repository root;
+    - `./tests/test-project-structure.sh`.
 
 Suggested fixture level: expanded - it adds a CLI subcommand, a table file format and a CI dependency, and the module that decides every figure.
 Minimal mergeable slice: task 2.1. The CSV path, the parser and the table format merge with no caller beyond `kit data`.

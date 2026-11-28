@@ -234,7 +234,7 @@ A placeholder naming an unknown id SHALL fail. The failure names the field. For 
 
 #### Scenario: Raw block over 16 that expands within 16
 
-- **WHEN** a block reads `销售额{sales_total_q3}`, which is 20 characters raw and 9 when expanded
+- **WHEN** a block reads `销售额{sales_total_q3}`, which is 19 characters raw and 9 when expanded
 - **THEN** it validates
 
 #### Scenario: Voice follows the expansion
