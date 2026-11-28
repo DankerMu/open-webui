@@ -410,7 +410,7 @@ Minimal mergeable slice: task 1.1, the selection rules with their tests. No entr
       - `VALUE_TEXT = /^-?[0-9]+(\.[0-9]+)?$/`;
       - `OPS = ["sum", "diff", "product", "ratio", "growth", "pp-diff"]`;
       - `FIGURE_LIMIT = 12`;
-      - `UNIT = /^(?![\s.．+\p{Pd}−±])[^\p{N}]*$/u`: a unit holds no number character (`\p{N}`, so neither a digit nor `½`, `²` or `〇`), and does not start with whitespace, a point or a sign. The empty unit matches;
+      - `UNIT = /^(?![\s.．+\p{Pd}−±])[^\p{N}]*$/u` (task 3.2 also excludes `\p{Cc}`, `\p{Cf}`, `\p{Co}`, `\p{Cs}` and `\p{Default_Ignorable_Code_Point}`): a unit holds no number character (`\p{N}`, so neither a digit nor `½`, `²` or `〇`), and does not start with whitespace, a point or a sign. The empty unit matches;
       - `DATA_LIMIT = 200` (items in `data`) and `OF_LIMIT = 50` (entries in one `of`), so the walk's depth and every argument list stay bounded. Task 3.2's schema uses these limits, and so do this module's own checks;
       - `resolveData(data, tables)` and `derivedLines(items)`.
     - **`resolveData(data, tables)`.**
@@ -424,7 +424,7 @@ Minimal mergeable slice: task 1.1, the selection rules with their tests. No entr
       - Errors come in `data` order, one per failing item, at most one per item. An item that fails only because an operand failed is not reported.
       - **Data limit.** When `data` holds more than `DATA_LIMIT` items, one error `data: has 201 items; the limit is 200` is returned, with the `index` and `id` of the first item over the limit, and nothing else is checked.
       - **Check order within an item.** The first failing check gives the item's one message:
-        1. duplicate id, at a later occurrence; that occurrence is then not checked further. Then the unit pattern: `data item a: unit 5万元 holds a digit or starts with a space, a point or a sign`;
+        1. duplicate id, at a later occurrence; that occurrence is then not checked further. Then the unit pattern: `data item a: unit 5万元 holds a digit or starts with a space, a point or a sign` (task 3.2 changes it to `data item a: unit 5万元 holds a number, control, format or default-ignorable character, or starts with a space, a point or a sign`);
         2. the source:
            - for `value`, the quote;
            - for `from`, table, then row, then column, then empty, then text, then unit;
@@ -444,7 +444,7 @@ Minimal mergeable slice: task 1.1, the selection rules with their tests. No entr
       - **Empty units in messages:** every message that names a unit shows the empty unit as `no unit`.
       - **Quote.**
         - The match: after thousands separators are removed, the quote must contain the `value` text, then optional whitespace, then the `unit`. Thousands separators are a `,` or `，` with an ASCII digit before it and exactly three ASCII digits after it, not followed by a fourth digit.
-        - Before anything else, every format character (`\p{Cf}`: zero-width space, soft hyphen, word joiner, BOM and the like) is deleted from the quote. Then thousands separators are removed. So `1\u200b260万元` matches `1260`, and its tail `260` never does. (Amended after the PR 281 round 2 review.)
+        - Before anything else, every format character (`\p{Cf}`: zero-width space, soft hyphen, word joiner, BOM and the like) is deleted from the quote. Then thousands separators are removed. So `1\u200b260万元` matches `1260`, and its tail `260` never does. (Amended after the PR 281 round 2 review. Task 3.2 widens the deleted class to `\p{Cf}` and `\p{Default_Ignorable_Code_Point}`, so U+034F and U+3164 are deleted too.)
         - Character classes (Unicode, `u` flag):
           - a digit is `\p{Nd}`, which includes full-width digits;
           - whitespace is `\p{Zs}` or U+0009;
@@ -544,7 +544,7 @@ Minimal mergeable slice: task 1.1, the selection rules with their tests. No entr
       - check order: `diff` over `%` and `万元` gives the `%` refusal, `growth` with three operands, one of them unknown, gives the count message, `product` with both arguments wrong gives the first-item message, a quote failure on a too-long display gives the quote message, and a duplicate id gives only the duplicate message.
     - **Dependents.** An item over a failed operand is not reported. A three-item cycle reports once, and an item depending on the cycle is not reported. Two separate two-item cycles report twice, in `data` order. A two-item cycle whose first member also names a third, failing item still reports the cycle.
     - **Limits.**
-      - `UNIT`: `5万元`, `.5万元`, ` 万元`, `-元` and `½万元` are refused with the unit message, while `万元`, `%`, `个百分点` and `""` pass;
+      - `UNIT`: `5万元`, `.5万元`, ` 万元`, `-元` and `½万元` are refused with the unit message (task 3.2 adds units holding U+200B, U+00AD, U+2060, U+FEFF or U+034F), while `万元`, `%`, `个百分点` and `""` pass;
       - 200 items resolve and 201 give the one `DATA_LIMIT` error; a `sum` of 50 resolves and one of 51 gives the count message; a 200-deep `sum` chain resolves without throwing;
       - A 12-code-point display passes and a 13-code-point one fails, for a `value` item and for a derived item.
       - A duplicate id gives its message.
@@ -559,7 +559,7 @@ Minimal mergeable slice: task 1.1, the selection rules with their tests. No entr
     - `node --test "remotion-template/tests/*.test.mjs"` from the repository root;
     - `./tests/test-project-structure.sh`.
 
-- [ ] 2.4 Placeholder expansion and the bare-digit rule in the data module:
+- [x] 2.4 Placeholder expansion and the bare-digit rule in the data module:
   - expansion of `{<id>}`;
   - unknown ids;
   - the bare-digit failure with suggested ids;
@@ -604,7 +604,7 @@ Minimal mergeable slice: task 1.1, the selection rules with their tests. No entr
          - a separator group is `,` or `，` followed by exactly three ASCII digits and no fourth, as task 2.3 removes it.
 
          Before the expansion, the text must not end with:
-         - a digit, `.`, `．` or a sign;
+         - a digit, `.`, `．` or a sign, where task 3.2 extends a sign to a sign followed by an optional whitespace run;
          - a digit followed by a run of grouping characters;
          - a digit followed by `,` or `，`, when the expansion begins with exactly three ASCII digits and no fourth.
 
@@ -834,6 +834,460 @@ Minimal mergeable slice: task 2.1. The CSV path, the parser and the table format
 
   Verify with schema tests for every scenario of "A preset key selects the report script", "The report skeleton" and "Report scene contents", and for "Period on the cover" and "Bare figure in a label", using the candidate kind set. Also verify the explainer non-regression test: the fixtures' validation, `timeline.json`, voice stems and probe output equal `e3be359`.
 
+  **Task 3.2 required evidence** (issue #963; authoritative where it is more specific than the bullets above):
+  - Triage: feature (the script schema gains the report branch, behind a kind set that is empty in production). Fixture level expanded, as the group declares. Red first against OCU `f485e29`, then green.
+  - Governing invariant: a script without `preset` is validated by exactly today's explainer schema. Its result, its error texts, its stems, its timeline and its probe inputs equal those at `e3be359`. A report script validates only against the approved report kind set. When it validates, every data item resolves, every figure field names a resolved item, every table reference resolves, and every report string expands under task 2.4's rules within its limit.
+  - Declared divergences from the design, the spec and the issue:
+    - **Dispatch, not a zod union.** Design Decision 1 says "a union of two strict objects". `validateScript` instead selects the object by the root's own `preset` key before zod runs, which behaves as that union. Under a zod `z.union` at the root, abort-type errors (a wrong type or a missing key at the root of a branch) merge into one `invalid_union` issue. The explainer's messages would then change, and `describe()` would throw on that issue, because a plain union's issue has no `options`.
+    - **`preset: "explainer"` is refused**, as any value other than `report` is (spec: "Any other value SHALL fail"). So each meaning has one encoding, as in task 3.1's export rule. A script carrying a `preset` key that is not `report` therefore gets the new `preset` message instead of e3be359's `script: preset is not allowed (limit unknown key)`. The non-regression scope is scripts without `preset`.
+    - **Report limits live in `LIMITS.report`, not `LIMITS.content`.** Design Decision 7 says `LIMITS.content`, under report-only kinds. But `registry-approvals.test.mjs:177` reads `Object.keys(LIMITS.content)` as the explainer schema's kinds, and `:233`/`:249` require the report-only kinds to be absent from it. Also, the report `key-number`, `chart`, `summary` and `end-card` differ from the explainer's in fields or in the text rule. `LIMITS.content` is unchanged.
+    - **The production kind set is a committed constant.** `REPORT_KINDS` is bound to approvals by a gate test, as `BODY_KINDS` and `theme.ts`'s `PICKS` are. Reading `loadApprovals` at run time is impossible: `validateScript` runs inside the Remotion bundle (`Explainer.tsx:98`), `gallery-approvals.mjs` imports `node:fs`, and `kit.mjs:27` does not copy `gallery/` into a project.
+    - **The report JSON Schema is its own file, `report.schema.json`.** It is committed only once the production kind set can validate a report, so not in this task. The spec's "the JSON Schema's report branch" means this file. `script.schema.json` stays the explainer's, byte-identical to `e3be359`, and keeps the 3.1 assertion that it holds no `"preset"`.
+    - **Raw report strings have no `.max`.** Only the expanded text is measured. So an over-long report string without a placeholder gets task 2.4's limit message (`expands to "…", 17 characters; the limit is 16`), not the explainer's `is too long (limit 16 characters)`.
+    - **Control, format, private-use, surrogate and default-ignorable characters are refused** (`\p{Cc}`, `\p{Cf}`, `\p{Co}`, `\p{Cs}`, `\p{Default_Ignorable_Code_Point}`) in every report string and in an item's `unit`. Without that, `{a}`, U+200B, `{b}` with `1` and `260` shows `1260`, and `{c}`, U+2060, `亿元` shows `3万亿元`. The default-ignorable class adds the invisible characters outside `\p{Cf}`: U+034F, the variation selectors, and the Hangul fillers U+115F, U+1160 and U+3164. The cost: an emoji written with VS16 (U+FE0F, such as `❤️`) is refused in report text; the bare emoji (`❤`) passes. The explainer's `NO_CONTROL` (`\p{Cc}`) is unchanged. `quote` keeps `NO_CONTROL`, because task 2.3 deletes invisible characters from a quote by design; this task widens that deletion to `\p{Cf}` and `\p{Default_Ignorable_Code_Point}`. Unassigned code points (`\p{Cn}`) are allowed, so an emoji newer than V8's Unicode tables still passes.
+    - **Three declared changes to `report-data.mjs`** (task 2.3 and 2.4 text amended in the same docs change):
+      - the quote's first step deletes `[\p{Cf}\p{Default_Ignorable_Code_Point}]`, not only `\p{Cf}`. So `1`, U+034F, `260万元` matches `1260` and never its tail `260`;
+      - `UNIT` also excludes `\p{Cc}`, `\p{Cf}`, `\p{Co}`, `\p{Cs}` and `\p{Default_Ignorable_Code_Point}`, and its message names them;
+      - in task 2.4's step 3, "the text must not end with a sign" becomes "a sign followed by an optional whitespace run". So `同比 - {x}` and `负 {x}` touch.
+    - **`report-data.mjs` gains `resolveSeries`, `resolveTable` and `resolveProgress`.** Design Decision 2 says the data module "reads cells". Task 2.3's invariant says every report figure's number text comes from that module and nowhere else. A table series shows cell texts, and `target-progress` shows a computed percent, so both are resolved there. The series and table lookups reuse `cellText`'s messages.
+    - **Not on screen, so not report strings.** The top-level `title` and chapter `name` are neither rendered nor spoken (`explainer-scenes.mjs` passes only scenes). They keep the explainer's `chars(…)` rule in a report and are not expanded.
+    - **Three PRs instead of the issue's "One OCU PR" and "atomic" slice** (see Delivery). The issue made the slice atomic because the union, its JSON Schema and the non-regression test had to change together, or the committed-schema test would fail. That reason is gone: `script.schema.json` stays unchanged, and `report.schema.json` is not committed in this task, so each PR keeps every schema test green on its own.
+    - **Location labels stay as they are.** The hook slot is labelled `hook` in a report, as its JSON key is, although it holds a `cover`.
+  - Risk packs:
+    - Legacy compatibility — selected:
+      - `scriptSchema` stays the explainer object, the same exported value. `validateScript(text)` calls `scriptSchema.safeParse`, so `script-schema.test.mjs:569`'s mock still works.
+      - `scriptJsonSchema()` takes no argument and returns today's value (`gallery.test.mjs:189`).
+      - `LIMITS.content`, `BODY_KINDS`, `contentSchema`, `playbackWhere` on explainer scripts, and every explainer message are unchanged.
+      - The committed golden of the non-regression test is generated at `e3be359`.
+      - Every existing test passes unchanged, except the declared updates below.
+    - Schema / file format — selected: `script.json` gains the report branch. The error form gains data-stage errors, which have no `(limit …)` suffix.
+    - Input validation — selected:
+      - zod runs first, and `resolveData`, `resolveSeries`, `resolveTable`, `resolveProgress` and `expandText` see only shape-valid input. With `DATA_LIMIT` and `OF_LIMIT` in the schema, none of them throws. A `ref` has no length cap, so a long table, row or column name is echoed in full (escaped), bounded only by the 1 MiB script limit.
+      - Every lookup is `Object.hasOwn` on null-prototype or own objects.
+      - Every echoed id, label and unit is escaped, as tasks 2.3 and 2.4 do.
+    - Failure handling — selected: the `themeFor` refusal becomes a check reason in stage 1.
+    - Not selected:
+      - reading `data/*.json`, passing tables from the CLI and the renderer, the playback expansion and the hash: task 3.3. Every caller keeps calling `validateScript(text)`, so a report under the production set still cannot validate. The `reportKinds` option is the seam through which task 3.3's tests pass the candidate set to `runChecks` and the CLI;
+      - `kit new --preset report`, the report example, report `contentSchema` for the gallery, registration and `report.schema.json`'s first commit (and whether `new` copies it into explainer projects): task 4.2.
+      - display props, count-up and axes: task 4.1. Point rendering and the highlight: task 4.4.
+      - scene timing (`MIN_SCENE_FRAMES`, `ENTRANCE_FRAMES`) for report kinds: the batch that registers each kind.
+      - honesty rules that judge resolved values: task 5.1. These are share parts over the whole, series mixing units and `target-progress` units. A zero `target` is not a 5.1 rule: `resolveProgress` refuses it here. Task 5.3's figures file lists each `target-progress` percent with its actual and target, as it lists derived items. A table series over a unitless column shows its points as number text only; the scene shows the column header verbatim, which is where such a table carries its unit (`销售额(万元)`). Task 4.4 renders that header.
+      - `Explainer.tsx`. Its `calculateMetadata` calls `themeFor` after `validateScript`. With `REPORT_KINDS` empty, no report reaches it, and the new gate test makes "report kinds approved" imply "report theme picked". So the raw throw stays unreachable, and the issue's PR boundary (`bin/`, the JSON Schema, `tests/`) holds.
+  - Shape (OCU repository, `remotion-template/`):
+    - **Imports of `bin/script-schema.mjs`**, in this order:
+      - `zod`;
+      - `./escape-line.mjs`;
+      - `./report-data.mjs`, for `DATA_LIMIT`, `ITEM_ID`, `OF_LIMIT`, `OPS`, `UNIT`, `VALUE_TEXT`, `expandText` and `resolveData`, plus `resolveProgress`, `resolveSeries` and `resolveTable` from PR C on. The specifier list is the same in both PRs.
+
+      `report-data.mjs` still imports only `./escape-line.mjs`, and `escape-line.mjs` imports nothing, so there is no cycle.
+
+    - **Kind sets.**
+      - `REPORT_CANDIDATES` lists the report candidates in this order:
+        - the hook kind `cover`;
+        - the new body kinds `kpi-grid`, `target-progress`, `share`, `trend`, `ranking`, `table`;
+        - the reused body kinds `key-number`, `chart`, `comparison`, `concept-card`, `process-steps`, `timeline`, `image-callouts`;
+        - the slot kinds `summary`, `end-card`.
+      - The slot kinds are `cover` (hook), `summary` and `end-card`. They equal `PRESETS.report.requiredKinds` as a set. A test binds the two, so `script-schema.mjs` does not import `presets.ts`.
+      - `REPORT_KINDS = []` is the production kind set: the approved report kinds, in candidate order.
+      - A kind set is an array of candidate kinds. An unknown kind throws `RangeError("unknown report kind \"pie\"")`. A repeated kind throws `RangeError("report kind \"cover\" is listed twice")`. The set is used in candidate order, whatever the caller's order.
+      - A set is usable when it holds `cover`, `summary`, `end-card` and at least one body kind.
+    - **`reportSchema(kinds)`.**
+      - It returns the report's strict zod object for a usable set, or `null` for an unusable one.
+      - It is memoized per set, keyed by the set's kinds in candidate order joined by spaces.
+      - `reportJsonSchema(kinds = REPORT_KINDS)` returns `z.toJSONSchema(reportSchema(kinds))`, or `null`.
+    - **`validateScript(text, tables = {}, {reportKinds = REPORT_KINDS} = {})`.**
+      - `text` is checked as today. Then `tables` must be a non-null, non-array object, or it throws `TypeError("validateScript expects a table map")`. Then the kind set is checked (the `RangeError`s above).
+      - The size, empty, JSON and object checks are unchanged.
+      - Then the dispatch, on `Object.hasOwn(root, "preset")`:
+        - **Absent:** today's path exactly: `scriptSchema.safeParse`, `customErrors`, the end-card and voice normalization. `tables` and `reportKinds` are checked but not used. The result is `{ok: true, script}` or `{ok: false, errors}`, as today.
+        - **Present but not `"report"`** (including `"explainer"`, `5` and `null`): exactly one error, `{chapter: null, scene: null, field: "preset", limit: "report", message: "script: preset has an invalid value (limit report)"}`.
+        - **`"report"` with an unusable set**, which is production today: exactly one error. Its `field` is `preset`, its `limit` is `approved report:cover, report:summary, report:end-card and one report body kind`, and its message is `script: preset report is not approved yet (limit approved report:cover, report:summary, report:end-card and one report body kind)`.
+        - **`"report"` with a usable set:** the stages below.
+      - A caller that passes no tables gets `{}`. A report is then checked against an empty table map, so a `from` item fails with `(imported: none)`, as does every table reference.
+      - A report's success result is `{ok: true, script, items}`:
+        - `script` is the parsed script with its placeholders unexpanded, the end card's narration `[]` when absent, and `voice` normalized as today;
+        - `items` is `resolveData`'s null-prototype `items`, which task 3.3 builds on. `resolveSeries`'s points feed task 4.4, `resolveProgress`'s display task 4.3, `resolveTable`'s cells task 4.5, and all three task 5.3's figures file.
+    - **Report stages.** Each stage runs only when every earlier stage gave no error, and a failing stage returns all of its errors.
+      1. **Shape.** `reportSchema(kinds).safeParse(root)`. This stage's errors come in this order:
+         - the zod issues, mapped as today, minus every issue whose path lies inside a chapter scene whose raw `kind` is `"custom"`;
+         - then the source errors, in `data` order;
+         - then the custom-scene errors, in playback order.
+
+         A `RangeError` during this stage gives the size error, as today.
+
+      2. **Data.** `resolveData(script.data, tables)`. Each `{index, id, message}` becomes `{chapter: null, scene: null, field: "data[<index>]", limit: null, message: "script: <message>"}`, for example `script: data item sales: 1260亿元 does not occur in its quote`.
+      3. **References and text.** One walk in the order below. Each field gives at most one error, and the walk collects every error. Each error is `{chapter, scene, field, limit: null, message: "<where>: <field> <problem>"}`, where `chapter`, `scene`, `where` and `field` come from `locate(root, path)`, exactly as for zod issues.
+
+    - **The error form.**
+      - Shape errors keep `<where>: <field> <problem> (limit <limit>)`.
+      - Errors from stages 2 and 3 carry `limit: null` and no `(limit …)` suffix. Each of their problems states its own rule, and task 2.4's limit message already names the limit.
+      - Through `validateScript`, the zod shape makes three module messages unreachable: `resolveData`'s `DATA_LIMIT` and `OF_LIMIT` messages, and its unit message.
+    - **`sceneWhere`.** Its known kinds are `[...REPORT_CANDIDATES body kinds, "custom"]` when `root.preset === "report"`, and `CHAPTER_KINDS` otherwise. So `playbackWhere` names report kinds in a validated report, and explainer labels are unchanged.
+    - **Plain unions in `issueErrors`.**
+      - An `invalid_union` issue without `options` (the series field is the only one) whose path `isMissing` gives `is missing (limit required)`, before any other mapping. zod reports a missing union field as such an issue, with both branches failing on `undefined`.
+      - Otherwise it is mapped by the raw value at its path:
+        - an array takes the first branch's issues;
+        - a plain object takes the second branch's;
+        - each is re-mapped with the union's path prefixed.
+      - Any other value gives one error: `has the wrong type (limit a list of item ids or {table, column, rows})`.
+      - Explainer schemas hold no plain union, so explainer output is unchanged.
+    - **Report top level** (strict, in this key order):
+      - `version` (`1`);
+      - `preset` (`z.literal("report")`);
+      - `title` (explainer `chars(24)`);
+      - `music` (as the explainer's);
+      - `data` (1–200 items, limit `1–200 items`);
+      - `hook` (a `cover` scene);
+      - `chapters` (2–5, limit `2–5 chapters`; each `{name: chars(6), scenes: 1–4}`);
+      - `summary`;
+      - `endCard` (narration optional, 0–4 sentences);
+      - `voice` (as the explainer's).
+
+      Every scene has `kind`, `narration` (1–4 sentences of 1–4 blocks; the end card 0–4), an optional `image` (required for `image-callouts`) and `content`. The chapter scene union is a `z.discriminatedUnion("kind", …)` over the set's body kinds, so an unknown kind lists them.
+
+    - **Text builders.**
+      - `reportText(max)` is `z.string().min(1, "non-empty").regex(/^[^\p{Cc}\p{Cf}\p{Co}\p{Cs}\p{Default_Ignorable_Code_Point}]*$/u, "no control, format or default-ignorable characters").describe("At most <max> characters after every {<id>} expands; a figure only as a placeholder.")`. It has no `.max`.
+      - The explainer's `CONTENT` entries for `comparison`, `concept-card`, `process-steps`, `timeline`, `image-callouts`, `summary` and `end-card` are built by one factory taking a text builder. The explainer passes `chars`, the report passes `reportText`, so these shapes have one definition. The factory lands in PR B, where the report uses it for `summary` and `end-card`; PR C adds the five reused text kinds to the report's use of it. `script.schema.json` and `contentSchema` stay byte- and value-identical, as the existing tests and the golden prove.
+      - `id` is `z.string().regex(ITEM_ID, "a-z first, then a-z, 0-9 or _, at most 32 characters")`.
+      - `ref` (a table, row or column name) is `z.string().min(1, "non-empty")`, with no length cap and no character check, so every label `kit data` imported stays referencable. Resolution decides whether it names a real table, row or column.
+    - **Data item** (strict, in this key order):
+      - `id`;
+      - `label` (`reportText(12)`);
+      - `unit` (`z.string().regex(UNIT, "no number, control, format or default-ignorable character, and no leading space, point or sign")`);
+      - optional `value` (`z.string().regex(VALUE_TEXT, "a decimal string: an optional -, digits, and an optional . and digits")`);
+      - optional `quote` (`chars(200)`: non-empty, 200 characters, `NO_CONTROL`);
+      - optional `from` (strict `{table: ref, row: ref, column: ref}`);
+      - optional `derive` (strict `{op: z.enum(OPS), of: z.array(id).max(50, "at most 50 items")}`).
+    - **Source errors** (stage 1, full form, for each item that is an object). The sources are `value` and `quote` together, `from` and `derive`. The first counts as present when either of its keys is present, so `value` plus `from` is "more than one", and only the count message is given.
+      - None present: `script: data[2] has no source (limit exactly one of value with quote, from, derive)`.
+      - More than one present: `script: data[2] has more than one source (limit exactly one of value with quote, from, derive)`.
+      - `value` alone: `script: data[2].quote is missing (limit required with value)`.
+      - `quote` alone: `script: data[2].value is missing (limit required with quote)`.
+    - **Custom scenes** (stage 1). Each chapter scene whose raw `kind` is `"custom"` gives `chapter 1 业绩, scene 1 (custom): kind is not allowed in a report (limit no custom scene)`, and nothing else for that scene.
+    - **`LIMITS.report`** is exactly the following, in PR B already, so its deep-equal test is final there:
+      - `chapters: {min: 2, max: 5}`, `data: {min: 1, max: DATA_LIMIT}`, `label: 12`, `quote: 200`;
+      - `content`:
+        - `cover: {title: 16, subject: 12, period: 12}`;
+        - `"kpi-grid": {items: {min: 2, max: 4}, label: 8}`;
+        - `"target-progress": {label: 12}`;
+        - `share: {parts: {min: 2, max: 5}, title: 12}`;
+        - `trend: {points: {min: 2, max: 8}, title: 12}`;
+        - `ranking: {points: {min: 3, max: 8}, title: 12}`;
+        - `table: {columns: {min: 1, max: 3}, rows: {min: 1, max: 5}, title: 12}`;
+        - `"key-number": {label: 12}`;
+        - `chart: {points: {min: 2, max: 8}, title: 12}`;
+        - `comparison`, `concept-card`, `process-steps`, `timeline`, `image-callouts`, `summary` and `end-card`: the same objects as their `LIMITS.content` entries (`===`).
+    - **Report content** (strict, fields in this order; `figure` means `id`, and `series(limits)` is defined below):
+      - `cover`: `title: reportText(16)`, `subject: reportText(12)`, `period: reportText(12)`;
+      - `kpi-grid`: `items`, 2–4 (limit `2–4 items`) of strict `{figure, label: reportText(8), compare?: id}`;
+      - `target-progress`: `actual: id`, `target: id`, `label: reportText(12)`;
+      - `share`: `whole: id`, `parts` (2–5 ids, limit `2–5 parts`), `title: reportText(12)`;
+      - `trend`: `type` (`bar` or `line`), `series` (2–8), `title: reportText(12)`;
+      - `ranking`: `series` (3–8), `title: reportText(12)`;
+      - `table`: `table: ref`, `columns` (1–3 refs, limit `1–3 columns`), `rows` (1–5 refs, limit `1–5 rows`), `title: reportText(12)`;
+      - `key-number`: `figure`, `label: reportText(12)`. It has no `value` and no `unit`, so the explainer's fields are unknown keys. The unit comes from the item, as task 4.1's display props expect;
+      - `chart`: `type` (`bar` or `line`), `title: reportText(12)`, `points` (2–8). It has no `unit`; each point's unit comes from its item or cell, as task 4.4 expects;
+      - `comparison`, `concept-card`, `process-steps`, `timeline`, `image-callouts`, `summary`, `end-card`: the explainer fields and limits, every string built with `reportText`.
+
+      `series(limits)` is a `z.union` of two branches:
+      - a list of `id`, with the kind's limit (`2–8 points` or `3–8 points`);
+      - a strict `{table: ref, column: ref, rows?: list of ref with the same limit}`.
+
+    - **The stage-3 walk.** Optional fields that are absent are skipped. The order is:
+      1. each `data[i].label`, in `data` order;
+      2. the hook;
+      3. each chapter's scenes, in order;
+      4. the summary;
+      5. the end card.
+
+      In each scene, the narration blocks (sentence, then block) come first, then the content fields in the order above, arrays by index. A report string is checked with `expandText(text, items, tables, max)`, and a failure's problem is its `problem` verbatim. The reference fields are checked as follows:
+      - **`figure`, `whole` and `compare`:** an id not in `items` gives `names unknown item foo`.
+      - **`target-progress`'s `actual` and `target`:** `resolveProgress(actual, target, items)`, with the problem at `content` plus the returned path.
+      - **`compare`:** an item whose source has no `op`, or an `op` other than `growth` and `pp-diff`, gives `names sales, which is not a growth or pp-diff item`.
+      - **`share.parts`:** `resolveSeries(parts, items, tables, limits.parts)`, with the problem at `content.parts` plus the returned path. When that passes and `whole` is known, each part whose unit differs from the whole's, in order, gives `content.parts[1] names b in 家, not the whole's unit 万元`, with `""` shown as `no unit`.
+      - **`trend.series`, `ranking.series` and `chart.points`:** `resolveSeries(value, items, tables, limits.points)`, with the problem at the field plus the returned path.
+      - **`table`:** `resolveTable({table, columns, rows}, tables)`, with the problem at `content` plus the returned path.
+
+      A scene's reference and text errors interleave in field order.
+
+    - **Report strings, exactly.** These are under `expandText`, `reportText`'s character check and `.min(1)`, with no raw `.max`:
+      - every narration block, limit 16, in the hook, the chapter scenes, the summary and the end card;
+      - `data[].label` (12);
+      - `cover.title` (16), `cover.subject` (12) and `cover.period` (12);
+      - `kpi-grid.items[].label` (8);
+      - `target-progress.label`, `share.title`, `trend.title`, `ranking.title`, `table.title`, `key-number.label` and `chart.title` (12);
+      - `comparison.left.title` and `comparison.right.title` (8), and `comparison.left.points[]` and `comparison.right.points[]` (12);
+      - `concept-card.kicker` (8), `title` (12), `points[]` (16) and `conclusion` (20);
+      - `process-steps.steps[].label` (8) and `detail` (16);
+      - `timeline.events[].year` (8), `label` (12) and `detail` (16). So a bare `1998` fails, and `1998年` passes;
+      - `image-callouts.callouts[].label` (10);
+      - `summary.points[]` (16);
+      - `end-card.title` (16) and `subtitle` (24).
+
+      These are not report strings:
+      - `title` and chapter `name` (explainer rules);
+      - `quote` (`NO_CONTROL`, 200, holding the user's digits by design);
+      - `unit` (`UNIT`);
+      - the `ref` fields, `kind`, `type`, `image`, `music` and `voice`.
+
+      An item label shown as a series point is expanded at playback by task 3.3, like every report string.
+
+    - **`bin/report-data.mjs` changes.**
+      - `UNIT = /^(?![\s.．+\p{Pd}−±])[^\p{N}\p{Cc}\p{Cf}\p{Co}\p{Cs}\p{Default_Ignorable_Code_Point}]*$/u`. The unit message becomes `data item a: unit 5万元 holds a number, control, format or default-ignorable character, or starts with a space, a point or a sign`.
+      - `TOUCH_BEFORE`'s sign alternative becomes the sign followed by `[\p{Zs}\t]*`. No other touching rule changes.
+      - `cellText`'s table, row, column, empty and text checks move into private helpers. `cellText`, `resolveSeries` and `resolveTable` share them, and every message text of task 2.3 is unchanged.
+      - **`resolveSeries(series, items, tables, {min, max})`.** It returns `{ok: true, points}` or `{ok: false, path, problem}`, where `path` is relative to the series and the first failing check wins.
+        - **A list of ids.** For each index `i`:
+          - an unknown id gives path `[i]` and `names unknown item foo`;
+          - a later repeat gives path `[i]` and `repeats a`.
+
+          Each point is `{label, text, unit, display, value, source: {item: <id>}}`, taken from the item. Its `label` is the raw item label.
+
+        - **`{table, column, rows?}`.** The checks run in this order:
+          1. the table, at path `["table"]`, with task 2.3's `table x is not imported (imported: …)`;
+          2. the column, at path `["column"]`, with task 2.3's `回款 is not a column of monthly (columns: 销售额)`;
+          3. the rows:
+             - with `rows`, for each index `i`: the row at path `["rows", i]` (task 2.3's `10月 is not a row of monthly (rows: 7月, 8月, 9月)`), then a repeat (`repeats 7月`), then the cell (task 2.3's `q3-销售 row 华南, column 备注 is empty` or `… is text, not a number`);
+             - without `rows`: the row count, at path `[]`, as `takes 9 rows from big; the limit is 2–8 points`, then each cell in table order, at path `[]`.
+
+          Each point is `{label: <row label>, text, unit, display: text + unit, value, source: {table, row, column}}`.
+
+      - **`resolveProgress(actual, target, items)`** (PR C). It returns `{ok: true, text, display}` or `{ok: false, path, problem}`, with paths relative to the scene's `content`. The first failing check wins:
+        1. `actual` not in `items`: path `["actual"]`, `names unknown item foo`;
+        2. `target` not in `items`: path `["target"]`, `names unknown item foo`;
+        3. a target whose exact value is zero: path `["target"]`, `target-progress divides by plan, which is 0`;
+        4. a display over `FIGURE_LIMIT`: path `[]`, `shows 100000000000000%, 16 characters; the limit is 12, so ask the user for a larger unit`.
+
+        The percent is `ratio`'s: actual × 100 ÷ target, in exact rational arithmetic on the two items' number texts, rounded half away from zero to 1 decimal with a `.0` dropped. `display` is `text` plus `%`. It shares `ratio`'s code path (`percentOf` and the percent rounding) through one private helper, so the two cannot drift. The units of `actual` and `target` are not compared here: that is task 5.1's rule.
+
+      - **`resolveTable({table, columns, rows}, tables)`.**
+        - The checks run in this order: the table (path `["table"]`), each column (`["columns", i]`: unknown, then repeat), and each row (`["rows", i]`: unknown, then repeat).
+        - It returns `{ok: true, cells}`, where `cells[r][c]` is the table's cell, or `null`, in `rows` × `columns` order. A text cell or an empty cell is allowed.
+        - Or it returns `{ok: false, path, problem}`.
+
+    - **`bin/check-rules.mjs`.**
+      - **`themeRule(script, theme)`.** It returns `{reasons: [], theme}` when `theme` is given. Otherwise it returns `{reasons: [], theme: themeFor(script.preset ?? DEFAULT_PRESET)}`.
+      - When `themeFor` throws, it returns `{reasons: ["script: preset has no approved theme for report (limit report:theme approval)"], theme: undefined}`. The text is built from the preset and `PRESETS[preset].themeId`.
+      - The catch's comment names what it swallows: `themeFor`'s one throw, a preset without a pick.
+      - Stage 1 calls it when `script !== null` and appends its reasons. The stage stops as today. `schemaRule` is unchanged.
+    - **The JSON Schema files.**
+      - `script.schema.json` is unchanged, pinned by `script-schema.test.mjs:475` and by the golden's `schemaSha256`.
+      - `report.schema.json` exists exactly when `reportJsonSchema()` is not `null`, and then holds its JSON with two-space indent and a final newline. It does not exist in this task.
+      - The report schema's root description says that `validateScript` enforces the rules JSON Schema cannot express:
+        - exactly one source per item, and resolution;
+        - figure fields and series naming data;
+        - placeholders, with lengths measured after expansion;
+        - no custom scene.
+
+  - Required tests (red first against `f485e29`, then green). Every message assertion is exact; `业绩` is the first chapter's name in the fixtures:
+    - **Fixtures** (`tests/report-schema.test.mjs`, new). `CANDIDATES` is `{reportKinds: REPORT_CANDIDATES}`, and `TABLES` is `{"q3-销售": <the committed q3-销售.json>, monthly}`, in that order. `monthly` is inline: `label_header` `月份`, column `销售额`, rows `7月`, `8月` and `9月` holding `400`, `420` and `440`, unit `""`. Two more inline tables are added only in the cases that name them: `big` (9 rows, `1月` to `9月`, one column `销售额`) and `pair` (2 rows, `华东` and `华南`, one column `销售额`).
+      - `minimalReport()` has:
+        - items `sales` (1260 万元, quote `三季度销售额1260万元`), `sales_ly` (1068 万元, quote `去年同期1068万元`) and `sales_growth` (`growth` of both, unit `%`);
+        - a cover with title `三季度销售汇报`, subject `华东销售部` and period `2026年第三季度`;
+        - chapters `业绩` and `增长`, each with one `key-number` (narration `销售额{sales}` and `同比增长{sales_growth}`);
+        - a summary point `销售额{sales}`;
+        - an end card titled `谢谢观看`.
+      - `maximalReport()` holds one scene of each of the 13 body kinds across four chapters (4, 4, 4, 1), with every optional field present.
+    - **A preset key selects the report script.**
+      - Unknown preset: each of `"course"`, `"explainer"`, `5` and `null`, with `CANDIDATES` and without, gives exactly the `preset` error above.
+      - The production set: `validateScript(text)` on `minimalReport()` gives exactly the not-approved error. So do the sets `["cover", "summary", "end-card"]` and `REPORT_CANDIDATES` without `summary`.
+      - Arguments:
+        - `tables` of `null`, `[]` or `"x"` throws the `TypeError`;
+        - `reportKinds` `["pie"]` and `["cover", "cover"]` throw the two `RangeError`s;
+        - `REPORT_CANDIDATES` reversed validates the same as in order.
+      - Literal braces in an explainer and "Explainer script unchanged": see the non-regression test.
+    - **The report skeleton.**
+      - `minimalReport()` passes with `CANDIDATES`:
+        - `result.script` deep-equals the raw script plus `endCard.narration: []` and the empty voice;
+        - its narration still reads `销售额{sales}`;
+        - `Object.keys(result.items)` is `["sales", "sales_ly", "sales_growth"]`, and `sales_growth` displays `18%`.
+      - `maximalReport()` passes.
+      - Too few sections: 1 chapter gives `script: chapters has too few entries (limit 2–5 chapters)`, and 6 give `script: chapters has too many entries (limit 2–5 chapters)`. 2 and 5 pass.
+      - Scenes: 0 and 5 scenes in a chapter give `(limit 1–4 scenes)`. A 7-character name gives `name is too long (limit 6 characters)`.
+      - Explainer-only kind in a report: a `question` scene gives `chapter 1 业绩, scene 1 (unknown kind): kind is not an allowed kind (limit kpi-grid | target-progress | share | trend | ranking | table | key-number | chart | comparison | concept-card | process-steps | timeline | image-callouts)`.
+      - Custom scene in a report: `{kind: "custom", narration, component: "lens"}` gives exactly one error, `chapter 1 业绩, scene 1 (custom): kind is not allowed in a report (limit no custom scene)`. The bad `component` is not reported.
+      - A hook of kind `hook`, with valid cover content, gives `hook: kind has an invalid value (limit cover)`.
+      - Data list:
+        - missing `data` gives `script: data is missing (limit required)`;
+        - `[]` gives `script: data has too few entries (limit 1–200 items)`;
+        - 201 items give `script: data has too many entries (limit 1–200 items)`.
+      - `version: 2` gives `(limit 1)`, and an extra top-level key gives `(limit unknown key)`, as for the explainer.
+      - `title` `2026年度汇报1068{x}` and chapter name `Q3{x}` pass: neither is a report string.
+      - Every report error message matches `^(script|hook|summary|end-card|chapter [^,]+(, scene \d+ \([^)]+\))?): \S+ .+$`, and every error has the five keys.
+    - **Data items.**
+      - Shape, each giving exactly one error:
+        - id `Sales`: `script: data[0].id does not match (limit a-z first, then a-z, 0-9 or _, at most 32 characters)`;
+        - value `1,260`: the value limit;
+        - units `5万元`, `万`, U+200B, `元`, and `万`, U+034F, `元`: `script: data[0].unit does not match (limit no number, control, format or default-ignorable character, and no leading space, point or sign)`;
+        - a label holding U+200B: `script: data[0].label does not match (limit no control, format or default-ignorable characters)`;
+        - a quote holding a line feed: `(limit no control characters)`; a 201-character quote: `(limit 200 characters)`;
+        - `derive.op` `avg`: `script: data[2].derive.op has an invalid value (limit sum | diff | product | ratio | growth | pp-diff)`;
+        - 51 entries in `of`: `script: data[2].derive.of has too many entries (limit at most 50 items)`;
+        - `of: "a"`: `script: data[2].derive.of has the wrong type (limit array)`, with no throw;
+        - an empty `from.row`: `script: data[0].from.row is empty (limit non-empty)`.
+      - A quote holding U+200B between `1` and `260万元` passes for `1260`, as task 2.3 decides.
+      - Refs stay referencable: an inline table whose row label is 60 Han characters and whose column header holds a tab, passed as given, lets a `from` item naming both resolve.
+      - Sources: each of the four source messages, at `data[2]`, `data[2].quote` and `data[2].value`.
+      - Resolution:
+        - Quote does not contain the value and unit: `{chapter: null, scene: null, field: "data[0]", limit: null, message: "script: data item sales: 1260亿元 does not occur in its quote"}`;
+        - a cycle gives `script: data: cycle a → b → a` at `data[0]`;
+        - a `from` item with no tables passed gives `script: data item east: table q3-销售 is not imported (imported: none)`;
+        - with the tables, it resolves.
+      - Stage order:
+        - a shape error and a quote mismatch give only the shape error;
+        - a quote mismatch and a bare figure give only the data error;
+        - a bare figure and an unknown figure id give both, in walk order.
+    - **Narration and on-screen text** (schema level, `CANDIDATES`). Each error has `limit: null`:
+      - Bare figure in narration: `回款率达到93%`, with `collection` displaying `93%`, gives `chapter 1 业绩, scene 1 (key-number): narration[0][0] has the bare figure 93%; use {collection}`.
+      - Period on the cover: `period` `2026年第三季度` passes.
+      - Bare figure in a label: a `kpi-grid` `items[0].label` of `去年同期1068万` gives `chapter 1 业绩, scene 1 (kpi-grid): content.items[0].label has the bare figure 1068; add it to data and use its placeholder`. Task 2.4's order puts the bare figure before the limit.
+      - Expanded block too long: in a `minimalReport()` whose `data` is replaced by two value items, `sales` (`12345.67`, `万元`, quote `销售额12345.67万元`) and `sales_growth` (`18`, `%`, quote `同比增长18%`), a hook block `{sales}，同比增长{sales_growth}` gives `hook: narration[0][0] expands to "12345.67万元，同比增长18%", 18 characters; the limit is 16`.
+      - Raw block over 16 that expands within 16: with `sales_total_q3` (`1260`, `万元`, quote `销售额1260万元`) added to `data`, the block `销售额{sales_total_q3}` passes.
+      - A 17-character Han block with no placeholder gives the expand message with 17 and 16.
+      - Every report string: table-driven over the exact field list above, on `maximalReport()`. Each field set to:
+        - `1068万` gives exactly one error, at that field, with the no-suggestion bare-figure problem;
+        - `一`, U+200B, `二` gives exactly one error, `does not match (limit no control, format or default-ignorable characters)`;
+        - `""` gives exactly one error, `is empty (limit non-empty)`.
+      - Default-ignorable characters: a narration block `{a}`, X, `{b}`, with `a` and `b` unitless `1` and `260`, gives exactly one error, `does not match (limit no control, format or default-ignorable characters)`, for X each of U+034F, U+FE0F, U+3164 and U+115F. `销售额❤{sales}` passes, and `销售额❤`, U+FE0F, `{sales}` gives the same error.
+      - A narration block `{foo}` gives `{foo} names no data item`.
+      - A summary point `同比 - {sales_growth}` gives the touching problem.
+    - **Report scene contents** (`CANDIDATES`):
+      - Too many KPIs: 5 items give `chapter 1 业绩, scene 1 (kpi-grid): content.items has too many entries (limit 2–4 items)`, and 1 item gives `too few`.
+      - Trend from a table column: `series: {table: "monthly", column: "销售额"}` passes. `resolveSeries` gives labels `7月`, `8月` and `9月` with displays `400`, `420` and `440` (the highlight is task 4.4's).
+      - Each kind's limit plus one, on `maximalReport()`:
+        - list counts with their zod limits: `2–5 parts`, `2–8 points`, `3–8 points`, `1–3 columns`, `1–5 rows`, and the reused kinds' explainer limits;
+        - each report string over its limit with the expand message.
+      - References, each exactly:
+        - `content.figure names unknown item foo`, likewise for `whole` and `items[0].figure`;
+        - `target-progress`: `content.actual names unknown item foo`, `content.target names unknown item foo`, `content.target target-progress divides by plan, which is 0`, and, when both are unknown, only the `actual` problem;
+        - `content.items[0].compare names sales, which is not a growth or pp-diff item`. A `growth` and a `pp-diff` compare pass;
+        - `content.parts[1] names unknown item foo`, `content.parts[1] repeats a`, and `content.parts[1] names b in 家, not the whole's unit 万元`;
+        - for `trend.series`, `ranking.series` and `chart.points`:
+          - a list repeat and an unknown id;
+          - `content.series.table table x is not imported (imported: q3-销售, monthly)`;
+          - the column and row messages;
+          - `content.series.rows[1] repeats 7月`;
+          - with `big` added, `{table: "big", column: "销售额"}` gives `content.series takes 9 rows from big; the limit is 2–8 points`;
+          - with `pair` added, a `ranking` over `{table: "pair", column: "销售额"}` gives `content.series takes 2 rows from pair; the limit is 3–8 points`;
+          - `content.series q3-销售 row 华东, column 备注 is text, not a number`;
+          - with `rows: ["华南", "华东"]`, `content.series.rows[0] q3-销售 row 华南, column 备注 is empty`;
+        - `table`: an unknown table, column and row, and a repeated column, each at its path. Text and empty cells (`备注`) pass.
+      - Series shape:
+        - a `trend` without `series` gives `chapter 1 业绩, scene 1 (trend): content.series is missing (limit required)`, and only that error for the field;
+        - `5` gives `content.series has the wrong type (limit a list of item ids or {table, column, rows})`;
+        - `{table: "monthly"}` gives `content.series.column is missing (limit required)`;
+        - an extra key gives `content.series.extra is not allowed (limit unknown key)`;
+        - a one-item list gives `content.series has too few entries (limit 2–8 points)`.
+      - Explainer fields refused:
+        - `key-number` with `value` or `unit` gives `(limit unknown key)`;
+        - `chart` with `unit` gives `(limit unknown key)`;
+        - `image-callouts` without `image` gives `image is missing (limit required)`.
+    - **Kind sets** (gallery-gate scenarios, schema half):
+      - With `REPORT_CANDIDATES` minus `ranking`, a `ranking` scene gives `chapter 1 业绩, scene 1 (ranking): kind is not an allowed kind (limit …)`, listing the twelve others, and `reportJsonSchema` of that set holds no `ranking` scene object.
+      - With `REPORT_CANDIDATES` minus `comparison`, a report `comparison` fails, while the explainer `script.json` example, which holds one, still validates.
+      - The slot kinds equal `PRESETS.report.requiredKinds` as a set.
+      - `LIMITS.report` deep-equals the literal above, and its reused entries are `===` the `LIMITS.content` ones.
+      - `REPORT_CANDIDATES` equals the literal above.
+    - **JSON Schema.**
+      - `reportJsonSchema()` is `null`, and `report.schema.json` does not exist. The assertion is written as: it exists iff `reportJsonSchema()` is not `null`, and then equals it.
+      - `reportJsonSchema(REPORT_CANDIDATES)`:
+        - `properties.preset.const` is `report`;
+        - its sorted `required` is `chapters, data, endCard, hook, music, preset, summary, title, version`;
+        - its scene kinds, by `schemaScenes`, are `cover`, the 13 body kinds, `summary` and `end-card`, with no `custom`;
+        - a narration block has `minLength` 1, the pattern `^[^\p{Cc}\p{Cf}\p{Co}\p{Cs}\p{Default_Ignorable_Code_Point}]*$`, no `maxLength`, and a description naming 16;
+        - its description names placeholders.
+    - **Explainer non-regression** (`tests/explainer-baseline.test.mjs`, new, with the generator `tests/fixtures/explainer-baseline.mjs` and the committed golden `tests/fixtures/explainer-baseline.json`).
+      - The generator imports only modules that exist with the same API at `e3be359`: `validateScript(text)`, `blockStems`, `explainerScenes` and the render fixture's `rawScript` and `fixtureTimeline`. Its cases:
+        - valid:
+          - `example` (`script.json`) and `fixture` (the render fixture);
+          - `max-length` (the fixture's `LONG_HAN` and `LONG_ASCII` hook blocks);
+          - `literal-braces` (hook block `{x}`);
+          - `voice` (`{id: "alloy", instructions: "语速放慢"}`);
+          - `end-card-narration` (`[["谢谢观看"]]`);
+        - invalid:
+          - `kind-kpi-grid` (the first scene's kind set to `kpi-grid`);
+          - `key-data` (top-level `data: []`);
+          - `block-17`;
+          - `two-chapters`;
+          - `two-customs`;
+          - `control-title` (a line feed in `title`);
+          - `empty` (`""`).
+      - Each case records `validation`, the full `validateScript` result. A valid case also records `stems` (`blockStems`), `timeline` (`fixtureTimeline`) and `scenes` (`explainerScenes`, the probe's input).
+      - The golden also records `schemaSha256`, the SHA-256 of `script.schema.json`.
+      - `explainerBaseline()` returns `{cases, schemaSha256}` from the current files, and the test asserts that it deep-equals the golden. It is green at `f485e29` and after, so it is the regression guard.
+      - The PR records:
+        - the generating command, run in an `e3be359` worktree with the generator copied in: `node -e 'import("./tests/fixtures/explainer-baseline.mjs").then((m) => process.stdout.write(JSON.stringify(m.explainerBaseline(), null, 2) + "\n"))'`;
+        - one run that is red after a one-character edit to a golden stem.
+      - Literal braces in an explainer: the `literal-braces` case validates, and its stems are the golden's.
+      - Probe output: `bin/probe.mjs` and `src/` are untouched by the PR (asserted from `git diff --stat f485e29`). The probe's script, timeline and scene inputs are pinned by the golden, and its theme by `themeRule`. The render tests run in the image (Verification).
+    - **report-data** (`tests/report-data.test.mjs`).
+      - `UNIT` refuses `万`, U+200B, `元`; `万`, U+00AD, `元`; `万`, U+2060, `元`; U+FEFF, `元`; and `万`, U+034F, `元`, each with the new unit message. `万元`, `%`, `个百分点` and `""` still pass.
+      - Quote: with value `260`, the quote `1`, U+034F, `260万元` and the quote `1`, U+3164, `260万元` each fail with `data item a: 260 does not occur in its quote` (item `a`, unit `""`); with value `1260`, both pass.
+      - Touching:
+        - `同比 - {sales_growth}`, `负 {sales_growth}`, `同比−` with a tab and `{sales_growth}`, and `±`, U+3000, `{sales_growth}` give the touching problem;
+        - `增长 – {sales_growth}` and `华东 {east}` pass.
+      - `resolveSeries`:
+        - its points for `monthly` and for a list of `east` and `south`, exactly;
+        - every problem and path listed under Shape;
+        - check order: an unknown table and an unknown column give the table problem.
+      - `resolveProgress` (PR C), with `actual` and `target` value items:
+        - 84 of 100 gives `{ok: true, text: "84", display: "84%"}`; 8437 of 10000 gives `84.4`; 8425 of 10000 gives `84.3`; 1 of 3 gives `33.3`; 150 of 120 gives `125`; 0 of 100 gives `0`; -5 of 100 gives `-5`;
+        - float-sensitive: `1.0045` of `1` gives `100.5` (a double with `Math.round` gives `100.4`), and `1.0145` of `1` gives `101.5` (in doubles, 1.0145 × 100 is `101.44999999999999`, which rounds to `101.4`);
+        - a `0` and a `0.00` target give the zero-target problem at `["target"]`;
+        - `1000000000000` of `1` gives the figure-limit problem at `[]`;
+        - each unknown-id problem, and the check order above.
+      - `resolveTable`: its cells for `华东`/`华南` × `销售额`/`备注` (with a text cell and `null`), and each problem with its path.
+      - `cellText`'s messages: the existing `from` tests pass unchanged.
+    - **check-rules** (`tests/check-rules.test.mjs`).
+      - `themeRule({preset: "report"})` gives exactly the theme reason and `theme: undefined`.
+      - `themeRule({})` gives `KIT_THEME`.
+      - `themeRule({preset: "report"}, injected)` gives `injected`.
+      - The existing injected-theme case and every `runChecks` test pass unchanged.
+    - **Gate binding** (`tests/registry-approvals.test.mjs`, a new top-level test): `REPORT_KINDS` equals `REPORT_CANDIDATES` filtered by `approvedOf("report")`, which is `[]` today. When `REPORT_KINDS` is non-empty, `themeFor("report")` does not throw (it reads `theme.ts`'s `PICKS`, which the theme gate binds to the approvals' pick). So the raw throw in `Explainer.tsx` stays unreachable.
+    - **Declared updates to existing tests.** No other existing assertion changes:
+      - `tests/registry-approvals.test.mjs`: its private `schemaScenes` (`:74`) moves, unchanged except that it takes a parsed schema, into a shared test helper `tests/schema-scenes.mjs`. The registry test imports it and passes the committed `script.schema.json`, so its assertions are unchanged, and the report tests import the same helper. It is not copied;
+      - `tests/explainer-scenes.test.mjs:289` becomes `["zod", "./escape-line.mjs", "./report-data.mjs"]`. Lines 290–291 are unchanged;
+      - `tests/report-data.test.mjs:68` becomes `"^(?![\\s.．+\\p{Pd}−±])[^\\p{N}\\p{Cc}\\p{Cf}\\p{Co}\\p{Cs}\\p{Default_Ignorable_Code_Point}]*$"`;
+      - `tests/report-data.test.mjs:527` and `:532` become the new unit message, `holds a number, control, format or default-ignorable character, or starts with a space, a point or a sign`.
+  - Residual risk:
+    - A sign that stands apart (`华东 - {east}`) now refuses a dash written as a separator. The model must use `：` or `——`.
+    - A table series over a unitless column shows its points with no unit, relying on the header to carry it.
+    - An emoji with VS16 is refused in report text, and the model must drop the selector.
+  - Verification:
+    - `node --test "remotion-template/tests/*.test.mjs"` from the repository root;
+    - `./tests/test-project-structure.sh`;
+    - in the workspace image built from the PR's commit, `tests/render/check.test.mjs`, `probe.test.mjs`, `render.test.mjs` and `explainer.test.mjs`, each run with the invocation its file header gives. The PR records the image digest, each file's pass count at `f485e29` as the baseline, and each file's count after;
+    - the diff touches no file under `remotion-template/src/` and not `bin/probe.mjs`.
+  - **Delivery in three PRs**, all under #963, in this order. Each PR keeps every test green and declares which of the required tests above it adds. The required tests above state PR C's final expectations; PR B's differ only where listed below.
+    - **PR A**, `report-data.mjs` only: the quote deletion, `UNIT` and touching changes, with their `report-data` tests and the three declared `report-data.test.mjs` updates.
+    - **PR B**:
+      - the `preset` dispatch, the kind sets, `reportSchema`, `reportJsonSchema`, `validateScript(text, tables, {reportKinds})`, the report top level, data items, sources and stages, the error form, `sceneWhere`;
+      - `LIMITS.report` at its full final value (its deep-equal test is final);
+      - the text-kind factory, used by the explainer for all seven kinds and by the report for `summary` and `end-card`;
+      - the slot kinds `cover`, `summary` and `end-card`, and the body kind `key-number`;
+      - the stage-3 walk over those kinds, `themeRule`, the JSON Schema rule, the gate binding, the shared `schemaScenes` helper and the explainer baseline, with the bundle-boundary update.
+      - PR B's exact literals:
+        - `REPORT_CANDIDATES` is `["cover", "key-number", "summary", "end-card"]`;
+        - the `sceneWhere` report kinds are `["key-number", "custom"]`;
+        - the explainer-only kind test: a `question` scene gives `chapter 1 业绩, scene 1 (unknown kind): kind is not an allowed kind (limit key-number)`;
+        - `maximalReport()` has five chapters of four `key-number` scenes each, every scene with an `image` and four sentences of four blocks; the cover, the summary (four points) and the end card (narration and `subtitle`) at their limits; and `voice`;
+        - `reportJsonSchema(REPORT_CANDIDATES)`'s scene kinds are `cover`, `key-number`, `summary` and `end-card`;
+        - the not-approved tests use `["cover", "summary", "end-card"]` and `["cover", "key-number", "end-card"]`.
+      - Not in PR B: the content of the other twelve body kinds, `resolveSeries`, `resolveTable`, `resolveProgress`, the series-union mapping by raw type, the missing-union rule, and every test that names those kinds or functions.
+    - **PR C**:
+      - the other twelve body kinds (`kpi-grid`, `target-progress`, `share`, `trend`, `ranking`, `table`, `chart`, `comparison`, `concept-card`, `process-steps`, `timeline`, `image-callouts`), `resolveSeries`, `resolveTable`, `resolveProgress`, the series-union mapping and the missing-union rule;
+      - the report's use of the text-kind factory for the five reused text kinds.
+      - The PR-B assertions that PR C extends, each to its final expectation above:
+        - `REPORT_CANDIDATES` becomes the full sixteen-kind order;
+        - the `sceneWhere` report kinds become the thirteen body kinds plus `custom`;
+        - the `question` message's limit becomes the thirteen body kinds joined by a space, a bar and a space, as given under The report skeleton;
+        - `maximalReport()` becomes one scene of each of the thirteen body kinds across four chapters (4, 4, 4, 1);
+        - `reportJsonSchema(REPORT_CANDIDATES)`'s scene kinds become `cover`, the thirteen body kinds, `summary` and `end-card`;
+        - the "every report string" table gains every field of the twelve kinds in the Report strings list;
+        - the not-approved test's second set becomes `REPORT_CANDIDATES` without `summary`.
+      - PR C adds the Report scene contents tests (with the series shape and `target-progress` cases), the two Kind sets tests that drop `ranking` and `comparison`, and the `resolveSeries`, `resolveTable` and `resolveProgress` tests. The other Kind sets tests (slot kinds, `LIMITS.report`, `REPORT_CANDIDATES`) land in PR B with PR B's literal.
+    - Only PR C closes #963.
+
 - [ ] 3.3 Wiring:
   - expansion at the three playback places (`explainer-scenes.mjs`, `voice-stem.mjs`, `scene-timing.mjs`), for reports only;
   - the CLI reads every imported `data/<table>.json`, in file-name order, and passes them as the data module's table map (task 2.3), for check, timeline, voice and render;
@@ -886,7 +1340,7 @@ Minimal mergeable slice: task 4.1 alone. It changes only component props, with e
   A rule applies only to approved kinds. Verify with check tests in which each rule fails a fixture and names the scene.
 
 - [ ] 5.2 `kit status` after a passing report check prints the three report questions and the derived-item listing. Verify with a `status` output test on a passing report fixture.
-- [ ] 5.3 `kit render` publishes `<name>.figures.json` (design Decision 10) for reports only, and only when the MP4 is published. Verify with render-job tests: a report publishes both files, and the figures file lists every data item's source, the table cells shown by `table` and series scenes, and the expanded narration; a failed render publishes neither; an explainer publishes no figures file.
+- [ ] 5.3 `kit render` publishes `<name>.figures.json` (design Decision 10) for reports only, and only when the MP4 is published. Verify with render-job tests: a report publishes both files, and the figures file lists every data item's source, each `target-progress` percent with its actual and target, the table cells shown by `table` and series scenes, and the expanded narration; a failed render publishes neither; an explainer publishes no figures file.
 
 Suggested fixture level: expanded - it adds a check gate and a published file format that the evaluation reads.
 Minimal mergeable slice: task 5.1 alone. The rules fail only report scripts, and none run in production.
