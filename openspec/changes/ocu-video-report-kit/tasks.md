@@ -439,7 +439,7 @@ Minimal mergeable slice: task 1.1, the selection rules with their tests. No entr
       - **Duplicate id**, reported at the second occurrence: `data item sales: is listed twice, at data[1] and data[3]`.
       - **Quote.**
         - The match: after thousands separators are removed, the quote must contain the `value` text, then optional whitespace, then the `unit`. Thousands separators are a `,` or `，` with an ASCII digit before it and exactly three ASCII digits after it, not followed by a fourth digit.
-        - The match must not follow an ASCII digit, `.`, `-`, `－` (U+FF0D) or `−` (U+2212), so a sign the user wrote is never dropped.
+        - The match must not follow an ASCII digit, `.`, `-`, `－` (U+FF0D) or `−` (U+2212), so a sign the user wrote is never dropped. Nor may it follow a `,`, `，` or whitespace character that itself follows an ASCII digit, so the tail of a grouped number (`1 260`, `1,26`) never matches. (Amended after the implementation probe: `1 260万元` passed for `260`.)
         - Whitespace is exactly U+0020, U+0009 and U+3000. It may stand between the value and a non-empty unit, and nowhere else.
         - With an empty unit, no whitespace is consumed. The match must not be followed by a digit, by `.` and a digit, or by a run of whitespace and a digit (so a space-grouped `1 260` never matches `1`).
         - A `%` item whose `value` is exactly `50` also passes when its quote contains `一半`.
@@ -502,7 +502,8 @@ Minimal mergeable slice: task 1.1, the selection rules with their tests. No entr
       - `1，260万元` (full-width comma) passes for `1260`;
       - `1260`, a tab and `万元` passes, and so does `1260`, U+3000 and `万元`; `1260`, a line feed and `万元` fails;
       - `－5%` and `−5%` fail for value `5`;
-      - with an empty unit, `42.5家` fails for value `42`, `42 家` passes for `42`, and `1 260` fails for `1`.
+      - with an empty unit, `42.5家` fails for value `42`, `42 家` passes for `42`, and `1 260` fails for `1`;
+      - `1 260万元` fails for `260`, `1,26万元` fails for `26`, and `华东 260万元` passes for `260`.
     - **`from` failures.** Each of the six messages above, using the committed table plus an inline table with a text cell and an empty cell. A `%` cell with a `%` item displays `93%`. `constructor` as a table, a row and a column is unknown.
     - **Operations.** One passing case of each of the six. Plus:
       - `sum` of `0.1` and `0.2` gives `0.3` (no float);
