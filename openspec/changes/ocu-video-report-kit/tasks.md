@@ -410,7 +410,7 @@ Minimal mergeable slice: task 1.1, the selection rules with their tests. No entr
       - `VALUE_TEXT = /^-?[0-9]+(\.[0-9]+)?$/`;
       - `OPS = ["sum", "diff", "product", "ratio", "growth", "pp-diff"]`;
       - `FIGURE_LIMIT = 12`;
-      - `UNIT = /^(?![\s.．+\p{Pd}−±])[^\p{Nd}]*$/u`: a unit holds no digit, and does not start with whitespace, a point or a sign. The empty unit matches;
+      - `UNIT = /^(?![\s.．+\p{Pd}−±])[^\p{N}]*$/u`: a unit holds no number character (`\p{N}`, so neither a digit nor `½`, `²` or `〇`), and does not start with whitespace, a point or a sign. The empty unit matches;
       - `DATA_LIMIT = 200` (items in `data`) and `OF_LIMIT = 50` (entries in one `of`), so the walk's depth and every argument list stay bounded. Task 3.2's schema uses these limits, and so do this module's own checks;
       - `resolveData(data, tables)` and `derivedLines(items)`.
     - **`resolveData(data, tables)`.**
@@ -444,6 +444,7 @@ Minimal mergeable slice: task 1.1, the selection rules with their tests. No entr
       - **Empty units in messages:** every message that names a unit shows the empty unit as `no unit`.
       - **Quote.**
         - The match: after thousands separators are removed, the quote must contain the `value` text, then optional whitespace, then the `unit`. Thousands separators are a `,` or `，` with an ASCII digit before it and exactly three ASCII digits after it, not followed by a fourth digit.
+        - Before anything else, every format character (`\p{Cf}`: zero-width space, soft hyphen, word joiner, BOM and the like) is deleted from the quote. Then thousands separators are removed. So `1\u200b260万元` matches `1260`, and its tail `260` never does. (Amended after the PR 281 round 2 review.)
         - Character classes (Unicode, `u` flag):
           - a digit is `\p{Nd}`, which includes full-width digits;
           - whitespace is `\p{Zs}` or U+0009;
@@ -451,11 +452,11 @@ Minimal mergeable slice: task 1.1, the selection rules with their tests. No entr
           - a magnitude character is one of `十百千万亿兆`.
         - The match must not follow:
           - a digit, `.` or `．`;
-          - a sign: `\p{Pd}` (which includes `-`, `－`, `–` and `—`), `−` (U+2212), `±` or `负`. So a sign the user wrote is never dropped;
+          - a sign: `\p{Pd}` (which includes `-`, `－`, `–` and `—`), `−` (U+2212), `⁻` (U+207B), `₋` (U+208B), `±` or `负`. So a sign the user wrote is never dropped;
           - a run of one or more grouping characters that itself follows a digit. So the tail of a grouped number (`1 260`, `1, 260`, `1,26`, `1'260`) never matches.
         - (Amended after the PR 281 round 1 review: the ASCII-only sets passed `１260万元` for `260` and `负5%` for `5`. The run form of the grouping rule was the implementation's stricter deviation; it refuses `Q3，1260万元`, which a shorter quote gets past.)
         - A run of whitespace may stand between the value and a non-empty unit, and nowhere else.
-        - After a non-empty unit, the next character must not be a magnitude character. So `3万亿元` never matches `3` with `万`, `5千万元` never matches `5` with `千`, and `5个百分点` never matches `5` with `个`.
+        - After a non-empty unit, an optional run of whitespace and then a magnitude character must not follow (`3万 亿元` never matches `3` with `万`). So `3万亿元` never matches `3` with `万`, `5千万元` never matches `5` with `千`, and `5个百分点` never matches `5` with `个`.
         - With an empty unit, no whitespace is consumed, and the match must not be followed by any of these:
           - a digit;
           - `.` or `．`, then a digit;
@@ -527,7 +528,9 @@ Minimal mergeable slice: task 1.1, the selection rules with their tests. No entr
       - `1  260万元`, `1, 260万元`, `1\u00a0260万元`, `1'260万元`, `１260万元` and `1．5万元` fail for `260`, `260`, `260`, `260`, `260` and `5`;
       - `–5%`, `负5%` and `±5%` fail for `5`, and `+5%` passes for `5`;
       - `规模达3万亿元` fails for `3` with `万` and for `3` with no unit, `5千万元` fails for `5` with `千`, `提高5个百分点` fails for `5` with `个`, `93%` fails for `93` with no unit, and `1260万元，同比` passes for `1260` with `万元`;
-      - `42５` fails for `42` with no unit.
+      - `42５` fails for `42` with no unit;
+      - `1\u200b260万元` and `1\u00ad260万元` fail for `260` and pass for `1260`, and `1\u200b260` fails for `1` with no unit;
+      - `⁻5%` fails for `5`, and `3万 亿元` fails for `3` with `万`.
     - **`from` failures.** Each of the six messages above, using the committed table plus an inline table with a text cell and an empty cell. A `%` cell with a `%` item displays `93%`. `constructor` as a table, a row and a column is unknown.
     - **Operations.** One passing case of each of the six. Plus:
       - `sum` of `0.1` and `0.2` gives `0.3` (no float);
@@ -541,7 +544,7 @@ Minimal mergeable slice: task 1.1, the selection rules with their tests. No entr
       - check order: `diff` over `%` and `万元` gives the `%` refusal, `growth` with three operands, one of them unknown, gives the count message, `product` with both arguments wrong gives the first-item message, a quote failure on a too-long display gives the quote message, and a duplicate id gives only the duplicate message.
     - **Dependents.** An item over a failed operand is not reported. A three-item cycle reports once, and an item depending on the cycle is not reported. Two separate two-item cycles report twice, in `data` order. A two-item cycle whose first member also names a third, failing item still reports the cycle.
     - **Limits.**
-      - `UNIT`: `5万元`, `.5万元`, ` 万元` and `-元` are refused with the unit message, while `万元`, `%`, `个百分点` and `""` pass;
+      - `UNIT`: `5万元`, `.5万元`, ` 万元`, `-元` and `½万元` are refused with the unit message, while `万元`, `%`, `个百分点` and `""` pass;
       - 200 items resolve and 201 give the one `DATA_LIMIT` error; a `sum` of 50 resolves and one of 51 gives the count message; a 200-deep `sum` chain resolves without throwing;
       - A 12-code-point display passes and a 13-code-point one fails, for a `value` item and for a derived item.
       - A duplicate id gives its message.
