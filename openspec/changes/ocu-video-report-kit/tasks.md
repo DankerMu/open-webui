@@ -283,7 +283,8 @@ Minimal mergeable slice: task 1.1, the selection rules with their tests. No entr
       - a `datetime`, `date`, `time` or `timedelta` value is refused whatever its format: `<where>: cell C4 holds a date or time`;
       - an error value is refused: `<where>: cell C4 holds the error #DIV/0!`;
       - a boolean is refused: `<where>: cell C4 holds a boolean`;
-      - a cell with a formula in the `data_only=False` load, and `None` with `data_type` `n` in the `data_only=True` load, is refused: `<where>: cell C4 is a formula with no saved value; open the file in Excel and save it`. A formula whose saved value is the empty string (`None` with `data_type` `str`) is `null`. A formula with any other saved value reads as that value.
+      - a cell with a formula in the `data_only=False` load, and `None` with `data_type` `n` in the `data_only=True` load, is refused: `<where>: cell C4 is a formula with no saved value; open the file in Excel and save it`. A formula whose saved value is the empty string (`None` with `data_type` `str`) is `null`. A formula with any other saved value reads as that value, except as follows.
+      - When the workbook's calculation properties set `fullCalcOnLoad` (`wb.calculation.fullCalcOnLoad` in openpyxl 3.1.5), the file's writer has declared its saved values stale. Then every formula cell is refused with the same no-saved-value text. xlsxwriter, and pandas through it, writes `<v>0</v>` for a formula and sets this flag. Excel does not set it on save. (Amended after the PR 280 review: with only the `None` rule, an xlsxwriter formula `=B2*2` imported as 0.)
     - **Number formats.** A numeric cell's format is judged by its format id (`cell._style.numFmtId`, as openpyxl 3.1.5 stores it):
       - the built-in ids 0, 1, 2, 3, 4, 9 and 10 are accepted as `General`, `0`, `0.00`, `#,##0`, `#,##0.00`, `0%` and `0.00%`;
       - a custom id (164 or more) is accepted when its `number_format` fully matches `General`, `0`, `0.0…`, `#,##0`, `#,##0.0…`, `0%` or `0.0…%`, where `0.0…` means a point and one or more zeros;
@@ -322,13 +323,16 @@ Minimal mergeable slice: task 1.1, the selection rules with their tests. No entr
       - `0%` with 0.93 gives 93, `93` and `%` (the spec scenario);
       - `0.0%` with 0.935 gives `93.5`;
       - `0.00%` with -0.055 gives -5.5, `-5.50` and `%`;
+      - `0%` with 1.005 gives `101`, which only a decimal ×100 gives (a float gives 100.49999999999999);
       - `0` with 1234567890123456 is refused with `more than 15 significant digits`, naming the cell.
-    - **Refused formats.** `0.000E+00`, `0;-0`, `#,##0%`, `@` on a number, a number with the custom format `yyyy-mm-dd`, and a number whose style carries the raw built-in id 31 and, in another case, 58. Each gives its exact text naming the cell and the format.
+    - **Refused formats.** `0.000E+00`, `0;-0`, `#,##0%`, `@` on a number, and a number whose style carries the raw built-in id 31 and, in another case, 58. Each gives its exact text naming the cell and the format.
+      - A number with the custom format `yyyy-mm-dd` gives `<where>: cell B2 holds a date or time`, not a format refusal. openpyxl 3.1.5 turns every number whose style is a date format (custom, or the built-in ids it names such as 14) into a `datetime` while parsing. (Amended after the PR 280 review.)
     - **Cell kinds.**
       - the data string `1,260` gives 1260, and the string `华东` with a space on each side gives `华东`;
       - the label string `1,260` stays `1,260`, as in a CSV;
       - a formula with a saved string reads as that string, and a formula with a saved empty string is `null`;
       - a formula with no saved value, an error cell, a formula with a saved error, a boolean and a date cell (`t="d"` with `General`, and a `datetime` with a date format) are each refused, naming the cell;
+      - a workbook with `fullCalcOnLoad` set and a formula holding a saved `<v>0</v>` (as xlsxwriter writes) is refused with the no-saved-value text. The same workbook with the flag cleared imports the saved value. The helper clears the flag by default, so that the other saved-value fixtures stand for an Excel-saved file;
       - a numeric header (2024 with `General`) gives the header `2024`.
     - **Merged.** `A1:B1` is refused, naming `A1:B1`, and so is a merged range inside the data rows. Nothing is written.
     - **Sheets.**
@@ -350,7 +354,12 @@ Minimal mergeable slice: task 1.1, the selection rules with their tests. No entr
     - **Re-import.** It replaces the file, and stderr says `replaced`.
     - **Updated in `kit-data.test.mjs`.** Lines 320 and 325 now expect `is not a readable .xlsx file` for the `PK` file, and line 321 expects `t.txt: is not a .csv or .xlsx file`. The harness moves to the shared module. No other existing assertion changes.
 
-  - Residual risk: openpyxl loads a whole workbook into memory. A very large sheet is bounded only by the 60-second timeout and the container's memory. The image installs `defusedxml`, which openpyxl then uses for XML parsing; the CI runner does not install it, nor pin `et_xmlfile` (the image pins 2.0.0).
+  - Accepted implementation details (PR 280, round 1):
+    - the format follows the real path, so a link `a.txt` to a CSV imports and a `.csv` link to another type is refused;
+    - the table name still comes from the given path's stem;
+    - cells are converted in one pass, so a cell-kind or format refusal anywhere on the sheet comes before the header and row-count checks;
+    - a workbook with no sheet, a style pointing at an undefined custom format id and an integer too large for a float give `the table reader failed: …`, writing nothing.
+  - Residual risk: whether LibreOffice or WPS sets `fullCalcOnLoad` on save is unverified. If either does, its files with formulas are refused, with a message the user can act on, rather than imported wrong. openpyxl loads a whole workbook into memory. A very large sheet is bounded only by the 60-second timeout and the container's memory. The image installs `defusedxml`, which openpyxl then uses for XML parsing; the CI runner does not install it, nor pin `et_xmlfile` (the image pins 2.0.0).
   - Verification:
     - `node --test "remotion-template/tests/*.test.mjs"` from the repository root, on the host, with `python3 -I -c 'import openpyxl'` passing;
     - the two `kit-data` test files in the workspace image built from the PR commit, with its Python 3.12 and its pinned `openpyxl`, from a full copy of the template tree;
