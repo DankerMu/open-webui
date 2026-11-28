@@ -231,7 +231,7 @@ Minimal mergeable slice: task 1.1, the selection rules with their tests. No entr
     - `uv run --no-project --with pytest --with-requirements computer-use-server/requirements.txt -- python -m pytest tests/test_remotion_image.py -q --import-mode=importlib`, run locally because no workflow runs it;
     - `./tests/test-project-structure.sh`.
 
-- [ ] 2.2 `kit data` for xlsx with `openpyxl` (`data_only`):
+- [x] 2.2 `kit data` for xlsx with `openpyxl` (`data_only`):
   - the listed number formats, percent formats and float-leftover rounding;
   - merged ranges and other formats refused, naming the cell or range;
   - `--sheet`, and an unknown sheet refused.
@@ -359,7 +359,10 @@ Minimal mergeable slice: task 1.1, the selection rules with their tests. No entr
     - the table name still comes from the given path's stem;
     - cells are converted in one pass, so a cell-kind or format refusal anywhere on the sheet comes before the header and row-count checks;
     - a workbook with no sheet, a style pointing at an undefined custom format id and an integer too large for a float give `the table reader failed: …`, writing nothing.
-  - Residual risk: whether LibreOffice or WPS sets `fullCalcOnLoad` on save is unverified. If either does, its files with formulas are refused, with a message the user can act on, rather than imported wrong. openpyxl loads a whole workbook into memory. A very large sheet is bounded only by the 60-second timeout and the container's memory. The image installs `defusedxml`, which openpyxl then uses for XML parsing; the CI runner does not install it, nor pin `et_xmlfile` (the image pins 2.0.0).
+  - Residual risk, after the PR 280 round 2 probes:
+    - Excel, WPS and LibreOffice files on hand carry no `fullCalcOnLoad`.
+    - A plain LibreOffice `--convert-to xlsx` of an xlsxwriter file does not recalculate. It drops the flag and keeps `<v>0</v>`, so that file imports wrong. The recalculating path is `skills/public/xlsx/recalc.py`, which task 6.2 points to (note on #975).
+    - xlsxwriter's `calcMode="manual"` sets no flag either. openpyxl loads a whole workbook into memory. A very large sheet is bounded only by the 60-second timeout and the container's memory. The image installs `defusedxml`, which openpyxl then uses for XML parsing; the CI runner does not install it, nor pin `et_xmlfile` (the image pins 2.0.0).
   - Verification:
     - `node --test "remotion-template/tests/*.test.mjs"` from the repository root, on the host, with `python3 -I -c 'import openpyxl'` passing;
     - the two `kit-data` test files in the workspace image built from the PR commit, with its Python 3.12 and its pinned `openpyxl`, from a full copy of the template tree;
@@ -374,6 +377,156 @@ Minimal mergeable slice: task 1.1, the selection rules with their tests. No entr
   - the derived-item listing text.
 
   Verify with unit tests for every scenario of "Every figure comes from a data item", and for the display-text scenarios of "Figures display as supplied" ("Trailing zero kept", "Percentage rounding", "Derived count rounding"), using the committed fixture table. The rendering scenarios "Large value is not rescaled" and "No count-up" belong to task 4.1.
+
+  **Task 2.3 required evidence** (issue #960; authoritative where it is more specific than the bullets above):
+  - Triage: feature (a new pure module that decides every report figure). Fixture level expanded, as the group declares.
+  - Governing invariant: every report figure's number text comes from this module and nowhere else. A `value` item shows its string as written. A `from` item shows its table cell's `text`. A derived item shows the module's exact decimal result. No float takes part in any number text.
+  - Declared divergences from design Decisions 3–4 and the spec:
+    - the quote may hold whitespace between the value and a non-empty unit: `1260 万元` matches `1260` with `万元`. The spec's and design Decision 3's sentence is amended in this change to match;
+    - `product` refuses a `%` or `个百分点` item as its first item. The spec says only "an item and a `%` item";
+    - an operand of a derivation enters it with its own displayed number text (for a derived operand, the rounded result), so every derived figure can be recomputed from the figures on screen;
+    - "the largest decimal count among their operands" is a fixed count: the result shows exactly that many decimals, keeping trailing zeros, so `1.5` plus `2.25` gives `3.75` and `1.50` plus `2` gives `3.50`;
+    - a derived item's own `unit` must equal the unit its operation gives;
+    - the 12-code-point limit applies to every item in `data`, used in a scene or not. It is decided here alone; task 5.1 adds no second rule for it;
+    - `tables` holds every table imported into the project (`data/*.json`), so an unknown-table message lists the real imports. Task 3.3 reads them all, and its passing-check hash still covers only the tables the script references.
+  - Risk packs:
+    - Correctness (arithmetic) — selected: all arithmetic is exact rational arithmetic on `BigInt`, from the decimal texts. `value` (the JS number) is only `Number(text)`, for magnitude and sorting.
+    - Input validation — selected: the items and the table map come from the model and from user files. Every lookup uses `Object.hasOwn`, so `constructor` or `__proto__` as an id, table, row or column is unknown, never inherited. Every echoed string is escaped with `escapeLine`.
+    - Schema / contract — selected: the resolved-item shape and the error shape below are consumed by tasks 2.4, 3.2, 3.3, 5.2 and 5.3.
+    - Legacy compatibility — selected:
+      - `escapeLine` and its `ESCAPES` map move verbatim to a new `bin/escape-line.mjs`, which imports nothing;
+      - `script-schema.mjs` gets one `import { escapeLine } from "./escape-line.mjs"` and re-exports it with `export { escapeLine };`, so every importer of `escapeLine` keeps working with no edit;
+      - the one declared test update is the bundle-boundary test `tests/explainer-scenes.test.mjs:289`. Its expectation for `../bin/script-schema.mjs` becomes `["zod", "./escape-line.mjs"]`, and it gains `../bin/escape-line.mjs` with `[]` and `../bin/report-data.mjs` with `["./escape-line.mjs"]`. No separate specifier test is added;
+      - no other existing file or assertion changes.
+    - Not selected:
+      - item shape (id pattern, one source, the `value` pattern, `of` being a list of strings): the schema of task 3.2 checks it, using this module's exported patterns. This module's behavior on shape-invalid input is unspecified, except that it never loops;
+      - placeholders and the bare-digit rule: task 2.4;
+      - reading table files and passing the map: task 3.3. Tests pass the committed `q3-销售.json` and inline tables;
+      - check, status and figures-file wiring: tasks 3.3, 5.2 and 5.3.
+  - Shape (OCU repository, `remotion-template/bin/report-data.mjs`):
+    - **Imports.** Only `./escape-line.mjs`: no `node:` module and no package, because the renderer bundle imports this module.
+    - **Exports.**
+      - `ITEM_ID = /^[a-z][a-z0-9_]{0,31}$/`;
+      - `VALUE_TEXT = /^-?[0-9]+(\.[0-9]+)?$/`;
+      - `OPS = ["sum", "diff", "product", "ratio", "growth", "pp-diff"]`;
+      - `FIGURE_LIMIT = 12`;
+      - `resolveData(data, tables)` and `derivedLines(items)`.
+    - **`resolveData(data, tables)`.**
+      - `data` is the script's item array. `tables` is a plain object from table name to a table of format version 1 (task 2.1).
+      - On success it returns `{ok: true, items}`. `items` is a plain object with null prototype, keyed by id in `data` order. Each value is `{id, label, unit, value, text, display, source}`:
+        - `text` is the number text;
+        - `display` is `text + unit`;
+        - `value` is `Number(text)`;
+        - `source` is `{quote}`, `{table, row, column}`, or `{op, of, operands}`, where `operands` holds the operands' `display` strings in `of` order.
+      - On failure it returns `{ok: false, errors}`. Each error is `{index, id, message}`, where `index` is the item's 0-based position in `data`.
+      - Errors come in `data` order, one per failing item, at most one per item. An item that fails only because an operand failed is not reported.
+      - **Check order within an item.** The first failing check gives the item's one message:
+        1. duplicate id, at a later occurrence; that occurrence is then not checked further;
+        2. the source:
+           - for `value`, the quote;
+           - for `from`, table, then row, then column, then empty, then text, then unit;
+           - for `derive`, the operand count, then the first unknown id in `of` order;
+        3. for `derive`: when the item lies on a cycle, the cycle message, reported as the Cycle rule says. Cycle detection comes first, so a loop is reported even when a member also has another failed operand. An item that failed at step 1 or 2 is not walked: it counts as a failed operand, so a loop through it is not a loop. Otherwise, when an operand failed, the item is not reported;
+        4. for `derive`, the operand rules, as follows:
+           - `sum` and `diff`: the `%` or `个百分点` refusal, then mixed units;
+           - `product`: the first item, then the second;
+           - `ratio` and `growth`: mixed units;
+           - `pp-diff`: the first operand in `of` order that is not `%`;
+        5. the item's own `unit` against the result unit;
+        6. a zero divisor;
+        7. the 12-code-point limit, for every item that resolved.
+    - **Message texts.** Each starts with `data item <id>: `, except the cycle message.
+      - **Duplicate id**, reported at the second occurrence: `data item sales: is listed twice, at data[1] and data[3]`.
+      - **Quote.**
+        - The match: after thousands separators are removed, the quote must contain the `value` text, then optional whitespace, then the `unit`. Thousands separators are a `,` or `，` with an ASCII digit before it and exactly three ASCII digits after it, not followed by a fourth digit.
+        - The match must not follow an ASCII digit, `.`, `-`, `－` (U+FF0D) or `−` (U+2212), so a sign the user wrote is never dropped.
+        - Whitespace is exactly U+0020, U+0009 and U+3000. It may stand between the value and a non-empty unit, and nowhere else.
+        - With an empty unit, no whitespace is consumed. The match must not be followed by a digit, by `.` and a digit, or by a run of whitespace and a digit (so a space-grouped `1 260` never matches `1`).
+        - A `%` item whose `value` is exactly `50` also passes when its quote contains `一半`.
+        - Otherwise: `data item sales: 1260亿元 does not occur in its quote`.
+      - **`from`.**
+        - `data item east: table q3-xx is not imported (imported: q3-销售)`, or `(imported: none)`. It lists the map's names in the map's order, which task 3.3 makes the order of the file names;
+        - `data item east: 东北 is not a row of q3-销售 (rows: 华东, 华南, 华北, 华中, 西南, 合计)`;
+        - `data item east: 回款 is not a column of q3-销售 (columns: 销售额, 完成率, 备注)`;
+        - `data item east: q3-销售 row 西南, column 备注 is empty`;
+        - `data item east: q3-销售 row 华东, column 备注 is text, not a number`;
+        - `data item east: q3-销售 row 华东, column 完成率 is in %, but the item's unit is 万元`. This applies when the cell's unit is `%` and differs from the item's. A cell with unit `""` takes any item unit.
+      - **`derive`.**
+        - `data item g: names unknown item foo`;
+        - `data item g: growth takes 2 items, got 3`; `sum takes 2 or more items, got 1`;
+        - `data item d: diff cannot take % items; use pp-diff`, and the same with `个百分点 items` for `sum` or `diff` over `个百分点`;
+        - `data item s: sum mixes units: a (万元), b (家)`, listing each operand once in `of` order. The same text applies for `diff`, `ratio` and `growth`;
+        - `data item p: product takes a % item second; b is in 家`, with `""` shown as `no unit`;
+        - `data item p: product cannot take a % or 个百分点 item first; a is in %`;
+        - `data item p: pp-diff takes two % items; a is in 万元`;
+        - `data item g: its unit is 元, but growth gives %`. The result units are: the operands' unit for `sum` and `diff`, the first item's unit for `product`, `%` for `ratio` and `growth`, and `个百分点` for `pp-diff`;
+        - `data item r: ratio divides by w, which is 0`; `data item g: growth divides by b, which is 0`. These apply when the divisor's exact value is zero;
+        - **Cycle:** `data: cycle a → b → a`.
+          - The module walks `of` depth first, from each item in `data` order, and each operand in `of` order.
+          - When the walk returns to an item on its current path, that loop is reported once, starting from the first item of the loop in `data` order. The error carries that item's `index` and `id`.
+          - Every item on a reported loop is not reported again. An item that depends on a loop is not reported.
+      - **Figure limit:** `data item s: displays 1234567890123万元, 15 characters; the limit is 12, so ask the user for a larger unit`. Characters are code points of `display`.
+    - **Arithmetic.** A number text parses to an exact rational. Then:
+      - `sum` adds, and `diff` gives the first minus the second;
+      - `product` gives a × p ÷ 100;
+      - `ratio` gives part × 100 ÷ whole;
+      - `growth` gives (current − base) × 100 ÷ base;
+      - `pp-diff` gives the first minus the second.
+    - **Display rounding.**
+      - `%` and `个百分点` results round half away from zero to 1 decimal, and a `.0` is dropped.
+      - Other results round half away from zero to the largest decimal count among the operands' texts, keeping trailing zeros.
+      - A zero result is written without a sign, and a negative one starts with `-`.
+    - **`derivedLines(items)`.** One line per derived item, in `items` order: `<id> = <op>(<operand display>, …) = <display>`, for example `sales_growth = growth(1260万元, 1068万元) = 18%`. Non-derived items give no line.
+  - Required tests (`remotion-template/tests/report-data.test.mjs`, directly under `tests/`; red first against `9e43c50`, then green). Every message assertion is exact:
+    - **Spec scenarios.**
+      - Quote does not contain the value and unit: the `1260亿元` message;
+      - Thousands separators in the quote: `销售额1,260万元` passes;
+      - Half as a percent: `east_clients` displays `21家`;
+      - Growth computed by the kit: `18%`;
+      - Percentage difference uses pp-diff: the diff refusal, and `5个百分点`;
+      - Derivation cycle: `data: cycle a → b → a`;
+      - Table cell resolves: from the committed `q3-销售.json`, 华东/销售额 gives value 630, text `630` and `source` `{table, row, column}`;
+      - Unknown table column: the column listing;
+      - Trailing zero kept: `3.50亿元`;
+      - Percentage rounding: ratios 8400/10000, 8437/10000 and 8425/10000 give `84%`, `84.4%` and `84.3%`;
+      - Derived count rounding: 43家 × 50% gives `22家`.
+    - **Quote rule.** Each case passes or fails as stated:
+      - `1260 万元` passes;
+      - `11260万元` fails for value `1260`;
+      - `-5%` fails for value `5`;
+      - `3.50亿元` fails for value `3.5`;
+      - with an empty unit, `421家` fails for value `42` and `42家` passes;
+      - `1,26万元` fails for value `126`;
+      - `12,345,678元` passes for `12345678`;
+      - `一半` fails for a `%` value `50.0`, and for a `家` value `50`;
+      - `1，260万元` (full-width comma) passes for `1260`;
+      - `1260`, a tab and `万元` passes, and so does `1260`, U+3000 and `万元`; `1260`, a line feed and `万元` fails;
+      - `－5%` and `−5%` fail for value `5`;
+      - with an empty unit, `42.5家` fails for value `42`, `42 家` passes for `42`, and `1 260` fails for `1`.
+    - **`from` failures.** Each of the six messages above, using the committed table plus an inline table with a text cell and an empty cell. A `%` cell with a `%` item displays `93%`. `constructor` as a table, a row and a column is unknown.
+    - **Operations.** One passing case of each of the six. Plus:
+      - `sum` of `0.1` and `0.2` gives `0.3` (no float);
+      - `sum` of `1.50` and `2` gives `3.50`;
+      - `ratio` of 1 and 3 gives `33.3%`;
+      - `growth` giving -2.25 gives `-2.3%` (half away from zero);
+      - `diff` giving zero gives `0`;
+      - a chain (`growth` over a `sum`) uses the sum's displayed text;
+      - every operand-count, unit, `%` and zero-divisor message above, including `product` with its arguments swapped;
+      - check order: `diff` over `%` and `万元` gives the `%` refusal, `growth` with three operands, one of them unknown, gives the count message, `product` with both arguments wrong gives the first-item message, a quote failure on a too-long display gives the quote message, and a duplicate id gives only the duplicate message.
+    - **Dependents.** An item over a failed operand is not reported. A three-item cycle reports once, and an item depending on the cycle is not reported. Two separate two-item cycles report twice, in `data` order. A two-item cycle whose first member also names a third, failing item still reports the cycle.
+    - **Limits.**
+      - A 12-code-point display passes and a 13-code-point one fails, for a `value` item and for a derived item.
+      - A duplicate id gives its message.
+      - Errors from several items come in `data` order.
+    - **Shape.**
+      - `items` has a null prototype and `data` order;
+      - `derivedLines` gives the exact lines for a script with two derived items;
+      - the module's import specifiers are pinned by the bundle-boundary test, as stated under Legacy compatibility.
+    - **escapeLine move.** The existing tests that cover `escapeLine` pass unchanged, and `script-schema.mjs`'s export of it is the same function as `escape-line.mjs`'s.
+  - Residual risk (spec-level, left as the spec states): `growth` and `ratio` over `%` items are allowed, so 93% against 88% shows `5.7%`. A negative `growth` base shows a misleading sign when a loss turns into a profit. A `""` cell accepts a `%` item. `一半` inside a qualifier such as `不到一半` still passes. The material check (task 7.1) and the report questions of task 5.2 are the backstop.
+  - Verification:
+    - `node --test "remotion-template/tests/*.test.mjs"` from the repository root;
+    - `./tests/test-project-structure.sh`.
 
 - [ ] 2.4 Placeholder expansion and the bare-digit rule in the data module:
   - expansion of `{<id>}`;
@@ -529,7 +682,7 @@ Minimal mergeable slice: task 2.1. The CSV path, the parser and the table format
 
 - [ ] 3.3 Wiring:
   - expansion at the three playback places (`explainer-scenes.mjs`, `voice-stem.mjs`, `scene-timing.mjs`), for reports only;
-  - the CLI reads the `data/<table>.json` of every table the script references (by a `from` item, or by a scene's `table` or `series`) for check, timeline, voice and render;
+  - the CLI reads every imported `data/<table>.json`, in file-name order, and passes them as the data module's table map (task 2.3), for check, timeline, voice and render;
   - `kit render` passes the tables as input props, and `Explainer.tsx` validates with them;
   - the passing-check hash covers the referenced tables.
 
@@ -574,7 +727,7 @@ Minimal mergeable slice: task 4.1 alone. It changes only component props, with e
   - share parts exceed the whole;
   - a series mixes units;
   - `target-progress` units differ;
-  - a figure longer than 12 code points.
+  - (a figure longer than 12 code points is refused by the data module of task 2.3, not here).
 
   A rule applies only to approved kinds. Verify with check tests in which each rule fails a fixture and names the scene.
 

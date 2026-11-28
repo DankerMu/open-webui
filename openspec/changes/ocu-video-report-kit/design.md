@@ -85,7 +85,7 @@ For the motivation, see proposal.md (Why). The source plan, `docs/plans/2026-11-
    - `value` is a decimal string (`"1260"`, `"3.50"`, `"-5"`), so the user's digits, including trailing zeros, are kept as written.
    - Percent convention: a `%` value is in percent units (`"93"` means 93%), and a `个百分点` value counts points.
    - Quote rule:
-     - after thousands separators are removed from the quote, the quote must contain the value immediately followed by its unit (`1260万元`, `93%`, `5个百分点`);
+     - after thousands separators are removed from the quote, the quote must contain the value followed by its unit, with at most whitespace between them (`1260万元`, `1260 万元`, `93%`, `5个百分点`);
      - the one word form accepted is 一半 for a `%` item of value `50`.
    - The six operations are below. Derivations may reference derivations. A cycle, an unknown id, a unit mismatch or a zero divisor fails, naming the items.
      - `sum`: two or more items of one non-percent unit.
