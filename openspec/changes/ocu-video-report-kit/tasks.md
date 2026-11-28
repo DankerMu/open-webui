@@ -1052,6 +1052,8 @@ Minimal mergeable slice: task 2.1. The CSV path, the parser and the table format
 
           Each point is `{label: <row label>, text, unit, display: text + unit, value, source: {table, row, column}}`.
 
+          A point's display over `FIGURE_LIMIT` fails at the cell's path (`["rows", i]`, or `[]` without `rows`), right after that cell's own checks, as `q3-销售 row 华东, column 销售额 shows 1234567890123万元, 15 characters; the limit is 12, so ask the user for a larger unit`. The spec's "A displayed figure longer than 12 code points SHALL fail" holds for table cells as for items. (Amended after the PR 285 review.)
+
       - **`resolveProgress(actual, target, items)`** (PR C). It returns `{ok: true, text, display}` or `{ok: false, path, problem}`, with paths relative to the scene's `content`. The first failing check wins:
         1. `actual` not in `items`: path `["actual"]`, `names unknown item foo`;
         2. `target` not in `items`: path `["target"]`, `names unknown item foo`;
@@ -1063,6 +1065,7 @@ Minimal mergeable slice: task 2.1. The CSV path, the parser and the table format
       - **`resolveTable({table, columns, rows}, tables)`.**
         - The checks run in this order: the table (path `["table"]`), each column (`["columns", i]`: unknown, then repeat), and each row (`["rows", i]`: unknown, then repeat).
         - It returns `{ok: true, cells}`, where `cells[r][c]` is the table's cell, or `null`, in `rows` × `columns` order. A text cell or an empty cell is allowed.
+        - After the row and column checks, each number cell, in `rows` × `columns` order, whose text plus unit is over `FIGURE_LIMIT` fails at `["rows", r]` with the series' figure-limit message. Text cells are not figures and have no such limit. (Amended after the PR 285 review.)
         - Or it returns `{ok: false, path, problem}`.
 
     - **`bin/check-rules.mjs`.**
@@ -1241,7 +1244,10 @@ Minimal mergeable slice: task 2.1. The CSV path, the parser and the table format
         - a `0` and a `0.00` target give the zero-target problem at `["target"]`;
         - `1000000000000` of `1` gives the figure-limit problem at `[]`;
         - each unknown-id problem, and the check order above.
-      - `resolveTable`: its cells for `华东`/`华南` × `销售额`/`备注` (with a text cell and `null`), and each problem with its path.
+      - `resolveTable`: its cells for `华东`/`华南` × `销售额`/`备注` (with a text cell and `null`), and each problem with its path. Also `columns: ["备注", "销售额"]` with `rows: ["华南", "华东"]`, whose cells come back in exactly that reversed order, so an implementation that takes cells in table order fails.
+      - Figure limit on table cells: a series over a column holding a 13-digit cell with unit `万元` fails at the cell's path, with and without `rows`, and a table naming that cell fails at `["rows", r]`, each with the exact message under Shape.
+      - `resolveProgress` also gives `50.1` for `0.5005` of `1` and `-100.5` for `-1.0045` of `1`, which a `Math.round` on doubles gets wrong.
+      - At the schema level, a `target-progress` with `99999999` of `0.01` fails at `content` with `shows 999999990000%, 13 characters; the limit is 12, so ask the user for a larger unit`.
       - `cellText`'s messages: the existing `from` tests pass unchanged.
 
     - **check-rules** (`tests/check-rules.test.mjs`).
