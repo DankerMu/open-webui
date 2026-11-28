@@ -85,7 +85,7 @@ Values are in the units shown: a `%` value of `"93"` means 93%, and a `个百分
 
 The sources:
 
-- **`value` with `quote`.** `value` is a decimal string: an optional `-`, digits, and an optional `.` followed by digits. `quote` is a string of the user's words. After thousands separators are removed from `quote`, it SHALL contain the value immediately followed by the unit. The one word form accepted is 一半, for a `%` item whose value is `50`.
+- **`value` with `quote`.** `value` is a decimal string: an optional `-`, digits, and an optional `.` followed by digits. `quote` is a string of the user's words. After thousands separators are removed from `quote`, it SHALL contain the value followed by the unit, with at most spaces, tabs or U+3000 between them when the unit is not empty. The one word form accepted is 一半, for a `%` item whose value is `50`.
 - **`from: {table, row, column}`.** It names a table imported by `kit data`, a row label and a column header. It SHALL resolve to one numeric cell. The item takes that cell's value and display text. The cell's unit, if it has one (`%`), SHALL equal the item's unit.
 - **`derive: {op, of}`.** `op` is one of:
   - `sum`: two or more items of one unit, which is not `%` or `个百分点`;
