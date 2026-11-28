@@ -825,7 +825,7 @@ Minimal mergeable slice: task 2.1. The CSV path, the parser and the table format
       - Because the explainer fixture's `entry.tsx` stops passing `theme`, its accent check exercises `themeFor`.
       - `check.test.mjs` and `render.test.mjs` prove that the real `Root.tsx` path still renders and probes in light.
 
-- [ ] 3.2 Schema union:
+- [x] 3.2 Schema union:
   - the explainer object unchanged;
   - a report object (design Decision 1) with `data`, the skeleton, the content shapes of "Report scene contents" for every candidate kind, the placeholder rules through the data module, and no `custom`;
   - the schema is built from a kind set: production passes the approved report kinds, which are none yet, and tests pass the full candidate set;
@@ -1310,6 +1310,303 @@ Minimal mergeable slice: task 2.1. The CSV path, the parser and the table format
   - the passing-check hash covers the referenced tables.
 
   Verify with tests using the candidate kind set: a changed value changes only the affected stems; replacing a table after a passing check makes `kit render` refuse, including for a table used only by a `trend` scene; an explainer with literal `{x}` keeps its stems.
+
+  **Task 3.3 required evidence** (issue #964; authoritative where it is more specific than the bullets above):
+  - Triage: feature (the kit's commands read tables and play reports back expanded, behind a kind set that is empty in production). Fixture level expanded, as the group declares. One OCU PR. Red first against OCU `804b0f8`, then green.
+  - Governing invariant: every place that speaks, captions, times, probes, draws or hashes a report reads one expanded copy of the script, made by `validateScript` from the same table map. The passing-check hash covers every table the script references. A script without `preset` reads no table, and its validation, stems, timeline, probe inputs, render props and hash equal those at `804b0f8`.
+  - Declared divergences from the design, the spec and task 3.3's bullets:
+    - **One expanded copy instead of expansion inside each playback place.** `validateScript` returns, for a report, `playback`: a copy of the script with every report string expanded. `explainer-scenes.mjs`, `voice-stem.mjs` and `scene-timing.mjs` are not changed. Each of their callers passes `playback`. The three modules therefore see identical text by construction, and no second expansion can drift. Design Decision 2's goal, that "captions, speech, voice stems, scene timing and probe text all see the expanded text", holds.
+    - **Which tables are read and which are hashed.** These differ, as task 2.3 already decided ("tables holds every table imported into the project … Task 3.3 reads them all, and its passing-check hash still covers only the tables the script references"):
+      - validation gets every `data/*.json`, so an unknown-table message lists the real imports and every imported label is allowed verbatim;
+      - the hash covers only `referencedTables(script)`.
+
+      This is sound, for two reasons:
+      - a figure, a cell or a label shown on screen comes only from a referenced table, or verbatim from `script.json`, which is hashed;
+      - an unreferenced table can only change whether a string passes the digit rule, and `kit render` validates again with the current tables (see `kit render` below).
+
+      The spec's "every imported table the script references" (explainer-kit delta, "Kit check enforces mechanical rules before rendering") is what the hash covers. Task 3.3's "reads every imported `data/<table>.json`" and design Decision 2's "the tables the script references" are both kept, each for its own use.
+
+    - **A report kind with no scene timing is refused by `layout`.** `MIN_SCENE_FRAMES` has no entry for `cover`, `kpi-grid`, `target-progress`, `share`, `trend`, `ranking` or `table`, so at `804b0f8` `layout` silently gives `NaN` frames for them (probed: the fixture's report lays out to `totalFrames` `NaN`). `layout` now throws `NoSceneTiming`, a `RangeError` subclass, with the message `no scene timing for kind <kind>`. Each 4.x batch adds its kinds' timing with its component, as task 3.2 left it. Until then, no report reaches a timeline. Both callers turn the throw into an ordinary failure, because the check worker and `run` rethrow any error without a string `code` as a bug (`bin/check.mjs` worker, `bin/kit.mjs` `run`):
+      - `kit timeline` turns it into a `Refusal`: `kit timeline: no scene timing for kind cover`, exit 1;
+      - `relayoutReason` returns its message as the stage-2 reason, `no scene timing for kind cover`.
+
+      Each catches `NoSceneTiming` only. Any other error, including any other `RangeError`, propagates as today.
+
+      The tests that need a report timeline build one with a test helper (below).
+
+    - **Drawn data reaches the composition as props, not only through scene props.** A report's composition props are `{script, timeline, items, tables}`. `script` is the playback copy. `items` is the validation's resolved items, whose labels are the expanded data labels. `tables` is the table map. An explainer's are `{script, timeline}`, as today. This keeps the governing invariant's "draws" for 4.x: the rule is under `Explainer.tsx` in Shape. Passing `items` and `tables` on from the composition to each report scene, and into the probe's scene targets, is task 4.2's, with the first report component. No 3.3 code reads them past `calculateMetadata`.
+    - **The renderer validates with the production kind set only.** `Explainer.tsx` has no kind-set seam. So no report renders in the workspace image until task 4.2 approves kinds, and this task's in-image evidence is explainer non-regression only. Report rendering is proven at the worker seam with a stub render.
+
+  - Risk packs:
+    - Legacy compatibility — selected:
+      - an explainer reads no `data/` entry: a malformed `data/x.json` beside an explainer changes nothing;
+      - explainer `validateScript` results are unchanged, with no `playback` key, so `tests/fixtures/explainer-baseline.json` passes unchanged;
+      - an explainer's hash adds no entry, its render arguments add no `tables` key (`render-job.test.mjs`'s "exactly root, script, timeline, output and log" case), and its contact-sheet props are unchanged;
+      - every existing test passes unchanged, except the declared updates.
+    - Schema / file format — selected: the table format of task 2.1 is now read back from `data/`, with one shape check shared by `kit data`, the CLI readers, `validateScript` and the renderer.
+    - Input validation — selected:
+      - `data/*.json` is model-writable (`create_file`), so every read checks the file name, the file type, JSON and the version 1 shape before anything uses it;
+      - `validateScript` refuses a malformed table map, `null` options and a non-array `reportKinds` with a `TypeError`, instead of throwing from inside `allowedLabels` or the kind-set builder (binding note 3 of the PR 284 review).
+    - Public CLI — selected: `check`, `voice`, `voice-import`, `timeline` and `render` refuse a broken `data/` entry for a report, with exact messages. Their usage and exit codes are unchanged.
+    - Failure handling — selected: a table read failure is a refusal (exit 1) on the CLI, a stage-1 reason in the check, and the render's refusal reason. A system error (EACCES and the like) propagates, as every kit read does today.
+    - Not selected:
+      - check rules over resolved values: task 5.1. `state.items` and `state.tables` are kept on the check's state for it;
+      - status output and the derived-item listing: task 5.2;
+      - the figures file: task 5.3;
+      - report scene timing, components and registration: tasks 4.2–4.6;
+      - proving that a table under `data/` came from a user file (`source.sha256` against `/mnt/user-data/files/`): a hand-written table passes the shape check. The material check (task 7.1) compares every shown figure with the attachments. See Residual risk.
+  - Consumers (named; each keeps working):
+    - `validateScript` callers: `schemaRule` (check stage 1), `readScript` (`voice`, `voice-import`, `timeline`), `render.mjs` `readProject` (start and worker), `Explainer.tsx` `calculateMetadata`, and the tests that call it directly;
+    - `blockStems` callers: `kit voice`, `kit voice-import`, `kit timeline`, check stage 2 and `relayoutReason`;
+    - `explainerScenes` callers: check stages 2–8, `referencedPublicFiles`, `render.mjs` and `Explainer.tsx`;
+    - `projectHash` callers: check snapshot and stage 9, render start, worker step 2 and `stillChecked`;
+    - `contactSheet` (check stage 8) and `renderVideo` (render worker), which pass input props to the `Explainer` composition.
+  - Shape (OCU repository, `remotion-template/`):
+    - **`bin/report-data.mjs`.**
+      - `TABLE_KEY = /^[a-z0-9\p{Script=Han}-]{1,40}$/u`, the names `kit data`'s `tableName` produces. It is counted in code points, as `tableName` cuts.
+        - It is named `TABLE_KEY`, not `TABLE_NAME`, because `bin/kit.mjs` already has `const TABLE_NAME = 40`, the length `tableName` cuts to. That constant keeps its name, so `kit.mjs` changes only its imports and the moved lines.
+        - The two 40s are pinned together by a test (below).
+      - `tableFrom(value, xlsx)` moves here from `bin/kit.mjs` (`:257`–`:295`), with `isObject`, `hasKeys`, `isString` and `tableCell`. Only `tableFrom` is exported; the helpers stay private. It is split, behavior unchanged, into:
+        - `tableBody(value)`: its checks of `label_header`, `columns`, `rows` and cells, returning the rebuilt `{label_header, columns, rows}` or `null`;
+        - the key-set, `version` and `source` checks, which stay in `tableFrom`.
+
+        The table shape therefore has one definition. There is one rule change. `xlsx` may be `undefined`, which accepts either kind of `source.sheet` (`null`, or a non-empty string). `kit data` keeps calling it with `true` or `false`, so its behavior and every `kit-data` test are unchanged.
+
+      - `tableMapProblem(tables)` checks each value with `tableBody` only, so the in-memory tables of the existing tests (no `version`, no `source`) stay valid. It returns `undefined` or the first problem, in key order:
+        - `is not an object` (not a non-null, non-array object);
+        - `<name> is not a table name`, for a key not matching `TABLE_KEY`;
+        - `<name> is not a table`, for a value `tableBody` refuses.
+
+        These three are the only table-map problem texts. `validateScript`'s `TypeError` and the renderer's prop refusal carry them verbatim. Names are escaped with `escapeLine`. A stored file's `data/<name>.json: is not a version 1 table; …` (below) is a different check, `tableFrom`, with its own text. Every table `tableFrom` accepts passes `tableMapProblem`. The module still imports only `./escape-line.mjs`.
+
+    - **`bin/script-schema.mjs`.**
+      - **Arguments.** `validateScript(text, tables = {}, options = {})`, after the text check:
+        - `tables` that is not an object still throws `TypeError("validateScript expects a table map")`, unchanged;
+        - a `tableMapProblem` throws `TypeError("validateScript expects a table map: <problem>")`;
+        - `options` that is not a non-null, non-array object throws `TypeError("validateScript expects an options object")`;
+        - `options.reportKinds`, when present and not an array, throws `TypeError("validateScript expects reportKinds as an array")`.
+
+        Then the kind set is checked as today (its `RangeError`s). An absent `reportKinds` is `REPORT_KINDS`.
+
+      - **`playback`.** A report's success result becomes `{ok: true, script, items, playback}`.
+        - `playback` is a deep copy of `script` in which every report string is replaced by its expanded text. These are the fields the stage-3 walk measures, `data[].label` included. Everything else is equal to `script`, including `preset` and every reference field.
+        - `items` is the resolved items with each `label` taken from `playback.data`, so it is the expanded label. Every other field is as `resolveData` gave it, and nothing is resolved twice. Series points built from items (`resolveSeries`) therefore carry expanded labels. This keeps 3.2's promise that "an item label shown as a series point is expanded at playback by task 3.3". The 3.2 tests at `report-schema.test.mjs:221`–`:222`, `:331` and `:366` read keys and displays only, and pass unchanged.
+        - The stage-3 walker (`textErrors`) becomes one walker taking a visitor. Stage 3's visitor collects errors. A second visitor, run only after stage 3 passed, records each report string's path and expansion. `playback` is `structuredClone(script)` with those paths set. There is one field list and one walk order.
+        - An explainer's result is unchanged and has no `playback` key.
+        - `playbackOf(result)` returns `result.playback` when present, else `result.script`. Every caller below uses it, so no caller branches on `preset`.
+        - `playbackProps(result, tables)` returns `{script: result.playback, items: result.items, tables}` for a report and `{script: result.script}` for an explainer. It is the one builder of the composition's data props. `Explainer.tsx` uses it, and node tests call it directly, because `Explainer.tsx` cannot be imported by node.
+      - **`referencedTables(script)`** takes a validated script (raw or playback). It returns the sorted (code-unit order), de-duplicated names of the tables the script names:
+        - every `data[].from.table`;
+        - every `table` scene's `content.table`;
+        - every `trend` or `ranking` scene's `content.series.table`;
+        - every `chart` scene's `content.points.table` (the object form of a series).
+
+        It returns `[]` for an explainer.
+
+    - **`bin/kit-io.mjs`.**
+      - **`readTables(root)`.**
+        - It reads `<root>/data`. An absent `data` gives `{}`.
+        - A `data` that is a symlink is refused, `data: is a symlink`, and one that is not a directory, `data: is not a directory`.
+        - Entries are taken in code-unit order. A name starting with `.` (a `writeAtomic` partial) is skipped. Any other entry must be `<name>.json`, with `<name>` matching `TABLE_KEY`, or it is refused: `data/<entry>: is not a table file; kit data writes data/<table>.json`.
+        - Each `data/<name>.json` is checked in this order:
+          - by `lstat`: `data/<name>.json: is a symlink`, `data/<name>.json: is not a regular file`;
+          - read as UTF-8, then `JSON.parse`, or it is refused: `data/<name>.json: is not valid JSON; run node bin/kit.mjs data on its source again`;
+          - `tableFrom(parsed)`, or it is refused: `data/<name>.json: is not a version 1 table; run node bin/kit.mjs data on its source again`.
+        - It resolves to `{tables, bytes}`. `tables` is a plain object from `<name>` to the rebuilt table, in that order. `bytes` maps each `data/<name>.json` to the bytes that were parsed. Entry names are escaped in messages.
+        - A system error propagates.
+      - **`tablesFor(root, text)`** resolves to `readTables(root)` (`{tables, bytes}`) when `text` parses as JSON to an object whose own `preset` is `"report"`, and to `{tables: {}, bytes: {}}` otherwise. So a non-report reads no `data/` entry.
+      - **`readScript(ctx)`** reads `script.json` as today. It then runs `validateScript(text, (await tablesFor(ctx.root, text)).tables, {reportKinds: ctx.reportKinds ?? REPORT_KINDS})` and returns `playbackOf(result)`. Its refusal text and detail lines are unchanged.
+    - **`bin/kit.mjs`.**
+      - It imports `tableFrom` (only) from `report-data.mjs`. Lines `:257`–`:295` are deleted, and `kit data` calls `tableFrom(parsed, xlsx)` as before.
+      - `run(argv, io)` already spreads `io` into `ctx`, so `io.reportKinds` reaches `readScript` and `render`. The `import.meta.main` block's `io` is unchanged and has no `reportKinds`.
+    - **`bin/scene-timing.mjs`.** It exports `class NoSceneTiming extends RangeError`. `layout` throws `new NoSceneTiming("no scene timing for kind <kind>")` for the first scene, in playback order, whose kind has no own `MIN_SCENE_FRAMES` entry, before it places anything. The module still imports nothing (`explainer-scenes.test.mjs:288`).
+    - **`bin/timeline.mjs`.** In `timeline(ctx)`, the `layout` call is wrapped: a `NoSceneTiming` becomes `throw new Refusal(thrown.message)`, and anything else is rethrown. It runs after the block reads, as `layout` does today, so a missing or stale WAV is still reported first. It writes no file.
+    - **`bin/check-rules.mjs`.**
+      - **`relayoutReason`** wraps its `layout` call: a `NoSceneTiming` returns `thrown.message` as the reason, and anything else is rethrown.
+      - **`schemaRule(text, tables = {}, reportKinds = REPORT_KINDS)`** returns:
+        - `{reasons: ["script.json: not found"], script: null}` for `null` text, as today;
+        - for a report's success, `{reasons: [], script: playbackOf(result), items: result.items}`;
+        - for an explainer's success, `{reasons: [], script}`, as today;
+        - the error messages with `script: null` otherwise, as today.
+
+        So `check-rules.test.mjs:104` and `:108` pass unchanged. This settles binding note 1 of the PR 284 review.
+
+      - **`projectFiles(root)`** gains `tables: () => readTables(root)`.
+      - **Stage 1** reads `script.json`. When `tablesFor`'s rule names a report, `{tables: state.tables, bytes: state.tableBytes} = await state.files.tables()`, and a `Refusal` from it is the stage's one reason, its message. Otherwise both are `{}`. Then it runs `schemaRule(state.scriptText, state.tables, state.reportKinds)`, sets `state.script` and `state.items`, and runs `themeRule` as today.
+      - **`runChecks(root, {…, reportKinds = REPORT_KINDS})`.** `reportKinds` is copied into `state`. Nothing else reads it.
+      - **The snapshot** passes `tableBytes: state.tableBytes`, the bytes stage 1 judged, as it passes `scriptText`. Stage 9 passes no `tableBytes`, so it reads the tables from disk again, as it reads both texts again.
+      - **Stage 7 (`probeRule`)** is unchanged. Its targets' props come from `explainerScenes(state.script, …)`, and `state.script` is the playback copy, so the probe measures expanded text.
+      - **Stage 8 (`sheetRule`)** builds the sheet's `script` and `timeline` (and, for a report, `tables`) with `explainerInputProps`. An explainer's call is unchanged.
+
+    - **`explainerInputProps(scriptText, timelineText, tables)`** (`bin/kit-io.mjs`) is the one builder of the `Explainer` composition's input props. It returns `{script: JSON.parse(scriptText), timeline: JSON.parse(timelineText)}`, plus `tables` exactly when the parsed script's own `preset` is `"report"`.
+      - It passes no `items`. `calculateMetadata` resolves `items` itself, from `script` and `tables`, inside the bundle. A second, unvalidated `items` input could only disagree with it. So the input carries the sources (`tables`), and the composition props carry the result (`items` and `tables`). `sheetRule` and the render worker both use it. `bin/contact-sheet.mjs` and `bin/render-video.mjs` pass `tables` into their `inputProps` exactly when they receive it.
+    - **`bin/project-hash.mjs`.**
+      - It imports `referencedTables` from `./script-schema.mjs`.
+      - After the referenced public files, it adds one entry per name in `referencedTables(script)`: `["data/<name>.json", sha256(bytes) | null]`.
+        - With the option `tableBytes` (a map from `data/<name>.json` to bytes), the bytes come from it, and a path it lacks is `null`. This mirrors `scriptText`: the snapshot and the render start hash the bytes they judged, not bytes read later.
+        - Without it, each table is read through `read` (`readHashed`: no symlink is followed, a FIFO is never waited on), and an absent or non-regular file is `null`, as for public files. Stage 9 and `stillChecked` read this way.
+      - Then come the music entry and the sort, as today. The hash is `sha256(JSON.stringify(entries))`, unchanged.
+      - An explainer adds no entry, so its hash bytes are identical.
+    - **`bin/render.mjs`.**
+      - **`readProject(root, reportKinds)`** reads both texts as today. It then reads `{tables, bytes: tableBytes} = await tablesFor(root, scriptText)`, letting a table `Refusal` propagate, and validates with `validateScript(scriptText, tables, {reportKinds})`. It runs `explainerScenes(playbackOf(result), timeline)` and `writeCustomIndex(root, playbackOf(result))`. It returns `{script: playbackOf(result), timeline, scriptText, timelineText, tables, tableBytes}`. `checkedProject` (the start precondition and worker step 2) already spreads the project into `projectHash`, so it hashes the `tableBytes` it judged, as it hashes the texts it read. `stillChecked` passes its fields one by one, so it reads the tables from disk.
+      - **`checkedProject(root, musicDir, reportKinds)`** passes `reportKinds` through. A table `Refusal` propagates as the start refusal, and as the worker's one reason through `attempt`'s existing `Refusal` catch. Otherwise the refusals are unchanged: `CHANGED_SINCE` when validation fails or the hash differs.
+      - `render(ctx)` passes `ctx.reportKinds ?? REPORT_KINDS` to the start precondition. `runRender(root, {…, reportKinds = REPORT_KINDS})` passes it to `attempt`. The worker entry `runRender(process.cwd(), { token, log })` is unchanged.
+      - The render arguments are `{root, ...explainerInputProps(project.scriptText, project.timelineText, project.tables), output, log}` (plus `music`). So they gain `tables` exactly for a report, and an explainer's are unchanged.
+    - **`src/kit/render/Explainer.tsx`** (the only change under `src/`):
+      - `ExplainerProps` gains `tables?: unknown` and `items?: unknown`.
+      - In `explainerMetadata`, after the music check, a given `tables` with a `tableMapProblem` fails: `kit render: input props: tables: <problem>`.
+      - It validates `validateScript(JSON.stringify(script), tables ?? {})` with the production kind set.
+      - After `themeOf`, `const data = playbackProps(result, tables ?? {})`. It runs `scenesOf(data.script, timeline)` and returns `props: {...data, timeline}` (plus `music`). So a report's props are `{script, items, tables, timeline}`, and an explainer's are `{script, timeline}`, as today. The component is unchanged.
+      - It imports `tableMapProblem` from `../../../bin/report-data.mjs` and `playbackProps` from `script-schema.mjs`.
+      - **The drawn-data rule for 4.x components.** A report component gets every number it draws only by calling these `report-data.mjs` exports with the composition's `items` and `tables`:
+        - a figure's display: `items[id].display`, from `resolveData`;
+        - series points (`trend`, `ranking`, `chart`, `share` parts): `resolveSeries(series, items, tables, limits)`;
+        - table cells: `resolveTable(content, tables)`;
+        - the progress percent: `resolveProgress(actual, target, items)`.
+
+        No component formats a number, reads `script.data`, or indexes a table itself. Each 4.x batch's review checks this, and 3.3 proves that the props suffice (tests below).
+
+    - **The test seam** is the `reportKinds` option, and only that:
+      - `validateScript`'s option, `runChecks`'s option, `runRender`'s option, and `ctx.reportKinds` (from `run`'s `io`) for `readScript` and the render start;
+      - each defaults to `REPORT_KINDS`;
+      - none reads the environment, argv or a file;
+      - the three production entry points pass none: the `kit.mjs` main `io`, `check.mjs`'s `runChecks(root, { log })` and `render.mjs`'s `runRender(process.cwd(), { token, log })`. `src/` holds no `reportKinds`;
+      - `script.json` cannot set it. Under the production set, a report holding a top-level `reportKinds` gets the not-approved refusal before any key is read. Under the candidate set, it gets `script: reportKinds is not allowed (limit unknown key)`.
+
+  - Required tests (red first against `804b0f8`, then green). Every message assertion is exact. The report fixture is new, in `tests/fixtures/report/fixture.mjs`:
+    - **The report fixture.**
+      - Its tables are the committed `q3-销售.json` plus an inline `monthly` (`label_header` `月份`, one column `销售额`, rows `7月`, `8月` and `9月` holding `400`, `420` and `440`). It also writes `data/other.json`, a table the script never names.
+      - Its script `reportScript()` has seven caption blocks:
+        - items `sales` (label `三季度销售额`, 1260 万元, quote `三季度销售额1260万元`), `sales_ly` (label `去年同期销售额`, 1068 万元, quote `去年同期1068万元`), `sales_growth` (label `销售额同比增长`, `growth` of both), and `east` (label `华东销售额`, `from` `q3-销售`, `华东`, `销售额`, unit `万元`). The label variant below replaces only `sales_ly`'s label, with `{sales_ly}`;
+        - a cover with narration `[["三季度销售汇报"]]`;
+        - a chapter `业绩` holding a `key-number` on `sales` (narration `[["销售额{sales}", "同比增长{sales_growth}"]]`), then a `trend` over `{table: "monthly", column: "销售额"}` (narration `[["月度走势"]]`);
+        - a chapter `区域` holding a `key-number` on `east` (narration `[["华东{east}", "去年{sales_ly}"]]`);
+        - a summary with narration `[["销售额{sales}"]]` and point `销售额{sales}`;
+        - an end card with no narration.
+
+        So `monthly` is named only by the `trend`.
+
+      - `reportTimeline(playback)` is the timeline `kit timeline` will lay out once each kind has its 4.x timing.
+        - It runs `layout` on a copy of `playback` whose kinds without timing are renamed `key-number` (the kit-wide 60-frame floor). Every block gets 8 s of audio, 384000 samples at 48 kHz.
+        - It then puts each scene's real `kind` back, gives each block an `audioSha256`, and adds the narration record the check fixture uses.
+        - `totalFrames` is `1964` (65.5 s, inside the 60–180 s window). The scene lengths are `325, 502, 285, 502, 260, 90`. Both were probed against `layout` at `804b0f8`.
+        - `explainerScenes(playback, reportTimeline(playback))` does not throw.
+        - `timelineRule(playback, JSON.stringify(reportTimeline(playback)))` gives exactly `["no scene timing for kind cover"]`, with no length reason. At `804b0f8` the same call gives exactly `["timeline.json totals 1964 frames, the script and narration need NaN; run node bin/kit.mjs timeline"]` (probed), which is the red.
+      - `REPORT` is `{reportKinds: REPORT_CANDIDATES}`, and `io` gets `reportKinds: REPORT_CANDIDATES`.
+
+    - **Table reading** (`tests/report-wiring.test.mjs`, new):
+      - `readTables` on the fixture gives `tables` `{monthly, other, "q3-销售"}` in that order, each deep-equal to its file, and `bytes` equal to each file's bytes.
+      - Every table `tableFrom` accepts (the committed fixture and the `kit-data` tests' outputs) passes `tableMapProblem`.
+      - The names the `kit-data` naming test produces (`kit-data.test.mjs:59`–`:63`: `q3-销售`, `sales-q3`, `abcde` plus 35 astral Han code points, and `upper`) match `TABLE_KEY`. `abcde` plus 36 such code points does not. This ties `TABLE_KEY`'s 40 to `kit.mjs`'s `TABLE_NAME = 40`.
+      - Absent `data`: `{}`.
+      - Each refusal with its exact message:
+        - `data` as a symlink and as a file;
+        - an entry `Q3.json`, and an entry `notes.txt`;
+        - `data/x.json` as a symlink and as a directory;
+        - `{` (not JSON);
+        - `{"version": 2}`;
+        - a table whose second row has one cell fewer;
+        - a cell whose `unit` is `元`.
+      - `.x.json.0123456789ab.partial` is skipped.
+      - `tablesFor`: an explainer text with a malformed `data/x.json` beside it resolves to `{tables: {}, bytes: {}}`, and so do the texts `{` and `{"preset": "course"}`. A report text resolves to `readTables(root)`'s result.
+    - **Validation hardening** (`tests/report-schema.test.mjs`). Binding note 3:
+      - `validateScript(text, {x: null})` throws `TypeError("validateScript expects a table map: x is not a table")`;
+      - `{Q3: table}` throws `… : Q3 is not a table name`;
+      - `validateScript(text, {}, null)` throws `validateScript expects an options object`;
+      - `{reportKinds: "cover"}` throws `validateScript expects reportKinds as an array`;
+      - none of these throws from `allowedLabels` or the kind-set builder;
+      - `tableMapProblem` returns each of its three problems (including a row with one cell fewer, and a cell whose `value` is `"5"`) and `undefined` for the fixture's map;
+      - the existing in-memory tables of `report-schema.test.mjs` (`monthly` at `:25`, `long` at `:329`, `stores` at `:427`, `big` and `pair` at `:661`–`:662`) pass `tableMapProblem`, so those tests pass unchanged;
+      - the existing table-map `TypeError` cases (`null`, `[]`, `"x"`) pass unchanged.
+    - **`referencedTables`.**
+      - On `reportScript()` it gives `["monthly", "q3-销售"]`, without `other`.
+      - A `table` scene, a `ranking` over a table and a `chart` whose `points` is a table series each add their table.
+      - A list-form series adds nothing.
+      - It gives `[]` for the explainer example and for the check fixture.
+    - **Expansion at the playback places.**
+      - `validateScript(text, TABLES, REPORT)` gives a `playback` with:
+        - `销售额1260万元` and `同比增长18%` in chapter 1;
+        - `华东630万元` and `去年1068万元` in chapter 2;
+        - the summary point `销售额1260万元`;
+        - every reference field equal to `script`'s.
+
+        Its `script` still holds `销售额{sales}`.
+
+      - `blockStems(playback)` gives texts with no `{`, and each stem is `blockStems` of the same position and expanded text. So the stem hashes `[text, id, instructions]` of the expanded text.
+      - `layout(playback, …)` blocks carry the expanded text, through `reportTimeline`.
+      - `explainerScenes(playback, reportTimeline(playback))` gives the first `key-number`'s `props.timing.sentences[0].blocks` texts `销售额1260万元` and `同比增长18%`, equal to the timeline's. At `804b0f8`, given the raw script, they are `销售额{sales}` and `同比增长{sales_growth}` (probed).
+      - Through `readScript`: `kit voice` with the candidate `io` prints, for the first chapter scene, `{"text":"销售额1260万元","filename":"s2-0-0-<hash>.wav","voice":"","instructions":""}`, where `<hash>` is the expanded stem's (the raw text's is `6f01c1e1`, probed), and exits 0 with `kit voice: 7 of 7 blocks need speech`.
+      - `layout` on `reportScript()`'s playback, without `reportTimeline`, throws `RangeError("no scene timing for kind cover")`. With every block's WAV present, `kit timeline` (candidate `io`) refuses with `kit timeline: no scene timing for kind cover`, exit 1, and writes neither `timeline.json` nor `public/narration.wav`.
+
+    - **A changed value changes only the affected stems** (acceptance 1):
+      - Changing `sales` to `1300` (quote `三季度销售额1300万元`) changes exactly the stems of three blocks: `销售额{sales}` in chapter 1 and in the summary, and `同比增长{sales_growth}` (derived from `sales`, now `21.7%`).
+      - Every other stem, and every stem's position prefix, is equal.
+      - Changing the `q3-销售` cell 华东/销售额 to `640` changes exactly the stem of `华东{east}`.
+      - Voice follows the expansion: with decodable tone WAVs of the original stems in `public/voice/` (made with ffmpeg lavfi, as `tests/timeline.test.mjs` makes them), `kit timeline` (candidate `io`) after the `sales` change exits 1. It prints exactly these lines, each prefixed `kit timeline: `, with the new stems:
+        - `chapter 1 业绩, scene 1 (key-number), sentence 1 block 1: stale: its text, voice or instructions changed, needs <stem>.wav`;
+        - the same for `sentence 1 block 2`;
+        - `summary, sentence 1 block 1: stale: its text, voice or instructions changed, needs <stem>.wav`;
+        - `run node bin/kit.mjs voice, then voice-import`.
+    - **The explainer keeps its stems** (acceptance 3):
+      - `tests/explainer-baseline.test.mjs` and its golden pass unchanged, including the `literal-braces` case's stems;
+      - `kit voice` on an explainer whose hook block is `{x}` prints `"text":"{x}"` with the golden's stem;
+      - an explainer project with `data/x.json` holding `{` runs `kit voice`, `kit timeline` and the check's stage 1 exactly as without it.
+    - **The check** (`tests/check-rules.test.mjs`).
+      - Binding note 1:
+        - `schemaRule(text, TABLES, REPORT_CANDIDATES)` on the fixture gives `reasons: []`, `script` deep-equal to `playback`, and `items` with keys `sales, sales_ly, sales_growth, east`;
+        - `schemaRule(text)` on the same text gives the not-approved message;
+        - an explainer's `schemaRule(text)` is `{reasons: [], script}`, unchanged.
+      - `themeRule` is wired (binding note 2): `runChecks(root, {reportKinds: REPORT_CANDIDATES, files, probe: neverProbe, log})`, with stub files holding the report text and a `tables()` resolving to `{tables: TABLES, bytes}` of the fixture, resolves to:
+        - `reasons` exactly `["script: preset has no approved theme for report (limit report:theme approval)"]`;
+        - the log `stageLines(1)`.
+
+        With an injected `theme` and no `timeline.json`, it gets past stage 1 to the reason `timeline.json: missing or not JSON; run node bin/kit.mjs timeline`. A mutant that restores `state.theme ??= themeFor(…)` rejects instead, so the first case kills it.
+
+      - A `tables()` that throws `Refusal("data/x.json: is not valid JSON; run node bin/kit.mjs data on its source again")` gives that one reason at stage 1.
+      - Without `reportKinds`, the same project gives the not-approved message.
+      - `explainerInputProps` gives `{script, timeline, tables}` for the report fixture's texts, and exactly `{script, timeline}` for the check fixture's.
+
+    - **Drawn data** (`tests/report-wiring.test.mjs`).
+      - Composition props:
+        - for a variant of the fixture whose `sales_ly` label is `{sales_ly}`, `playbackProps(validateScript(text, TABLES, REPORT), TABLES)` has keys exactly `script, items, tables`;
+        - `items.sales_ly.label` is `1068万元`, and `tables` is `TABLES`;
+        - at `804b0f8` the result's `items.sales_ly.label` is `{sales_ly}` (probed).
+      - For the explainer example, `playbackProps` gives exactly `{script}`, so the composition props `{script, timeline}` have neither `items` nor `tables`.
+      - The 3.2 promise: in that variant with a `ranking` over `["sales", "sales_ly", "east"]`, `resolveSeries(series, items, TABLES, {min: 3, max: 8})` gives point labels `["三季度销售额", "1068万元", "华东销售额"]`. At `804b0f8`, with the result's items, the second label is `{sales_ly}` (probed).
+      - The props suffice: for the fixture's `trend`, `resolveSeries(content.series, props.items, props.tables, {min: 2, max: 8})` gives points with labels `7月`, `8月` and `9月` and texts `400`, `420` and `440`.
+
+    - **The hash** (`tests/project-hash.test.mjs`).
+      - For the report fixture on disk, `projectHash` equals `expectedHash` over the existing paths plus `data/monthly.json` and `data/q3-销售.json`.
+      - Changing one byte of `data/monthly.json` (used only by the `trend`) changes the hash. Changing `data/other.json` does not.
+      - A symlinked or absent referenced table is a `null` entry.
+      - The judged bytes are hashed (interleaving, as the existing `read` and `list` cases do): with `tableBytes` holding the original `data/monthly.json` bytes while the disk holds changed ones, the hash is `expectedHash` with the original bytes' sha256. Without `tableBytes`, it is the changed bytes' sha256.
+      - An explainer with a `data/x.json` beside it hashes exactly as the existing "sorted pairs" case computes without it. So the explainer's hash composition is unchanged.
+      - The existing tests pass unchanged, except the declared import-list update.
+    - **`kit render`** (`tests/render-job.test.mjs`; acceptance 2 and the spec scenario "Re-imported table requires a new check").
+      - Control: the report fixture project (its `timeline.json` is `reportTimeline`'s, and the stub video has that timeline's `totalFrames`, not `TOTAL`) with a planted pass whose hash is `projectHash`'s, run through `runRender(root, {reportKinds: REPORT_CANDIDATES, render: stub})`, succeeds. The stub's arguments are `{root, script, timeline, tables, output, log}`, with `script` and `timeline` `JSON.parse` of the hashed texts and `tables` deep-equal to `(await readTables(root)).tables`.
+      - Replacing `data/q3-销售.json` (with one cell changed and still valid) after the pass gives the worker reason `[CHANGED_SINCE]`. The start path, with the candidate `io`, gives `kit render: the project changed since the last passing check; run node bin/kit.mjs check, then render` with exit 1.
+      - The same for `data/monthly.json`, the table only the `trend` names.
+      - Replacing `data/other.json` leaves the control's success.
+      - Deleting `data/monthly.json` after the pass gives `CHANGED_SINCE` at the start and in the worker. The script no longer validates (`chapter 1 业绩, scene 2 (trend): content.series.table table monthly is not imported (imported: other, q3-销售)`), and the hash entry would be `null`.
+      - A `data/monthly.json` holding `{` gives `kit render: data/monthly.json: is not valid JSON; run node bin/kit.mjs data on its source again` at the start, and that reason in the worker.
+      - The same report project without `reportKinds` gives `CHANGED_SINCE`, because it no longer validates, and the stub never runs.
+      - Every explainer render-job test passes unchanged.
+    - **The seam** (`tests/report-wiring.test.mjs`).
+      - Static: the `kit.mjs` main block's `io` keys are exactly `root, videosRoot, filesRoot, readerTimeoutMs, stdout, stderr`. `check.mjs` calls `runChecks(root, { log })`. `render.mjs`'s worker calls `runRender(process.cwd(), { token, log })`. No file under `src/` and no `process.env` read under `bin/` mentions `reportKinds`.
+      - Dynamic: a report `script.json` with a top-level `reportKinds: ["cover", "key-number", "summary", "end-card"]`, under `kit voice` with the production `io`, gives the not-approved refusal. Under the candidate `io`, it gives `script: reportKinds is not allowed (limit unknown key)`.
+    - **`layout`** (`tests/scene-timing.test.mjs`): a script with a `cover` hook throws `RangeError("no scene timing for kind cover")`. Every existing layout test passes unchanged. In `check-rules.test.mjs`, `timelineRule` on the report fixture's playback and `reportTimeline` gives exactly `["no scene timing for kind cover"]`, as the fixture states. The thrown value is an instance of `NoSceneTiming` and of `RangeError`. That other errors pass through both catches is review-only: no input makes `layout` throw another error.
+    - **Declared updates to existing tests.** No other existing assertion changes:
+      - `tests/project-hash.test.mjs:326`, where the import list of `project-hash.mjs` gains `"./script-schema.mjs"` after `"./music.mjs"`.
+
+      Stage 1 calls `files.tables()` only for a report, so `stubFiles` and every explainer `runChecks` test are unchanged.
+
+  - Residual risk:
+    - A table written by hand under `data/` passes the shape check, and its figures validate. The kit cannot see where the file came from. The figures file (task 5.3) and the material check (task 7.1) are the backstop.
+    - An unreferenced table that changes after a passing check is not hashed. It can change only whether a string's digits pass, and the renderer validates again, so a render either matches the check or fails.
+  - Verification:
+    - `node --test "remotion-template/tests/*.test.mjs"` from the repository root;
+    - `./tests/test-project-structure.sh`;
+    - in the workspace image built from the PR's commit, `tests/render/check.test.mjs`, `probe.test.mjs`, `render.test.mjs` and `explainer.test.mjs`, each with the invocation its file header gives. The PR records the image digest and each file's count. They are compared with the baseline measured at `804b0f8`, this PR's red base, in an image built from that commit. The orchestrator measures that baseline and records it in the PR before review. The `f485e29` counts (check 16 passed and 2 skipped, probe 15 of 16 with the one known SIGTERM timing failure, render 4/4, explainer 12/12) are the expected values, not the baseline. Equal counts are the explainer probe and render non-regression; no report runs in the image until task 4.2.
 
 Suggested fixture level: expanded - it changes `script.json`, the kit's central file format, the approval gate and the text that voice binding hashes.
 Minimal mergeable slice: task 3.1. It makes the gate per preset with no report entries, so every explainer test and approval stays as it is.
