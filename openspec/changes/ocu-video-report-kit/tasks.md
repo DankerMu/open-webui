@@ -410,6 +410,8 @@ Minimal mergeable slice: task 1.1, the selection rules with their tests. No entr
       - `VALUE_TEXT = /^-?[0-9]+(\.[0-9]+)?$/`;
       - `OPS = ["sum", "diff", "product", "ratio", "growth", "pp-diff"]`;
       - `FIGURE_LIMIT = 12`;
+      - `UNIT = /^(?![\s.．+\p{Pd}−±])[^\p{Nd}]*$/u`: a unit holds no digit, and does not start with whitespace, a point or a sign. The empty unit matches;
+      - `DATA_LIMIT = 200` (items in `data`) and `OF_LIMIT = 50` (entries in one `of`), so the walk's depth and every argument list stay bounded. Task 3.2's schema uses these limits, and so do this module's own checks;
       - `resolveData(data, tables)` and `derivedLines(items)`.
     - **`resolveData(data, tables)`.**
       - `data` is the script's item array. `tables` is a plain object from table name to a table of format version 1 (task 2.1).
@@ -420,12 +422,13 @@ Minimal mergeable slice: task 1.1, the selection rules with their tests. No entr
         - `source` is `{quote}`, `{table, row, column}`, or `{op, of, operands}`, where `operands` holds the operands' `display` strings in `of` order.
       - On failure it returns `{ok: false, errors}`. Each error is `{index, id, message}`, where `index` is the item's 0-based position in `data`.
       - Errors come in `data` order, one per failing item, at most one per item. An item that fails only because an operand failed is not reported.
+      - **Data limit.** When `data` holds more than `DATA_LIMIT` items, one error `data: has 201 items; the limit is 200` is returned, with the `index` and `id` of the first item over the limit, and nothing else is checked.
       - **Check order within an item.** The first failing check gives the item's one message:
-        1. duplicate id, at a later occurrence; that occurrence is then not checked further;
+        1. duplicate id, at a later occurrence; that occurrence is then not checked further. Then the unit pattern: `data item a: unit 5万元 holds a digit or starts with a space, a point or a sign`;
         2. the source:
            - for `value`, the quote;
            - for `from`, table, then row, then column, then empty, then text, then unit;
-           - for `derive`, the operand count, then the first unknown id in `of` order;
+           - for `derive`, the operand count (including `sum takes at most 50 items, got 51`), then the first unknown id in `of` order;
         3. for `derive`: when the item lies on a cycle, the cycle message, reported as the Cycle rule says. Cycle detection comes first, so a loop is reported even when a member also has another failed operand. An item that failed at step 1 or 2 is not walked: it counts as a failed operand, so a loop through it is not a loop. Otherwise, when an operand failed, the item is not reported;
         4. for `derive`, the operand rules, as follows:
            - `sum` and `diff`: the `%` or `个百分点` refusal, then mixed units;
@@ -435,13 +438,29 @@ Minimal mergeable slice: task 1.1, the selection rules with their tests. No entr
         5. the item's own `unit` against the result unit;
         6. a zero divisor;
         7. the 12-code-point limit, for every item that resolved.
+
     - **Message texts.** Each starts with `data item <id>: `, except the cycle message.
-      - **Duplicate id**, reported at the second occurrence: `data item sales: is listed twice, at data[1] and data[3]`.
+      - **Duplicate id**, reported at each later occurrence, naming the first: `data item sales: is listed twice, at data[1] and data[3]`.
+      - **Empty units in messages:** every message that names a unit shows the empty unit as `no unit`.
       - **Quote.**
         - The match: after thousands separators are removed, the quote must contain the `value` text, then optional whitespace, then the `unit`. Thousands separators are a `,` or `，` with an ASCII digit before it and exactly three ASCII digits after it, not followed by a fourth digit.
-        - The match must not follow an ASCII digit, `.`, `-`, `－` (U+FF0D) or `−` (U+2212), so a sign the user wrote is never dropped. Nor may it follow a `,`, `，` or whitespace character that itself follows an ASCII digit, so the tail of a grouped number (`1 260`, `1,26`) never matches. (Amended after the implementation probe: `1 260万元` passed for `260`.)
-        - Whitespace is exactly U+0020, U+0009 and U+3000. It may stand between the value and a non-empty unit, and nowhere else.
-        - With an empty unit, no whitespace is consumed. The match must not be followed by a digit, by `.` and a digit, or by a run of whitespace and a digit (so a space-grouped `1 260` never matches `1`).
+        - Character classes (Unicode, `u` flag):
+          - a digit is `\p{Nd}`, which includes full-width digits;
+          - whitespace is `\p{Zs}` or U+0009;
+          - a grouping character is whitespace, `,`, `，`, `'` or `’`;
+          - a magnitude character is one of `十百千万亿兆`.
+        - The match must not follow:
+          - a digit, `.` or `．`;
+          - a sign: `\p{Pd}` (which includes `-`, `－`, `–` and `—`), `−` (U+2212), `±` or `负`. So a sign the user wrote is never dropped;
+          - a run of one or more grouping characters that itself follows a digit. So the tail of a grouped number (`1 260`, `1, 260`, `1,26`, `1'260`) never matches.
+        - (Amended after the PR 281 round 1 review: the ASCII-only sets passed `１260万元` for `260` and `负5%` for `5`. The run form of the grouping rule was the implementation's stricter deviation; it refuses `Q3，1260万元`, which a shorter quote gets past.)
+        - A run of whitespace may stand between the value and a non-empty unit, and nowhere else.
+        - After a non-empty unit, the next character must not be a magnitude character. So `3万亿元` never matches `3` with `万`, `5千万元` never matches `5` with `千`, and `5个百分点` never matches `5` with `个`.
+        - With an empty unit, no whitespace is consumed, and the match must not be followed by any of these:
+          - a digit;
+          - `.` or `．`, then a digit;
+          - a run of whitespace, then a digit;
+          - an optional run of whitespace, then a magnitude character, `%`, `％` or `‰`.
         - A `%` item whose `value` is exactly `50` also passes when its quote contains `一半`.
         - Otherwise: `data item sales: 1260亿元 does not occur in its quote`.
       - **`from`.**
@@ -464,7 +483,7 @@ Minimal mergeable slice: task 1.1, the selection rules with their tests. No entr
         - **Cycle:** `data: cycle a → b → a`.
           - The module walks `of` depth first, from each item in `data` order, and each operand in `of` order.
           - When the walk returns to an item on its current path, that loop is reported once, starting from the first item of the loop in `data` order. The error carries that item's `index` and `id`.
-          - Every item on a reported loop is not reported again. An item that depends on a loop is not reported.
+          - Every item on a reported loop is not reported again. An item that depends on a loop is not reported. A second loop that shares an item with a reported one is not reported, even when it holds an item earlier in `data`, because its shared item already counts as failed.
       - **Figure limit:** `data item s: displays 1234567890123万元, 15 characters; the limit is 12, so ask the user for a larger unit`. Characters are code points of `display`.
     - **Arithmetic.** A number text parses to an exact rational. Then:
       - `sum` adds, and `diff` gives the first minus the second;
@@ -477,6 +496,7 @@ Minimal mergeable slice: task 1.1, the selection rules with their tests. No entr
       - Other results round half away from zero to the largest decimal count among the operands' texts, keeping trailing zeros.
       - A zero result is written without a sign, and a negative one starts with `-`.
     - **`derivedLines(items)`.** One line per derived item, in `items` order: `<id> = <op>(<operand display>, …) = <display>`, for example `sales_growth = growth(1260万元, 1068万元) = 18%`. Non-derived items give no line.
+
   - Required tests (`remotion-template/tests/report-data.test.mjs`, directly under `tests/`; red first against `9e43c50`, then green). Every message assertion is exact:
     - **Spec scenarios.**
       - Quote does not contain the value and unit: the `1260亿元` message;
@@ -503,10 +523,15 @@ Minimal mergeable slice: task 1.1, the selection rules with their tests. No entr
       - `1260`, a tab and `万元` passes, and so does `1260`, U+3000 and `万元`; `1260`, a line feed and `万元` fails;
       - `－5%` and `−5%` fail for value `5`;
       - with an empty unit, `42.5家` fails for value `42`, `42 家` passes for `42`, and `1 260` fails for `1`;
-      - `1 260万元` fails for `260`, `1,26万元` fails for `26`, and `华东 260万元` passes for `260`.
+      - `1 260万元` fails for `260`, `1,26万元` fails for `26`, and `华东 260万元` passes for `260`;
+      - `1  260万元`, `1, 260万元`, `1\u00a0260万元`, `1'260万元`, `１260万元` and `1．5万元` fail for `260`, `260`, `260`, `260`, `260` and `5`;
+      - `–5%`, `负5%` and `±5%` fail for `5`, and `+5%` passes for `5`;
+      - `规模达3万亿元` fails for `3` with `万` and for `3` with no unit, `5千万元` fails for `5` with `千`, `提高5个百分点` fails for `5` with `个`, `93%` fails for `93` with no unit, and `1260万元，同比` passes for `1260` with `万元`;
+      - `42５` fails for `42` with no unit.
     - **`from` failures.** Each of the six messages above, using the committed table plus an inline table with a text cell and an empty cell. A `%` cell with a `%` item displays `93%`. `constructor` as a table, a row and a column is unknown.
     - **Operations.** One passing case of each of the six. Plus:
       - `sum` of `0.1` and `0.2` gives `0.3` (no float);
+      - `product` of `2.01元` and `50%` gives `1.01元`, and `ratio` of `1.0045元` and `1元` gives `100.5%` (a double with `Math.round` gives `1.00元` and `100.4%`);
       - `sum` of `1.50` and `2` gives `3.50`;
       - `ratio` of 1 and 3 gives `33.3%`;
       - `growth` giving -2.25 gives `-2.3%` (half away from zero);
@@ -516,6 +541,8 @@ Minimal mergeable slice: task 1.1, the selection rules with their tests. No entr
       - check order: `diff` over `%` and `万元` gives the `%` refusal, `growth` with three operands, one of them unknown, gives the count message, `product` with both arguments wrong gives the first-item message, a quote failure on a too-long display gives the quote message, and a duplicate id gives only the duplicate message.
     - **Dependents.** An item over a failed operand is not reported. A three-item cycle reports once, and an item depending on the cycle is not reported. Two separate two-item cycles report twice, in `data` order. A two-item cycle whose first member also names a third, failing item still reports the cycle.
     - **Limits.**
+      - `UNIT`: `5万元`, `.5万元`, ` 万元` and `-元` are refused with the unit message, while `万元`, `%`, `个百分点` and `""` pass;
+      - 200 items resolve and 201 give the one `DATA_LIMIT` error; a `sum` of 50 resolves and one of 51 gives the count message; a 200-deep `sum` chain resolves without throwing;
       - A 12-code-point display passes and a 13-code-point one fails, for a `value` item and for a derived item.
       - A duplicate id gives its message.
       - Errors from several items come in `data` order.
