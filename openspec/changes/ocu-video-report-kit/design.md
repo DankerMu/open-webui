@@ -193,7 +193,7 @@ For the motivation, see proposal.md (Why). The source plan, `docs/plans/2026-11-
       - a `set` entry is refused in `baseline`, `after` and `smoke`;
       - an entry without `set` is refused in report phases;
       - `report-unclear` runs only when named with `--request`, in a report phase, so its before and after runs live in separate phase directories.
-    - Attachments are checked when the plan is built. A missing file refuses the whole run before any chat.
+    - The selected requests' attachments are checked when the plan is built. A missing file refuses the whole run before any chat.
     - The driver records `asked_user` (Decision 9): true when no MP4 was published and the final assistant message contains `？` or `?`.
     - The `report-before` package (`ocu-e3be359-webui-71b4f18`) and its WebUI image stay on 27 until acceptance ends, so `report-after` can use the same WebUI digest.
     - The release candidate for `report-after` is OCU `main` plus the held routing branch (task 6.3), and both SHAs are recorded.
@@ -225,7 +225,7 @@ For the motivation, see proposal.md (Why). The source plan, `docs/plans/2026-11-
 ## Not yet specified
 
 - Report checklist questions beyond the three in Decision 9. Which further questions help `qwen3.8-27b` depends on the gallery and the before-run failures, so the question set is not yet clear.
-- Report chart heights and point labels. A report line chart without an image stacks its values and labels in columns: at 7–8 points the stack overflows `TEXT_BOX` when value lines plus label lines reach 5, and no probe rule bounds `TEXT_BOX`, so `kit check` would pass it. Report point labels (item labels up to 12 code points, table row labels unbounded) have no chart limit, and they also set bar and table row heights. So Decision 4's "fits every figure-bearing scene" holds for charts only with labels of at most 6 code points and, at 7–8 line points, short figures. Batch C (task 4.4) settles both, by layout or by check rules, before a report `chart` or `trend` is registered, with the user's gallery review.
+- Report chart heights, point labels and number breaks. A report line chart without an image stacks its values and labels in columns: at 7–8 points the stack overflows `TEXT_BOX` when value lines plus label lines reach 5, and no probe rule bounds `TEXT_BOX`, so `kit check` would pass it. Report point labels (item labels up to 12 code points, table row labels unbounded) have no chart limit, and they also set bar and table row heights. So Decision 4's "fits every figure-bearing scene" holds for charts only with labels of at most 6 code points and, at 7–8 line points, short figures. With 4–8 points, the wrap can also fall between a figure's digits: at 8 points `1234.5万元` becomes `1234.` / `5万元`, which a viewer can misread. Batch C (task 4.4) settles all three, by layout or by check rules, before a report `chart` or `trend` is registered, with the user's gallery review.
 
 ## Sibling surfaces
 

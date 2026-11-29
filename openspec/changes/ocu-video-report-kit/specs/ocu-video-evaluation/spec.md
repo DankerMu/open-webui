@@ -116,9 +116,9 @@ The user SHALL confirm the text of the five new requests and the attachments bef
 
 Every judged report request SHALL give enough material that the video needs no question to the user: the department or subject, the period, and every figure with its unit.
 
-A request MAY list `attachments`, as file names under `deploy/eval/fixtures/`. The driver SHALL do the following:
+A request MAY list `attachments`, as lowercase ASCII `.csv` or `.xlsx` file names under `deploy/eval/fixtures/`. Any other name SHALL be refused. The driver SHALL do the following:
 
-- check every attachment when it builds the run plan, and refuse the whole run before any chat when one is missing or unreadable;
+- check every attachment of the selected requests when it builds the run plan, and refuse the whole run before any chat when one is missing or unreadable;
 - upload each attachment through WebUI's files API as the evaluation admin;
 - send the returned file ids with the chat message, as WebUI's own client does;
 - record each attachment's name and sha256 in the run manifest.
@@ -131,7 +131,7 @@ A request MAY list `attachments`, as file names under `deploy/eval/fixtures/`. T
 
 #### Scenario: Missing attachment
 
-- **WHEN** a request names an attachment that is not in `deploy/eval/fixtures/`
+- **WHEN** a selected request names an attachment that is not in `deploy/eval/fixtures/`
 - **THEN** the driver refuses before creating any chat, naming the file
 
 #### Scenario: Existing entries untouched
