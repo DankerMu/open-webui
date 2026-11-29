@@ -155,7 +155,22 @@ The `report-before` run SHALL use the stack as deployed before any OCU slice of 
 
 The `report-after` run SHALL use a release candidate built from OCU `main` plus the held report-routing branch, with both commits recorded, and the same WebUI image digest. Every judged `report-after` attempt whose transcript shows no `--preset report` project SHALL be recorded as a `kit` failure.
 
-The driver SHALL record `asked_user` in every report manifest. It is true when no MP4 was published and the final assistant message contains `？` or `?`.
+The driver SHALL record `asked_user` in every report manifest, as decided by the attempt's own phase. It is `null` when the chat was not read, and false when a chat that was read has no assistant message. Otherwise it is true when no MP4 was published and either:
+
+- an `ask_user` tool call is still pending; or
+- the turn finished (the chat was not stopped, and the message is done without an error), and the assistant's closing text, after its last tool call or tool result, contains `？` or `?`.
+
+It is false in every other case, including when the driver cannot tell whether an MP4 was published.
+
+#### Scenario: A question mark in a progress line
+
+- **WHEN** a report attempt publishes no MP4, writes 「数据对吗？我先检查」 before a tool call, and ends with 「渲染失败。」
+- **THEN** its manifest's `asked_user` is false
+
+#### Scenario: A pending `ask_user` call
+
+- **WHEN** a report attempt publishes no MP4 and ends with a pending `ask_user` call
+- **THEN** its manifest's `asked_user` is true
 
 #### Scenario: Phase isolation
 
@@ -181,7 +196,7 @@ Before the `report-after` run, the change SHALL record two thresholds, each conf
 
 The user SHALL judge the ten report pairs blind, using the explainer acceptance's pairing, randomization, sealed key and missing-video rules. A void pair counts as a loss.
 
-A judged `report-after` attempt with `asked_user` true is a `model` failure. It is counted as a missing new video and is not rerun.
+A judged `report-after` attempt with `asked_user` true and a class other than `infra` is counted as a `model` failure, whatever class its manifest records. It is counted as a missing new video and is not rerun. An `infra` attempt follows the infra rerun rule, and its `asked_user` is not counted. The user SHALL confirm this rule before any `report-after` run.
 
 A material check SHALL run on every `report-after` video, in two parts.
 
@@ -230,7 +245,7 @@ Until then, the report routing SHALL NOT merge.
 
 ### Requirement: An incomplete-material request shows whether the model asks
 
-`report-unclear` SHALL run once in `report-before` and once in `report-after`. It is never judged or counted toward the thresholds. Its manifest's `asked_user` and its published files SHALL be written into the change beside the acceptance results.
+`report-unclear` SHALL run once in `report-before` and once in `report-after`. It is never judged or counted toward the thresholds. Each transcript SHALL be read by hand. The manifest's `asked_user`, whether the model really asked for the missing material, and the published files SHALL be written into the change beside the acceptance results.
 
 #### Scenario: After-change behavior recorded
 
