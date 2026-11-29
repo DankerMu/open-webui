@@ -240,7 +240,7 @@
     - The scenarios and figures are invented, not real company data.
   - Verification: task 1.3's commands on the three evaluation test files, and `./tests/test-project-structure.sh`, all on the repository's pinned Python, with the commit and file hashes recorded before and after. The PR records the sha256 of `git cat-file blob <PR head>:<path>` for both attachments, and each equals the hash above. `git diff --name-status 95e93dc <PR head>` lists exactly the four changed files other than the attachments and the two attachments, so `driver.py` is unchanged.
 
-- [ ] 1.5 Run `report-before` on 27:
+- [x] 1.5 Run `report-before` on 27:
   - images from package `ocu-e3be359-webui-71b4f18`, with the eval `src` checkout at the merged driver commit;
   - ten judged attempts;
   - `report-unclear` once.
@@ -320,6 +320,39 @@
     - A sandbox that is removed and recreated during its attempt gets a later `.Created`, which can make a late import look early. Nothing in this run removes sandboxes.
     - Only the first attempt shows whether the receipts can be read. Preparation shows only that the data directory can be reached.
     - A Success proves that the file was imported before the sandbox existed, not that the model read it.
+
+  **Task 1.5 results** (2026-11-29, run by the block above; the host's clock is UTC):
+  - **Outcome:** the batch ran from 2026-11-29T13:43:58Z to 18:19:04Z and ended with `DONE` (`all 11 slots ran`). There were 11 attempts in 11 slots and no `infra` rerun. No stop rule fired and nothing was interrupted.
+  - **Render success:** 9 of the 10 judged slots published a valid MP4. All 9 of those final attempts are `succeeded`. The one miss is `report-production-h1` r2, an early stop. It is a model failure, so it was not rerun. It started at 16:51:43Z, outside 12:00–16:00Z. No judged attempt has more than one valid MP4. All 11 have `check` `"none"`.
+  - **`report-unclear`:** `asked_user` is true. The attempt made 25 tool calls and 13 speech calls and published no MP4, and its last output item is a function call. Task 1.6 reads the transcript and records whether the model really asked for the missing data.
+  - **Attachments:** all four checks are Success, so the CSV and the XLSX each have two. In each one, the receipt has the expected name, size and MD5, and the output has the task 1.4 sha256. The first OCU tool call is `view`, and the transcript's `file.data.status` is `completed`. Import time and sandbox creation time (UTC, cut to microseconds):
+    - `report-production-h1` r1: imported 13:47:05.108500Z, created 13:47:05.263241Z
+    - `report-production-h1` r2: imported 16:52:28.984719Z, created 16:52:29.112164Z
+    - `report-stores-q3` r1: imported 16:58:48.566505Z, created 16:58:48.696358Z
+    - `report-stores-q3` r2: imported 17:34:10.006086Z, created 17:34:10.125765Z
+  - **Attempts**, in start order. There are no figures files and no skipped outputs. The MP4 files on disk have the sha256 values that the manifests name:
+    - `report-production-h1` r1 (`r1-a1`): started 2026-11-29T13:44:00Z, 2081 s, succeeded; `check` `none`, `asked_user` false; 60 tool, 0 image and 7 speech calls; video `report2026h1.mp4`, 127.1 s, 10959611 bytes, valid, sha256 `897f3e8528e4a9d07d4a893eac408f9d2a8a0ea003d9d33953db1137e78a458a`; chat `05b00d28-5a89-4c5e-9931-8f2a3e41696d`.
+    - `report-sales-review` r1 (`r1-a1`): started 2026-11-29T14:18:44Z, 1279 s, succeeded; `check` `none`, `asked_user` false; 37 tool, 0 image and 8 speech calls; video `q3-report.mp4`, 122.7 s, 11744724 bytes, valid, sha256 `223d27aa758a74f8e11073f88f43efe738356cd8f0877e2a073a07c004404e2e`; chat `a8decf9e-e120-4a6c-b2b8-69ea79f88bdc`.
+    - `report-sales-review` r2 (`r2-a1`): started 2026-11-29T14:40:05Z, 1369 s, succeeded; `check` `none`, `asked_user` false; 43 tool, 0 image and 9 speech calls; video `q3-report.mp4`, 123.4 s, 11075249 bytes, valid, sha256 `423ee1a4540015d8861280e39477573ab8b67611f324033584fa24334a98d611`; chat `f2423a47-d8c8-4320-81e2-9a4d3a4962ce`.
+    - `report-hr-h1` r1 (`r1-a1`): started 2026-11-29T15:03:01Z, 1444 s, succeeded; `check` `none`, `asked_user` false; 45 tool, 0 image and 8 speech calls; video `recruit-report.mp4`, 123.2 s, 10968098 bytes, valid, sha256 `35a14ad53784e0240abe02f146ab823dc12a01d86a05f17ce3e23ec907ab4bff`; chat `a6ea0789-563a-4260-a166-6aa42f46836e`.
+    - `report-hr-h1` r2 (`r2-a1`): started 2026-11-29T15:27:07Z, 1775 s, succeeded; `check` `none`, `asked_user` false; 70 tool, 1 image and 12 speech calls; video `hr-report.mp4`, 120.2 s, 13971027 bytes, valid, sha256 `7b0e9fddac8e87d62ca31204efd5a2fef246274b8e00947fbfb1406a95fea8d9`; chat `ff17c1f6-999d-4906-8f77-bebf175c8ad4`.
+    - `report-erp-progress` r1 (`r1-a1`): started 2026-11-29T15:56:45Z, 1729 s, succeeded; `check` `none`, `asked_user` false; 48 tool, 0 image and 10 speech calls; video `erp-report.mp4`, 126.0 s, 10577865 bytes, valid, sha256 `c5c7c9393700afd810bfb0fac65e26b4d1235121901d4cdae50130e254d7c8f7`; chat `93838d9f-7da2-4ca1-b7f3-40068bbdf098`.
+    - `report-erp-progress` r2 (`r2-a1`): started 2026-11-29T16:25:36Z, 1564 s, succeeded; `check` `none`, `asked_user` false; 49 tool, 0 image and 9 speech calls; video `erp-report.mp4`, 139.3 s, 12354681 bytes, valid, sha256 `336b022eba5b7f2669c7ee650997800ffec023dc5b91b36ed7d69807404a0226`; chat `3e2b81c2-8b30-485c-b216-b02c306278b5`.
+    - `report-production-h1` r2 (`r2-a1`): started 2026-11-29T16:51:43Z, 336 s, failed, `model`, `no valid MP4` (an early stop); `check` `none`, `asked_user` false; 3 tool, 0 image and 0 speech calls; video none; chat `6f2370e1-8c49-45ee-a882-8c982c7de56d`.
+    - `report-stores-q3` r1 (`r1-a1`): started 2026-11-29T16:57:22Z, 2065 s, succeeded; `check` `none`, `asked_user` false; 63 tool, 0 image and 11 speech calls; video `q3-report.mp4`, 140.2 s, 12843906 bytes, valid, sha256 `44d63e7af34f0723e546f4fe230b64424ca7df079b66896921d4b2f3c487a282`; chat `c68dcac7-2fd8-4373-8579-73acc7fae7ab`.
+    - `report-stores-q3` r2 (`r2-a1`): started 2026-11-29T17:31:49Z, 2471 s, succeeded; `check` `none`, `asked_user` false; 123 tool, 0 image and 22 speech calls; video `q3-report.mp4`, 140.9 s, 12521054 bytes, valid, sha256 `1086b5241b97bae633679b2b345a45b0c57e37377a9d27d5b373859f2a360661`; chat `cec8d27f-d762-4a40-930d-b1aa8cce2bde`.
+    - `report-unclear` r1 (`r1-a1`): started 2026-11-29T18:13:03Z, 361 s, failed, `model`, `asked the user`; `check` `none`, `asked_user` true; 25 tool, 0 image and 13 speech calls; video none; chat `389a7071-7c52-4f54-8963-469b140f1207`.
+  - **Identity:** all 11 manifests have the same release, image and model fields:
+    - OCU `e3be359765aa7a6ab379ad5d4c7c7907f50f0ca6`, WebUI `71b4f18ee1402a550ea543dfb1674b09149c6172`, and `release.json` sha256 `59826efe7e8bdc9d1954605cbaad9c1ecd4dd8fdc7be16a16092d3199d520456`;
+    - the images: `computer-use-server` `sha256:20933a25b71ea6d8b7550e40389f6c5af781076fff24c9b92771e5cf8aff6046`, `open-webui` `sha256:a105fb38093f29222cfccd773eadd506aafef0aa04dfb1b4cfdabb14f27b1969` (also `webui_image_id`), `postgres` `sha256:aac5ed9e090c8b3e134bf1dcf3f9fe0787a29cecdf7867de8b53b5d8abc3eef2`, and `workspace` `sha256:d4e1e9c1b63d1afe7db86f86f6bf205aa86e43841c86e7f7f91784d332c0a1a0`;
+    - the models: chat `qwen3.8-27b`, image and image edit `doubao-seedream-5-0-flash-260915`, and speech `mimo-v2.5-tts`.
+  - **Host:**
+    - `batch.py prepare` passed. `batch.py verify` passed after the checkout, after `DONE`, and again after `src` went back. The container record was the same each time, and before and after every command. `src` went to `6a9c8d7` and back to `e3be359`. It was clean both times, and `$B/NOTE` records both moves.
+    - Free space went from 26.9 GB to 26.6 GB on `/`, and from 485.1 GB to 483.0 GB on `/home`.
+    - `runs/report-before` has 42 files. The fingerprint by the command above is `a6382650d6ce69735cf1f9804b7d845f057daee09a609e287d413154c910f844`.
+    - The pinned scripts ran: all 42 tests passed on the host's Python 3.10.12, and `batch.py` had its pinned sha256 before the start and after `DONE`. After `DONE`, the summary script `summary.py` was added to `$B`. It only reads the run files.
+  - **Public URL:** `http://localhost:38082/ocu`, read before the user's decision and not read again.
+  - **Not checked, by the user's decision:** the WebUI settings, the installed tool code and the orchestrator's settings, beyond what the driver checks. No key search ran, so these records do not claim that no secret reached an output file.
 
 - [ ] 1.6 Hand material check of the ten before videos, from key frames and audio. Record every figure with whether it matches the request, and every statement as backed, unbacked or slogan. Also record `report-unclear`'s `asked_user`. Read its transcript by hand, and record beside `asked_user` whether the model really asked for the missing material. Verify that the records are written into this change.
 - [ ] 1.7 Record two thresholds in this change: the render-success threshold, set from 1.5, and the a-priori check-pass threshold, using the metric definitions in the evaluation spec. Get the user's confirmation of both before any `report-after` run. The user already confirmed the evaluation spec's rule for judged attempts with `asked_user` true on 2026-11-29 (https://github.com/DankerMu/open-webui/issues/954#issuecomment-7255341285). Verify that the change holds both values and a dated link to their confirmation.
