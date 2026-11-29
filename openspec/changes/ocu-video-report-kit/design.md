@@ -194,7 +194,7 @@ For the motivation, see proposal.md (Why). The source plan, `docs/plans/2026-11-
       - an entry without `set` is refused in report phases;
       - `report-unclear` runs only when named with `--request`, in a report phase, so its before and after runs live in separate phase directories.
     - The selected requests' attachments are checked when the plan is built. A missing file refuses the whole run before any chat.
-    - The driver records `asked_user` (Decision 9): true when no MP4 was published and the final assistant message contains `？` or `?`.
+    - The driver records `asked_user` (Decision 9): true when no MP4 was published and either an `ask_user` call is still pending, or the turn finished (not stopped, done and without an error) and the closing text, after the last tool call or result, contains `？` or `?`. Earlier text does not count: WebUI's `content` joins every round of the tool loop.
     - The `report-before` package (`ocu-e3be359-webui-71b4f18`) and its WebUI image stay on 27 until acceptance ends, so `report-after` can use the same WebUI digest.
     - The release candidate for `report-after` is OCU `main` plus the held routing branch (task 6.3), and both SHAs are recorded.
 

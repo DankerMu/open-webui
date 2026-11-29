@@ -41,7 +41,7 @@
     - an unknown `set` value in the file is refused at load with its text, exit 1, no POST and no new directory under `runs/`.
   - Verification: `uv run --no-project --with pytest --with-requirements computer-use-server/requirements.txt -- python -m pytest tests/deploy/test_eval_driver.py -q --import-mode=importlib`, and `./tests/test-project-structure.sh`.
 
-- [ ] 1.2 Attachments:
+- [x] 1.2 Attachments:
   - every file listed by a selected request, under `deploy/eval/fixtures/`, is checked when the plan is built, and a missing one refuses the run before any chat;
   - each attachment is uploaded through `POST /api/v1/files/`, and its id is sent in the message `files`;
   - the manifest records each attachment's name and sha256.
@@ -100,10 +100,79 @@
   - Verification: `uv run --no-project --with pytest --with-requirements computer-use-server/requirements.txt -- python -m pytest tests/deploy/test_eval_driver.py -q --import-mode=importlib`, and `./tests/test-project-structure.sh`.
 
 - [ ] 1.3 Report manifest fields:
-  - `asked_user` is true when no MP4 was published and the final assistant message contains `？` or `?`;
+  - `asked_user` is true when no MP4 was published and either an `ask_user` call is still pending, or the turn finished and the assistant's closing text contains `？` or `?`;
   - `<name>.figures.json` files beside a published MP4 are collected into the run directory.
 
   Verify with driver tests on two fixture chats, one that asked and one that published an MP4 with a figures file.
+
+  **Task 1.3 required evidence** (issue #953; authoritative where it is more specific than the bullets above):
+  - Triage: feature. Fixture level expanded, as the group declares. One OCU PR in `deploy/eval/driver.py`, `deploy/eval/README.md` and `tests/deploy/test_eval_driver.py`. Red first against OCU `243eab7`, then green.
+  - Governing invariant: `asked_user` says whether the attempt ended by asking the user instead of publishing a video. It is recorded by the attempt's own phase, whichever run writes the manifest. Collecting a figures file never changes which MP4 files are collected or their entries. Outcomes keep the existing table, where row 7a can now also name a figures file (see below).
+  - Declared divergences:
+    - **The definition of `asked_user`.** The planned one was "the final assistant message contains `？` or `?`". WebUI keeps a whole tool loop in one assistant message, and its `content` joins the text of every round. So the planned rule counts a question mark in a progress line as a question to the user. It also misses WebUI's built-in `ask_user` tool, whose question is in the call's arguments and whose pending call ends the turn. The spec, Decision 9's note in Decision 11 and the 1.3 bullet now use the definition below.
+    - `README.md` documents the manifest and collection, so it changes in the same PR.
+  - `asked_user`:
+    - It is a key of a manifest only when the attempt's own phase (`run_dir.parent.parent.name`, as for `phase`) is a report phase. It never depends on `self.args.phase`. Explainer manifests do not have the key.
+    - It is `null` exactly when `check` is `null`, that is, when the driver did not read the chat: a recovered manifest, an attempt without a chat, or a chat that could not be read. A chat that was read but has no assistant message object gives `false`, as `check` gives `none`.
+    - Otherwise it is true when both hold, and false when either does not:
+      - **No MP4 was published.** `mp4` is empty, and no `skipped_outputs` entry was recorded. A skipped entry is an MP4 that could not be copied, or outputs that could not be read, so the driver cannot say that none was published.
+      - **The turn ended with a question.** Either an `ask_user` call in the message's `output` has status `pending`, which is row 3's condition, or the turn finished and the closing text contains `？` or `?`. The turn finished when the driver did not stop the chat, the message's `done` is true and it has no error (`message_error`). WebUI also saves the partial text of a stopped, failed or unfinished turn, which may be a progress line. A pending `ask_user` call needs none of these.
+    - The closing text is the text of the `message` items in `output` after its last `function_call` or `function_call_output` item. An item's text joins its `content` parts' string `text`, as WebUI's `get_output_text` does; `reasoning` items do not count. When `output` is not a list, the closing text is empty. The driver never reads `content`, which WebUI builds from all rounds of `output`. A malformed item or part is skipped. With no tool call or result in `output`, every `message` item counts.
+    - The outcome table is unchanged. `asked_user` does not affect the class, the reason or the rerun budget.
+  - Figures files, in any phase:
+    - After an MP4's probed entry is appended to `mp4`, valid or not, the driver looks for `<name>.figures.json` (the MP4's name without `.mp4`) in the same outputs directory, through the same directory descriptor. When there is none, it records nothing.
+    - The file goes through `gather`'s no-follow `stat` check and then `copy()`, with its own size limit, `MAX_FIGURES_BYTES` (4 MiB). It therefore keeps the MP4 rules: regular files only, no symlink, no blocking open, the free-space check, and no partial file on failure. The MP4 call to `copy()` keeps its three positional arguments. Figures errors are caught separately, so they name the figures file. The driver does not parse or probe the file.
+    - Every manifest gains `figures`, a list of `{"name", "size", "sha256"}` in MP4 order, or `[]`.
+    - A figures file that is not copied is listed in `skipped_outputs` with the MP4 reasons (`symlink`, `not a regular file`, `too large`, `no space` or `unreadable: …`). As for an MP4, row 7a then applies when no MP4 is valid. Its MP4 stays collected, and no further entry is affected. A figures file whose MP4 has no `mp4` entry is not collected and not listed.
+    - It does not count toward the 20-file MP4 limit.
+  - Risk packs:
+    - Legacy compatibility — selected: explainer manifests gain only `figures`, which is `[]` without a figures file. MP4 collection and its reasons are unchanged. Outcomes change only when a figures file hits `no space` and no MP4 is valid, where row 7a applies (rows 1–6 and 7 still come first).
+    - Untrusted sandbox output — selected: the figures copy has the MP4 copy's protections, and the driver never parses the file.
+    - Failure handling — selected: a malformed message never raises, and a failed figures copy never ends the batch.
+    - Documentation — selected: the README defines `asked_user` and `figures`, when each is present, and the collection rule. The README and the driver's docstring list figures files among the collected outputs. Both say that redaction covers the text the driver writes, not the collected MP4 and figures files, which are copied byte for byte.
+    - Not selected: the selection and attachment rules (tasks 1.1 and 1.2), the request set (1.4), and publishing the figures file (5.3).
+  - Required tests (red first at `243eab7`, except where marked). Tests patch new constants with `create=True`; an error from a missing constant is not red evidence.
+
+    Except in **Published MP4** and the figures tests, every `asked_user` case has no outputs, and its manifest has empty `mp4` and `skipped_outputs`. Unless a case says otherwise, the message is done and has no error. Every `null` case also asserts that the key is present.
+
+    `FakeWebUI.create_chat` gains directory and FIFO outputs. It can also leave out the assistant message or store a non-object in its place. The unreadable outputs directory is a symlink to a directory, so the test also works as root. In the lack-of-space case, `statvfs` reports enough space for the MP4 but not for the larger figures file. The later `b.figures.json` is smaller than that space. The row 7a case has no valid MP4.
+
+    At `243eab7`, the `false` and `null` cases fail only because the key is missing. So the PR also shows that each of these mutants fails a named test: reading `content`; `closing or content`; ignoring the finished-turn condition; using only one kind of tool item as the boundary; skipping the no-MP4 condition for a pending call; and choosing the key by `set` or by `self.args.phase`.
+    - **Asked in text**: a `report-before` chat whose `output` is tool calls, their results and a closing `message` item ending in `？`. The manifest has `asked_user` `true` and the outcome table's unchanged class and reason (`model`, `no valid MP4`). The same with `?`. `[reasoning, message 「请问是哪个季度？」]` with no tool call, and `[call, result, reasoning, message ending in ？]`, also give `true`.
+    - **Asked through the tool**: a pending `ask_user` call, with no question mark in any text and `done` false, gives `true` with `model`, `asked the user`. The same call with a message error gives the same. A completed `ask_user` call with its result, followed by a closing text without a question mark, gives `false`. A pending `bash_tool` call without a question gives `false`.
+    - **Unfinished turn**: a tool result followed by the partial text 「数据对吗？我先检」 gives `false` in each of three cases: the time limit stopped the chat (with the message done and without an error), the message has an error, and `done` is false.
+    - **Only the closing text counts**: each of these gives `false`, with `content` holding the text of every `message` item, as WebUI stores it:
+      - a question mark only in a `message` item before the last call and result;
+      - one only in a tool result;
+      - one only in a call's arguments;
+      - one only in a `reasoning` item after the last tool item;
+      - `[message 「数据对吗？」, call, result]`, with no later message;
+      - `[call, message 「对吗？」, result, message 「失败。」]`;
+      - `[call, result, message 「对吗？」, call without a result]`.
+    - **Text split across items and parts** after the last tool item: the mark in the first of two closing items, and in the second of two parts, each give `true`.
+    - **No usable output**: a missing, non-list or empty `output` gives `false`, even when `content` contains `？`.
+    - **Malformed output**: non-object items, non-list `content`, non-object parts and non-string `text` do not raise, and a valid closing item beside them still counts.
+    - **Published MP4**: a closing question with a valid MP4, with an invalid MP4, with a skipped MP4 (a symlink) and with an unreadable outputs directory each give `false`. A pending `ask_user` call beside a valid MP4, and beside a skipped MP4, also give `false`, and the class and reason stay `model`, `asked the user`.
+    - **Outcomes stay**: a row 8 adapter fault, a finished closing question and no outputs give `asked_user` `true`, the unchanged `infra` class and reason, and three attempts. A row 8a case gives `true` and stays `kit`.
+    - **Chat not read**: a chat that cannot be read, and a failed upload before any chat, each give `null`. A chat that was read but has a missing or non-object assistant message gives `false` and `check` `none`.
+    - **Phase**: all five phases. Explainer manifests' key set is `MANIFEST_KEYS`, and report manifests' key set adds only `asked_user`.
+      - `baseline` recovers a `report-before` attempt in place, with `asked_user` present and `null`, and creates no attempt under `runs/report-before/`. This is the reverse of `test_a_report_run_completes_an_interrupted_baseline_attempt_in_place`, as the comment on #953 asks.
+      - `report-before` recovers `runs/baseline/report-main/r1-a1`, whose request has `set`. Its manifest has no `asked_user` key (green at `243eab7`).
+    - **Figures collected**: `a.mp4` and `b.mp4`, with `b.figures.json`, `c.figures.json` (no `c.mp4`) and `a.figures.json.bak`. Only `b.figures.json` is copied, byte for byte, and `figures` is exactly its entry. Then with both figures files, `figures` follows MP4 order. A smoke run collects one too, and an attempt without one has `figures` `[]`. `ffprobe` runs once per MP4 and never for a figures file.
+    - **Figures skipped**, each beside a valid MP4, with its exact reason, no copy in the run directory, outcome `succeeded` and the MP4 entry unchanged: a symlink (to a valid file), a directory, a FIFO (with the SIGALRM guard from task 1.2), one over a patched `MAX_FIGURES_BYTES`, and one refused for lack of space. A file exactly at the patched limit is copied. With an invalid MP4, the lack-of-space case gives row 7a's reason, naming the figures file. In each skipped case, a later `b.mp4` and its figures file are still collected.
+    - **Default limit and read errors**: without patching the limit, a sparse file of 4 MiB is copied, and one of 4 MiB + 1 byte is `too large`. A figures file whose read fails with EIO mid-copy gives `unreadable: Input/output error` and leaves no partial file. The failure is injected only for the figures file.
+    - **The MP4 is not copied**: a symlinked `a.mp4` beside a valid `a.figures.json` lists only the MP4, and `figures` is `[]`.
+    - **The MP4 limit**: 20 MP4 files with a figures file each are all collected, and nothing is listed as beyond the limit. With 21, the 21st figures file is neither collected nor listed.
+    - **Bytes are kept**: a figures file that is not UTF-8 and also contains `ADMIN_EMAIL` is copied byte for byte. Like an MP4 file, the copy is not redacted.
+
+  - Declared updates to existing tests: `MANIFEST_KEYS` gains `figures`. No other existing assertion changes.
+  - Residual risk:
+    - A closing text with a rhetorical question mark, or an offer to retry, and no MP4 still counts as asking. Tasks 1.6 and 8.1 review the `report-unclear` transcripts by hand. The evaluation spec counts a judged non-`infra` attempt that asked as a missing new video. An `infra` attempt is rerun as usual.
+    - A question before the last tool call is missed when the closing text has no question mark and no `ask_user` call is pending.
+    - An MP4 that was skipped, or outputs that could not be read, give `false` even when the model asked.
+    - A valid MP4 without its figures file is still `succeeded` and is not rerun, although tasks 8.1 and 8.2 need the file. Before cleanup, copy it by hand from the chat's outputs directory.
+    - A question written without a question mark (请提供统计周期。) is not counted.
+  - Verification: the command of task 1.2's fixture block on `test_eval_driver.py`, `test_eval_requests.py` and `test_eval_cleanup.py`, from the repository root on its pinned Python, and `./tests/test-project-structure.sh`. A scratch copy must include `.python-version`, so uv picks the same Python, and every saved log records the Python version.
 
 - [ ] 1.4 Request set:
   - draft four new `report-*` requests, two attaching `deploy/eval/fixtures/<name>.csv` and `<name>.xlsx`;
@@ -126,8 +195,8 @@
 
   Summarize the manifests in this change.
 
-- [ ] 1.6 Hand material check of the ten before videos, from key frames and audio. Record every figure with whether it matches the request, and every statement as backed, unbacked or slogan. Also record `report-unclear`'s `asked_user`. Verify that the records are written into this change.
-- [ ] 1.7 Record two thresholds in this change: the render-success threshold, set from 1.5, and the a-priori check-pass threshold, using the metric definitions in the evaluation spec. Get the user's confirmation before any `report-after` run. Verify that the change holds both values and a dated link to the confirmation.
+- [ ] 1.6 Hand material check of the ten before videos, from key frames and audio. Record every figure with whether it matches the request, and every statement as backed, unbacked or slogan. Also record `report-unclear`'s `asked_user`. Read its transcript by hand, and record beside `asked_user` whether the model really asked for the missing material. Verify that the records are written into this change.
+- [ ] 1.7 Record two thresholds in this change: the render-success threshold, set from 1.5, and the a-priori check-pass threshold, using the metric definitions in the evaluation spec. Also get the user's confirmation of the evaluation spec's rule for judged attempts with `asked_user` true, which leaves out `infra` attempts. Get these confirmations before any `report-after` run. Verify that the change holds both values and dated links to the confirmations.
 
 Suggested fixture level: expanded - it changes how a shared-host evaluation driver selects requests, uploads files through a live API, and partitions its run store.
 Minimal mergeable slice: task 1.1, the selection rules with their tests. No entry carries `set` yet, so every existing run plan is unchanged.
@@ -1787,7 +1856,7 @@ Minimal mergeable slice: atomic - one script and its fixtures. A partial matcher
 
 ## 8. After run and acceptance
 
-- [ ] 8.1 Build the release candidate from OCU `main` plus the held 6.3 branch, recording both SHAs. Deploy it on 27 per `/home/nwm/ocu-eval/UPGRADE.md`, with the WebUI image of 1.5 and the `report-before` package kept. Run `report-after` (ten judged attempts) and `report-unclear` once. Verify that:
+- [ ] 8.1 Build the release candidate from OCU `main` plus the held 6.3 branch, recording both SHAs. Deploy it on 27 per `/home/nwm/ocu-eval/UPGRADE.md`, with the WebUI image of 1.5 and the `report-before` package kept. Run `report-after` (ten judged attempts) and `report-unclear` once. Read the `report-unclear` transcript by hand, and record beside `asked_user` whether the model really asked for the missing material. Verify that:
   - each judged attempt has a manifest;
   - its transcript shows a `--preset report` project, or the attempt is recorded as a `kit` failure;
   - each attachment attempt has task 1.5's sync and processing-status records, with its exceptions, and any difference from `report-before` is reported;
