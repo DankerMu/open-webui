@@ -42,11 +42,62 @@
   - Verification: `uv run --no-project --with pytest --with-requirements computer-use-server/requirements.txt -- python -m pytest tests/deploy/test_eval_driver.py -q --import-mode=importlib`, and `./tests/test-project-structure.sh`.
 
 - [ ] 1.2 Attachments:
-  - every listed file under `deploy/eval/fixtures/` is checked when the plan is built, and a missing one refuses the run before any chat;
+  - every file listed by a selected request, under `deploy/eval/fixtures/`, is checked when the plan is built, and a missing one refuses the run before any chat;
   - each attachment is uploaded through `POST /api/v1/files/`, and its id is sent in the message `files`;
   - the manifest records each attachment's name and sha256.
 
   Verify with driver tests: the upload request shape, the message `files`, the manifest fields, and the refusal at plan time.
+
+  **Task 1.2 required evidence** (issue #952; authoritative where it is more specific than the bullets above):
+  - Triage: feature. Fixture level expanded, as the group declares: the driver uploads files through a live API on a shared host. One OCU PR in `deploy/eval/driver.py`, `deploy/eval/README.md` and `tests/deploy/test_eval_driver.py`. Red first against OCU `5adf9c0`, then green.
+  - Governing invariant: the bytes checked at plan time are the bytes uploaded and the bytes whose sha256 the manifest records, and the chat carries exactly the uploaded ids, in the order the request lists them. A request without `attachments` makes the same HTTP calls with the same bodies as at `5adf9c0`.
+  - Declared divergences:
+    - The issue's PR boundary names only the driver and its tests. `deploy/eval/README.md` documents the request fields, the manifest and the failure rules, so it changes in the same PR.
+    - Only the attachments of the run's selected requests are checked. A broken report fixture does not block an explainer phase, and `report-unclear`'s plan does not read the judged requests' files.
+    - A name is ASCII and ends in `.csv` or `.xlsx`, the two types task 1.4 needs. So a name needs no quoting in the multipart header, and the content type needs no host MIME table.
+    - The client reads the processing status as a stream. The driver polls the same endpoint without `stream`, which answers only `{"status": …}`. So after `failed`, the item lacks the client's `file.error` and `file.data.error`. Nothing in WebUI's retrieval or OCU's sync reads them.
+    - Each manifest entry also records the uploaded file's id. The comment on #952, from the #951 review, asks for this: otherwise, if the driver dies mid-upload, nothing records the uploaded file.
+  - Plan (`plan()`, after the selection refusals, before the lock, the sign-in and any POST):
+    - `attachments` is optional. When present, it must be a non-empty list of distinct strings, each fully matching (`fullmatch`) `[a-z0-9][a-z0-9-]{0,39}\.(csv|xlsx)`. Otherwise the run is refused with `request <id> has invalid attachments`.
+    - Each name is opened under `deploy/eval/fixtures/` (one module-level path constant, which tests patch), without following a symlink. It must be a non-empty regular file. Any failure, whether missing, unreadable, a symlink, not a regular file or empty, is refused with `request <id>: attachment <name> is missing, empty or unreadable`. A FIFO must not block the open.
+    - The bytes are read once, at this point, and kept for the run. Nothing reads the fixtures directory later.
+  - Upload (in `attempt()`, after `pending.json` and before the chat POST, so each attempt has its own files):
+    - `POST /api/v1/files/?process=true` as the evaluation admin, with a `multipart/form-data` body holding one part. The part is `name="file"` with the attachment's `filename`, its bytes unchanged, and `Content-Type` `text/csv` or `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`. There is no `metadata` part. The boundary is a fresh `uuid4().hex`.
+    - It follows `call()`'s retry rules: up to `RETRIES` more tries, and one new sign-in on 401. A repeated upload can leave an unreferenced file, which is harmless. A 404, or a 200 without an `id` that matches `CHAT_ID` (a lowercase UUID, as WebUI's file ids are), is not retried. Its reason is `POST /api/v1/files/?process=true: no file id`.
+    - As soon as an upload returns, and before any status poll or further upload, its id is written to `pending.json` (see Manifest).
+    - The driver then polls `GET /api/v1/files/<id>/process/status` every `RETRY_SECONDS` until `status` is `completed` or `failed`, for at most `PROCESS_WAIT_SECONDS` (120). The first poll is immediate. Polls use `call()`. A 404, a non-object answer or a non-string `status` fails at once with `GET /api/v1/files/<id>/process/status: no status`. Any other status string keeps polling. On `failed`, the driver still sends the file, as the client does after a warning, and prints one line to stderr: `eval: attachment <name>: WebUI could not process it`. If the status is still neither one after the limit, the attempt fails with `attachment <name> was not processed within 120 s`.
+    - Every failure here is a `CallFailed` before any chat exists. The attempt gets a manifest with `outcome` `failed`, `failure_class` `infra`, `chat_id` `null` and the failure as its reason. No chat POST or stop call is made, and `chats.txt` is unchanged. The existing rerun budget applies.
+    - The attempt's clock starts before the uploads, as it starts before the chat POST today. `elapsed_seconds` and the one-hour limit therefore include the upload time.
+  - Message: each attachment becomes one item, the shape the client builds (`MessageInput.svelte` `uploadFileHandler`):
+    - `type` `"file"`; `file`, the whole upload answer with its `data` replaced by `{"status": <final status>}`, as `uploadFile` does on `completed`; `id` and `url`, both the file id; `name`; `status` `"uploaded"`; `size`, the byte count; `error` `""`; `itemId`, a fresh UUID; and `content_type`, the type sent in the part, which WebUI returns as `meta.content_type`.
+    - `collection_name` is left out. The upload answer comes before processing, so the client's value is `undefined`, which JSON drops. The client's `context` is left out because it needs a user setting.
+    - The item list is sent both as the body's `files` and as `user_message.files`. WebUI stores the first as `chat.files` and passes it to tools as `__files__`, which OCU's tool syncs to the sandbox by `id`. It stores the second on the user message, links its ids to the chat and builds the model's `<attached_files>` block from it. Without attachments, `files` stays `[]` and `user_message` has no `files` key, as today.
+  - Manifest: `pending.json`, when first written, holds `attachments`: a list of `{"name", "sha256", "file_id": null}` in request order, or `[]` when the request has none. Each `file_id` is filled in through `write_json` when its upload returns. Every manifest gains `attachments`, and an attempt's manifest records this list on every outcome, including a failed upload. `recover()` copies the list from `pending.json`, or writes `null` when that file is unreadable or has no `attachments` key. The sha256 is of the bytes kept at plan time.
+  - Risk packs:
+    - Legacy compatibility — selected: requests without `attachments` send the same calls and bodies, and write the same `pending.json` and manifests apart from `attachments: []`.
+    - External API — selected: the upload shape, retry, re-sign-in and processing wait above.
+    - Failure handling — selected: plan refusals send nothing; upload failures create no chat.
+    - Secrets — selected: the session token goes only in the `Authorization` header, through the existing proxy-free opener. `assert_no_leak_anywhere` holds after an attachment run.
+    - Documentation — selected: the README describes `attachments`, the refusals, the upload, the `pending.json` and manifest fields and recovery. Outcome row 7 names the processing timeout.
+    - Not selected: selection (task 1.1), `asked_user` and figures (task 1.3), and the fixture files and request texts (task 1.4). `requests.json` and `deploy/eval/fixtures/` are not changed.
+  - Required tests. `FakeWebUI` gains the two file endpoints. By default, its upload answer holds `status: true`, `id`, `user_id`, `hash: null`, `filename`, `path`, `data: {"status": "pending"}`, `meta: {name, content_type, size, file_hash, data: {}}`, `created_at` and `updated_at`. Tests patch the request file and the fixtures path. They patch the new constants with `create=True`, so the `5adf9c0` run reaches each test's behaviour; an error from a missing constant is not red evidence. Red first at `5adf9c0`, except where marked:
+    - **Upload shape**: a request with `q3.csv` and `q3.xlsx`, whose xlsx bytes include NUL, CRLF and non-UTF-8 bytes. The fake records the method, full path, `Authorization` and `Content-Type`, and parses the multipart body. Each upload has exactly one part, with the name, filename, type and byte-exact content above. Both uploads and their final status polls come before the chat POST, in request order.
+    - **Message**: the body's `files` equals `user_message.files` and equals the two expected items, key for key, apart from `itemId`, which are two distinct UUIDs.
+    - **Manifest**: `attachments` holds both names, their sha256s (computed in the test from its own bytes) and the ids the fake returned. When the second upload fails, it holds both names and sha256s, the first id, and `null` for the second.
+    - **Bytes are read once**: the fixture file is overwritten after the plan is built, for example by the fake during sign-in. The upload and the manifest still hold the original bytes.
+    - **Refusals at plan time**: each gives its exact text on stderr, exit 1, no HTTP request at all (not even a sign-in) and no directory under `runs/`. The cases are: missing, empty, a directory, a symlink to a valid file, a FIFO (with no writer, and the test must not hang), and unreadable (mode 000; skipped when the test runs as root). The invalid lists are: not a list, empty list, a non-string, a duplicate, `../q3.csv`, `q3.csv/../x`, `q3.csv\n`, `Q3.csv` and `q3.pdf`. Every refusal also asserts that `eval.lock` is absent, as `assert_refused` does. The FIFO case sets a 10 s `signal.alarm` whose handler raises `AssertionError`, not an `OSError`, which the driver could turn into the expected refusal. The test restores the alarm and the handler afterwards.
+    - **Selection**, as separate test methods: a `smoke` run succeeds while an unselected report entry names a missing attachment, with zero uploads (green at `5adf9c0`, where the driver ignores `attachments`). `report-before --request <a report-smoke entry>` succeeds with zero uploads while a judged entry names a missing attachment (green at `5adf9c0`). A report phase that selects the judged entry is refused.
+    - **Retry**: an upload answered 500 and then 200 succeeds, with two upload POSTs and the item's `id` from the 200 answer. An upload answered 401 and then 200 does too, with exactly one new sign-in, and its second POST carries the new token. These cases each give an `infra` manifest with its exact reason and `chat_id` `null`, no chat POST, no stop call and no `chats.txt` entry: an upload that always answers 500 (`RETRIES + 1` uploads per attempt), one that answers 404, and one that answers 200 without a valid `id` (one upload per attempt each).
+    - **Processing**: `pending` and then `completed` is polled twice before the chat POST. `failed` prints the line and still sends the file, whose item has `file.data` `{"status": "failed"}`. A status that stays `pending`, with `PROCESS_WAIT_SECONDS` patched small, gives an `infra` manifest with the timeout reason and no chat POST. The expected reason uses the patched limit. A status poll answered 404, a non-object answer, a non-string `status` and persistent 500s each give an `infra` manifest with the reason and no chat POST.
+    - **Reruns**: in `a1`, `q3.csv` uploads (id A) and every `q3.xlsx` upload answers 500. `a2` uploads both. Its items hold exactly its two new ids, not A, and `a1`'s manifest keeps A.
+    - **Recovery**: the driver dies at the first status poll of the first of two uploads: the patched `OPENER.open` raises `KeyboardInterrupt` for that request, as the existing interruption test does. The next run's recovered manifest holds both names and sha256s, the first `file_id`, and `null` for the second. A `pending.json` without `attachments` gives a manifest whose `attachments` key is present and `null`.
+    - **No attachments**: the request's path list holds no `/api/v1/files/` call, `files` is `[]`, and `user_message` has no `files` key (green at `5adf9c0`). In a separate, red test method, the manifest's and `pending.json`'s `attachments` are `[]`.
+  - Declared updates to existing tests: `MANIFEST_KEYS` gains `attachments`. No other existing assertion changes.
+  - Residual risk:
+    - Uploaded files stay in the evaluation WebUI after a chat is cleaned up, until the evaluation stack itself is removed. They are the repository's own fixtures, and the ids in the manifests identify them. A file whose upload answer is lost, or whose id the driver dies before writing, stays unrecorded.
+    - No driver test shows the file in the sandbox. Task 1.5 checks the spec scenario's "present under `/mnt/user-data/files/`" in the live run.
+    - When processing and retrieval succeed, WebUI also adds retrieved text to the prompt, using the evaluation stack's own settings, which are not production's. Only a live run shows whether processing completes on 27, so task 1.5 records it.
+  - Verification: `uv run --no-project --with pytest --with-requirements computer-use-server/requirements.txt -- python -m pytest tests/deploy/test_eval_driver.py -q --import-mode=importlib`, and `./tests/test-project-structure.sh`.
 
 - [ ] 1.3 Report manifest fields:
   - `asked_user` is true when no MP4 was published and the final assistant message contains `？` or `?`;
@@ -67,7 +118,13 @@
   - ten judged attempts;
   - `report-unclear` once.
 
-  Verify that each judged attempt has a manifest, and that each attachment request's first tool result shows the attachment synced into `/mnt/user-data/files/`. Summarize the manifests in this change.
+  Run one attachment slot first, by `--request` and `--repetition`, and check it as below before the rest. Then name each remaining slot, so there are ten judged slots and no completed slot runs twice. If that slot gives no conclusive sync check, name another unfinished attachment slot next. Start the remaining slots only after one check succeeds. If none does, stop and report it.
+
+  Verify that each judged attempt has a manifest. For each attachment attempt, record the following before cleanup, where it applies. An attempt without a chat or an OCU tool call records that instead of the sync check:
+  - the sha256 of `${EVAL_ROOT}/data/<chat id>/outputs/<name>` (mounted as `/mnt/user-data/files/`), which equals the manifest's, and the first OCU tool call's result. The OCU tool wrapper syncs attachments before it runs that call's command. If the model changed the input file, the comparison is inconclusive, and the record says so;
+  - the attachment's final processing status, from the transcript's `file.data.status` when there is a transcript. `report-after` records the same, and any difference is reported.
+
+  Summarize the manifests in this change.
 
 - [ ] 1.6 Hand material check of the ten before videos, from key frames and audio. Record every figure with whether it matches the request, and every statement as backed, unbacked or slogan. Also record `report-unclear`'s `asked_user`. Verify that the records are written into this change.
 - [ ] 1.7 Record two thresholds in this change: the render-success threshold, set from 1.5, and the a-priori check-pass threshold, using the metric definitions in the evaluation spec. Get the user's confirmation before any `report-after` run. Verify that the change holds both values and a dated link to the confirmation.
@@ -1623,7 +1680,7 @@ Each batch task (4.2–4.6) lands in one PR with:
 
 This follows the explainer change's batches.
 
-- [ ] 4.1 Component props: `KeyNumber` and `Chart` accept display text and value props. Report props skip `formatCount` and count-up, and bar axes start at 0. Verify with component render tests: report props show `12345元` with no count-up frame and a 0-based axis; explainer props still show `1.2万`, and explainer sample frames are unchanged.
+- [x] 4.1 Component props: `KeyNumber` and `Chart` accept display text and value props. Report props skip `formatCount` and count-up, and bar axes start at 0. Verify with component render tests: report props show `12345元` with no count-up frame and a 0-based axis; explainer props still show `1.2万`, and explainer sample frames are unchanged.
 
   **Task 4.1 required evidence** (issue #965; authoritative where it is more specific than the bullet above):
   - Triage: feature (two shared scene components gain a report form of their props; no report kind is registered and no production path builds those props yet). Fixture level expanded, as the group declares. One OCU PR, in `remotion-template/src/kit/scenes/KeyNumber.tsx`, `Chart.tsx` and tests. Red first against OCU `9f727af`, then green.
@@ -1733,7 +1790,7 @@ Minimal mergeable slice: atomic - one script and its fixtures. A partial matcher
 - [ ] 8.1 Build the release candidate from OCU `main` plus the held 6.3 branch, recording both SHAs. Deploy it on 27 per `/home/nwm/ocu-eval/UPGRADE.md`, with the WebUI image of 1.5 and the `report-before` package kept. Run `report-after` (ten judged attempts) and `report-unclear` once. Verify that:
   - each judged attempt has a manifest;
   - its transcript shows a `--preset report` project, or the attempt is recorded as a `kit` failure;
-  - each attachment synced;
+  - each attachment attempt has task 1.5's sync and processing-status records, with its exceptions, and any difference from `report-before` is reported;
   - each judged attempt that published an MP4 has its figures file collected;
   - the deployment is logged under `snap/`.
 - [ ] 8.2 Run the material check (task 7.1) on every judged after video, and review statements and key frames by hand. Verify that the results are written into this change, run by run.
