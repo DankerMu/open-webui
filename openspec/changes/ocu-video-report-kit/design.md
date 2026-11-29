@@ -225,6 +225,7 @@ For the motivation, see proposal.md (Why). The source plan, `docs/plans/2026-11-
 ## Not yet specified
 
 - Report checklist questions beyond the three in Decision 9. Which further questions help `qwen3.8-27b` depends on the gallery and the before-run failures, so the question set is not yet clear.
+- Report chart heights and point labels. A report line chart without an image stacks its values and labels in columns: at 7–8 points the stack overflows `TEXT_BOX` when value lines plus label lines reach 5, and no probe rule bounds `TEXT_BOX`, so `kit check` would pass it. Report point labels (item labels up to 12 code points, table row labels unbounded) have no chart limit, and they also set bar and table row heights. So Decision 4's "fits every figure-bearing scene" holds for charts only with labels of at most 6 code points and, at 7–8 line points, short figures. Batch C (task 4.4) settles both, by layout or by check rules, before a report `chart` or `trend` is registered, with the user's gallery review.
 
 ## Sibling surfaces
 
