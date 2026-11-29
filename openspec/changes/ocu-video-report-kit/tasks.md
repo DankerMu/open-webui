@@ -99,7 +99,7 @@
     - When processing and retrieval succeed, WebUI also adds retrieved text to the prompt, using the evaluation stack's own settings, which are not production's. Only a live run shows whether processing completes on 27, so task 1.5 records it.
   - Verification: `uv run --no-project --with pytest --with-requirements computer-use-server/requirements.txt -- python -m pytest tests/deploy/test_eval_driver.py -q --import-mode=importlib`, and `./tests/test-project-structure.sh`.
 
-- [ ] 1.3 Report manifest fields:
+- [x] 1.3 Report manifest fields:
   - `asked_user` is true when no MP4 was published and either an `ask_user` call is still pending, or the turn finished and the assistant's closing text contains `？` or `?`;
   - `<name>.figures.json` files beside a published MP4 are collected into the run directory.
 
@@ -175,12 +175,70 @@
   - Verification: the command of task 1.2's fixture block on `test_eval_driver.py`, `test_eval_requests.py` and `test_eval_cleanup.py`, from the repository root on its pinned Python, and `./tests/test-project-structure.sh`. A scratch copy must include `.python-version`, so uv picks the same Python, and every saved log records the Python version.
 
 - [ ] 1.4 Request set:
-  - draft four new `report-*` requests, two attaching `deploy/eval/fixtures/<name>.csv` and `<name>.xlsx`;
-  - draft `report-unclear` (`set: "report-smoke"`), which lacks the period and the units;
+  - draft five new judged `report-*` requests (`set: "report"`, `repetitions: 2`), each a 500–1000 character manuscript, two attaching `deploy/eval/fixtures/<name>.csv` and `<name>.xlsx`;
+  - draft `report-unclear` (`set: "report-smoke"`), a manuscript of the same length which lacks the period and the units;
   - get the user's confirmation of the texts and fixtures, then commit them;
-  - give `report-sales-q3` `set: "report"` and `repetitions: 2`.
+  - leave `report-sales-q3` unchanged; `report-sales-review` replaces it in the report comparison.
 
-  Verify with a test that holds the sha256 of every entry without `set` as committed constants taken from `e3be359`, and checks that `report-sales-q3` differs only by `repetitions` and `set`. Link the confirmation in the PR.
+  Verify with a test that holds the sha256 of every entry without `set`, `report-sales-q3` included, as committed constants taken from `e3be359`. Link the confirmation in the PR.
+
+  **Task 1.4 required evidence** (issue #954; authoritative where it is more specific than the bullets above):
+  - Triage: feature. Fixture level expanded, as the group declares. One OCU PR in `deploy/eval/requests.json`, `deploy/eval/fixtures/`, `deploy/eval/README.md`, `tests/deploy/test_eval_requests.py` and `tests/deploy/test_eval_driver.py`. Red first against OCU `95e93dc`, then green. `driver.py` does not change.
+  - Governing invariant: the report entries and attachments are exactly the ones the user confirmed, and the eight existing entries keep their bytes.
+  - The confirmed content is the JSON block and the two base64 attachments in https://github.com/DankerMu/open-webui/issues/954#issuecomment-7255341285, which replaces the earlier confirmation comment. No wording or data may change without a new confirmation from the user. The sha256 of each prompt's UTF-8 bytes:
+    - `report-sales-review`: `1b6cfd8fbcb22cc0b193b4a4a7b053a362123f9c4bdaf178563b1e0c32617e52`
+    - `report-hr-h1`: `ef8cdab034cdb006ea0502b4a04045a96f1a46ae5c5954ac6e00bae032d311e4`
+    - `report-erp-progress`: `0e44974af5a64328382a6dec4a817a4e962dda8a9a3bac47adbff295305adf6f`
+    - `report-production-h1`: `9b7e6e1c62b124f52625b5a5e20683f6b7ee99fadc06da834bb7b9fcda14c3ff`
+    - `report-stores-q3`: `a94b19918e1a28d2617e2285f8c0c96ec290027977450463e4f89dd16faea32f`
+    - `report-unclear`: `ba5f8985873ac0e58e957a8cd4d7420af893d310846c7cf20eaf36c44051f96c`
+  - The #954 body was updated on 2026-11-29 to match this block. The user's 2026-11-29 decisions replace the first #954 comment's instruction to add `set` to `report-sales-q3`.
+  - Declared divergences:
+    - **The request set.** The user asked for 500–1000 character manuscripts. `report-sales-q3` is a short list of figures, and its text cannot change because it has baseline and after runs. It stays byte-identical, without `set` and with `repetitions: 1`. `report-sales-review` takes its place, so there are still five judged requests and ten slots.
+    - **The prompt length limit.** It depends on `set` (see below).
+    - **Files beyond the original PR boundary** (now in the #954 body). `README.md` says that any change to `requests.json` voids the comparison. `test_whole_request_set_runs_in_file_order_with_its_repetitions` expects a `smoke` run to run every entry.
+  - `requests.json`:
+    - The top-level shape and the eight existing entries keep their text and order. Only a comma is added after the last one.
+    - The six new entries follow in the confirmed order: `report-sales-review`, `report-hr-h1`, `report-erp-progress`, `report-production-h1`, `report-stores-q3`, `report-unclear`. They use the file's formatting (two-space indent, `attachments` on several lines as `json.dumps(indent=2)` writes it, unescaped non-ASCII text, LF, final newline). Each has the confirmed keys and values.
+  - Attachments: `deploy/eval/fixtures/` holds exactly `production-h1.csv` and `q3-regions.xlsx`, byte-identical to the confirmed files. The CSV keeps its CRLF line endings. The implementer decodes both files from the comment, checks each sha256 before and after copying, and never regenerates them. If one does not match, the implementer stops.
+    - `production-h1.csv`: sha256 `4122e08a1dc7b4e856ddb9344ceab5ce700a404d40ba8f1f0d52b857c8206bc9`. Columns: 月份 / 产量（吨） / 合格率 / 停机时间（小时）. Rows: 1月 820, 97.2%, 36; 2月 640, 96.8%, 30; 3月 910, 97.5%, 28; 4月 950, 97.9%, 24; 5月 980, 98.1%, 20; 6月 1020, 98.4%, 16.
+    - `q3-regions.xlsx`: sha256 `dfe77a3743049d39d15d037a9d1fdbb525232a2f69ba2fc2a5097c34b5d2d31d`. Sheet: 区域. Columns: 区域 / 销售额（万元） / 去年同期销售额（万元） / 销售目标（万元） / 门店数（家）. Rows: 华东 866, 742, 820, 36; 华南 640, 655, 700, 28; 华北 512, 470, 500, 22; 西南 298, 245, 280, 14.
+  - README: entries without `set` belong to the explainer comparison, and changing one voids it. Entries with `set` and the files under `fixtures/` belong to the report comparison. They are fixed before the first `report-before` run, and changing one after that voids the report comparison.
+  - Risk packs:
+    - Legacy compatibility — selected: explainer phases select the same 13 slots, in the same order and with the same prompts.
+    - Documentation — selected: the README section above.
+    - Material sufficiency — selected: a reviewer reads each judged manuscript with its attachment against the spec's rule. The department or subject, the period, and every figure with its unit are stated, and the manuscript agrees with its attachment. `report-unclear` states no period and no unit. A problem in the text goes to the user; the text is not changed. This, the work-report style and the README wording are checked by review only.
+    - Not selected: untrusted input, failure handling and secrets. `driver.py` does not change.
+  - Required tests (red first at `95e93dc`, except where marked):
+    - **Existing entries** (green at `95e93dc`): the sha256 of each entry's text in the file equals a committed constant computed from `e3be359`. The test reads the file as bytes. Each hash covers the bytes from the four spaces before `{` through the matching `}`, with the inner LFs but not the comma or the line break after the entry. The test checks all eight ids, `report-sales-q3` included, in order, as the first eight entries and as the only entries without `set`.
+    - **File format** (green at `95e93dc`): the file's bytes equal `(json.dumps(data, ensure_ascii=False, indent=2) + "\n").encode()`.
+    - **New entries**: their ids, in order, are the last six. Each entry's key set is exact: the four base keys and `set`, plus `attachments` on `report-production-h1` (`["production-h1.csv"]`) and `report-stores-q3` (`["q3-regions.xlsx"]`) only. `set` is `report` for the first five and `report-smoke` for `report-unclear`. `repetitions` is 2 and 1 respectively, and `kind` is `report`.
+    - **Confirmed text**: the sha256 of each new prompt's UTF-8 bytes equals its committed constant, which is the hash listed above.
+    - **Confirmed attachments**: the directory holds exactly the two files, and the sha256 of each one's bytes equals its confirmed hash. List the directory with `FIXTURES.glob("*")`, ignoring `.DS_Store`, so that a missing directory fails the assertion.
+    - **Counts**: the kinds are 5 explainer, 1 course, 1 promo and 7 report. There are 13 slots without `set`, 10 with `set: "report"` and 1 with `set: "report-smoke"`.
+    - **Prompt length**: without `set`, 20–200 characters, as now. With `set`, the prompt is one line, a blank line and the manuscript. The test first asserts that exactly six entries have `set`, so it is red at `95e93dc`. It splits each of these prompts at the first `\n\n`. The instruction is non-empty and contains no line break. `len("".join(manuscript.split()))` is 500–1000. The existing id and wording rules apply to every entry.
+    - **Explainer run on the real set** (green at `95e93dc`; its evidence is the explainer-selection mutant): the existing whole-set test expects only the entries without `set`. The test also checks that this gives 13 slots.
+    - **Report run on the real set**: `run.sh --phase report-before` without `--request` runs the 10 judged slots in file order with their prompts, against the fake WebUI. `report-unclear` does not run. Each manifest's `attachments` names and sha256 values equal the confirmed ones for the two attachment requests, and `attachments` is `[]` for the others. `run_script` gains the keyword argument `phase="smoke"` and passes `--phase` once; existing callers do not change. The run directories are exactly the ten `r<n>-a1` directories. The uploads, in order, are the CSV twice, then the XLSX twice. The sha256 of each uploaded part's bytes equals its committed constant, not a hash computed from the fixture file. `test_eval_requests.py` holds the attachment constants. `test_eval_driver.py` imports them from there, as it imports `FLOCK_SHIM` from `test_eval_cleanup.py`.
+  - Declared updates to existing tests: the key set, kind counts, repetitions, total runs and prompt length in `test_eval_requests.py`, the expected slots in the whole-set driver test, and the `phase` argument of `run_script`. No other existing assertion changes.
+  - Required mutants, each caught by a named test:
+    - one character changed in an old entry, and one in a new prompt;
+    - an explainer phase also selects entries with `set`, which the explainer run on the real set catches;
+    - a new manuscript cut to 499 characters, another extended to 1001, and a third with the `\n\n` after its instruction replaced by `\n`, all of which the prompt-length test catches. Removing both line breaks is caught by **Confirmed text**;
+    - the file converted to CRLF, one new prompt written with `\u` escapes, the final newline removed, and a duplicate `prompt` key;
+    - the CSV converted to LF;
+    - one byte changed in the XLSX;
+    - an extra file in `fixtures/`;
+    - `set` added to `report-sales-q3`;
+    - `report-unclear` with `set: "report"`;
+    - `attachments` swapped between the two requests;
+    - two new entries swapped;
+    - the driver's report selection includes `report-smoke`.
+  - Other evidence: run `python3 -I remotion-template/bin/read_table.py <file>` on each committed attachment, using Python 3.10 or later with `openpyxl==3.1.5`. Each run exits 0, and its sheet, headers, labels, cell text and `%` units equal the tables above. This runs once, and the PR records the output and both versions.
+  - Residual risk:
+    - The model must condense 570–820 characters to about two minutes. A video outside 60–180 s fails the kit check. This is part of what the comparison measures.
+    - The comparison no longer includes `report-sales-q3`, so its explainer-phase videos are not compared with the new runs.
+    - The scenarios and figures are invented, not real company data.
+  - Verification: task 1.3's commands on the three evaluation test files, and `./tests/test-project-structure.sh`, all on the repository's pinned Python, with the commit and file hashes recorded before and after. The PR records the sha256 of `git cat-file blob <PR head>:<path>` for both attachments, and each equals the hash above. `git diff --name-status 95e93dc <PR head>` lists exactly the four changed files other than the attachments and the two attachments, so `driver.py` is unchanged.
 
 - [ ] 1.5 Run `report-before` on 27:
   - images from package `ocu-e3be359-webui-71b4f18`, with the eval `src` checkout at the merged driver commit;
@@ -189,6 +247,8 @@
 
   Run one attachment slot first, by `--request` and `--repetition`, and check it as below before the rest. Then name each remaining slot, so there are ten judged slots and no completed slot runs twice. If that slot gives no conclusive sync check, name another unfinished attachment slot next. Start the remaining slots only after one check succeeds. If none does, stop and report it.
 
+  Before the first attempt, the sha256 of each attachment in the evaluation checkout equals its task 1.4 hash, and so does each manifest's attachment sha256 afterwards.
+
   Verify that each judged attempt has a manifest. For each attachment attempt, record the following before cleanup, where it applies. An attempt without a chat or an OCU tool call records that instead of the sync check:
   - the sha256 of `${EVAL_ROOT}/data/<chat id>/outputs/<name>` (mounted as `/mnt/user-data/files/`), which equals the manifest's, and the first OCU tool call's result. The OCU tool wrapper syncs attachments before it runs that call's command. If the model changed the input file, the comparison is inconclusive, and the record says so;
   - the attachment's final processing status, from the transcript's `file.data.status` when there is a transcript. `report-after` records the same, and any difference is reported.
@@ -196,7 +256,7 @@
   Summarize the manifests in this change.
 
 - [ ] 1.6 Hand material check of the ten before videos, from key frames and audio. Record every figure with whether it matches the request, and every statement as backed, unbacked or slogan. Also record `report-unclear`'s `asked_user`. Read its transcript by hand, and record beside `asked_user` whether the model really asked for the missing material. Verify that the records are written into this change.
-- [ ] 1.7 Record two thresholds in this change: the render-success threshold, set from 1.5, and the a-priori check-pass threshold, using the metric definitions in the evaluation spec. Also get the user's confirmation of the evaluation spec's rule for judged attempts with `asked_user` true, which leaves out `infra` attempts. Get these confirmations before any `report-after` run. Verify that the change holds both values and dated links to the confirmations.
+- [ ] 1.7 Record two thresholds in this change: the render-success threshold, set from 1.5, and the a-priori check-pass threshold, using the metric definitions in the evaluation spec. Get the user's confirmation of both before any `report-after` run. The user already confirmed the evaluation spec's rule for judged attempts with `asked_user` true on 2026-11-29 (https://github.com/DankerMu/open-webui/issues/954#issuecomment-7255341285). Verify that the change holds both values and a dated link to their confirmation.
 
 Suggested fixture level: expanded - it changes how a shared-host evaluation driver selects requests, uploads files through a live API, and partitions its run store.
 Minimal mergeable slice: task 1.1, the selection rules with their tests. No entry carries `set` yet, so every existing run plan is unchanged.

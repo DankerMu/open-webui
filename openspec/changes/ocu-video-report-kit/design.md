@@ -160,7 +160,7 @@ For the motivation, see proposal.md (Why). The source plan, `docs/plans/2026-11-
      - which table columns to use;
      - any causes the user asks to explain.
    - The model checks the list against the message and attachments, and asks the user once when an item is missing.
-   - The kit cannot see the chat, so the evaluation checks this.
+   - The kit cannot see the chat, so it cannot check this. The evaluation's material check reviews statements by hand under its own rule (Decision 10).
    - `kit status`, after a passing report check, prints three report questions next to the image questions, and the model answers them against the material:
      - every figure carries its unit;
      - compared figures share their scope;
@@ -178,14 +178,14 @@ For the motivation, see proposal.md (Why). The source plan, `docs/plans/2026-11-
 
       The expanded narration is carried in the figures file.
 
-    - By hand, against key frames and the narration, the reviewer checks every qualitative statement and records each as backed, unbacked, or slogan. A slogan is an opening or closing line with no figure and no factual claim.
+    - By hand, against key frames and the narration, the reviewer checks every qualitative statement and records each as backed, unbacked, or slogan. Reasonable inferences from the request and its attachment, causes included, count as backed (user, 2026-11-29). This applies only to the acceptance check, not to the skill's rule for the model. A slogan is an opening or closing line with no figure and no factual claim.
     - `report-before` videos (free-form) have no figures file. They are checked by hand from frames and audio, for comparison only.
 
 11. **Evaluation selection.**
     - New request entries carry `set`:
-      - `"report"` for the four new judged requests;
+      - `"report"` for the five new judged requests;
       - `"report-smoke"` for `report-unclear`.
-    - `report-sales-q3` gains `set: "report"` and `repetitions: 2`; its id, kind and prompt stay. Every other existing entry stays byte-identical.
+    - Each new entry is a 500–1000 character manuscript, as the user asked. Every existing entry stays byte-identical. `report-sales-q3` is a short list of figures whose text cannot change, so `report-sales-review` replaces it in the report comparison.
     - With no `--request`:
       - report phases run `set: "report"`;
       - `baseline`, `after` and `smoke` run entries without `set`.
@@ -219,7 +219,6 @@ For the motivation, see proposal.md (Why). The source plan, `docs/plans/2026-11-
 
 ## Open Questions
 
-- The exact text of the four new requests, `report-unclear` and the two attachment fixtures. Task 1.4 drafts them and the user confirms them before the before run. The wording changes no spec or task.
 - The render-success threshold, set from the before run, and the a-priori check-pass threshold. The user confirms both before the after run (task 1.7).
 
 ## Not yet specified
