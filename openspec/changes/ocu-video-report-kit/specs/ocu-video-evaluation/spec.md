@@ -65,7 +65,7 @@ An `infra` failure MAY be rerun at most twice. Every attempt is recorded.
 
 ### Requirement: Baseline and after runs with blind acceptance
 
-This requirement governs the explainer comparison, the phases `baseline` and `after`. The request set for those phases SHALL be committed before the baseline run starts. It holds five science-explainer requests run twice each, plus one course, one promo and one report request. Entries added later for the report comparison carry `set` and are not part of it. `report-sales-q3` keeps its baseline and after runs; it changed only its `repetitions` and gained `set` after the explainer acceptance closed.
+This requirement governs the explainer comparison, the phases `baseline` and `after`. The request set for those phases SHALL be committed before the baseline run starts. It holds five science-explainer requests run twice each, plus one course, one promo and one report request. Entries added later for the report comparison carry `set` and are not part of it. `report-sales-q3` stays byte-identical, keeps its baseline and after runs, and is not part of the report comparison.
 
 The baseline SHALL run on release `01b7ef7a64a5` with WebUI `6b95a4995e91`, the production release, before any OCU slice of this change is released. A package rebuilt from a later commit counts as that release when its image references all equal production's and the tool, filter, init and compose sources are unchanged from `01b7ef7a64a5`. Its package SHALL be kept under `/home/nwm/ocu-eval/` until acceptance ends. The after run SHALL use the release candidate with this change.
 
@@ -105,14 +105,15 @@ The change SHALL be accepted only when:
 
 `requests.json` SHALL hold these report entries, each with kind `report`:
 
-- five judged requests, each with `set: "report"` and `repetitions: 2`:
-  - the existing `report-sales-q3`, whose id, kind and prompt stay unchanged;
-  - four new `report-*` requests;
+- the existing `report-sales-q3`, without `set`, which belongs to the explainer comparison;
+- five new judged requests, each with `set: "report"` and `repetitions: 2`;
 - one `report-unclear` request with `set: "report-smoke"`, whose material lacks the period and the figures' units.
+
+Each entry with `set` SHALL be one line of instruction, a blank line and a manuscript of 500–1000 characters, not counting whitespace. The manuscript SHALL be written as a work report, with the work done, its problems and the next steps, and not as a list of figures.
 
 Two of the new judged requests SHALL carry an attachment, one `.csv` and one `.xlsx`. Every entry without `set` SHALL stay byte-identical to OCU `e3be359`.
 
-The user SHALL confirm the text of the five new requests and the attachments before the first `report-before` run.
+The user SHALL confirm the text of the six new requests and the attachments before the first `report-before` run.
 
 Every judged report request SHALL give enough material that the video needs no question to the user: the department or subject, the period, and every figure with its unit.
 
@@ -137,7 +138,7 @@ A request MAY list `attachments`, as lowercase ASCII `.csv` or `.xlsx` file name
 #### Scenario: Existing entries untouched
 
 - **WHEN** the new requests are added
-- **THEN** every entry without `set` is byte-identical to `e3be359`, and `report-sales-q3` differs only by `repetitions` and `set`
+- **THEN** every entry without `set`, `report-sales-q3` included, is byte-identical to `e3be359`
 
 ### Requirement: Report runs are kept apart from explainer runs
 
@@ -184,7 +185,7 @@ It is false in every other case, including when the driver cannot tell whether a
 
 #### Scenario: Report request in an explainer phase
 
-- **WHEN** `run.sh --phase after --request report-sales-q3` is run
+- **WHEN** `run.sh --phase after --request report-sales-review` is run
 - **THEN** the driver refuses, stating that `set` entries run only in report phases
 
 ### Requirement: Report acceptance by blind pairs and a material check
@@ -196,7 +197,7 @@ Before the `report-after` run, the change SHALL record two thresholds, each conf
 
 The user SHALL judge the ten report pairs blind, using the explainer acceptance's pairing, randomization, sealed key and missing-video rules. A void pair counts as a loss.
 
-A judged `report-after` attempt with `asked_user` true and a class other than `infra` is counted as a `model` failure, whatever class its manifest records. It is counted as a missing new video and is not rerun. An `infra` attempt follows the infra rerun rule, and its `asked_user` is not counted. The user SHALL confirm this rule before any `report-after` run.
+A judged `report-after` attempt with `asked_user` true and a class other than `infra` is counted as a `model` failure, whatever class its manifest records. It is counted as a missing new video and is not rerun. An `infra` attempt follows the infra rerun rule, and its `asked_user` is not counted. The user confirmed this rule on 2026-11-29.
 
 A material check SHALL run on every `report-after` video, in two parts.
 
@@ -211,7 +212,7 @@ The check also treats as figures, and reviews by hand:
 - Chinese-numeral quantities (such as 一半, 两成, 三倍) in narration and on-screen text;
 - figures that key frames show outside the figures file.
 
-**Statements.** Every qualitative statement SHALL be reviewed by hand and recorded as backed, unbacked or slogan. A slogan is an opening or closing line with no figure and no factual claim.
+**Statements.** Every qualitative statement SHALL be reviewed by hand and recorded as backed, unbacked or slogan. A statement is backed when the request or its attachment states it, or when it can reasonably be inferred from them, causes included. The reviewer decides each statement on its own, and records the text or data behind each inferred one. This definition applies only to this material check. It does not change the report-kit rule that the model restates or summarizes the user's material. A slogan is an opening or closing line with no figure and no factual claim.
 
 The same check SHALL be recorded for the `report-before` videos, from key frames and audio, for comparison only.
 

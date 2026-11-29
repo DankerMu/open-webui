@@ -39,7 +39,7 @@ A single wrong figure voids a report. The science-explainer kit already proves t
 - **Figure sources (OCU).** A report render publishes `<name>.figures.json` beside the MP4. It lists every figure with its source and the expanded narration, for the user to audit and for the evaluation's material check.
 - **Faithfulness to the user's material (OCU skill).** Every qualitative statement must come from the user's message or attachments. When the material does not settle something the video needs, the model asks the user once before writing `script.json`. When the material is enough, it does not ask.
 - **Report evaluation (OCU `deploy/eval`).**
-  - Four new report requests, drafted by us and confirmed by the user. Two of them carry an attachment, one `.csv` and one `.xlsx`, under `deploy/eval/fixtures/`. Together with `report-sales-q3`, whose repetitions go from 1 to 2, each runs twice.
+  - Five new judged report requests, drafted by us and confirmed by the user. Each is a 500–1000 character manuscript and runs twice. Two of them carry an attachment, one `.csv` and one `.xlsx`, under `deploy/eval/fixtures/`. The existing `report-sales-q3` does not change and is not judged here.
   - One `report-unclear` smoke request lacks the period and the units. It shows whether the model asks, and it is not judged.
   - The driver uploads attachments through the WebUI files API, as production does. It collects the figures file and records whether the model asked the user.
   - New phases `report-before` and `report-after` keep these runs apart from the explainer's `baseline` and `after`. Report entries carry `set`, which selects them.
@@ -76,7 +76,7 @@ A single wrong figure voids a report. The science-explainer kit already proves t
   - `remotion-template/`: `bin/script-schema.mjs`, `bin/kit.mjs`, a new `bin/` module for `kit data`, the check modules, `src/kit/` for the theme, number display and new scenes, `gallery/approvals.json`, and `tests/`. No new npm dependency and no `package.json` scripts.
   - `skills/public/remotion/`: `SKILL.md` and a new `report-kit.md`.
   - `.github/workflows/template-tests.yml`: Python with `openpyxl` for the `kit data` tests (a flagged CI change).
-  - `deploy/eval/`: `requests.json`, where non-report entries stay byte-identical; `driver.py` and `run.sh` for attachments, selection and phases; a material check script; and the new `fixtures/`.
+  - `deploy/eval/`: `requests.json`, where every entry without `set` stays byte-identical; `driver.py` and `run.sh` for attachments, selection and phases; a material check script; and the new `fixtures/`.
 - WebUI repository: this change, the source plan, a decision record, and the OCU pin after acceptance.
 - Deployment: the workspace image is rebuilt, because the template lives in it. No database change.
 - Shared host 210.77.77.27: report runs on the existing `ocu-eval` stack, written under `runs/report-before/` and `runs/report-after/`.
