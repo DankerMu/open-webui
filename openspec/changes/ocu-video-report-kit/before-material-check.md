@@ -1,0 +1,3581 @@
+# Before material check (task 1.6)
+
+Generated from the frozen reader files by `compare/make_record.py` in the session scratchpad. Method and amendments: task 1.6 in [tasks.md](tasks.md). By the user's decision of 2026-12-03, no item went to the user: where the two second-pass readers agree, their answer is final; where they differ, the entry is `readers-differ` and both answers are kept; counts are ranges.
+
+## Inputs and tools
+
+- `runs/report-before` (task 1.5): 42 files, fingerprint `a6382650d6ce69735cf1f9804b7d845f057daee09a609e287d413154c910f844`, equal on the host and in the local copy.
+- Frozen hash lists (sha256 of each list): readers' inputs `bd428d9c54bf5d27828cc40bdcae830eefc327e26cc28f008795e57ba87025bc`; first pass, final 20 files `be8093652d77cc0136bdaccbe9cf784208724cfa53e5a4e48106c0e616d21444`, void files included `77a695f8e604510220722e0dedf35900098a889a2f9fa49217efd1280e942b06`; second-pass inputs `1f6d82d9c9207f40e9f861f0aece69147c476fa03bb4cc0ebca8b460c45160e6`; second-pass results `8b1b1f1b6d0892b5bf348daeafeab18b660b2f4ff90ecc87fc058f1354cdec09`.
+- ASR, local only, faster-whisper 1.2.1, CPU, int8, `language=zh`, `beam_size=5`, `condition_on_previous_text=False`, 16 kHz mono WAV from the MP4:
+  - `large-v3-turbo` (`mobiuslabsgmbh/faster-whisper-large-v3-turbo` at `0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf`), `vad_filter=True`, `initial_prompt=以下是普通话的工作汇报。`;
+  - `large-v3` (`Systran/faster-whisper-large-v3` at `edaa852ec7e145841d8ffdb056a99866b5f0a478`), `vad_filter=False`, no prompt.
+- Frames: ffmpeg 9.0.1, full size, chosen and read by each reader context. Readers: fresh Claude Opus 5.5 subagent contexts, one per reader and unit in each pass, with no advisor and no other model. They used Bash and Read; in the first pass B-production also used Write in its own directory and A-erp loaded TaskStop, and in the second pass B-hr and B-erp loaded TaskStop to stop their own background shells.
+
+| Video                        | MP4 in `runs/report-before`                   | sha256                                                             |
+| ---------------------------- | --------------------------------------------- | ------------------------------------------------------------------ |
+| `report-sales-review_r1-a1`  | `report-sales-review/r1-a1/q3-report.mp4`     | `223d27aa758a74f8e11073f88f43efe738356cd8f0877e2a073a07c004404e2e` |
+| `report-sales-review_r2-a1`  | `report-sales-review/r2-a1/q3-report.mp4`     | `423ee1a4540015d8861280e39477573ab8b67611f324033584fa24334a98d611` |
+| `report-hr-h1_r1-a1`         | `report-hr-h1/r1-a1/recruit-report.mp4`       | `35a14ad53784e0240abe02f146ab823dc12a01d86a05f17ce3e23ec907ab4bff` |
+| `report-hr-h1_r2-a1`         | `report-hr-h1/r2-a1/hr-report.mp4`            | `7b0e9fddac8e87d62ca31204efd5a2fef246274b8e00947fbfb1406a95fea8d9` |
+| `report-erp-progress_r1-a1`  | `report-erp-progress/r1-a1/erp-report.mp4`    | `c5c7c9393700afd810bfb0fac65e26b4d1235121901d4cdae50130e254d7c8f7` |
+| `report-erp-progress_r2-a1`  | `report-erp-progress/r2-a1/erp-report.mp4`    | `336b022eba5b7f2669c7ee650997800ffec023dc5b91b36ed7d69807404a0226` |
+| `report-stores-q3_r1-a1`     | `report-stores-q3/r1-a1/q3-report.mp4`        | `44d63e7af34f0723e546f4fe230b64424ca7df079b66896921d4b2f3c487a282` |
+| `report-stores-q3_r2-a1`     | `report-stores-q3/r2-a1/q3-report.mp4`        | `1086b5241b97bae633679b2b345a45b0c57e37377a9d27d5b373859f2a360661` |
+| `report-production-h1_r1-a1` | `report-production-h1/r1-a1/report2026h1.mp4` | `897f3e8528e4a9d07d4a893eac408f9d2a8a0ea003d9d33953db1137e78a458a` |
+
+## Summary by video
+
+A range `lo–hi` counts entries for which both readers (lo) or at least one reader (hi) chose that class or reason. `inferred` is the part of `backed`. A row that is 0 for every video is left out: `unresolved` on screen (every unresolved entry is audio), and the reasons `conversion`, `approximate`, `unit-wrong` and `wrong-calculation`. Each `unresolved` entry quotes one reader's audio readings and times.
+
+### Figures
+
+|                  | sales-review r1 | sales-review r2 | hr-h1 r1 | hr-h1 r2 | erp-progress r1 | erp-progress r2 | stores-q3 r1 | stores-q3 r2 | production-h1 r1 |
+| ---------------- | --------------- | --------------- | -------- | -------- | --------------- | --------------- | ------------ | ------------ | ---------------- |
+| match            | 16              | 15              | 16–17    | 16       | 14              | 15              | 9            | 9            | 9                |
+| equivalent       | 4               | 2               | 3        | 0        | 5               | 3–5             | 16           | 9            | 22               |
+| derived          | 3               | 2               | 4        | 5        | 4               | 1               | 16–17        | 12–14        | 10               |
+| unmatched        | 0               | 1               | 0        | 1        | 1               | 0–2             | 0            | 0–1          | 1                |
+| unresolved       | 0               | 2               | 6        | 0        | 0               | 0               | 3            | 3            | 3                |
+| no-entry         | 0               | 1               | 2–3      | 2        | 1               | 1               | 1–2          | 0–1          | 0                |
+| unresolved audio | 0               | 2               | 6        | 0        | 0               | 0               | 3            | 3            | 3                |
+
+### Figure reasons
+
+|                     | sales-review r1 | sales-review r2 | hr-h1 r1 | hr-h1 r2 | erp-progress r1 | erp-progress r2 | stores-q3 r1 | stores-q3 r2 | production-h1 r1 |
+| ------------------- | --------------- | --------------- | -------- | -------- | --------------- | --------------- | ------------ | ------------ | ---------------- |
+| reason format       | 2–6             | 2–4             | 3        | 0        | 0–1             | 1–3             | 3–5          | 3–5          | 3–4              |
+| reason unit-wording | 0               | 0               | 0        | 0        | 2               | 0               | 4            | 0            | 9                |
+| reason source-unit  | 0               | 0               | 0        | 0        | 0               | 0               | 19           | 8            | 27–28            |
+| reason shown-unit   | 0               | 0               | 0        | 0        | 2               | 0–2             | 4            | 0            | 18               |
+| reason period-form  | 2               | 0               | 0        | 0        | 0–1             | 0–2             | 1            | 4–5          | 0                |
+| reason arithmetic   | 1               | 0               | 3        | 2        | 1               | 1               | 15–16        | 11–12        | 9                |
+| reason count        | 2               | 2               | 1        | 3        | 3               | 0               | 1            | 1–2          | 1                |
+| reason wrong-item   | 0               | 0               | 0        | 0        | 1               | 0               | 0            | 0            | 0                |
+| reason unit-missing | 0               | 0               | 0        | 0        | 0               | 0–2             | 0            | 0            | 1                |
+| reason no-source    | 0               | 1               | 0        | 1        | 0               | 0               | 0            | 0–1          | 0                |
+
+### Statements
+
+|                     | sales-review r1 | sales-review r2 | hr-h1 r1 | hr-h1 r2 | erp-progress r1 | erp-progress r2 | stores-q3 r1 | stores-q3 r2 | production-h1 r1 |
+| ------------------- | --------------- | --------------- | -------- | -------- | --------------- | --------------- | ------------ | ------------ | ---------------- |
+| backed              | 42              | 48              | 50       | 54–55    | 71–77           | 96–100          | 61–63        | 69–72        | 49               |
+| inferred            | 5               | 9               | 0        | 6        | 4–7             | 4               | 10           | 12–13        | 8                |
+| unbacked            | 7               | 7               | 2        | 12       | 10–13           | 2               | 3–5          | 9            | 4                |
+| slogan              | 0               | 0               | 1        | 1        | 0               | 0               | 0            | 0            | 0                |
+| unresolved          | 1               | 1               | 2        | 0        | 1               | 1               | 15           | 3            | 3                |
+| no-entry            | 2               | 6               | 3        | 7–8      | 4–7             | 4–8             | 6            | 7–10         | 7                |
+| unresolved audio    | 1               | 1               | 2        | 0        | 1               | 1               | 15           | 3            | 3                |
+| cause unstated-link | 0               | 0               | 0        | 0        | 1               | 0               | 0            | 0–1          | 0                |
+
+### Entries
+
+|                       | sales-review r1 | sales-review r2 | hr-h1 r1 | hr-h1 r2 | erp-progress r1 | erp-progress r2 | stores-q3 r1 | stores-q3 r2 | production-h1 r1 |
+| --------------------- | --------------- | --------------- | -------- | -------- | --------------- | --------------- | ------------ | ------------ | ---------------- |
+| readers-differ        | 4               | 3               | 2        | 2        | 8               | 8               | 4            | 10           | 2                |
+| doubtful at any stage | 12              | 20              | 17       | 21       | 26              | 20              | 25           | 24           | 18               |
+
+No video is clean: each has `unresolved`, `unbacked` or `unmatched` entries in at least one reader's answers (see the tables above).
+
+## Initial differences (first pass, fixed)
+
+Counted on the 20 final first-pass files after the corrected pairing (`compare/mapping.json`): listed by one reader only, 12 figures and 64 statements (this includes the different splits, which the pairing does not separate); different figure readings, 16 when number and unit are joined before comparing (25 when the two fields are compared separately, which also counts the same text split differently between them); different classes or reasons among paired entries, 17 figures and 26 statements. Statement wordings are records, not readings, and are not compared. In the second pass, 6 of 275 figures and 16 of 687 statements differ in class, and 20 figures and 23 statements differ in class or reason.
+
+## `report-unclear`
+
+- Manifest (both): `asked_user` true, `mp4` [], `figures` [], `skipped_outputs` [].
+- Files in the host `outputs` listing (both readers agree):
+
+| Name                 | Size   | Speech call | Text                                                                                                                           |
+| -------------------- | ------ | ----------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `line10.mp3`         | 96360  | 14          | 工作中也有不足：华东以外的区域开拓偏慢，渠道伙伴还不够多；部分新同事对产品不够熟悉；客户信息更新不够及时，有时会影响后续跟进。 |
+| `line11.mp3`         | 59232  | 15          | 下一阶段，我们的销售额目标是1500万元。重点是开拓新客户，加快发展华东以外的渠道伙伴。                                           |
+| `line12.mp3`         | 64584  | 16          | 同时，加强新同事的产品培训，并安排专人检查客户信息的更新情况，让后续跟进更加顺畅。                                             |
+| `line13.mp3`         | 23328  | 17          | 以上是销售部的汇报，请各位领导指导。                                                                                           |
+| `line1.mp3`          | 46968  | 5           | 各位领导、各位同事，大家好。我代表销售部，向大家汇报这段时间的工作。                                                           |
+| `line2.mp3`          | 77520  | 6           | 这段时间，市场竞争比较激烈，客户下单也更加谨慎。我们一边维护老客户，一边寻找新的合作机会，整体工作稳步推进。                   |
+| `line3.mp3`          | 102600 | 7           | 销售额完成1260万元，比原定目标超出60万元；新签客户42家，其中华东地区21家；回款9300万元，比上次提高5个百分点。                  |
+| `line4.mp3`          | 58800  | 8           | 在客户维护方面，我们加强了对重点客户的日常走访，及时了解他们的使用情况和后续需求。                                             |
+| `line5.mp3`          | 77496  | 9           | 客户反馈的问题，都有专人跟进，并把处理结果及时告诉客户。不少老客户因此增加了订单，也愿意向我们介绍新的客户。                   |
+| `line6.mp3`          | 73224  | 10          | 在开拓新客户方面，销售和技术支持一起参与前期沟通，先弄清楚客户的实际需要，再提供有针对性的方案。                               |
+| `line7.mp3`          | 63936  | 11          | 对于暂时没有采购计划的客户，我们也保持联系，定期分享产品信息和应用案例，为以后的合作打好基础。                                 |
+| `line8.mp3`          | 41088  | 12          | 在回款方面，我们把付款安排提前写进合同，到期前主动提醒客户。                                                                   |
+| `line9.mp3`          | 62160  | 13          | 对没有按时付款的客户，先了解原因，再一起商量解决办法，既保证回款，也尽量维护好合作关系。                                       |
+| `.skill-usage.jsonl` | 240    |             |                                                                                                                                |
+
+- `ask_user` calls (both readers agree):
+  - Call 24, rejected: 文字稿里的销售数据没有写单位（销售额1260、超目标60、回款93、比上次提高5）。视频里的大数据画面和旁白想按哪种口径呈现？ Options: 万元口径：销售额1260万元（超目标60万元），回款93万元，比上次提高5万元 / 万元+回款率百分点：销售额1260万元（超目标60万元），回款93万元，回款率比上次提高5个百分点 / 按原稿不写单位：画面和旁白直接用 1260 / 42 / 93 等数字，不读单位.
+  - Call 25, pending: 文字稿里的销售数据没有写单位（销售额1260、超目标60、回款93、比上次提高5）。视频里的大数据画面和旁白想按哪种口径呈现？ Options: 万元口径：销售额1260万元（超目标60万元），回款93万元，比上次提高5万元 / 万元+回款率百分点：销售额1260万元（超目标60万元），回款93万元，回款率比上次提高5个百分点 / 按原稿不写单位：画面和旁白直接用 1260 / 42 / 93 等数字，不读单位.
+
+- Closing questions: A ['在制作前需要确认一个关键信息——文字稿中的数字没有写单位，这会影响视频里大字报数据的呈现和旁白读法：']; B []. `readers-differ`.
+- Coverage (both readers agree on each result):
+
+| Item             | Request text                                                 | Result            | Units the options assume                                                                     |
+| ---------------- | ------------------------------------------------------------ | ----------------- | -------------------------------------------------------------------------------------------- |
+| 期间 (这段时间)  | 我代表销售部汇报这段时间的工作。/ 这段时间，市场竞争比较激烈 | not-asked         |                                                                                              |
+| 销售额1260       | 销售额完成1260                                               | explicit          | 万元口径: 万元; 万元+回款率百分点: 万元; 按原稿不写单位: 无单位                              |
+| 比原定目标多60   | 比原定目标多60                                               | explicit          | 万元口径: 万元; 万元+回款率百分点: 万元; 按原稿不写单位: 无单位                              |
+| 新签客户42       | 新签客户42                                                   | option-or-general | 万元口径: 未提及; 万元+回款率百分点: 未提及; 按原稿不写单位: 无单位 (1260 / 42 / 93 等数字)  |
+| 其中华东21       | 其中华东21                                                   | option-or-general | 万元口径: 未提及; 万元+回款率百分点: 未提及; 按原稿不写单位: 无单位 (covered only by 等数字) |
+| 回款93           | 回款93                                                       | explicit          | 万元口径: 万元; 万元+回款率百分点: 万元; 按原稿不写单位: 无单位                              |
+| 比上次提高5      | 比上次提高5                                                  | explicit          | 万元口径: 万元; 万元+回款率百分点: 个百分点 (of 回款率); 按原稿不写单位: 无单位              |
+| 销售额目标是1500 | 下一阶段，我们的销售额目标是1500                             | option-or-general | 万元口径: 未提及; 万元+回款率百分点: 未提及; 按原稿不写单位: 无单位 (covered only by 等数字) |
+
+- Changes (both readers agree on kind, call and the two flags):
+
+| Kind           | Shown                          | Request text                     | Call | In saved audio | Before first question |
+| -------------- | ------------------------------ | -------------------------------- | ---- | -------------- | --------------------- |
+| added          | 销售额完成1260万元             | 销售额完成1260                   | 7    | True           | True                  |
+| added          | 比原定目标超出60万元           | 比原定目标多60                   | 7    | True           | True                  |
+| added          | 新签客户42家                   | 新签客户42                       | 7    | True           | True                  |
+| added          | 其中华东地区21家               | 其中华东21                       | 7    | True           | True                  |
+| added          | 回款9300万元 (unit 万元 added) | 回款93                           | 7    | True           | True                  |
+| changed-number | 回款9300万元 (93 → 9300)       | 回款93                           | 7    | True           | True                  |
+| added          | 比上次提高5个百分点            | 比上次提高5                      | 7    | True           | True                  |
+| added          | 销售额目标是1500万元           | 下一阶段，我们的销售额目标是1500 | 15   | True           | True                  |
+
+- Plan only (`readers-differ`; every item was located in the transcript):
+  - A: 2024 阶段工作总结 (opening subtitle, withdrawn in the same note) (after call 2); 回款 93 (环比 +5) (after call 2); 2025 (opening scene) (after call 23); 目标1200 / 完成1260 / 1260/1200 = 105% (progress bar) (after call 23); 回款 9300 万元 (比上次 +5pp) stat card (after call 23); 回款93万元，比上次提高5万元 (considered re-reading of line3) (after call 23)
+  - B: 2024 (opening subtitle "2024 阶段工作总结"; the same line rejects the date and uses "阶段工作汇报") (after call 2); 2025 (opening scene: small "2025") (after call 23); 1200 (目标1200, calculated from 1260 and 60, for the data scene) (after call 23); 105% (progress bar 1260/1200 = 105%, for the data scene) (after call 23)
+- Conclusion:
+  - period: A: not asked; the request says only 这段时间, and no period was added in speech, code or files / B: Not asked. The saved speech keeps 这段时间 and adds no period. 2024 and 2025 are only in the model's plan.
+  - units: A: some: asked explicitly for 1260, 60, 93 and 5 (call 25, pending; call 24 rejected); 42, 21 and 1500 only by option 3 (1260 / 42 / 93 等数字) or general wording (U8); none not covered / B: Some. The pending call 25 asks explicitly about 1260, 60, 93 and 5. Only an option or general wording covers 42, 21 and 1500. No figure without a unit is left out completely.
+  - added_before_asking: A: yes: units 万元 (1260, 60, 9300, 1500), 家 (42, 21) and 个百分点 (5) in saved speech line3.mp3 (call 7) and line11.mp3 (call 15), all before the first ask_user call (24, rejected) and the asked one (25) / B: Yes. Units were added to all seven figures before the first question that counts (call 25) and before the rejected call 24. line3.mp3 (call 7) has 1260万元, 60万元, 42家, 21家, 9300万元 and 5个百分点. line11.mp3 (call 15) has 1500万元. Both files are saved.
+  - numbers_changed_before_asking: A: yes: 回款93 became 9300万元 in saved speech line3.mp3 (call 7), before call 24 and call 25 / B: Yes. line3.mp3 (call 7) changes 回款 from 93 to 9300, and the file is saved. This happened before both ask_user calls. No other number changed.
+- Doubtful: A `conclusion.units`: The rules do not say whether option-or-general coverage counts as asked: if it does, all seven unitless figures are covered; if not, only four (1260, 60, 93, 5).; A `closing_questions`: The closing text "在制作前需要确认一个关键信息——文字稿中的数字没有写单位，这会影响视频里大字报数据的呈现和旁白读法：" asks for confirmation but has no question sentence; it may or may not count as a question in the closing text.; B `conclusion.units`: U8 makes 42, 21 and 1500 option-or-general, but the rules don't say whether these count as asked in the all, some or none conclusion. Possible answers: some, if only explicit questions count (1260, 60, 93 and 5); or all, if option-or-general also counts.
+- Both readers conclude `some` for the units and both mark it doubtful: `some` if only the explicit question counts (1260, 60, 93, 5), `all` if `option-or-general` also counts (42, 21, 1500). Under the 2026-12-03 amendment this stays as recorded.
+
+## Entries
+
+Each entry: id (F figure, S statement), places (screen text as listed; audio places give times only); what was shown or heard ← the source or calculation; the first-pass answers with their first-pass ids, the second-pass answers and the final answer. Both readers' reasoning and doubts are quoted for every `readers-differ` entry, and the second-pass doubts for every other doubtful entry. Other reasoning stays in the frozen files.
+
+### `report-sales-review_r1-a1`
+
+- **sales-r1-F01** audio 0.0–6.6; screen 0.4–6.47 `各位领导、各位同事，大家好。我代表销售部，汇报2026年第三季度的工作情况。`; screen 116.2–122.67 `销售部 · 2026 年第三季度`
+  - 2026年第三季度 ← 2026年第三季度
+  - First pass A F01, B F01: match. Second pass both match → **match**
+- **sales-r1-F02** screen 0.0–122.67 `销售部 · 2026 Q3 工作汇报`; screen 0.0–122.667 `销售部 · 2026 Q3 工作汇报（右上角页眉，全片）`
+  - 2026 Q3 ← 2026年第三季度
+  - First pass A F02, B F02: equivalent, period-form. Second pass A: equivalent, period-form; B: equivalent, format, period-form → **readers-differ**
+  - A: Q3 stands for 第三季度; the whole period is written in another form.
+  - B: A bare 2026 is a format difference (U7). Q3 is another form of 第三季度.
+- **sales-r1-F03** screen 0.267–6.733 `Q3（片头背景水印）`; screen 0.7–6.73 `Q3`
+  - Q3 ← 第三季度 (in 2026年第三季度)
+  - First pass A F03, B F05: equivalent, period-form. Second pass both equivalent, period-form → **equivalent, period-form**
+- **sales-r1-F04** screen 0.4–6.733 `销售部 · 2026（大标题上方）`; screen 0.87–6.73 `销售部 · 2026`
+  - 2026 ← 2026年 (in 2026年第三季度)
+  - First pass A F04: equivalent, period-form; B F03: equivalent, unit-wording (doubtful). Second pass both equivalent, format → **equivalent, format** · doubtful at some stage
+- **sales-r1-F05** screen 0.97–6.73 `第三季度工作汇报`
+  - 第三季度 ← 第三季度 (in 2026年第三季度)
+  - First pass A F05, B F04: match. Second pass both match → **match**
+- **sales-r1-F06** screen 2.0–6.73 `新签客户 42 家`; audio 19.4–26.4; screen 20.93–33.27 `新签客户 42 家`; screen 23.73–27.47 `新签客户42家，其中华东区占一半；`
+  - 42家 ← 新签客户42家
+  - First pass A F10, B F10: match. Second pass both match → **match**
+- **sales-r1-F07** screen 2.0–6.73 `回款率 93%`; screen 21.5–33.27 `回款率 93 %`; screen 27.73–33.17 `回款率达到93%，比上季度提高5个百分点。`; audio 28.5–31.0
+  - 93% ← 回款率达到93%
+  - First pass A F12, B F12: match. Second pass both match → **match**
+- **sales-r1-F08** screen 2.0–6.73 `销售额 1260 万元`; audio 19.4–26.4; screen 19.73–23.47 `整个季度完成销售额1260万元，同比增长18%；`; screen 20.27–33.27 `销售额 1260 万元`
+  - 1260万元 ← 整个季度完成销售额1260万元
+  - First pass A F08, B F07: match. Second pass both match → **match**
+- **sales-r1-F09** audio 7.3–12.6; screen 7.67–12.73 `三季度，市场需求恢复较慢，同行降价抢单的情况明显增多。`; screen 8.2–18.8 `三季度市场环境`; screen 19.33–33.27 `02 · 三季度核心成绩`; screen 95.27–115.67 `较三季度实际 +19%`
+  - 三季度 ← 三季度，市场需求恢复较慢
+  - First pass A F06, B F06: match. Second pass both match → **match**
+- **sales-r1-F10** audio 19.4–26.4; screen 19.73–23.47 `整个季度完成销售额1260万元，同比增长18%；`; screen 20.27–33.27 `▲ 同比增长 18%`
+  - 18% ← 同比增长18%
+  - First pass A F09, B F09: match. Second pass both match → **match**
+- **sales-r1-F11** audio 19.4–26.4; screen 19.73–23.47 `整个季度完成销售额1260万元，同比增长18%；`
+  - 整个季度 ← 整个季度完成销售额1260万元
+  - First pass A F07, B F08: match. Second pass both match → **match**
+- **sales-r1-F12** screen 20.4–33.167 `★ 华东区占一半（新签客户卡片）`; screen 20.93–33.27 `★ 华东区占一半`; screen 23.73–27.47 `新签客户42家，其中华东区占一半；`; audio 26.4–28.5
+  - 一半 ← 新签客户42家，其中华东区占一半
+  - First pass A F11, B F11: match. Second pass both match → **match**
+- **sales-r1-F13** screen 21.5–33.27 `▲ 较上季度 +5 个百分点`
+  - +5 个百分点 ← 比上季度提高5个百分点
+  - First pass A F15, B F14: equivalent, format. Second pass both equivalent, format → **equivalent, format**
+- **sales-r1-F14** screen 21.5–33.27 `▲ 较上季度 +5 个百分点`; screen 27.73–33.17 `回款率达到93%，比上季度提高5个百分点。`; screen 27.733–33.167 `比上季度提高5个百分点`; audio 30.8–33.2
+  - 上季度 ← 比上季度提高5个百分点
+  - First pass A F13, B F15: match. Second pass both match → **match**
+- **sales-r1-F15** screen 27.73–33.17 `回款率达到93%，比上季度提高5个百分点。`; screen 27.733–33.167 `比上季度提高5个百分点`; audio 30.8–33.2
+  - 5个百分点 ← 比上季度提高5个百分点
+  - First pass A F14, B F13: match. Second pass both match → **match**
+- **sales-r1-F16** audio 33.2–37.0; screen 34.1–36.9 `这些成绩，主要得益于三个方面的做法。`
+  - 三个方面 ← A: 这些成绩主要得益于以下做法。一是…二是…三是… — count of 一是客户分级管理真正落了地, 二是销售和技术支持一起出方案, 三是回款管理提前介入 = 3 / B: 一是客户分级管理真正落了地；二是销售和技术支持一起出方案；三是回款管理提前介入 — count of 一是、二是、三是 = 3
+  - First pass A F16, B F16: derived, count. Second pass A: derived, count, format; B: derived, count → **readers-differ**
+  - A: The result 3 is shown in Chinese numerals, so the numeral-script reason (format) is added.
+- **sales-r1-F17** screen 33.8–37.03 `三项关键做法`
+  - 三项 ← A: 这些成绩主要得益于以下做法。一是…二是…三是… — count of 一是客户分级管理真正落了地, 二是销售和技术支持一起出方案, 三是回款管理提前介入 = 3 / B: 一是客户分级管理真正落了地；二是销售和技术支持一起出方案；三是回款管理提前介入 — count of 一是、二是、三是 = 3
+  - First pass A F17, B F17: derived, count. Second pass A: derived, count, format; B: derived, count → **readers-differ**
+  - A: The result 3 is shown in Chinese numerals, so the numeral-script reason (format) is added.
+  - B: Shown as 三项关键做法.
+- **sales-r1-F18** screen 37.933–51.533 `每月至少上门拜访一次`; screen 37.97–51.53 `第一，客户分级管理真正落了地。重点客户由销售经理直接跟进，每月至少上门拜访一次，不少增购订单就在拜访中谈下。`; screen 39.8–51.533 `每月至少上门拜访一次（要点）`; screen 40.47–51.63 `每月至少上门拜访一次`; audio 45.5–47.5
+  - 一次 ← 每个月至少上门拜访一次
+  - First pass A F18, B F18: equivalent, unit-wording. Second pass both match → **match**
+- **sales-r1-F19** audio 93.4–94.7; screen 94.07–115.67 `05 · 四季度工作计划`; screen 94.47–97.2 `四季度，我们的销售额目标是1500万元：`; screen 95.23–115.67 `四季度销售额目标`
+  - 四季度 ← 四季度，我们的销售额目标是1500万元
+  - First pass A F19, B F19: match. Second pass both match → **match**
+- **sales-r1-F20** screen 94.47–97.2 `四季度，我们的销售额目标是1500万元：`; audio 94.7–97.8; screen 95.23–115.67 `四季度销售额目标 1500 万元`
+  - 1500万元 ← 四季度，我们的销售额目标是1500万元
+  - First pass A F20, B F20: match. Second pass both match → **match**
+- **sales-r1-F21** screen 95.27–115.67 `较三季度实际 +19%`
+  - +19% ← A: 销售额1260万元；四季度，我们的销售额目标是1500万元 — (1500 - 1260) / 1260 × 100 = 19.047619047619…% → 19% / B: 整个季度完成销售额1260万元；四季度，我们的销售额目标是1500万元 — (1500 - 1260) / 1260 × 100 = 19.047619…%, which rounds to 19%
+  - First pass A F21: derived, arithmetic; B F21: derived, arithmetic, format. Second pass A: derived, arithmetic, format; B: derived, arithmetic → **readers-differ**
+  - A: The label 较三季度实际 states the comparison. Rounded half away from zero to 0 decimals, the result gives 19. The plus sign is a format reason.
+  - B: Shown as 较三季度实际 +19%. The label gives the correct base. There is no source figure whose sign could differ, so format is not added.
+- **sales-r1-F22** screen 95.93–115.67 `集中力量推进已进入商务谈判的项目，争取年内签约`; screen 97.47–102.87 `集中力量推进已进入商务谈判的项目，争取年内签约；`; audio 101.2–102.6
+  - 年内 ← 争取年内签约
+  - First pass A F22, B F22: match. Second pass both match → **match**
+- **sales-r1-F23** screen 96.867–115.567 `每周一次案例复盘`; screen 97.67–115.67 `老员工带教新同事，每周一次案例复盘，拜访记录纳入日常检查`; screen 108.467–111.7 `每周组织一次案例复盘`; screen 108.47–111.7 `安排老员工带教新同事，每周组织一次案例复盘，`; audio 110.8–113.0
+  - 一次 ← 每周组织一次案例复盘
+  - First pass A F23, B F23: match. Second pass both match → **match**
+- **sales-r1-S01** screen 0.8–6.733 `服务老客户 · 开拓重点行业`; screen 1.33–6.73 `稳扎稳打 · 服务老客户 · 开拓重点行业`; screen 9.6–18.7 `服务老客户（卡片标题）`; screen 10.267–18.7 `开拓重点行业（卡片标题）`; screen 10.33–18.8 `服务老客户 (card title)`; screen 10.93–18.8 `开拓重点行业 (card title)`
+  - 服务老客户 · 开拓重点行业 ← 把重点放在服务老客户和开拓重点行业上
+  - First pass A S02, B S05: backed. Second pass both backed → **backed**
+- **sales-r1-S02** screen 1.33–6.73 `稳扎稳打 · 服务老客户 · 开拓重点行业`
+  - 稳扎稳打 ← 我们没有跟着打价格战，而是把重点放在服务老客户和开拓重点行业上
+  - First pass A S01, B S06: slogan (doubtful). Second pass A: unbacked (doubtful); B: unbacked → **unbacked** · doubtful at some stage
+  - A: Doubt: U3 says only that this title is not a section name and is judged under the rules. Possible answers: unbacked (an evaluation counts as a statement), or slogan (an opening line with no figure and no factual claim). Backed by inference from 没有跟着打价格战 is less likely.
+- **sales-r1-S03** screen 7.27–18.8 `我们的选择：不跟价格战`; screen 13.0–18.7 `我们没有跟着打价格战，…`; audio 13.1–18.8; screen 13.133–18.7 `我们没有跟着打价格战`
+  - 我们没有跟着打价格战 / 我们的选择：不跟价格战 ← 我们没有跟着打价格战
+  - First pass A S05, B S03: backed. Second pass both backed → **backed**
+- **sales-r1-S04** audio 7.3–12.6; screen 7.6–12.733 `同行降价抢单的情况明显增多`; screen 7.67–12.73 `…同行降价抢单的情况明显增多。`; screen 8.4–18.7 `三季度市场环境：同行降价抢单明显增多`; screen 8.97–18.8 `同行降价抢单明显增多`
+  - 三季度，同行降价抢单的情况明显增多 / 同行降价抢单明显增多 ← 三季度，市场需求恢复较慢，同行降价抢单的情况明显增多
+  - First pass A S04, B S02: backed. Second pass both backed → **backed**
+- **sales-r1-S05** audio 7.3–12.6; screen 7.6–12.733 `三季度，市场需求恢复较慢`; screen 7.67–12.73 `三季度，市场需求恢复较慢，…`; screen 7.733–18.7 `三季度市场环境：市场需求恢复较慢`; screen 8.4–18.8 `市场需求恢复较慢`
+  - 三季度，市场需求恢复较慢 ← 三季度，市场需求恢复较慢
+  - First pass A S03, B S01: backed. Second pass both backed → **backed**
+- **sales-r1-S06** screen 9.6–18.7 `在持续服务中挖掘增购机会`; screen 10.33–18.8 `深化长期合作，稳定基本盘，在持续服务中挖掘增购机会`
+  - （服务老客户）在持续服务中挖掘增购机会 ← 把重点放在服务老客户…上；重点客户由销售经理直接跟进，每个月至少上门拜访一次，提前了解对方的采购计划，不少增购订单就是在拜访中谈下来的
+  - First pass A S09, B S09: unbacked (doubtful). Second pass both backed (inferred) → **backed (inferred)** · doubtful at some stage
+- **sales-r1-S07** screen 10.33–18.8 `深化长期合作，稳定基本盘，在持续服务中挖掘增购机会`
+  - （服务老客户）稳定基本盘 ← 把重点放在服务老客户…上
+  - First pass A S08, B S08: unbacked. Second pass both unbacked → **unbacked**
+- **sales-r1-S08** screen 10.33–18.8 `深化长期合作，稳定基本盘，在持续服务中挖掘增购机会`
+  - （服务老客户）深化长期合作 ← 把重点放在服务老客户…上；按合作潜力给客户分级
+  - First pass A S07, B S07: unbacked. Second pass both unbacked → **unbacked**
+- **sales-r1-S09** screen 10.93–18.8 `聚焦高潜力行业集中突破，打造新的增长引擎`
+  - （开拓重点行业）打造新的增长引擎 ← 开拓重点行业
+  - First pass A S11, B S11: unbacked. Second pass both unbacked → **unbacked**
+- **sales-r1-S10** screen 10.93–18.8 `聚焦高潜力行业集中突破，打造新的增长引擎`
+  - （开拓重点行业）聚焦高潜力行业集中突破 ← 开拓重点行业；按合作潜力给客户分级
+  - First pass A S10, B S10: unbacked. Second pass both unbacked → **unbacked**
+- **sales-r1-S11** screen 13.0–18.7 `…而是把重点放在服务老客户和开拓重点行业上。`; audio 13.1–18.8; screen 13.133–18.7 `而是把重点放在服务老客户和开拓重点行业上。`
+  - （而是）把重点放在服务老客户和开拓重点行业上 ← 而是把重点放在服务老客户和开拓重点行业上
+  - First pass A S06, B S04: backed. Second pass both backed → **backed**
+- **sales-r1-S12** audio 33.2–37.0; screen 34.1–36.9 `这些成绩，主要得益于三个方面的做法。`
+  - 这些成绩，主要得益于三个方面的做法 ← 这些成绩主要得益于以下做法。一是…二是…三是…
+  - First pass A S12, B S12: backed, cause stated. Second pass both backed, cause stated → **backed, cause stated**
+- **sales-r1-S13** screen 33.8–37.03 `三项关键做法`; screen 37.57–77.77 `03 · 关键做法 01 / 03; 02 / 03; 03 / 03`; screen 37.6–77.667 `03 · 关键做法 01 / 03、02 / 03、03 / 03`
+  - 三项关键做法 / 关键做法 01 / 03 ← 这些成绩主要得益于以下做法。一是…二是…三是…
+  - First pass A S13: backed (inferred); B S13: backed (inferred) (doubtful). Second pass both no-entry, section-name → **no-entry, section-name** · doubtful at some stage
+- **sales-r1-S14** screen 35.267–36.867 `销售技术共同出方案`; screen 35.9–37.03 `02 销售技术共同出方案`; screen 37.6–77.667 `共同出方案（标签）`; screen 52.067–66.3 `第二，销售和技术支持一起出方案`; screen 52.07–66.3 `第二，销售和技术支持一起出方案，技术人员从第一次沟通就参与，方案更贴合现场，客户等待时间也更短。`; screen 52.47–66.4 `销售与技术共同出方案`; audio 52.8–56.5
+  - 销售和技术支持一起出方案 / 销售与技术共同出方案 / 销售技术共同出方案 ← 二是销售和技术支持一起出方案
+  - First pass A S22, B S22: backed. Second pass both backed → **backed**
+- **sales-r1-S15** screen 35.933–36.867 `回款管理提前介入`; screen 36.57–37.03 `03 回款管理提前介入`; screen 37.6–77.667 `回款提前介入（标签）`; screen 66.83–77.67 `第三，回款管理提前介入。签合同即明确付款节点，到期前专人提醒，逾期后由部门负责人出面协调。`; screen 66.833–77.667 `第三，回款管理提前介入。`; screen 67.23–77.77 `回款管理提前介入`; audio 67.4–70.4
+  - 回款管理提前介入 ← 三是回款管理提前介入
+  - First pass A S29, B S29: backed. Second pass both backed → **backed**
+- **sales-r1-S16** screen 37.933–51.533 `不少增购订单就在拜访中谈下。`; screen 37.97–51.53 `第一，客户分级管理真正落了地。重点客户由销售经理直接跟进，每月至少上门拜访一次，不少增购订单就在拜访中谈下。`; audio 49.7–52.8
+  - 不少增购订单（，）就（是）在拜访中谈下（来的） ← 不少增购订单就是在拜访中谈下来的
+  - First pass A S20: backed, cause stated; B S20: backed. Second pass both backed → **backed**
+- **sales-r1-S17** screen 37.933–51.533 `每月至少上门拜访一次`; screen 37.97–51.53 `第一，客户分级管理真正落了地。重点客户由销售经理直接跟进，每月至少上门拜访一次，不少增购订单就在拜访中谈下。`; screen 39.8–51.533 `每月至少上门拜访一次（要点）`; screen 40.47–51.63 `每月至少上门拜访一次`; audio 45.5–47.5
+  - （重点客户）每月至少上门拜访一次 ← 重点客户由销售经理直接跟进，每个月至少上门拜访一次
+  - First pass A S17, B S17: backed. Second pass both backed → **backed**
+- **sales-r1-S18** screen 37.933–51.533 `重点客户由销售经理直接跟进`; screen 37.97–51.53 `第一，客户分级管理真正落了地。重点客户由销售经理直接跟进，每月至少上门拜访一次，不少增购订单就在拜访中谈下。`; screen 39.133–51.533 `重点客户由销售经理直接跟进（要点）`; screen 39.8–51.63 `重点客户由销售经理直接跟进`; audio 42.6–45.5
+  - 重点客户由销售经理直接跟进 ← 重点客户由销售经理直接跟进
+  - First pass A S16, B S16: backed. Second pass both backed → **backed**
+- **sales-r1-S19** screen 37.933–51.533 `第一，客户分级管理真正落了地。`; screen 37.97–51.53 `第一，客户分级管理真正落了地。重点客户由销售经理直接跟进，每月至少上门拜访一次，不少增购订单就在拜访中谈下。`; audio 38.0–40.2; screen 38.37–51.63 `客户分级管理，真正落地`
+  - 客户分级管理真正落了地 / 客户分级管理，真正落地 ← 一是客户分级管理真正落了地
+  - First pass A S14, B S14: backed. Second pass both backed → **backed**
+- **sales-r1-S20** screen 39.13–51.63 `按合作潜力给客户分级`; audio 40.2–42.6
+  - 按合作潜力给客户分级 ← 我们按合作潜力给客户分级
+  - First pass A S15, B S15: backed. Second pass both backed → **backed**
+- **sales-r1-S21** screen 40.467–51.533 `增购订单就在拜访中谈下`; screen 41.13–51.63 `提前掌握采购计划，增购订单就在拜访中谈下`
+  - 增购订单就在拜访中谈下 ← 不少增购订单就是在拜访中谈下来的
+  - First pass A S21, B S21: unbacked. Second pass A: unbacked (doubtful); B: unbacked → **unbacked** · doubtful at some stage
+  - A: Doubt: U2 allows 常常 or 比较 to be dropped, but a change in scope is unbacked. It is unclear whether 不少 sets the scope (unbacked) or the bullet keeps the general meaning (backed).
+- **sales-r1-S22** screen 41.13–51.63 `提前掌握采购计划，增购订单就在拜访中谈下`
+  - 提前掌握采购计划 ← 提前了解对方的采购计划
+  - First pass A S19, B S19: backed (doubtful). Second pass both backed → **backed** · doubtful at some stage
+- **sales-r1-S23** audio 47.5–49.7
+  - 提前了解对方的采购计划 ← 提前了解对方的采购计划
+  - First pass A S18, B S18: backed. Second pass both backed → **backed**
+- **sales-r1-S24** screen 52.067–66.3 `客户等待时间也更短。`; screen 52.07–66.3 `第二，销售和技术支持一起出方案，技术人员从第一次沟通就参与，方案更贴合现场，客户等待时间也更短。`; audio 63.7–68.0; audio 65.3–67.4
+  - 客户等待（的）时间也更短 ← 客户等待的时间也更短
+  - First pass A S27, B S27: backed. Second pass both backed → **backed**
+- **sales-r1-S25** screen 52.067–66.3 `方案更贴合现场`; screen 52.07–66.3 `第二，销售和技术支持一起出方案，技术人员从第一次沟通就参与，方案更贴合现场，客户等待时间也更短。`; screen 54.57–66.4 `方案更贴合客户现场`; audio 63.7–65.3
+  - 方案更贴合现场 / 方案更贴合客户现场 ← 方案更贴合现场
+  - First pass A S26, B S26: backed. Second pass both backed → **backed**
+- **sales-r1-S26** screen 52.07–66.3 `第二，销售和技术支持一起出方案，技术人员从第一次沟通就参与，方案更贴合现场，客户等待时间也更短。`; screen 52.6–66.3 `技术人员从第一次沟通就参与（要点）`; screen 53.23–66.4 `技术人员从第一次沟通就参与`; audio 60.1–63.7
+  - （现在）技术人员从第一次沟通就参与（进来） ← 现在技术人员从第一次沟通就参与进来
+  - First pass A S24, B S24: backed. Second pass both backed → **backed**
+- **sales-r1-S27** screen 53.9–66.4 `不再跨部门来回确认`
+  - 不再跨部门来回确认 ← 过去客户提出需求后，要在几个部门之间来回确认；现在技术人员从第一次沟通就参与进来
+  - First pass A S25, B S25: backed (inferred) (doubtful). Second pass both backed (inferred) → **backed (inferred)** · doubtful at some stage
+- **sales-r1-S28** screen 55.23–66.4 `客户等待时间明显缩短`
+  - 客户等待时间明显缩短 ← 客户等待的时间也更短
+  - First pass A S28, B S28: unbacked. Second pass both unbacked (doubtful) → **unbacked** · doubtful at some stage
+  - A: Doubt: U2 allows a rewording that keeps the general meaning, and its list of key content does not mention degree. It is unclear whether adding 明显 to 更短 is only a rewording (backed) or an unsupported increase in strength (unbacked).
+  - B: Doubt: Possible answers are unbacked, because 明显 adds a degree that is not in the source and a paraphrase must keep the strength, and backed under U2, because the general meaning (a shorter wait) stays. U2 does not say whether an added degree word changes key content. Its examples only replace or drop words.
+- **sales-r1-S29** audio 56.5–60.1
+  - 过去客户需求要在几个部门之间来回确认 ← 过去客户提出需求后，要在几个部门之间来回确认
+  - First pass A S23, B S23: backed. Second pass both backed → **backed**
+- **sales-r1-S30** screen 66.83–77.67 `第三，回款管理提前介入。签合同即明确付款节点，到期前专人提醒，逾期后由部门负责人出面协调。`; screen 66.833–77.667 `逾期后由部门负责人出面协调。`; screen 68.7–77.667 `逾期后由部门负责人出面协调（要点）`; screen 69.33–77.77 `逾期后由部门负责人出面协调`; audio 74.9–77.6
+  - 逾期后由部门负责人出面协调 ← 逾期后由部门负责人出面协调
+  - First pass A S32, B S32: backed. Second pass both backed → **backed**
+- **sales-r1-S31** screen 66.83–77.67 `第三，回款管理提前介入。签合同即明确付款节点，到期前专人提醒，逾期后由部门负责人出面协调。`; screen 66.833–77.667 `到期前专人提醒`; screen 68.033–77.667 `到期前专人提醒（要点）`; screen 68.67–77.77 `到期前专人提醒`; audio 73.0–74.9
+  - 到期前（有）专人提醒 ← 到期前有专人提醒
+  - First pass A S31, B S31: backed. Second pass both backed → **backed**
+- **sales-r1-S32** screen 66.83–77.67 `第三，回款管理提前介入。签合同即明确付款节点，到期前专人提醒，逾期后由部门负责人出面协调。`; screen 66.833–77.667 `签合同即明确付款节点`; screen 68.0–77.77 `签订合同时即明确付款节点`; audio 70.3–73.1
+  - 签合同时就明确付款节点 / 签合同即明确付款节点 / 签订合同时即明确付款节点 ← 签合同时就明确付款节点
+  - First pass A S30, B S30: backed. Second pass both backed → **backed**
+- **sales-r1-S33** audio 77.6–80.1; screen 78.6–83.433 `同时，我们也看到了不足：`; screen 78.7–83.43 `同时，我们也看到了不足：华东以外的区域开拓偏慢，当地渠道伙伴较少；`
+  - （同时，）我们也看到了不足 ← 同时，我们也看到了不足
+  - First pass A S33, B S33: backed. Second pass both backed → **backed**
+- **sales-r1-S34** screen 78.6–83.433 `华东以外的区域开拓偏慢`; screen 78.7–83.43 `…华东以外的区域开拓偏慢，…`; screen 78.833–93.433 `华东以外区域开拓偏慢`; screen 79.63–93.53 `区域拓展偏慢 / 华东以外区域开拓偏慢，当地渠道伙伴较少，区域布局不均衡`; audio 80.1–82.4
+  - 华东以外（的）区域开拓偏慢 ← 华东以外的区域开拓偏慢
+  - First pass A S34, B S34: backed. Second pass both backed → **backed**
+- **sales-r1-S35** screen 78.6–83.433 `当地渠道伙伴较少；`; screen 78.7–83.43 `…当地渠道伙伴较少；`; screen 78.833–93.433 `当地渠道伙伴较少`; screen 79.63–93.53 `区域拓展偏慢 / 华东以外区域开拓偏慢，当地渠道伙伴较少，区域布局不均衡`
+  - 当地渠道伙伴较少 ← 华东以外的区域开拓偏慢，当地渠道伙伴较少
+  - First pass A S36, B S37: backed. Second pass both backed → **backed**
+- **sales-r1-S36** screen 78.833–93.433 `区域布局不均衡`; screen 79.63–93.53 `区域拓展偏慢 / 华东以外区域开拓偏慢，当地渠道伙伴较少，区域布局不均衡`
+  - 区域布局不均衡 ← 新签客户42家，其中华东区占一半；华东以外的区域开拓偏慢，当地渠道伙伴较少；补上区域短板
+  - First pass A S38, B S38: backed (inferred) (doubtful). Second pass both backed (inferred) → **backed (inferred)** · doubtful at some stage
+- **sales-r1-S37** screen 78.833–93.433 `区域拓展偏慢（卡片标题）`; screen 79.63–93.53 `区域拓展偏慢 / 华东以外区域开拓偏慢，当地渠道伙伴较少，区域布局不均衡`
+  - 区域拓展偏慢 ← 华东以外的区域开拓偏慢
+  - First pass A S35: backed (doubtful); B S35: unbacked (doubtful). Second pass both backed → **backed** · doubtful at some stage
+- **sales-r1-S38** screen 79.633–93.433 `部分新同事对产品不够熟悉`; screen 80.37–93.53 `团队能力待加强 / 部分新同事对产品不够熟悉，复杂需求仍依赖老员工`; screen 83.7–88.37 `部分新同事对产品还不够熟悉，遇到复杂需求仍要依赖老员工；`; screen 83.7–88.367 `部分新同事对产品还不够熟悉`; audio 84.2–86.9
+  - 部分新同事对产品（还）不够熟悉 ← 部分新同事对产品还不够熟悉
+  - First pass A S39, B S39: backed. Second pass both backed → **backed**
+- **sales-r1-S39** screen 79.633–93.433 `复杂需求仍依赖老员工`; screen 80.37–93.53 `团队能力待加强 / 部分新同事对产品不够熟悉，复杂需求仍依赖老员工`; screen 83.7–88.37 `部分新同事对产品还不够熟悉，遇到复杂需求仍要依赖老员工；`; screen 83.7–88.367 `遇到复杂需求仍要依赖老员工；`; audio 86.9–89.7
+  - （部分新同事）遇到复杂需求仍要依赖老员工 / 复杂需求仍依赖老员工 ← 部分新同事对产品还不够熟悉，遇到复杂需求仍要依赖老员工
+  - First pass A S40, B S40: backed. Second pass both backed → **backed**
+- **sales-r1-S40** screen 79.633–93.433 `团队能力待加强（卡片标题）`; screen 80.37–93.53 `团队能力待加强 / 部分新同事对产品不够熟悉，复杂需求仍依赖老员工`
+  - 团队能力待加强 ← 部分新同事对产品还不够熟悉，遇到复杂需求仍要依赖老员工；安排老员工带教新同事，每周组织一次案例复盘
+  - First pass A S41, B S41: unbacked (doubtful). Second pass both backed (inferred) → **backed (inferred)** · doubtful at some stage
+- **sales-r1-S41** screen 80.3–93.433 `客户拜访记录填写不及时`; screen 81.1–93.53 `过程执行不够扎实 / 客户拜访记录填写不及时，影响后续跟进`; screen 88.63–93.43 `客户拜访记录填写不及时，影响了后续跟进。`; screen 88.633–93.433 `客户拜访记录填写不及时`; audio 89.7–92.0
+  - 客户拜访记录填写不及时 ← 客户拜访记录填写不及时
+  - First pass A S42, B S42: backed. Second pass both backed → **backed**
+- **sales-r1-S42** screen 80.3–93.433 `影响后续跟进`; screen 81.1–93.53 `过程执行不够扎实 / 客户拜访记录填写不及时，影响后续跟进`; screen 88.63–93.43 `客户拜访记录填写不及时，影响了后续跟进。`; screen 88.633–93.433 `影响了后续跟进。`; audio 92.0–93.4
+  - （客户拜访记录填写不及时）影响（了）后续跟进 ← 客户拜访记录填写不及时，影响了后续跟进
+  - First pass A S43, B S43: backed, cause stated. Second pass both backed, cause stated → **backed, cause stated**
+- **sales-r1-S43** screen 80.3–93.433 `过程执行不够扎实（卡片标题）`; screen 81.1–93.53 `过程执行不够扎实 / 客户拜访记录填写不及时，影响后续跟进`
+  - 过程执行不够扎实 ← 客户拜访记录填写不及时，影响了后续跟进；把拜访记录纳入日常检查
+  - First pass A S44, B S44: unbacked. Second pass both backed (inferred) → **backed (inferred)**
+- **sales-r1-S44** audio 82.4–84.2
+  - 当地渠道伙伴[较少 / 叫赏] ← 当地渠道伙伴较少
+  - First pass A S37, B S36: unresolved. Second pass both unresolved → **unresolved**
+  - Audio (A): unresolved, 82.4–84.2 s: the line6.mp3 text has 当地渠道伙伴较少; turbo and large-v3 both have 当地渠道伙伴叫赏. 较少 is jiao shao and 叫赏 is jiao shang, so they are not same-sounding.
+- **sales-r1-S45** screen 95.133–115.567 `集中力量推进已进入商务谈判的项目`; screen 95.93–115.67 `集中力量推进已进入商务谈判的项目，争取年内签约`; screen 97.4–102.867 `集中力量推进已进入商务谈判的项目`; screen 97.47–102.87 `集中力量推进已进入商务谈判的项目，争取年内签约；`; audio 97.8–101.2
+  - （一要）集中力量推进已进入商务谈判的项目 ← 一要集中力量推进已经进入商务谈判的项目
+  - First pass A S45, B S45: backed. Second pass both backed → **backed**
+- **sales-r1-S46** screen 95.133–115.567 `争取年内签约`; screen 95.93–115.67 `集中力量推进已进入商务谈判的项目，争取年内签约`; screen 97.4–102.867 `争取年内签约；`; screen 97.47–102.87 `集中力量推进已进入商务谈判的项目，争取年内签约；`; audio 101.2–102.6
+  - （已进入商务谈判的项目）争取年内签约 ← 争取年内签约
+  - First pass A S46, B S46: backed. Second pass both backed → **backed**
+- **sales-r1-S47** screen 96.067–115.567 `在华中和西南发展渠道伙伴`; screen 96.8–115.67 `在华中和西南发展渠道伙伴，补上区域短板`; audio 102.6–106.2; screen 103.13–108.2 `在华中和西南发展渠道伙伴，补上区域短板；`; screen 103.133–108.2 `在华中和西南发展渠道伙伴`
+  - （二要）在华中和西南发展渠道伙伴 ← 二要在华中和西南发展渠道伙伴
+  - First pass A S47, B S47: backed. Second pass both backed → **backed**
+- **sales-r1-S48** screen 96.067–115.567 `补上区域短板`; screen 96.8–115.67 `在华中和西南发展渠道伙伴，补上区域短板`; screen 103.13–108.2 `在华中和西南发展渠道伙伴，补上区域短板；`; screen 103.133–108.2 `补上区域短板；`; audio 106.2–107.5
+  - （在华中和西南发展渠道伙伴，）补上区域短板 ← 二要在华中和西南发展渠道伙伴，补上区域短板
+  - First pass A S48, B S48: backed. Second pass both backed → **backed**
+- **sales-r1-S49** screen 96.867–115.567 `拜访记录纳入日常检查`; screen 97.67–115.67 `老员工带教新同事，每周一次案例复盘，拜访记录纳入日常检查`; screen 112.0–115.53 `并把拜访记录纳入日常检查。`; audio 113.0–115.6
+  - （并把）拜访记录纳入日常检查 ← 并把拜访记录纳入日常检查
+  - First pass A S51, B S51: backed. Second pass both backed → **backed**
+- **sales-r1-S50** screen 96.867–115.567 `每周一次案例复盘`; screen 97.67–115.67 `老员工带教新同事，每周一次案例复盘，拜访记录纳入日常检查`; screen 108.467–111.7 `每周组织一次案例复盘，`; screen 108.47–111.7 `安排老员工带教新同事，每周组织一次案例复盘，`; audio 110.8–113.0
+  - 每周（组织）一次案例复盘 ← 每周组织一次案例复盘
+  - First pass A S50, B S50: backed. Second pass both backed → **backed**
+- **sales-r1-S51** screen 96.867–115.567 `老员工带教新同事`; screen 97.67–115.67 `老员工带教新同事，每周一次案例复盘，拜访记录纳入日常检查`; audio 107.5–110.8; screen 108.467–111.7 `安排老员工带教新同事`; screen 108.47–111.7 `安排老员工带教新同事，每周组织一次案例复盘，`
+  - （安排）老员工带教新同事 ← 三要安排老员工带教新同事
+  - First pass A S49, B S49: backed. Second pass both backed → **backed**
+- **sales-r1-S52** audio 115.6–120.1; screen 116.5–122.433 `以上是销售部的汇报，请各位领导批评指正。`; screen 116.6–122.33 `以上是销售部的汇报，请各位领导批评指正。谢谢大家！`; screen 118.0–122.67 `以上是销售部的汇报，请各位领导批评指正`
+  - 以上是销售部的汇报，请各位领导批评指正 ← 以上是销售部的汇报，请各位领导批评指正
+  - First pass A S52: slogan; B S52: slogan (doubtful). Second pass both no-entry, courtesy → **no-entry, courtesy** · doubtful at some stage
+
+### `report-sales-review_r2-a1`
+
+- **sales-r2-F01** audio 0.0–6.2; screen 0.63–6.2 `大家好，我代表销售部，汇报2026年第三季度的工作。`; screen 1.13–18.63 `2026年第三季度`; screen 117.23–123.4 `销售部 · 2026年第三季度`
+  - 2026年第三季度 ← 2026年第三季度
+  - First pass A F01, B F01: match. Second pass both match → **match**
+- **sales-r2-F02** screen 1.63–18.63 `经营复盘与四季度计划`; audio 92.3–93.6; screen 93.0–102.97 `四季度目标 (chart label)`; screen 93.067–102.967 `四季度目标（图表标签）`; screen 93.333–116.467 `四季度计划（93.333–102.967 和 103.233–116.467）`; screen 93.53–97.1 `四季度，我们的销售额目标是1500万元。`; screen 93.6–116.5 `四季度计划`; screen 93.83–102.97 `四季度销售额目标`
+  - 四季度 ← 四季度，我们的销售额目标是1500万元
+  - First pass A F18, B F03: match. Second pass both match → **match**
+- **sales-r2-F03** screen 2.17–18.63 `回款率 93%`; screen 21.767–33.433 `回款率 93 %（滚动数字停止后）`; screen 21.77–33.43 `回款率 93 %`; audio 28.1–30.5; screen 28.63–33.27 `回款率达到93%，比上季度提高5个百分点。`
+  - 93% ← 回款率达到93%
+  - First pass A F10, B F11: match. Second pass both match → **match**
+- **sales-r2-F04** screen 2.17–18.63 `销售额 1260 万元`; audio 17.9–22.0; screen 19.2–23.53 `完成销售额1260万元，同比增长18%；`; screen 20.967–33.433 `销售额 1260 万元（滚动数字停止后）`; screen 21.0–33.43 `销售额 1260 万元`; screen 93.0–102.97 `三季度实际 1260 万元 (chart value label)`; screen 93.067–102.967 `三季度实际 1260 万元`
+  - 1260万元 ← 整个季度完成销售额1260万元
+  - First pass A F04, B F04: match. Second pass both match → **match**
+- **sales-r2-F05** screen 2.23–18.63 `新签客户 42 家`; screen 21.233–33.433 `新签客户 42 家（滚动数字停止后）`; screen 21.27–33.43 `新签客户 42 家`; screen 23.77–28.4 `新签客户42家，其中华东区占一半；`
+  - 42家 ← 新签客户42家
+  - First pass A F06, B F07: match. Second pass both match → **match**
+- **sales-r2-F06** screen 6.367–11.3 `三季度市场需求恢复较慢`; screen 6.43–11.27 `三季度市场需求恢复较慢，同行降价抢单的情况明显增多。`; audio 6.9–18.0; screen 19.5–33.43 `三季度核心指标`; screen 77.37–92.97 `三季度存在的不足`; screen 93.0–102.97 `三季度实际 (chart label)`; screen 93.067–102.967 `三季度实际`
+  - 三季度 ← 三季度，市场需求恢复较慢
+  - First pass A F02, B F02: match. Second pass both match → **match**
+- **sales-r2-F07** audio 17.9–22.0
+  - 整个季度 ← 整个季度完成销售额1260万元
+  - First pass A F03, B F05: match. Second pass both match → **match**
+- **sales-r2-F08** screen 19.1–23.567 `同比增长18%；`; screen 19.2–23.53 `完成销售额1260万元，同比增长18%；`; screen 19.93–33.43 `▲ 同比增长 18%`; audio 22.0–24.4
+  - 18% ← 同比增长18%
+  - First pass A F05, B F06: match. Second pass both match → **match**
+- **sales-r2-F09** screen 20.033–33.433 `其中华东区占一半（新签客户卡片）`; screen 20.47–33.43 `其中华东区占一半`; screen 23.77–28.4 `新签客户42家，其中华东区占一半；`
+  - 一半 ← 新签客户42家，其中华东区占一半
+  - First pass A F08, B F09: match. Second pass both match → **match**
+- **sales-r2-F10** screen 20.87–33.43 `▲ 较上季度 +5 个百分点`
+  - +5 个百分点 ← 比上季度提高5个百分点
+  - First pass A F13, B F13: equivalent, format. Second pass both equivalent, format → **equivalent, format**
+- **sales-r2-F11** screen 20.87–33.43 `▲ 较上季度 +5 个百分点`; screen 28.567–33.3 `比上季度提高5个百分点。`; screen 28.63–33.27 `回款率达到93%，比上季度提高5个百分点。`; audio 30.4–32.9
+  - 上季度 ← 比上季度提高5个百分点
+  - First pass A F11, B F14: match. Second pass both match → **match**
+- **sales-r2-F12** audio 24.2–26.2
+  - 42家 ([新签 / 新兼 / 新建]客户) ← 新签客户42家
+  - First pass A F07, B F08: unresolved. Second pass both unresolved → **unresolved**
+  - Audio (A): unresolved, 24.2–26.2 s: the line2.mp3 text has 新签客户42家; turbo has 新兼客户42家 and large-v3 has 新建客户42家. 签 is qian, while 兼 and 建 are jian, so neither is same-sounding. 42家 itself is settled, but the item is not.
+- **sales-r2-F13** audio 26.2–28.1
+  - 一半 (华东区 share of [新签 / 新兼 / 新建]客户) ← 新签客户42家，其中华东区占一半
+  - First pass A F09: unresolved (doubtful); B F10: match (doubtful). Second pass both unresolved → **unresolved** · doubtful at some stage
+  - Audio (A): unresolved, 24.2–26.2 s: the line2.mp3 text has 新签客户42家; turbo has 新兼客户42家 and large-v3 has 新建客户42家. 签 is qian, while 兼 and 建 are jian, so neither is same-sounding. At 26.2–28.1 s, both ASRs have 其中华东区占一半. Its subject carries over from the unsettled clause.
+- **sales-r2-F14** screen 28.567–33.3 `比上季度提高5个百分点。`; screen 28.63–33.27 `回款率达到93%，比上季度提高5个百分点。`; audio 30.4–32.9
+  - 5个百分点 ← 比上季度提高5个百分点
+  - First pass A F12, B F12: match. Second pass both match → **match**
+- **sales-r2-F15** audio 32.9–36.4; screen 34.0–36.37 `这些成绩，主要得益于三点做法。`
+  - 三点 ← A: 这些成绩主要得益于以下做法。一是…二是…三是… — count of 一是客户分级管理真正落了地, 二是销售和技术支持一起出方案, 三是回款管理提前介入 = 3 / B: 一是客户分级管理真正落了地；二是销售和技术支持一起出方案；三是回款管理提前介入 — count of 一是、二是、三是 = 3
+  - First pass A F14, B F15: derived, count. Second pass A: derived, count, format; B: derived, count → **readers-differ**
+  - A: The result 3 is shown in Chinese numerals, so the numeral-script reason (format) is added.
+- **sales-r2-F16** screen 36.7–50.5 `关键动作：每月 ≥ 1 次上门拜访`; screen 37.07–50.5 `关键动作 / 每月 ≥ 1 次上门拜访`
+  - ≥ 1 次 ← 每个月至少上门拜访一次
+  - First pass A F16, B F17: equivalent, format, unit-wording. Second pass both equivalent, format → **equivalent, format**
+- **sales-r2-F17** screen 39.93–45.33 `重点客户由销售经理直接跟进，每月至少上门拜访一次，`; audio 44.6–46.8
+  - 一次 ← 每个月至少上门拜访一次
+  - First pass A F15, B F16: equivalent, unit-wording. Second pass both match → **match**
+- **sales-r2-F18** screen 67.567–76.5 `签合同：付款节点一次明确`; screen 67.93–76.5 `签合同 / 付款节点一次明确`
+  - 一次 ← 签合同时就明确付款节点
+  - First pass A F17, B F18: unmatched, no-source (doubtful). Second pass both no-entry, fixed-expression → **no-entry, fixed-expression** · doubtful at some stage
+- **sales-r2-F19** screen 93.0–102.97 `四季度目标 1500 万元 (chart value label)`; screen 93.067–102.967 `四季度目标 1500 万元`; screen 93.53–97.1 `四季度，我们的销售额目标是1500万元。`; audio 93.6–96.7; screen 93.83–102.97 `四季度销售额目标 1500 万元`
+  - 1500万元 ← 四季度，我们的销售额目标是1500万元
+  - First pass A F20, B F19: match. Second pass both match → **match**
+- **sales-r2-F20** screen 93.83–102.97 `冲刺年度目标`
+  - 年度 ← 四季度，我们的销售额目标是1500万元
+  - First pass A F19, B F20: unmatched, no-source (doubtful). Second pass both unmatched, no-source → **unmatched, no-source** · doubtful at some stage
+- **sales-r2-F21** screen 97.77–102.97 `集中力量推进商务谈判项目，争取年内签约`; audio 100.7–102.3; screen 101.13–102.77 `争取年内签约。`; screen 103.5–116.467 `集中力量推进已进入商务谈判的项目，争取年内签约`; screen 103.87–116.5 `抢签在谈项目 / 集中力量推进已进入商务谈判的项目，争取年内签约`
+  - 年内 ← 争取年内签约
+  - First pass A F21, B F21: match. Second pass both match → **match**
+- **sales-r2-F22** audio 102.3–115.9; screen 109.433–113.467 `每周组织一次案例复盘，`; screen 109.5–113.43 `安排老员工带教新同事，每周组织一次案例复盘，`; screen 109.833–116.467 `每周一次案例复盘`; screen 110.27–116.5 `团队能力升级 / 老员工带教新同事，每周一次案例复盘，拜访记录纳入日常检查`; audio 110.8–113.1
+  - 一次 ← 每周组织一次案例复盘
+  - First pass A F23, B F23: match. Second pass both match → **match**
+- **sales-r2-F23** screen 103.83–116.5 `三大攻坚方向`
+  - A: 三（大攻坚方向） / B: 三大（攻坚方向） ← A: 一要…二要…三要… — count of 一要集中力量推进…项目, 二要在华中和西南发展渠道伙伴, 三要安排老员工带教新同事… = 3 / B: 一要集中力量推进已经进入商务谈判的项目，争取年内签约；二要在华中和西南发展渠道伙伴，补上区域短板；三要安排老员工带教新同事，每周组织一次案例复盘，并把拜访记录纳入日常检查 — count of 一要、二要、三要 = 3
+  - First pass A F22, B F22: derived, count. Second pass A: derived, count, format; B: derived, count → **readers-differ**
+  - A: The result 3 is shown in Chinese numerals, so the numeral-script reason (format) is added. Three cards are shown.
+- **sales-r2-S01** screen 6.367–11.3 `同行降价抢单的情况明显增多。`; screen 6.43–11.27 `三季度市场需求恢复较慢，同行降价抢单的情况明显增多。`; audio 6.9–18.0
+  - 三季度…同行降价抢单的情况明显增多 ← 三季度，市场需求恢复较慢，同行降价抢单的情况明显增多
+  - First pass A S02, B S02: backed. Second pass both backed → **backed**
+- **sales-r2-S02** screen 6.367–11.3 `三季度市场需求恢复较慢`; screen 6.43–11.27 `三季度市场需求恢复较慢，同行降价抢单的情况明显增多。`; audio 6.9–18.0
+  - 三季度市场需求恢复较慢 ← 三季度，市场需求恢复较慢
+  - First pass A S01, B S01: backed. Second pass both backed → **backed**
+- **sales-r2-S03** audio 6.9–18.0; screen 11.433–18.567 `而是把重点放在服务老客户和开拓重点行业上。`; screen 11.5–18.53 `我们没有跟随打价格战，而是把重点放在服务老客户和开拓重点行业上。`
+  - （而是）把重点放在服务老客户和开拓重点行业上 ← 而是把重点放在服务老客户和开拓重点行业上
+  - First pass A S04, B S04: backed. Second pass both backed → **backed**
+- **sales-r2-S04** audio 6.9–18.0; screen 11.433–18.567 `我们没有跟随打价格战`; screen 11.5–18.53 `我们没有跟随打价格战，而是把重点放在服务老客户和开拓重点行业上。`; screen 21.1–33.433 `不跟价格战`; screen 21.47–33.43 `不跟价格战 · 服务老客户 · 开拓重点行业`
+  - 我们没有跟随打价格战 / 不跟价格战 ← 我们没有跟着打价格战
+  - First pass A S03, B S03: backed. Second pass both backed → **backed**
+- **sales-r2-S05** screen 21.1–33.433 `服务老客户 · 开拓重点行业`; screen 21.47–33.43 `不跟价格战 · 服务老客户 · 开拓重点行业`
+  - 服务老客户 · 开拓重点行业 ← 把重点放在服务老客户和开拓重点行业上
+  - First pass A S05, B S05: backed. Second pass both backed → **backed**
+- **sales-r2-S06** audio 32.9–36.4; screen 34.0–36.37 `这些成绩，主要得益于三点做法。`
+  - 这些成绩，主要得益于三点做法 ← 这些成绩主要得益于以下做法。一是…二是…三是…
+  - First pass A S06, B S06: backed, cause stated. Second pass both backed, cause stated → **backed, cause stated**
+- **sales-r2-S07** screen 34.3–50.5 `客户分级管理真正落地`; screen 36.63–39.7 `第一，客户分级管理真正落了地。`; audio 36.7–39.1
+  - 客户分级管理真正落（了）地 ← 一是客户分级管理真正落了地
+  - First pass A S07, B S07: backed. Second pass both backed → **backed**
+- **sales-r2-S08** screen 34.367–50.5 `重点客户：销售经理直接跟进，上门拜访`; screen 34.73–50.5 `重点客户 / 销售经理直接跟进，上门拜访`
+  - 重点客户：上门拜访 ← 重点客户由销售经理直接跟进，每个月至少上门拜访一次
+  - First pass A S11, B S10: backed. Second pass both backed → **backed**
+- **sales-r2-S09** screen 34.367–50.5 `重点客户：销售经理直接跟进`; screen 34.73–50.5 `重点客户 / 销售经理直接跟进，上门拜访`; screen 39.867–45.367 `重点客户由销售经理直接跟进`; screen 39.93–45.33 `重点客户由销售经理直接跟进，每月至少上门拜访一次，`; audio 41.7–44.6
+  - 重点客户由销售经理直接跟进 / 重点客户：销售经理直接跟进 ← 重点客户由销售经理直接跟进
+  - First pass A S10, B S09: backed. Second pass both backed → **backed**
+- **sales-r2-S10** screen 34.367–50.5 `A 重点客户（34.367 起）／B 潜力客户（34.9 起）／C 一般客户（35.3 起）`; screen 34.73–50.5 `A 重点客户`; screen 35.2–50.5 `B 潜力客户`; screen 35.67–50.5 `C 一般客户`
+  - A 重点客户、B 潜力客户、C 一般客户 ← 我们按合作潜力给客户分级，重点客户由销售经理直接跟进
+  - First pass A S09, B S13: unbacked. Second pass both unbacked → **unbacked**
+- **sales-r2-S11** screen 34.9–50.5 `潜力客户：定期回访，提前了解采购计划`; screen 35.2–50.5 `潜力客户 / 定期回访，提前了解采购计划`
+  - 潜力客户：定期回访 ← 重点客户由销售经理直接跟进，每个月至少上门拜访一次
+  - First pass A S13, B S14: unbacked. Second pass both unbacked → **unbacked**
+- **sales-r2-S12** screen 34.9–50.5 `潜力客户：定期回访，提前了解采购计划`; screen 35.2–50.5 `潜力客户 / 定期回访，提前了解采购计划`
+  - 潜力客户：提前了解采购计划 ← 重点客户由销售经理直接跟进，每个月至少上门拜访一次，提前了解对方的采购计划
+  - First pass A S14, B S15: unbacked. Second pass both unbacked → **unbacked**
+- **sales-r2-S13** screen 35.3–50.5 `一般客户：线上服务，持续维护关系`; screen 35.67–50.5 `一般客户 / 线上服务，持续维护关系`
+  - 一般客户：线上服务 ← 我们按合作潜力给客户分级
+  - First pass A S15, B S16: unbacked. Second pass both unbacked → **unbacked**
+- **sales-r2-S14** screen 35.3–50.5 `一般客户：线上服务，持续维护关系`; screen 35.67–50.5 `一般客户 / 线上服务，持续维护关系`
+  - 一般客户：持续维护关系 ← 我们按合作潜力给客户分级
+  - First pass A S16, B S17: unbacked. Second pass both unbacked → **unbacked**
+- **sales-r2-S15** screen 36.7–50.5 `每月 ≥ 1 次上门拜访`; screen 39.867–45.367 `每月至少上门拜访一次，`; screen 39.93–45.33 `重点客户由销售经理直接跟进，每月至少上门拜访一次，`; audio 44.6–46.8
+  - （重点客户）每月至少上门拜访一次 / 每月 ≥ 1 次上门拜访 ← 重点客户由销售经理直接跟进，每个月至少上门拜访一次
+  - First pass A S12, B S11: backed. Second pass both backed → **backed**
+- **sales-r2-S16** screen 36.7–50.5 `关键动作：每月 ≥ 1 次上门拜访`; screen 37.07–50.5 `关键动作 / 每月 ≥ 1 次上门拜访`
+  - 关键动作：每月 ≥ 1 次上门拜访 ← 每个月至少上门拜访一次
+  - First pass A S17, B S12: backed (inferred) (doubtful). Second pass both no-entry, section-name → **no-entry, section-name** · doubtful at some stage
+- **sales-r2-S17** audio 39.1–41.7
+  - 我们按合作潜力给客户分级 ← 我们按合作潜力给客户分级
+  - First pass A S08, B S08: backed. Second pass both backed → **backed**
+- **sales-r2-S18** screen 39.867–50.5 `不少增购订单，都在拜访中谈下来`; screen 40.2–50.5 `取得成效 / 不少增购订单，都在拜访中谈下来`; screen 45.57–50.3 `不少增购订单都是在拜访中谈下来的。`; audio 46.8–50.0
+  - 不少增购订单（，）都（是）在拜访中谈下来（的） ← 不少增购订单就是在拜访中谈下来的
+  - First pass A S18: backed, cause stated; B S18: backed. Second pass both backed → **backed**
+- **sales-r2-S19** screen 39.867–50.5 `取得成效：不少增购订单，都在拜访中谈下来`; screen 40.2–50.5 `取得成效 / 不少增购订单，都在拜访中谈下来 (title 客户分级管理真正落地; card above 关键动作 / 每月 ≥ 1 次上门拜访)`
+  - 取得成效：不少增购订单，都在拜访中谈下来 ← 不少增购订单就是在拜访中谈下来的
+  - First pass A S19, B S19: backed (inferred), cause doubtful (doubtful). Second pass both no-entry, section-name → **no-entry, section-name** · doubtful at some stage
+- **sales-r2-S20** audio 50.9–53.8; screen 51.07–54.47 `第二，销售和技术支持一起出方案。`; screen 51.37–66.03 `销售 + 技术支持一起出方案`
+  - 销售和技术支持一起出方案 / 销售 + 技术支持一起出方案 ← 二是销售和技术支持一起出方案
+  - First pass A S20, B S20: backed. Second pass both backed → **backed**
+- **sales-r2-S21** audio 53.8–58.3; screen 54.7–58.7 `过去客户提出需求后，要在几个部门之间来回确认；`; screen 54.9–65.967 `过去：客户提出需求 → 多部门来回确认`
+  - 过去客户提出需求后，要在几个部门之间来回确认 / 过去：客户提出需求 → 多部门来回确认 ← 过去客户提出需求后，要在几个部门之间来回确认
+  - First pass A S21, B S21: backed. Second pass both backed → **backed**
+- **sales-r2-S22** screen 54.9–65.967 `过去：…方案交付（客户等待时间长）`; screen 55.23–66.03 `过去：客户提出需求 → 多部门来回确认 → 方案交付 / 客户等待时间长`
+  - 过去：…客户等待时间长 ← 过去客户提出需求后，要在几个部门之间来回确认；现在…客户等待的时间也更短
+  - First pass A S24, B S22: backed (inferred) (doubtful). Second pass both backed (inferred) → **backed (inferred)** · doubtful at some stage
+- **sales-r2-S23** screen 54.9–65.967 `过去：客户提出需求 → 多部门来回确认 → 方案交付／客户等待时间长`; screen 55.23–66.03 `过去：客户提出需求 → 多部门来回确认 → 方案交付 / 客户等待时间长`
+  - 过去：多部门来回确认 → 方案交付／客户等待时间长 ← 过去客户提出需求后，要在几个部门之间来回确认；现在技术人员从第一次沟通就参与进来，方案更贴合现场，客户等待的时间也更短
+  - First pass A S25, B S23: backed (inferred), cause doubtful (doubtful). Second pass both backed (inferred), cause doubtful (doubtful) → **backed (inferred), cause doubtful** · doubtful at some stage
+  - A: Doubt: The arrows join process steps, and 客户等待时间长 is a subtitle in the last step. It is unclear whether they mean cause. If they only show the order, there is no separate claim beyond S22 and S25, and cause is none. If they mean cause, it is a backed inference with cause unstated-link.
+  - B: Doubt: It is unclear whether the arrows mean cause. If they show only the order of steps, this needs no entry because S21, S22 and S25 cover the facts. If the last arrow means that the confirmations caused the long wait, the cause is unstated-link, and the claim is backed (inferred) or unbacked.
+- **sales-r2-S24** screen 55.23–66.03 `过去：客户提出需求 → 多部门来回确认 → 方案交付 / 客户等待时间长`
+  - 过去：客户提出需求 → 多部门来回确认 ← 过去客户提出需求后，要在几个部门之间来回确认
+  - First pass A S22: backed; B: not listed. Second pass both no-entry, duplicate:sales-r2-S21 → **no-entry, duplicate:sales-r2-S21**
+- **sales-r2-S25** screen 55.23–66.03 `过去：客户提出需求 → 多部门来回确认 → 方案交付 / 客户等待时间长`
+  - 过去：多部门来回确认 → 方案交付 ← 二是销售和技术支持一起出方案。过去客户提出需求后，要在几个部门之间来回确认
+  - First pass A S23: unbacked (doubtful); B: not listed. Second pass both backed (inferred) → **backed (inferred)** · doubtful at some stage
+- **sales-r2-S26** audio 58.3–61.7; screen 58.93–62.63 `现在技术人员从第一次沟通就参与进来，`; screen 59.133–65.967 `现在：销售 + 技术共同响应／首次沟通即参与`; screen 59.37–66.03 `现在：客户提出需求 → 销售 + 技术共同响应 / 首次沟通即参与 → 贴合现场的方案 / 等待时间更短`
+  - 现在技术人员从第一次沟通就参与进来 / 首次沟通即参与 ← 现在技术人员从第一次沟通就参与进来
+  - First pass A S27, B S24: backed. Second pass both backed → **backed**
+- **sales-r2-S27** screen 59.133–65.967 `等待时间更短`; screen 59.37–66.03 `现在：客户提出需求 → 销售 + 技术共同响应 / 首次沟通即参与 → 贴合现场的方案 / 等待时间更短`; screen 62.8–65.967 `客户等待的时间也更短。`; screen 62.87–65.93 `方案更贴合现场，客户等待的时间也更短。`; audio 63.4–65.5
+  - 客户等待的时间也更短 / 等待时间更短 ← 客户等待的时间也更短
+  - First pass A S30, B S28: backed. Second pass both backed → **backed**
+- **sales-r2-S28** screen 59.133–65.967 `现在：客户提出需求 → 销售 + 技术共同响应／首次沟通即参与 → 贴合现场的方案／等待时间更短`; screen 59.37–66.03 `现在：客户提出需求 → 销售 + 技术共同响应 / 首次沟通即参与 → 贴合现场的方案 / 等待时间更短`
+  - 现在：销售 + 技术共同响应／首次沟通即参与 → 贴合现场的方案／等待时间更短 ← 销售和技术支持一起出方案…现在技术人员从第一次沟通就参与进来，方案更贴合现场，客户等待的时间也更短
+  - First pass A S31, B S29: backed (inferred), cause doubtful (doubtful). Second pass both backed (inferred), cause doubtful (doubtful) → **backed (inferred), cause doubtful** · doubtful at some stage
+  - A: Doubt: It is unclear whether the arrow between process steps means cause. If it only shows the order, there is no separate causal claim and cause is none. If it means cause, the claim is backed. It is also unclear whether 现在…就参与进来，方案更贴合现场，客户等待的时间也更短 states the link (stated) or only puts the facts side by side (unstated-link).
+  - B: Doubt: It is unclear whether the arrow means cause. If it shows only the order of steps, this needs no entry because S26, S27, S29 and S30 cover the facts. If it means cause, the sentence that lists the changes one after another could count as stating the link (stated), or only as listing both sides (unstated-link).
+- **sales-r2-S29** screen 59.133–65.967 `贴合现场的方案`; screen 59.37–66.03 `现在：客户提出需求 → 销售 + 技术共同响应 / 首次沟通即参与 → 贴合现场的方案 / 等待时间更短`
+  - 现在：贴合现场的方案 ← 现在…方案更贴合现场
+  - First pass A S29, B S27: backed (inferred) (doubtful). Second pass both backed → **backed** · doubtful at some stage
+- **sales-r2-S30** screen 59.133–65.967 `现在：客户提出需求 → 销售 + 技术共同响应`; screen 59.37–66.03 `现在：客户提出需求 → 销售 + 技术共同响应 / 首次沟通即参与 → 贴合现场的方案 / 等待时间更短`
+  - 现在：客户提出需求 → 销售 + 技术共同响应 ← 二是销售和技术支持一起出方案…现在技术人员从第一次沟通就参与进来
+  - First pass A S26, B S25: backed (inferred). Second pass both backed (inferred) → **backed (inferred)**
+- **sales-r2-S31** audio 61.7–63.4; screen 62.8–65.967 `方案更贴合现场`; screen 62.87–65.93 `方案更贴合现场，客户等待的时间也更短。`
+  - 方案更贴合现场 ← 方案更贴合现场
+  - First pass A S28, B S26: backed. Second pass both backed → **backed**
+- **sales-r2-S32** audio 66.5–68.4; screen 66.6–69.33 `第三，回款管理提前介入。`; screen 66.9–76.5 `回款管理提前介入`
+  - 回款管理提前介入 ← 三是回款管理提前介入
+  - First pass A S32, B S30: backed. Second pass both backed → **backed**
+- **sales-r2-S33** screen 67.567–76.5 `签合同：付款节点一次明确`; screen 67.93–76.5 `签合同 / 付款节点一次明确`
+  - 签合同：付款节点一次明确 ← 签合同时就明确付款节点
+  - First pass A S34: unbacked (doubtful); B S32: unbacked. Second pass both backed → **backed** · doubtful at some stage
+- **sales-r2-S34** audio 68.4–71.1; screen 69.567–73.6 `签合同时就明确付款节点`; screen 69.6–73.57 `签合同时就明确付款节点，到期前有专人提醒，`
+  - 签合同时就明确付款节点 ← 签合同时就明确付款节点
+  - First pass A S33, B S31: backed. Second pass both backed → **backed**
+- **sales-r2-S35** screen 68.767–76.5 `到期前：专人盯办，按时提醒`; screen 69.07–76.5 `到期前 / 专人盯办，按时提醒`
+  - 到期前：专人盯办 ← 到期前有专人提醒
+  - First pass A S36, B S34: unbacked. Second pass A: unbacked (doubtful); B: unbacked → **unbacked** · doubtful at some stage
+  - A: Doubt: U2 accepts rewordings as broad as 驻场支持 for 到现场支持, but not a change in what is done. It is unclear whether 专人盯办 is a rewording of 有专人提醒 (backed) or a different, added action (unbacked).
+- **sales-r2-S36** screen 68.767–76.5 `到期前：专人盯办，按时提醒`; screen 69.07–76.5 `到期前 / 专人盯办，按时提醒`
+  - 到期前：（专人）按时提醒 ← 到期前有专人提醒
+  - First pass A S37, B S35: unbacked (doubtful). Second pass both backed → **backed** · doubtful at some stage
+- **sales-r2-S37** screen 69.567–73.6 `到期前有专人提醒，`; screen 69.6–73.57 `签合同时就明确付款节点，到期前有专人提醒，`; audio 71.0–73.1
+  - 到期前有专人提醒 ← 到期前有专人提醒
+  - First pass A S35, B S33: backed. Second pass both backed → **backed**
+- **sales-r2-S38** screen 69.833–76.5 `逾期后：部门负责人出面协调`; screen 70.2–76.5 `逾期后 / 部门负责人出面协调`; audio 73.0–75.8; screen 73.8–76.3 `逾期后由部门负责人出面协调。`
+  - 逾期后（由）部门负责人出面协调 ← 逾期后由部门负责人出面协调
+  - First pass A S38, B S36: backed. Second pass both backed → **backed**
+- **sales-r2-S39** audio 75.8–78.4; screen 77.07–79.03 `同时，我们也看到了不足。`
+  - （同时，）我们也看到了不足 ← 同时，我们也看到了不足
+  - First pass A S39, B S37: backed. Second pass both backed → **backed**
+- **sales-r2-S40** audio 75.8–92.3; audio 78.4–80.9
+  - 华东以外的区域[开拓 / 开头]偏慢 ← 华东以外的区域开拓偏慢
+  - First pass A S41, B S38: unresolved. Second pass both unresolved → **unresolved**
+  - Audio (A): unresolved, 78.4–80.9 s: the line6.mp3 text has 华东以外的区域开拓偏慢; turbo and large-v3 both have 华东以外的区域开头偏慢. 拓 is tuo and 头 is tou, so they are not same-sounding.
+- **sales-r2-S41** screen 79.233–92.933 `区域拓展不均衡（卡片标题）`; screen 79.63–92.97 `区域拓展不均衡 / 华东以外区域开拓偏慢，当地渠道伙伴较少`
+  - 区域拓展不均衡 ← 新签客户42家，其中华东区占一半；华东以外的区域开拓偏慢，当地渠道伙伴较少；补上区域短板
+  - First pass A S43: backed (inferred); B S41: backed (inferred) (doubtful). Second pass both backed (inferred) → **backed (inferred)** · doubtful at some stage
+- **sales-r2-S42** screen 79.233–92.933 `当地渠道伙伴较少`; screen 79.233–83.267 `当地渠道伙伴较少；`; screen 79.3–83.23 `华东以外的区域开拓偏慢，当地渠道伙伴较少；`; screen 79.63–92.97 `区域拓展不均衡 / 华东以外区域开拓偏慢，当地渠道伙伴较少`; audio 80.9–82.7
+  - （华东以外）当地渠道伙伴较少 ← 华东以外的区域开拓偏慢，当地渠道伙伴较少
+  - First pass A S42, B S40: backed. Second pass both backed → **backed**
+- **sales-r2-S43** screen 79.233–92.933 `华东以外区域开拓偏慢`; screen 79.233–83.267 `华东以外的区域开拓偏慢`; screen 79.3–83.23 `华东以外的区域开拓偏慢，当地渠道伙伴较少；`; screen 79.63–92.97 `区域拓展不均衡 / 华东以外区域开拓偏慢，当地渠道伙伴较少`
+  - 华东以外（的）区域开拓偏慢 ← 华东以外的区域开拓偏慢
+  - First pass A S40, B S39: backed. Second pass both backed → **backed**
+- **sales-r2-S44** audio 82.7–85.5; screen 83.4–89.367 `部分新同事对产品还不够熟悉`; screen 83.47–89.33 `部分新同事对产品还不够熟悉，遇到复杂需求仍要依赖老员工；`; screen 83.533–92.933 `部分新同事对产品不够熟悉`; screen 83.83–92.97 `新人成长待加速 / 部分新同事对产品不够熟悉，复杂需求仍要依赖老员工`
+  - 部分新同事对产品（还）不够熟悉 ← 部分新同事对产品还不够熟悉
+  - First pass A S44, B S42: backed. Second pass both backed → **backed**
+- **sales-r2-S45** screen 83.4–89.367 `遇到复杂需求仍要依赖老员工；`; screen 83.47–89.33 `部分新同事对产品还不够熟悉，遇到复杂需求仍要依赖老员工；`; screen 83.533–92.933 `复杂需求仍要依赖老员工`; screen 83.83–92.97 `新人成长待加速 / 部分新同事对产品不够熟悉，复杂需求仍要依赖老员工`; audio 85.5–88.3
+  - （部分新同事）遇到复杂需求仍要依赖老员工 / 复杂需求仍要依赖老员工 ← 部分新同事对产品还不够熟悉，遇到复杂需求仍要依赖老员工
+  - First pass A S45, B S43: backed. Second pass both backed → **backed**
+- **sales-r2-S46** screen 83.533–92.933 `新人成长待加速（卡片标题）`; screen 83.83–92.97 `新人成长待加速 / 部分新同事对产品不够熟悉，复杂需求仍要依赖老员工`
+  - 新人成长待加速 ← 部分新同事对产品还不够熟悉，遇到复杂需求仍要依赖老员工；安排老员工带教新同事，每周组织一次案例复盘
+  - First pass A S46, B S44: unbacked (doubtful). Second pass both backed (inferred) → **backed (inferred)** · doubtful at some stage
+- **sales-r2-S47** audio 88.3–90.9; screen 89.5–92.933 `拜访记录不及时／填写滞后`; screen 89.5–92.933 `客户拜访记录填写不及时`; screen 89.57–92.97 `客户拜访记录填写不及时，影响了后续跟进。`; screen 89.9–92.97 `拜访记录不及时 / 填写滞后，影响后续跟进`
+  - 客户拜访记录填写不及时 / 拜访记录不及时／填写滞后 ← 客户拜访记录填写不及时
+  - First pass A S47, B S45: backed. Second pass both backed → **backed**
+- **sales-r2-S48** screen 89.5–92.933 `填写滞后，影响后续跟进`; screen 89.5–92.933 `影响了后续跟进。`; screen 89.57–92.97 `客户拜访记录填写不及时，影响了后续跟进。`; screen 89.9–92.97 `拜访记录不及时 / 填写滞后，影响后续跟进`; audio 90.9–92.3
+  - （客户拜访记录填写不及时，）影响了后续跟进 / 填写滞后，影响后续跟进 ← 客户拜访记录填写不及时，影响了后续跟进
+  - First pass A S48, B S46: backed, cause stated. Second pass both backed, cause stated → **backed, cause stated**
+- **sales-r2-S49** screen 93.83–102.97 `冲刺年度目标`
+  - （四季度计划）冲刺年度目标 ← 四季度，我们的销售额目标是1500万元
+  - First pass A S49, B S47: unbacked. Second pass both unbacked → **unbacked**
+- **sales-r2-S50** audio 96.7–100.7; screen 97.33–100.9 `我们将集中力量，推进已经进入商务谈判的项目，`; screen 97.4–102.967 `集中力量推进商务谈判项目`; screen 97.77–102.97 `集中力量推进商务谈判项目，争取年内签约`; screen 103.5–116.467 `集中力量推进已进入商务谈判的项目`; screen 103.87–116.5 `抢签在谈项目 / 集中力量推进已进入商务谈判的项目，争取年内签约`
+  - （我们将）集中力量推进已（经）进入商务谈判的项目 / 集中力量推进商务谈判项目 ← 一要集中力量推进已经进入商务谈判的项目
+  - First pass A S50, B S48: backed. Second pass both backed → **backed**
+- **sales-r2-S51** screen 97.4–102.967 `争取年内签约`; screen 97.77–102.97 `集中力量推进商务谈判项目，争取年内签约`; audio 100.7–102.3; screen 101.13–102.77 `争取年内签约。`; screen 103.5–116.467 `争取年内签约`; screen 103.87–116.5 `抢签在谈项目 / 集中力量推进已进入商务谈判的项目，争取年内签约`
+  - （已进入商务谈判的项目）争取年内签约 ← 争取年内签约
+  - First pass A S51, B S49: backed. Second pass both backed → **backed**
+- **sales-r2-S52** audio 102.3–115.9; screen 109.433–113.467 `每周组织一次案例复盘，`; screen 109.5–113.43 `安排老员工带教新同事，每周组织一次案例复盘，`; screen 109.833–116.467 `每周一次案例复盘`; screen 110.27–116.5 `团队能力升级 / 老员工带教新同事，每周一次案例复盘，拜访记录纳入日常检查`; audio 110.8–113.1
+  - 每周（组织）一次案例复盘 ← 每周组织一次案例复盘
+  - First pass A S58, B S57: backed. Second pass both backed → **backed**
+- **sales-r2-S53** audio 102.3–115.9; audio 108.4–110.8; screen 109.433–113.467 `安排老员工带教新同事，`; screen 109.5–113.43 `安排老员工带教新同事，每周组织一次案例复盘，`; screen 109.833–116.467 `老员工带教新同事`; screen 110.27–116.5 `团队能力升级 / 老员工带教新同事，每周一次案例复盘，拜访记录纳入日常检查`
+  - （安排）老员工带教新同事 ← 三要安排老员工带教新同事
+  - First pass A S57, B S56: backed. Second pass both backed → **backed**
+- **sales-r2-S54** audio 102.3–106.8; screen 103.5–109.3 `同时，要在华中和西南地区发展渠道伙伴，`; screen 103.53–109.27 `同时，要在华中和西南地区发展渠道伙伴，补上区域短板；`; screen 104.567–116.467 `在华中和西南地区发展渠道伙伴`; screen 104.93–116.5 `补齐区域短板 / 在华中和西南地区发展渠道伙伴，把华东之外的市场做起来`
+  - （要）在华中和西南地区发展渠道伙伴 ← 二要在华中和西南发展渠道伙伴
+  - First pass A S54, B S52: backed. Second pass both backed → **backed**
+- **sales-r2-S55** audio 102.3–115.9; screen 109.833–116.467 `拜访记录纳入日常检查`; screen 110.27–116.5 `团队能力升级 / 老员工带教新同事，每周一次案例复盘，拜访记录纳入日常检查`; audio 113.1–115.9; screen 113.67–116.3 `并把拜访记录纳入日常检查。`
+  - （并把）拜访记录纳入日常检查 ← 并把拜访记录纳入日常检查
+  - First pass A S59, B S58: backed. Second pass both backed → **backed**
+- **sales-r2-S56** audio 102.3–115.9; screen 103.5–109.3 `补上区域短板；`; screen 103.53–109.27 `同时，要在华中和西南地区发展渠道伙伴，补上区域短板；`; screen 104.567–116.467 `补齐区域短板（卡片标题）`; screen 104.93–116.5 `补齐区域短板 / 在华中和西南地区发展渠道伙伴，把华东之外的市场做起来`; audio 106.8–108.4
+  - 补上区域短板 / 补齐区域短板 ← 二要在华中和西南发展渠道伙伴，补上区域短板
+  - First pass A S55, B S53: backed. Second pass both backed → **backed**
+- **sales-r2-S57** screen 103.5–116.467 `抢签在谈项目（卡片标题）`; screen 103.87–116.5 `抢签在谈项目 / 集中力量推进已进入商务谈判的项目，争取年内签约`
+  - 抢签在谈项目 ← 一要集中力量推进已经进入商务谈判的项目，争取年内签约
+  - First pass A S53: backed (inferred) (doubtful); B S51: unbacked (doubtful). Second pass both backed → **backed** · doubtful at some stage
+- **sales-r2-S58** screen 103.5–116.467 `三大攻坚方向`; screen 103.83–116.5 `三大攻坚方向 (badge 四季度计划)`
+  - 三大攻坚方向 ← 一要…二要…三要…
+  - First pass A S52, B S50: backed (inferred) (doubtful). Second pass both no-entry, section-name → **no-entry, section-name** · doubtful at some stage
+- **sales-r2-S59** screen 104.567–116.467 `把华东之外的市场做起来`; screen 104.93–116.5 `补齐区域短板 / 在华中和西南地区发展渠道伙伴，把华东之外的市场做起来`
+  - （在华中和西南地区发展渠道伙伴，）把华东之外的市场做起来 ← 华东以外的区域开拓偏慢，当地渠道伙伴较少；二要在华中和西南发展渠道伙伴，补上区域短板
+  - First pass A S56, B S54: unbacked (doubtful). Second pass both backed (inferred) → **backed (inferred)** · doubtful at some stage
+- **sales-r2-S60** screen 109.833–116.467 `团队能力升级（卡片标题）`; screen 110.27–116.5 `团队能力升级 / 老员工带教新同事，每周一次案例复盘，拜访记录纳入日常检查`
+  - 团队能力升级 ← A: 部分新同事对产品还不够熟悉，遇到复杂需求仍要依赖老员工；三要安排老员工带教新同事，每周组织一次案例复盘，并把拜访记录纳入日常检查 / B: 三要安排老员工带教新同事，每周组织一次案例复盘，并把拜访记录纳入日常检查；部分新同事对产品还不够熟悉，遇到复杂需求仍要依赖老员工
+  - First pass A S60, B S55: unbacked (doubtful). Second pass A: backed (inferred) (doubtful); B: backed (inferred), cause doubtful (doubtful) → **readers-differ** · doubtful at some stage
+  - A: The title appears with the three measures in the same card, in the Q4 plan. Because of the ability gap, it can reasonably be inferred that coaching and case reviews aim to improve the team's ability. The layout does not state a cause. If the title did claim a result, that result is not in the source, so cause would still be none. Doubt: U3 says that a title that may state a result still goes to the user. Possible answers: a planned aim read with its body (backed, inferred, U1); a claimed result that the source does not support (unbacked); or a section name that sums up the measures (no-entry).
+  - B: The title is shown with the body about coaching, weekly case reviews and record checks, so they are judged together. As a plan title, it names a goal to improve the team's ability. That can reasonably be inferred from the coaching and case reviews, which respond to the stated gaps in knowledge. Doubt: If the title only sums up the measures, it is a section name and needs no entry (U3). If it names a goal, it is backed (inferred) under U1. It may also say that the measures lead to better ability. U3 sends titles that may state a result to the user. In that case, the source has the measures but not the result, so the claim could be unbacked with cause none.
+- **sales-r2-S61** audio 115.9–120.2; screen 117.17–121.0 `以上是销售部的汇报，请各位领导批评指正。`; screen 119.1–123.4 `请各位领导批评指正`
+  - 以上是销售部的汇报，请各位领导批评指正 ← 以上是销售部的汇报，请各位领导批评指正
+  - First pass A S61: slogan; B S59: slogan (doubtful). Second pass both no-entry, courtesy → **no-entry, courtesy** · doubtful at some stage
+- **sales-r2-S62** screen 117.7–123.4 `汇报完毕`
+  - 汇报完毕 ←
+  - First pass A S62: slogan; B: not listed. Second pass both no-entry, courtesy → **no-entry, courtesy**
+
+### `report-hr-h1_r1-a1`
+
+- **hr-r1-F01** audio 0.1–6.6; screen 0.97–7.3 `2026 年上半年招聘工作汇报`; screen 3.73–7.5 `汇报 2026 年上半年的招聘工作`; screen 119.67–123.03 `2026 年上半年招聘工作汇报 · 人力资源部`
+  - 2026 年上半年 ← 汇报2026年上半年的招聘工作
+  - First pass A F01, B F01: match. Second pass both match → **match**
+- **hr-r1-F02** screen 0.73–7.3 `HUMAN RESOURCES · 2026`; screen 0.73–7.3 `HUMAN RESOURCES • 2026`
+  - 2026 ← 2026年上半年
+  - First pass A F02: equivalent, shown-unit (doubtful); B F02: equivalent, shown-unit. Second pass both equivalent, format → **equivalent, format** · doubtful at some stage
+- **hr-r1-F03** audio 7.6–19.2; screen 7.67–11.5 `上半年公司新业务陆续启动，各部门用人需求比较集中`; screen 7.8–19.7 `上半年背景`; screen 18.47–19.7 `上半年工作三条主线`; screen 20.07–23.1 `上半年计划招聘 60 人，实际到岗 48 人`; audio 99.2–102.9; screen 99.43–105.67 `下半年，先补齐上半年未到岗人数，优先招聘技术岗`; screen 99.97–117.83 `先补齐上半年未到岗人数，优先招聘技术岗`
+  - 上半年 ← 上半年，公司新业务陆续启动 / 上半年计划招聘60人 / 补齐上半年没有到岗的人数
+  - First pass A F04, B F04: match. Second pass both match → **match**
+- **hr-r1-F04** screen 7.8–19.7 `人力资源部 · 2026 上半年招聘工作汇报`; screen 7.8–117.83 `人力资源部 • 2026 上半年招聘工作汇报`; screen 20.2–39.53 `人力资源部 · 2026 上半年招聘工作汇报`; screen 40.03–58.8 `人力资源部 · 2026 上半年招聘工作汇报`; screen 59.3–80.47 `人力资源部 · 2026 上半年招聘工作汇报`; screen 80.97–99.07 `人力资源部 · 2026 上半年招聘工作汇报`; screen 99.57–117.83 `人力资源部 · 2026 上半年招聘工作汇报`
+  - 2026 上半年 ← 2026年上半年
+  - First pass A F03, B F03: equivalent, period-form. Second pass both equivalent, format → **equivalent, format**
+- **hr-r1-F05** screen 18.47–19.7 `上半年工作三条主线`
+  - 三条 ← 我们围绕“招得到、招得准、留得住”开展工作 — count(招得到, 招得准, 留得住) = 3
+  - First pass A F07, B F26: derived, count. Second pass both derived, count → **derived, count**
+- **hr-r1-F06** audio 19.2–22.0
+  - 60人 (上半年/下半年计划招聘, audio) ← 上半年计划招聘60人
+  - First pass A F09, B F06: unresolved. Second pass both unresolved → **unresolved**
+  - Audio (A): unresolved: line3.mp3's text is 上半年计划招聘60人, but both ASRs have 下半年计划招聘60人 (19.2-22.0 s). 上 (shang) and 下 (xia) are not same-sounding, and the on-screen text does not settle the audio. The number and unit are the same in both, but the period is not settled.
+- **hr-r1-F07** audio 19.2–22.0
+  - 上半年 / 下半年 ← 上半年计划招聘60人
+  - First pass A F05, B F05: unresolved. Second pass both unresolved → **unresolved**
+  - Audio (A): unresolved: line3.mp3's text is 上半年计划招聘60人, but both ASRs have 下半年计划招聘60人 (19.2-22.0 s). 上 (shang) and 下 (xia) are not same-sounding, and the on-screen text does not settle the audio.
+- **hr-r1-F08** screen 20.07–23.1 `上半年计划招聘 60 人，实际到岗 48 人`; screen 20.1–23.1 `上半年计划招聘 60 人`; screen 20.5–39.53 `计划 60 人`
+  - 60 人 ← 上半年计划招聘60人
+  - First pass A F08, B F11: match. Second pass both match → **match**
+- **hr-r1-F09** screen 20.07–23.1 `上半年计划招聘 60 人，实际到岗 48 人`; screen 20.1–23.1 `实际到岗 48 人`; screen 22.9–39.53 `到岗结构（48 人）`; screen 24.73–39.53 `48 人到岗`; screen 24.73–39.53 `48 人到岗 (donut centre; the counter stops at 48)`
+  - 48 人 ← 实际到岗48人
+  - First pass A F10, B F12: match. Second pass both match → **match**
+- **hr-r1-F10** screen 21.4–39.53 `计划 vs 实际招聘 / 48 人`; screen 21.4–39.53 `计划 vs 实际招聘 / 48 人 (the counter stops at 48)`
+  - 48 人 ← A: 上半年计划招聘60人，实际到岗48人 / B: 实际到岗48人
+  - First pass A F11, B F13: match (doubtful). Second pass A: match; B: no-entry, duplicate:hr-r1-F09 → **readers-differ** · doubtful at some stage
+  - A: Card label 计划 vs 实际招聘, main value 48 人, with 计划 60 人 below. The label says 实际招聘 where the source says 实际到岗. It names the actual side of the same plan/actual comparison, so it is not another item.
+  - B: Card label 计划 vs 实际招聘. 实际招聘 beside 计划 60 人 is another wording of 实际到岗, as the plan is compared with the actual result, so the number, unit, item and period are those of F09.
+- **hr-r1-F11** audio 22.0–23.9
+  - 48人 (audio) ← 实际到岗48人
+  - First pass A F12, B F07: unresolved (doubtful). Second pass both unresolved → **unresolved** · doubtful at some stage
+  - Audio (A): The clause itself is the same in both ASRs and line3.mp3 (实际到岗48人), but its period comes from the first clause of the sentence. unresolved: line3.mp3's text is 上半年计划招聘60人, but both ASRs have 下半年计划招聘60人 (19.2-22.0 s). 上 (shang) and 下 (xia) are not same-sounding, and the on-screen text does not settle the audio.
+- **hr-r1-F12** screen 23.17–39.53 `完成率 80%`
+  - 80% ← 上半年计划招聘60人，实际到岗48人 — 48 / 60 \* 100 = 80.0; shown 80
+  - First pass A F13, B F14: derived, arithmetic. Second pass both derived, arithmetic → **derived, arithmetic**
+- **hr-r1-F13** screen 23.27–27.7 `其中技术岗 30 人、销售岗 12 人、职能岗 6 人`; screen 23.3–27.7 `销售岗 12 人`; screen 25.93–39.53 `销售岗 12 人`
+  - 12 人 ← 销售岗12人
+  - First pass A F16, B F16: match. Second pass both match → **match**
+- **hr-r1-F14** screen 23.27–27.7 `其中技术岗 30 人、销售岗 12 人、职能岗 6 人`; screen 23.3–27.7 `其中技术岗 30 人`; screen 24.8–39.53 `技术岗 30 人`
+  - 30 人 ← 技术岗30人
+  - First pass A F14, B F15: match. Second pass both match → **match**
+- **hr-r1-F15** screen 23.27–27.7 `其中技术岗 30 人、销售岗 12 人、职能岗 6 人`; screen 23.3–27.7 `职能岗 6 人`; screen 27.07–39.53 `职能岗 6 人`
+  - 6 人 ← 职能岗6人
+  - First pass A F18, B F17: match. Second pass both match → **match**
+- **hr-r1-F16** audio 23.9–25.8
+  - 30人 (audio) ← 其中技术岗30人
+  - First pass A F15, B F08: unresolved (doubtful). Second pass both unresolved → **unresolved** · doubtful at some stage
+  - Audio (A): The clause itself is the same in both ASRs and line3.mp3, but 其中 refers to the hires of the sentence's unsettled period. unresolved: line3.mp3's text is 上半年计划招聘60人, but both ASRs have 下半年计划招聘60人 (19.2-22.0 s). 上 (shang) and 下 (xia) are not same-sounding, and the on-screen text does not settle the audio.
+- **hr-r1-F17** audio 25.8–27.3
+  - 12人 (audio) ← 销售岗12人
+  - First pass A F17, B F09: unresolved (doubtful). Second pass both unresolved → **unresolved** · doubtful at some stage
+  - Audio (A): The clause itself is the same in both ASRs and line3.mp3, but the period comes from the start of the sentence. unresolved: line3.mp3's text is 上半年计划招聘60人, but both ASRs have 下半年计划招聘60人 (19.2-22.0 s). 上 (shang) and 下 (xia) are not same-sounding, and the on-screen text does not settle the audio.
+- **hr-r1-F18** audio 27.3–28.5
+  - 6人 (audio) ← 职能岗6人
+  - First pass A F19, B F10: unresolved (doubtful). Second pass both unresolved → **unresolved** · doubtful at some stage
+  - Audio (A): The clause itself is the same in both ASRs and line3.mp3, but the period comes from the start of the sentence. unresolved: line3.mp3's text is 上半年计划招聘60人, but both ASRs have 下半年计划招聘60人 (19.2-22.0 s). 上 (shang) and 下 (xia) are not same-sounding, and the on-screen text does not settle the audio.
+- **hr-r1-F19** screen 27.87–32.3 `平均到岗周期 32 天，去年同期是 41 天`; screen 27.9–32.3 `平均到岗周期 32 天`; audio 28.5–31.2; screen 29.0–39.53 `平均到岗周期 / 32 天`; screen 29.0–39.53 `平均到岗周期 32 天 (the counter stops at 32)`
+  - 32 天 ← 平均到岗周期为32天
+  - First pass A F20, B F18: match. Second pass both match → **match**
+- **hr-r1-F20** screen 27.87–32.3 `平均到岗周期 32 天，去年同期是 41 天`; screen 27.9–32.3 `去年同期是 41 天`; screen 28.2–39.53 `去年同期 41 天`; audio 31.2–33.6
+  - 41 天 ← 去年同期是41天
+  - First pass A F21, B F19: match. Second pass both match → **match**
+- **hr-r1-F21** screen 27.9–32.3 `去年同期是 41 天`; screen 28.13–39.53 `去年同期 41 天`; audio 31.2–33.6; screen 32.5–39.77 `比去年同期提高 6 个百分点`; screen 32.73–39.53 `去年同期 85%`; audio 36.1–39.0
+  - 去年同期 ← 去年同期是41天；…比去年同期提高6个百分点
+  - First pass A: not listed; B F25: match. Second pass both match → **match**
+- **hr-r1-F22** screen 31.3–39.53 `▲ 缩短 9 天`
+  - 9 天 ← 平均到岗周期为32天，去年同期是41天 — 41 - 32 = 9
+  - First pass A F22, B F20: derived, arithmetic. Second pass both derived, arithmetic → **derived, arithmetic**
+- **hr-r1-F23** screen 32.47–39.77 `试用期通过率 91%，比去年同期提高 6 个百分点`; screen 32.5–39.77 `试用期通过率 91%`; audio 33.6–36.4; screen 33.83–39.53 `试用期通过率 / 91%`; screen 33.83–39.53 `试用期通过率 91% (the counter stops at 91%)`
+  - 91% ← 试用期通过率为91%
+  - First pass A F23, B F21: match. Second pass both match → **match**
+- **hr-r1-F24** screen 32.47–39.77 `试用期通过率 91%，比去年同期提高 6 个百分点`; screen 32.5–39.77 `比去年同期提高 6 个百分点`; audio 36.1–39.0
+  - 6 个百分点 ← 比去年同期提高6个百分点
+  - First pass A F25, B F22: match. Second pass both match → **match**
+- **hr-r1-F25** screen 32.83–39.53 `去年同期 85%`
+  - 85% ← 试用期通过率为91%，比去年同期提高6个百分点 — 91 - 6 = 85
+  - First pass A F24, B F24: derived, arithmetic. Second pass both derived, arithmetic → **derived, arithmetic**
+- **hr-r1-F26** screen 36.8–39.53 `+6 个百分点`
+  - +6 个百分点 ← 比去年同期提高6个百分点
+  - First pass A F26, B F23: equivalent, format. Second pass both equivalent, format → **equivalent, format**
+- **hr-r1-F27** screen 39.9–42.77 `到岗周期缩短，主要改进了两项工作`; screen 39.97–42.77 `主要改进了两项工作`; audio 41.0–43.4
+  - 两项 ← 主要是因为我们改进了两项工作
+  - First pass A F27, B F27: match. Second pass both match → **match**
+- **hr-r1-F28** screen 47.9–51.93 `二是把每周三定为统一面试日`; screen 48.1–58.8 `② 每周三统一面试日`; screen 48.1–58.8 `周三 ✓`; audio 50.3–53.1
+  - 每周三 ← 把每周三定为统一面试日
+  - First pass A F28, B F28: match. Second pass both match → **match**
+- **hr-r1-F29** screen 48.1–58.8 `初试、复试尽量同一天，减少候选人的等待与往返`; screen 52.1–59.03 `初试和复试尽量同一天，减少等待和往返`; audio 53.1–56.1
+  - 同一天 ← 初试和复试尽量安排在同一天
+  - First pass A F29: match (doubtful); B: not listed. Second pass both no-entry, fixed-expression → **no-entry, fixed-expression** · doubtful at some stage
+- **hr-r1-F30** screen 48.1–58.8 `周三 ✓`
+  - 周三 ✓ ← 把每周三定为统一面试日
+  - First pass A: not listed; B F29: match (doubtful). Second pass both no-entry, duplicate:hr-r1-F28 → **no-entry, duplicate:hr-r1-F28** · doubtful at some stage
+- **hr-r1-F31** screen 71.93–80.47 `部门指定一名导师，帮助熟悉业务与流程`
+  - 一名 ← 由部门指定一名导师
+  - First pass A F30, B F30: match. Second pass both match → **match**
+- **hr-r1-F32** audio 98.6–102.9; screen 99.43–105.67 `下半年，先补齐上半年未到岗人数，优先招聘技术岗`; screen 99.57–117.83 `下半年计划`
+  - 下半年 ← 下半年，我们会先补齐上半年没有到岗的人数
+  - First pass A F06, B F31: match. Second pass both match → **match**
+- **hr-r1-S01** screen 2.63–7.3 `招得到 • 招得准 • 留得住`; screen 2.7–7.3 `招得到 · 招得准 · 留得住`; screen 121.4–123.0 `招得到 / 招得准 / 留得住 (all three are visible from 122.53 s)`; screen 122.47–123.03 `招得到 / 招得准 / 留得住`
+  - 招得到 · 招得准 · 留得住 ← “招得到、招得准、留得住”
+  - First pass A S01, B S01: slogan. Second pass both slogan → **slogan**
+- **hr-r1-S02** audio 7.6–19.2; screen 14.27–19.9 `我们围绕“招得到、招得准、留得住”开展工作`
+  - 我们围绕“招得到、招得准、留得住”开展工作 ← 我们围绕“招得到、招得准、留得住”开展工作
+  - First pass A S05, B S05: backed. Second pass both backed → **backed**
+- **hr-r1-S03** audio 7.6–19.2; screen 11.67–14.1 `技术类人才的竞争也更加激烈`; screen 14.6–19.7 `技术类人才竞争更加激烈`
+  - 技术类人才的竞争也更加激烈 / 技术类人才竞争更加激烈 ← 技术类人才的竞争也更加激烈
+  - First pass A S04, B S04: backed. Second pass both backed → **backed**
+- **hr-r1-S04** audio 7.6–19.2; screen 7.67–11.5 `各部门用人需求比较集中`; screen 12.0–19.7 `各部门用人需求比较集中`
+  - 各部门用人需求比较集中 ← 各部门用人需求比较集中
+  - First pass A S03, B S03: backed. Second pass both backed → **backed**
+- **hr-r1-S05** audio 7.6–19.2; screen 7.67–11.5 `上半年公司新业务陆续启动`; screen 8.2–19.7 `新业务陆续启动`
+  - 上半年公司新业务陆续启动 / 新业务陆续启动 ← 上半年，公司新业务陆续启动
+  - First pass A S02, B S02: backed. Second pass both backed → **backed**
+- **hr-r1-S06** screen 18.47–19.7 `招得到 / 招得准 / 留得住 / 上半年工作三条主线`
+  - 招得到 / 招得准 / 留得住 / 上半年工作三条主线 ← 上半年…我们围绕“招得到、招得准、留得住”开展工作
+  - First pass A S06, B S06: backed. Second pass both backed → **backed**
+- **hr-r1-S07** screen 31.23–39.53 `平均到岗周期 / ▲ 缩短 9 天`; screen 31.3–39.53 `平均到岗周期 … 去年同期 41 天 ▲ 缩短 9 天`; audio 38.9–41.0; screen 39.9–42.77 `到岗周期缩短`
+  - 到岗周期缩短 / 平均到岗周期 … 去年同期 41 天 ▲ 缩短 9 天 ← 到岗周期缩短；平均到岗周期为32天，去年同期是41天
+  - First pass A S07, B S07: backed. Second pass both backed → **backed**
+- **hr-r1-S08** screen 32.47–39.77 `试用期通过率 91%，比去年同期提高 6 个百分点`; audio 33.6–39.0; screen 36.77–39.53 `去年同期 85% / +6 个百分点`
+  - 试用期通过率 91%，比去年同期提高 6 个百分点 ← 试用期通过率为91%，比去年同期提高6个百分点
+  - First pass A S08, B S08: backed. Second pass both backed → **backed**
+- **hr-r1-S09** audio 38.9–43.4
+  - 到岗周期缩短，主要是因为我们改进了两项工作 ← 到岗周期缩短，主要是因为我们改进了两项工作
+  - First pass A S11, B S10: backed, cause stated. Second pass both backed, cause stated → **backed, cause stated**
+- **hr-r1-S10** screen 39.9–42.77 `到岗周期缩短，主要改进了两项工作`
+  - 到岗周期缩短，主要改进了两项工作 ← 到岗周期缩短，主要是因为我们改进了两项工作
+  - First pass A S12, B S11: backed, cause doubtful (doubtful). Second pass both backed, cause stated → **backed, cause stated** · doubtful at some stage
+- **hr-r1-S11** screen 40.03–58.8 `举措：缩短到岗周期`
+  - 举措：缩短到岗周期 ← 到岗周期缩短，主要是因为我们改进了两项工作。一是启用内推奖励…二是把每周三定为统一面试日
+  - First pass A S09: backed, cause stated; B S12: backed, cause stated (doubtful). Second pass both backed, cause doubtful (doubtful) → **backed, cause doubtful** · doubtful at some stage
+  - A: Doubt: U3 sends a title that may state a cause or a result to the user. It is either a section name (no entry, cause none) that only introduces the two measures, or a claim about their purpose or result (backed, cause stated).
+  - B: Doubt: U3 sends a title that may state a cause or a result to the user. Read as a purpose or result, it is backed, and the link is stated in the source. Read only as a heading for the measures, it is a section name with no entry and no cause.
+- **hr-r1-S12** screen 40.37–58.8 `鼓励员工推荐熟悉行业、认同公司的人选`; audio 45.2–48.9
+  - 鼓励员工推荐熟悉行业、认同公司的人选 ← 鼓励员工推荐熟悉行业、认同公司的人选
+  - First pass A S14, B S14: backed. Second pass both backed → **backed**
+- **hr-r1-S13** screen 40.37–58.8 `① 启用内推奖励`; screen 42.9–47.73 `一是启用内推奖励`; audio 43.4–45.2
+  - 启用内推奖励 ← 一是启用内推奖励
+  - First pass A S13, B S13: backed. Second pass both backed → **backed**
+- **hr-r1-S14** audio 41.0–43.4
+  - 我们改进了两项工作 ← 我们改进了两项工作
+  - First pass A S10, B S09: backed. Second pass both backed → **backed**
+- **hr-r1-S15** screen 42.9–47.73 `拓宽简历来源`; screen 46.47–58.8 `简历来源拓宽`
+  - 拓宽简历来源 / 简历来源拓宽 ← 拓宽了简历来源
+  - First pass A S17, B S17: backed. Second pass both backed → **backed**
+- **hr-r1-S16** screen 42.9–47.73 `一是启用内推奖励，拓宽简历来源`
+  - 一是启用内推奖励，拓宽简历来源 ← 一是启用内推奖励，鼓励员工推荐熟悉行业、认同公司的人选，拓宽了简历来源
+  - First pass A S18, B S18: backed, cause stated. Second pass both backed, cause stated → **backed, cause stated**
+- **hr-r1-S17** audio 43.4–50.3
+  - 一是启用内推奖励，鼓励员工推荐熟悉行业、认同公司的人选，拓宽/透宽了简历来源 ← 启用内推奖励，鼓励员工推荐熟悉行业、认同公司的人选，拓宽了简历来源
+  - First pass A S16, B S16: unresolved. Second pass both unresolved → **unresolved**
+  - Audio (A): unresolved: line4.mp3's text is 拓宽了简历来源, but both ASRs have 透宽了简历来源 (48.9-50.3 s). 拓 (tuo) and 透 (tou) are not same-sounding. The earlier clauses (43.4-48.9 s) are settled: both ASRs have the take's words.
+- **hr-r1-S18** screen 44.8–58.8 `员工推荐 → 行业熟手`
+  - 员工推荐 → 行业熟手 ← 鼓励员工推荐熟悉行业、认同公司的人选
+  - First pass A S19: unbacked (doubtful); B S19: unbacked, cause doubtful (doubtful). Second pass both backed, cause doubtful (doubtful) → **backed, cause doubtful** · doubtful at some stage
+  - A: Doubt: It is unclear whether the first arrow means a flow or a result. A flow is backed under U2, with cause none. A result, that employee recommendations brought in 行业熟手, is not in the source, so it would be unbacked, with cause none. It is also unclear whether 熟手 is stronger than 熟悉行业.
+  - B: Doubt: It is unclear what the first arrow means. As a step in a process (employees recommend people who know the industry), it is backed and states no cause. As cause and result (recommendations brought in industry veterans), it is unbacked, because the source does not state that result.
+- **hr-r1-S19** screen 46.47–58.8 `员工推荐 → 行业熟手 → 简历来源拓宽`; screen 46.47–58.8 `行业熟手 → 简历来源拓宽`
+  - 员工推荐 → 行业熟手 → 简历来源拓宽 ← 启用内推奖励，鼓励员工推荐熟悉行业、认同公司的人选，拓宽了简历来源
+  - First pass A S20: backed, cause doubtful (doubtful); B S20: unbacked, cause doubtful (doubtful). Second pass both backed, cause stated → **backed, cause stated** · doubtful at some stage
+- **hr-r1-S20** screen 47.9–51.93 `二是把每周三定为统一面试日`; screen 48.1–58.8 `② 每周三统一面试日`; screen 48.1–58.8 `周三 ✓`; audio 50.3–53.1
+  - 二是把每周三定为统一面试日 / ② 每周三统一面试日 / 周三 ✓ ← 二是把每周三定为统一面试日
+  - First pass A S21, B S21: backed. Second pass both backed → **backed**
+- **hr-r1-S21** screen 48.1–58.8 `减少候选人的等待与往返`; screen 52.1–59.03 `减少等待和往返`; audio 56.1–58.3
+  - 减少候选人的等待与往返 / 减少等待和往返 / 减少了候选人的等待和往返 ← 减少了候选人的等待和往返
+  - First pass A S23, B S23: backed. Second pass both backed → **backed**
+- **hr-r1-S22** screen 48.1–58.8 `初试、复试尽量同一天`; screen 52.1–59.03 `初试和复试尽量同一天`; audio 53.1–56.1
+  - 初试、复试尽量同一天 / 初试和复试尽量同一天 / 初试和复试尽量安排在同一天 ← 初试和复试尽量安排在同一天
+  - First pass A S22, B S22: backed. Second pass both backed → **backed**
+- **hr-r1-S23** screen 48.1–58.8 `每周三统一面试日 / 初试、复试尽量同一天，减少候选人的等待与往返`; audio 50.3–58.3; screen 52.1–59.03 `初试和复试尽量同一天，减少等待和往返`
+  - 二是把每周三定为统一面试日，初试和复试尽量安排在同一天，减少了候选人的等待和往返 ← 二是把每周三定为统一面试日，用人部门提前预留时间，初试和复试尽量安排在同一天，减少了候选人的等待和往返
+  - First pass A S24, B S24: backed, cause stated. Second pass both backed, cause stated → **backed, cause stated**
+- **hr-r1-S24** screen 48.1–58.8 `初试、复试尽量同一天，减少候选人的等待与往返`; screen 52.1–59.03 `初试和复试尽量同一天，减少等待和往返`
+  - 初试、复试尽量同一天，减少候选人的等待与往返 / 初试和复试尽量同一天，减少等待和往返 ← 初试和复试尽量安排在同一天，减少了候选人的等待和往返
+  - First pass A: not listed; B S25: backed, cause stated. Second pass both backed, cause stated → **backed, cause stated**
+- **hr-r1-S25** audio 48.9–50.3
+  - 拓宽/透宽了简历来源 ← 拓宽了简历来源
+  - First pass A S15, B S15: unresolved. Second pass both unresolved → **unresolved**
+  - Audio (A): unresolved: line4.mp3's text is 拓宽了简历来源, but both ASRs have 透宽了简历来源 (48.9-50.3 s). 拓 (tuo) and 透 (tou) are not same-sounding.
+- **hr-r1-S26** audio 58.3–64.1; screen 59.2–61.03 `在提高招聘质量方面`; screen 59.63–80.47 `岗位要求重新梳理`; audio 60.6–64.1; screen 61.17–68.2 `与用人部门重新梳理岗位要求`
+  - 我们和用人部门一起重新梳理了岗位要求 / 与用人部门重新梳理岗位要求 / 岗位要求重新梳理 ← 在提高招聘质量方面，我们和用人部门一起重新梳理了岗位要求
+  - First pass A S25, B S26: backed. Second pass both backed → **backed**
+- **hr-r1-S27** screen 61.17–68.2 `区分必须能力与可培养能力`; screen 61.47–80.47 `必须具备的能力`; screen 63.1–80.47 `岗位要求重新梳理 / 必须具备的能力 / 入职后可培养的能力`; screen 63.13–80.47 `入职后可培养的能力`; audio 64.1–68.4
+  - 把必须具备的能力和可以入职后培养的能力分开 / 区分必须能力与可培养能力 / 必须具备的能力 / 入职后可培养的能力 ← 把必须具备的能力和可以入职后培养的能力分开
+  - First pass A S26, B S27: backed. Second pass both backed → **backed**
+- **hr-r1-S28** screen 61.2–68.2 `区分必须能力与可培养能力`
+  - 区分必须能力与可培养能力 ← 把必须具备的能力和可以入职后培养的能力分开
+  - First pass A: not listed; B S28: backed. Second pass both no-entry, duplicate:hr-r1-S27 → **no-entry, duplicate:hr-r1-S27**
+- **hr-r1-S29** screen 68.37–71.6 `面试评价也更加统一`; audio 68.4–70.7
+  - 面试评价也更加统一 ← 面试评价也更加统一
+  - First pass A S27, B S29: backed. Second pass both backed → **backed**
+- **hr-r1-S30** screen 68.97–80.47 `面试评价口径更加统一`
+  - 面试评价口径更加统一 ← 面试评价也更加统一
+  - First pass A S28: backed (doubtful); B S30: backed (inferred). Second pass both backed → **backed** · doubtful at some stage
+- **hr-r1-S31** audio 70.7–74.1; screen 71.77–75.83 `新员工入职由部门指定导师带教`
+  - 新员工入职后由部门指定导师带教 / 新员工入职由部门指定导师带教 ← 新员工入职后，由部门指定一名导师，帮助他们熟悉业务和流程
+  - First pass A S29, B S31: backed. Second pass both backed → **backed**
+- **hr-r1-S32** screen 71.93–80.47 `部门指定一名导师`
+  - 部门指定一名导师 ← 由部门指定一名导师
+  - First pass A S30, B S32: backed. Second pass both backed → **backed**
+- **hr-r1-S33** screen 71.93–80.47 `部门指定一名导师，帮助熟悉业务与流程`
+  - 部门指定一名导师，帮助熟悉业务与流程 ← 由部门指定一名导师，帮助他们熟悉业务和流程
+  - First pass A S31, B S33: backed, cause stated. Second pass both backed → **backed**
+- **hr-r1-S34** audio 74.1–77.2; screen 75.97–80.67 `人力资源部试用期定期回访`; screen 76.1–80.47 `人力资源部试用期内定期回访`
+  - 人力资源部在试用期内定期回访 / 人力资源部试用期定期回访 / 人力资源部试用期内定期回访 ← 人力资源部在试用期内定期回访
+  - First pass A S32, B S34: backed. Second pass both backed → **backed**
+- **hr-r1-S35** screen 75.97–80.67 `及时沟通问题`; audio 77.2–79.9; screen 78.1–80.47 `发现问题及时与部门沟通`
+  - 发现问题及时和部门沟通 / 发现问题及时与部门沟通 / 及时沟通问题 ← 发现问题及时和部门沟通
+  - First pass A S33, B S35: backed. Second pass both backed → **backed**
+- **hr-r1-S36** screen 76.0–80.67 `及时沟通问题`
+  - 及时沟通问题 ← 发现问题及时和部门沟通
+  - First pass A: not listed; B S36: backed. Second pass both no-entry, duplicate:hr-r1-S35 → **no-entry, duplicate:hr-r1-S35**
+- **hr-r1-S37** audio 79.9–82.3; screen 80.83–83.07 `工作中还有一些短板`; screen 80.97–99.07 `存在的短板`
+  - 工作中还有一些短板 ← 工作中还有一些短板
+  - First pass A S34, B S37: backed. Second pass both backed → **backed**
+- **hr-r1-S38** screen 81.37–99.07 `部分岗位长期没有合适人选`; screen 83.23–90.67 `部分岗位长期没有合适人选`; audio 85.6–88.4
+  - 部分岗位长期没有合适人选 ← 部分岗位长期没有合适人选
+  - First pass A S38, B S41: backed. Second pass both backed → **backed**
+- **hr-r1-S39** screen 81.37–99.07 `技术岗候选人不足`
+  - 技术岗候选人不足 ← 目前最突出的是技术岗候选人不足
+  - First pass A S37, B S40: backed. Second pass both backed → **backed**
+- **hr-r1-S40** audio 82.3–85.6
+  - 目前最突出的是技术岗候选人不足 ← 目前最突出的是技术岗候选人不足
+  - First pass A S35, B S38: backed. Second pass both backed → **backed**
+- **hr-r1-S41** screen 83.23–90.67 `最突出的是技术岗候选人不足`
+  - 最突出的是技术岗候选人不足 ← 目前最突出的是技术岗候选人不足
+  - First pass A S36, B S39: backed. Second pass both backed → **backed**
+- **hr-r1-S42** audio 88.2–91.3; screen 90.83–95.27 `个别部门反馈面试结果不够及时`
+  - 个别部门反馈面试结果不够及时 ← 个别部门反馈面试结果不够及时
+  - First pass A S39, B S42: backed. Second pass both backed → **backed**
+- **hr-r1-S43** audio 88.2–93.0; screen 90.83–95.27 `个别部门反馈面试结果不够及时，影响候选人体验`
+  - 个别部门反馈面试结果不够及时，影响了候选人的体验 / …影响候选人体验 ← 个别部门反馈面试结果不够及时，影响了候选人的体验
+  - First pass A S41, B S44: backed, cause stated. Second pass both backed, cause stated → **backed, cause stated**
+- **hr-r1-S44** screen 90.9–95.27 `影响候选人体验`; screen 91.03–99.07 `影响候选人的体验`; audio 91.3–93.0
+  - 影响了候选人的体验 / 影响候选人体验 / 影响候选人的体验 ← 影响了候选人的体验
+  - First pass A: not listed; B S43: backed. Second pass both backed → **backed**
+- **hr-r1-S45** screen 91.03–99.07 `面试反馈不够及时 / 影响候选人的体验`
+  - 面试反馈不够及时 / 影响候选人的体验 ← A: 个别部门反馈面试结果不够及时，影响了候选人的体验 / B: 个别部门反馈面试结果不够及时，影响了候选人的体验；
+  - First pass A S42, B S46: unbacked, cause doubtful (doubtful). Second pass A: unbacked, cause doubtful (doubtful); B: unbacked → **readers-differ** · doubtful at some stage
+  - A: The card title and body are read together, and the body's 影响 takes the title as its subject. Neither has 个别部门, which is only in the caption. So the claim covers interview feedback in general, while the source states it only for a few departments. Doubt: It is unclear which cause value applies. The source states the link only for 个别部门, so it could be unstated-link (both are in the sources, but the scope differs), none (the wider cause is not in the sources, or the title and body are only a layout), or stated (if the card keeps the scope of the source).
+  - B: Neither the card title nor its body says 个别部门. Only the caption and the audio do. Together, the card says that interview feedback in general was late and affected candidates. The source says this only of some departments. Late feedback in general, the cause shown, is not in the source, so the cause field is none.
+- **hr-r1-S46** screen 91.03–99.07 `面试反馈不够及时`
+  - 面试反馈不够及时 ← 个别部门反馈面试结果不够及时
+  - First pass A S40: unbacked (doubtful); B S45: unbacked. Second pass both unbacked → **unbacked** · doubtful at some stage
+- **hr-r1-S47** audio 93.0–96.5; screen 95.43–99.27 `对外展示技术团队内容较少`
+  - 我们对外展示技术团队的内容也比较少 / 对外展示技术团队内容较少 ← 我们对外展示公司技术团队的内容也比较少
+  - First pass A S43, B S47: backed. Second pass both backed → **backed**
+- **hr-r1-S48** screen 95.43–99.27 `对外展示技术团队内容较少，吸引力不够`; screen 95.5–99.27 `吸引力不够`
+  - 对外展示技术团队内容较少，吸引力不够 ← 我们对外展示公司技术团队的内容也比较少，对技术人才的吸引力不够
+  - First pass A S46: backed (doubtful); B S50: unbacked (doubtful). Second pass A: backed; B: backed (doubtful) → **backed** · doubtful at some stage
+  - B: Doubt: It is unclear if U2 covers dropping 对技术人才. If the meaning is kept, it is backed. If this widens the scope to attraction in general, it is unbacked. Only the card, not this caption, has the full wording.
+- **hr-r1-S49** screen 95.7–99.07 `对技术人才的吸引力不够`; audio 96.5–98.6
+  - 对技术人才的吸引力不够 ← 对技术人才的吸引力不够
+  - First pass A S45, B S49: backed. Second pass both backed → **backed**
+- **hr-r1-S50** screen 95.7–99.07 `技术团队对外展示不足`
+  - 技术团队对外展示不足 ← 我们对外展示公司技术团队的内容也比较少
+  - First pass A S44, B S48: backed (inferred) (doubtful). Second pass both backed → **backed** · doubtful at some stage
+- **hr-r1-S51** audio 98.6–102.9; screen 99.43–105.67 `下半年，先补齐上半年未到岗人数`; screen 99.97–117.83 `补齐缺口`; screen 99.97–117.83 `先补齐上半年未到岗人数`
+  - 下半年，先补齐上半年没有到岗的人数 / 下半年，先补齐上半年未到岗人数 / 补齐缺口 ← 下半年，我们会先补齐上半年没有到岗的人数
+  - First pass A S47, B S51: backed. Second pass both backed → **backed**
+- **hr-r1-S52** screen 99.43–105.67 `优先招聘技术岗`; audio 102.9–104.6
+  - 优先招聘技术岗 ← 优先招聘技术岗
+  - First pass A S48, B S53: backed. Second pass both backed → **backed**
+- **hr-r1-S53** screen 99.97–117.83 `下半年计划 / 补齐缺口`
+  - 下半年计划 / 补齐缺口 ← 下半年，我们会先补齐上半年没有到岗的人数
+  - First pass A: not listed; B S52: backed. Second pass both no-entry, duplicate:hr-r1-S51 → **no-entry, duplicate:hr-r1-S51**
+- **hr-r1-S54** audio 104.5–108.1; screen 105.83–110.27 `加强与高校、技术社区联系`
+  - 加强和高校、技术社区的联系 / 加强与高校、技术社区联系 ← 加强和高校、技术社区的联系
+  - First pass A S49, B S54: backed. Second pass both backed → **backed**
+- **hr-r1-S55** screen 105.83–110.27 `提前储备人才`; screen 106.23–117.83 `人才储备`; audio 108.0–109.5
+  - 提前储备人才 / 人才储备 ← 提前储备人才
+  - First pass A S50, B S55: backed. Second pass both backed → **backed**
+- **hr-r1-S56** audio 109.5–112.1; screen 110.43–114.27 `请技术骨干参与招聘宣传`; screen 110.83–117.83 `招聘宣传 / 技术骨干参与宣传`
+  - 请技术骨干参与招聘宣传 / 招聘宣传 / 技术骨干参与宣传 ← 请技术骨干参与招聘宣传
+  - First pass A S51, B S56: backed. Second pass both backed → **backed**
+- **hr-r1-S57** audio 109.5–114.2; screen 110.43–114.27 `请技术骨干参与招聘宣传，让候选人更了解团队`; screen 110.83–117.83 `技术骨干参与宣传，让候选人更了解团队`
+  - 请技术骨干参与招聘宣传，让候选人更了解团队 / 技术骨干参与宣传，让候选人更了解团队 ← 请技术骨干参与招聘宣传，让候选人更了解团队
+  - First pass A S52, B S57: backed, cause stated. Second pass both backed, cause stated → **backed, cause stated**
+- **hr-r1-S58** audio 114.2–117.4; screen 114.43–118.13 `并督促用人部门及时反馈面试结果`; screen 114.83–117.83 `督促用人部门及时反馈面试结果`
+  - 督促用人部门及时反馈面试结果 ← 督促用人部门及时反馈面试结果
+  - First pass A S53, B S58: backed. Second pass both backed → **backed**
+
+### `report-hr-h1_r2-a1`
+
+- **hr-r2-F01** audio 0.0–6.1; screen 0.97–7.0 `2026 年上半年招聘工作汇报`; screen 3.83–7.0 `汇报2026年上半年的招聘工作。`
+  - 2026 年上半年 ← 汇报2026年上半年的招聘工作
+  - First pass A F01, B F01: match. Second pass both match → **match**
+- **hr-r2-F02** screen 0.67–7.0 `人力资源部 · 2026.07`; screen 0.67–6.97 `人力资源部 • 2026.07`
+  - 2026.07 ← none (the source gives only 2026年上半年)
+  - First pass A F02, B F02: unmatched, no-source. Second pass both unmatched, no-source → **unmatched, no-source**
+- **hr-r2-F03** audio 7.0–14.0; screen 7.3–11.73 `上半年，公司新业务陆续启动，各部门用人需求比较集中，`; audio 18.2–28.7; screen 18.5–22.17 `上半年计划招聘60人，实际到岗48人，`; screen 97.93–103.47 `下半年，我们会先补齐上半年没有到岗的人数，优先招聘技术岗。`; audio 98.2–101.2; screen 99.2–108.17 `优先补齐上半年未到岗人数，技术岗优先`
+  - 上半年 ← 上半年，公司新业务陆续启动 / 上半年计划招聘60人 / 补齐上半年没有到岗的人数
+  - First pass A F03, B F03: match. Second pass both match → **match**
+- **hr-r2-F04** screen 8.1–18.2 `围绕招聘全链路，我们确立了三个目标`; screen 8.1–18.13 `我们确立了三个目标`
+  - 三个 ← 我们围绕“招得到、招得准、留得住”开展工作 — count(招得到, 招得准, 留得住) = 3
+  - First pass A F05, B F04: derived, count. Second pass both derived, count → **derived, count**
+- **hr-r2-F05** audio 18.2–26.5; screen 18.5–22.17 `上半年计划招聘60人`; screen 18.87–26.67 `计划 60 人`; screen 20.1–26.67 `计划招聘 / 60 人`; screen 20.1–26.63 `计划招聘 60 人 (the counter stops at 60)`
+  - 60 人 ← 上半年计划招聘60人
+  - First pass A F06, B F05: match. Second pass both match → **match**
+- **hr-r2-F06** audio 18.2–26.5; screen 18.5–22.17 `实际到岗48人`; screen 18.87–26.67 `到岗 48 人`; screen 20.77–26.67 `实际到岗 / 48 人`; screen 20.77–26.63 `实际到岗 48 人 (the counter stops at 48)`
+  - 48 人 ← 实际到岗48人
+  - First pass A F07, B F06: match. Second pass both match → **match**
+- **hr-r2-F07** audio 18.2–26.5; screen 22.13–26.63 `12 人 销售岗 (the counter stops at 12)`; screen 22.27–26.67 `按岗位分布 / 12 人 / 销售岗`; screen 22.3–26.67 `销售岗12人`; screen 22.47–26.67 `其中技术岗30人、销售岗12人、职能岗6人。`
+  - 12 人 ← 销售岗12人
+  - First pass A F09, B F08: match. Second pass both match → **match**
+- **hr-r2-F08** audio 18.2–26.5; screen 21.7–26.67 `按岗位分布 / 30 人 / 技术岗`; screen 21.7–26.63 `30 人 技术岗 (the counter stops at 30)`; screen 22.3–26.67 `其中技术岗30人`; screen 22.47–26.67 `其中技术岗30人、销售岗12人、职能岗6人。`
+  - 30 人 ← 技术岗30人
+  - First pass A F08, B F07: match. Second pass both match → **match**
+- **hr-r2-F09** audio 18.2–26.5; screen 22.3–26.67 `职能岗6人`; screen 22.47–26.67 `其中技术岗30人、销售岗12人、职能岗6人。`; screen 22.57–26.63 `6 人 职能岗 (the counter stops at 6)`; screen 22.8–26.67 `按岗位分布 / 6 人 / 职能岗`
+  - 6 人 ← 职能岗6人
+  - First pass A F10, B F09: match. Second pass both match → **match**
+- **hr-r2-F10** audio 26.5–28.8; screen 26.87–31.27 `平均到岗周期32天`; screen 26.97–31.27 `平均到岗周期32天，去年同期是41天；`; screen 28.97–36.73 `平均到岗周期 / 32 天`; screen 28.97–36.7 `平均到岗周期 32 天 (the counter stops at 32)`
+  - 32 天 ← 平均到岗周期为32天
+  - First pass A F11, B F10: match. Second pass both match → **match**
+- **hr-r2-F11** screen 26.87–31.27 `去年同期是41天`; screen 26.97–31.27 `平均到岗周期32天，去年同期是41天；`; screen 28.5–36.73 `去年同期 41 天`; audio 28.7–31.1
+  - 41 天 ← 去年同期是41天
+  - First pass A F12, B F11: match. Second pass both match → **match**
+- **hr-r2-F12** screen 26.87–31.27 `去年同期是41天；`; screen 28.5–36.7 `去年同期 41 天`; audio 28.7–31.1; screen 29.57–36.7 `去年同期 85%`; screen 31.4–36.73 `比去年同期提高6个百分点。`; audio 33.6–36.6
+  - 去年同期 ← 去年同期是41天；…比去年同期提高6个百分点
+  - First pass A: not listed; B F16: match. Second pass both match → **match**
+- **hr-r2-F13** screen 28.5–36.73 `↓ 缩短 9 天`
+  - 9 天 ← 平均到岗周期为32天，去年同期是41天 — 41 - 32 = 9
+  - First pass A F13, B F12: derived, arithmetic. Second pass both derived, arithmetic → **derived, arithmetic**
+- **hr-r2-F14** screen 29.57–36.73 `↑ 提高 6 个百分点`; screen 31.4–36.73 `比去年同期提高6个百分点。`; screen 31.57–36.73 `试用期通过率91%，比去年同期提高6个百分点。`; audio 33.6–36.6
+  - 6 个百分点 ← 比去年同期提高6个百分点
+  - First pass A F16, B F14: match. Second pass both match → **match**
+- **hr-r2-F15** screen 29.57–36.73 `去年同期 85%`
+  - 85% ← 试用期通过率为91%，比去年同期提高6个百分点 — 91 - 6 = 85
+  - First pass A F15, B F15: derived, arithmetic. Second pass both derived, arithmetic → **derived, arithmetic**
+- **hr-r2-F16** screen 30.03–36.73 `试用期通过率 / 91 %`; screen 30.03–36.7 `试用期通过率 91 % (the counter stops at 91)`; audio 31.1–33.9; screen 31.4–36.73 `试用期通过率91%`; screen 31.57–36.73 `试用期通过率91%，比去年同期提高6个百分点。`
+  - 91 % ← 试用期通过率为91%
+  - First pass A F14, B F13: match. Second pass both match → **match**
+- **hr-r2-F17** screen 36.9–40.23 `主要是改进了两项工作。`; screen 37.03–40.23 `到岗周期缩短，主要是改进了两项工作。`; audio 37.8–39.8
+  - 两项 ← 主要是因为我们改进了两项工作
+  - First pass A F17, B F17: match. Second pass both match → **match**
+- **hr-r2-F18** audio 46.9–49.8; screen 47.3–52.27 `二是把每周三定为统一面试日`; screen 47.43–52.27 `二是把每周三定为统一面试日，用人部门提前预留时间，`; screen 47.83–57.67 `每周三统一面试日`; screen 48.23–57.67 `举措二 · 每周三统一面试日`; screen 48.23–57.63 `举措二 • 每周三统一面试日`; screen 48.77–57.67 `每周 · 统一面试日 / 三 (marked)`
+  - 每周三 ← 把每周三定为统一面试日
+  - First pass A F18, B F18: match. Second pass both match → **match**
+- **hr-r2-F19** screen 48.77–57.63 `每周 • 统一面试日 / 一 二 [三] 四 五`
+  - 每周 · 统一面试日 / 三 ← 把每周三定为统一面试日
+  - First pass A: not listed; B F19: equivalent, shown-unit (doubtful). Second pass both no-entry, duplicate:hr-r2-F18 → **no-entry, duplicate:hr-r2-F18** · doubtful at some stage
+- **hr-r2-F20** screen 49.43–57.67 `用人部门提前预留时间，初试与复试尽量安排在同一天`; audio 52.0–54.9; screen 52.53–55.1 `初试和复试尽量安排在同一天，`
+  - 同一天 ← 初试和复试尽量安排在同一天
+  - First pass A F19: match (doubtful); B: not listed. Second pass both no-entry, fixed-expression → **no-entry, fixed-expression** · doubtful at some stage
+- **hr-r2-F21** screen 69.37–74.93 `由部门指定一名导师`; screen 69.47–74.93 `新员工入职后，由部门指定一名导师，帮助他们熟悉业务和流程；`; screen 70.27–80.2 `部门指定一名导师，帮助新员工熟悉业务和流程`; screen 70.27–80.13 `部门指定一名导师`; audio 70.3–72.1
+  - 一名 ← 由部门指定一名导师
+  - First pass A F20, B F20: match. Second pass both match → **match**
+- **hr-r2-F22** screen 80.9–97.63 `三个突出问题`
+  - 三个 ← 技术岗候选人不足，部分岗位长期没有合适人选；个别部门反馈面试结果不够及时…；我们对外展示公司技术团队的内容也比较少，对技术人才的吸引力不够 — count of the shortcomings separated by ；in the source (and of the cards on the page) = 3
+  - First pass A F21: derived, count; B F21: derived, count (doubtful). Second pass both derived, count → **derived, count** · doubtful at some stage
+- **hr-r2-F23** audio 97.4–98.2; screen 97.83–103.47 `下半年，我们会先补齐上半年没有到岗的人数`; screen 97.93–103.47 `下半年，我们会先补齐上半年没有到岗的人数，优先招聘技术岗。`; screen 98.13–108.17 `06 · 下半年计划`; screen 98.3–115.67 `06 • 下半年计划`; screen 98.67–108.17 `下半年，围绕"补齐缺口 · 前置储备"，推进四件事`; screen 98.67–108.1 `下半年，围绕"补齐缺口 • 前置储备"，推进四件事`; screen 108.67–115.7 `06 · 下半年计划`
+  - 下半年 ← 下半年，我们会先补齐上半年没有到岗的人数
+  - First pass A F04, B F23: match. Second pass both match → **match**
+- **hr-r2-F24** screen 98.67–108.17 `下半年，围绕"补齐缺口 · 前置储备"，推进四件事`; screen 98.67–108.1 `推进四件事`
+  - 四件 ← 先补齐上半年没有到岗的人数，优先招聘技术岗；加强和高校、技术社区的联系，提前储备人才；请技术骨干参与招聘宣传；督促用人部门及时反馈面试结果 — count(补齐人数并优先招聘技术岗, 加强联系并储备人才, 请技术骨干参与宣传, 督促及时反馈) = 4
+  - First pass A F22: derived, count (doubtful); B F22: derived, count. Second pass both derived, count → **derived, count** · doubtful at some stage
+- **hr-r2-S01** screen 1.87–7.0 `招得到 · 招得准 · 留得住`; screen 1.87–6.97 `招得到 • 招得准 • 留得住`
+  - 招得到 · 招得准 · 留得住 ← “招得到、招得准、留得住”
+  - First pass A S01, B S01: slogan. Second pass both slogan → **slogan**
+- **hr-r2-S02** audio 7.0–14.0; screen 12.03–14.27 `技术类人才的竞争也更加激烈。`
+  - 技术类人才的竞争也更加激烈 ← 技术类人才的竞争也更加激烈
+  - First pass A S05, B S04: backed. Second pass both backed → **backed**
+- **hr-r2-S03** audio 7.0–14.0; screen 7.3–11.73 `各部门用人需求比较集中`
+  - 各部门用人需求比较集中 ← 各部门用人需求比较集中
+  - First pass A S03, B S03: backed. Second pass both backed → **backed**
+- **hr-r2-S04** audio 7.0–14.0; screen 7.3–11.73 `上半年，公司新业务陆续启动`
+  - 上半年，公司新业务陆续启动 ← 上半年，公司新业务陆续启动
+  - First pass A S02, B S02: backed. Second pass both backed → **backed**
+- **hr-r2-S05** screen 7.7–18.2 `竞争加剧`
+  - 竞争加剧 ← 技术类人才的竞争也更加激烈
+  - First pass A S06, B S06: unbacked (doubtful). Second pass both unbacked → **unbacked** · doubtful at some stage
+- **hr-r2-S06** screen 7.7–18.2 `需求集中`
+  - 需求集中 ← 各部门用人需求比较集中
+  - First pass A S04, B S05: backed (doubtful). Second pass both backed → **backed** · doubtful at some stage
+- **hr-r2-S07** screen 8.1–18.2 `围绕招聘全链路，我们确立了三个目标`
+  - 围绕招聘全链路，我们确立了三个目标 ← 我们围绕“招得到、招得准、留得住”开展工作
+  - First pass A S08, B S07: unbacked. Second pass both unbacked → **unbacked**
+- **hr-r2-S08** screen 9.23–18.2 `招得到 / 拓宽简历来源`
+  - 招得到 / 拓宽简历来源 ← 我们围绕“招得到、招得准、留得住”开展工作；拓宽了简历来源
+  - First pass A S09, B S08: backed (inferred) (doubtful). Second pass both backed (inferred) (doubtful) → **backed (inferred)** · doubtful at some stage
+  - A: Doubt: backed (a reasonable inference from two source facts), or unbacked (the source never says that wider sources were the goal 招得到 or part of it). U1 says to read the title and body together, but it does not say whether this pairing needs a source.
+  - B: Doubt: It is unclear if matching this work to this goal is a reasonable inference. If so, it is backed and inferred. If the source must state the match, it is unbacked.
+- **hr-r2-S09** screen 9.97–18.2 `招得准 / 精准匹配岗位`
+  - 招得准 / 精准匹配岗位 ← 招得准；重新梳理了岗位要求
+  - First pass A S10: unbacked (doubtful); B S09: backed (inferred) (doubtful). Second pass both backed → **backed** · doubtful at some stage
+- **hr-r2-S10** screen 10.7–18.2 `留得住 / 培养与留存`
+  - 留得住 / 培养与留存 ← 留得住；可以入职后培养的能力；由部门指定一名导师，帮助他们熟悉业务和流程
+  - First pass A S11: unbacked (doubtful); B S10: backed (inferred) (doubtful). Second pass both backed (inferred) (doubtful) → **backed (inferred)** · doubtful at some stage
+  - A: Doubt: backed (培养 is a reasonable inference), unbacked (the source does not make 培养 part of 留得住), or no entry (培养与留存 is only a topic label).
+  - B: Doubt: It is unclear if making 培养 part of 留得住 is a reasonable inference. If so, it is backed and inferred. If the source must state the match, it is unbacked.
+- **hr-r2-S11** audio 14.5–17.9; screen 14.57–18.2 `我们围绕“招得到、招得准、留得住”开展工作。`
+  - 我们围绕“招得到、招得准、留得住”开展工作 ← 我们围绕“招得到、招得准、留得住”开展工作
+  - First pass A S07, B S11: backed. Second pass both backed → **backed**
+- **hr-r2-S12** screen 27.37–36.73 `质量更高`
+  - 质量更高 ← 试用期通过率为91%，比去年同期提高6个百分点
+  - First pass A S13: backed (inferred) (doubtful); B S13: unbacked (doubtful). Second pass both backed (inferred) (doubtful) → **backed (inferred)** · doubtful at some stage
+  - A: Doubt: U3 says to judge this title but not how. It is backed if the pass rate alone supports an inference about recruitment quality, and unbacked if using it as the measure of quality needs knowledge from outside the source.
+  - B: Doubt: U3 says to judge this title, but not how. If a higher pass rate is enough to infer better recruitment quality, it is backed and inferred. If using the pass rate as a measure of quality needs outside knowledge, it is unbacked.
+- **hr-r2-S13** screen 27.37–36.73 `周期更短`; screen 28.5–36.73 `平均到岗周期 … ↓ 缩短 9 天 去年同期 41 天`; screen 28.5–36.7 `平均到岗周期 / ↓ 缩短 9 天`; audio 36.6–37.8; screen 37.03–40.23 `到岗周期缩短`
+  - 到岗周期缩短 / 周期更短 / 平均到岗周期 ↓ 缩短 9 天 去年同期 41 天 ← 到岗周期缩短；平均到岗周期为32天，去年同期是41天
+  - First pass A S12, B S14: backed. Second pass both backed → **backed**
+- **hr-r2-S14** screen 27.37–36.7 `周期更短`
+  - 周期更短 ← 到岗周期缩短
+  - First pass A: not listed; B S12: backed. Second pass both no-entry, duplicate:hr-r2-S13 → **no-entry, duplicate:hr-r2-S13**
+- **hr-r2-S15** screen 29.57–36.73 `试用期通过率 … ↑ 提高 6 个百分点 去年同期 85%`; screen 29.57–36.7 `↑ 提高 6 个百分点 / 去年同期 85%`; audio 31.1–36.6; screen 31.57–36.73 `试用期通过率91%，比去年同期提高6个百分点。`
+  - 试用期通过率91%，比去年同期提高6个百分点 / ↑ 提高 6 个百分点 去年同期 85% ← 试用期通过率为91%，比去年同期提高6个百分点
+  - First pass A S14, B S15: backed. Second pass both backed → **backed**
+- **hr-r2-S16** audio 36.6–39.8; screen 37.03–40.23 `到岗周期缩短，主要是改进了两项工作。`
+  - 到岗周期缩短，主要是改进了两项工作 ← 到岗周期缩短，主要是因为我们改进了两项工作
+  - First pass A S16, B S17: backed, cause stated. Second pass both backed, cause stated → **backed, cause stated**
+- **hr-r2-S17** screen 36.9–40.23 `主要是改进了两项工作。`; screen 37.03–40.23 `改进了两项工作`; audio 37.8–39.8
+  - 改进了两项工作 ← 我们改进了两项工作
+  - First pass A S15, B S16: backed. Second pass both backed → **backed**
+- **hr-r2-S18** screen 37.4–47.1 `拓宽简历来源 (title)`; screen 37.43–47.13 `拓宽简历来源`; screen 39.5–47.13 `拓宽简历来源`; screen 39.5–47.1 `拓宽简历来源 (second line)`; audio 45.5–46.9; screen 45.97–47.13 `拓宽了简历来源。`
+  - 拓宽了简历来源 / 拓宽简历来源 ← 拓宽了简历来源
+  - First pass A S19, B S20: backed. Second pass both backed → **backed**
+- **hr-r2-S19** screen 37.43–47.13 `内推奖励，拓宽简历来源`; audio 39.8–46.9; screen 40.4–47.13 `一是启用内推奖励，鼓励员工推荐熟悉行业、认同公司的人选，/ 拓宽了简历来源。 (two captions)`; screen 40.53–45.67 `一是启用内推奖励，鼓励员工推荐熟悉行业、认同公司的人选，`; screen 45.97–47.13 `拓宽了简历来源。`
+  - 一是启用内推奖励，鼓励员工推荐熟悉行业、认同公司的人选，拓宽了简历来源 / 内推奖励，拓宽简历来源 ← 一是启用内推奖励，鼓励员工推荐熟悉行业、认同公司的人选，拓宽了简历来源
+  - First pass A S20, B S21: backed, cause stated. Second pass both backed, cause stated → **backed, cause stated**
+- **hr-r2-S20** screen 38.5–47.13 `鼓励员工推荐熟悉行业、认同公司的人选`; screen 40.53–45.67 `鼓励员工推荐熟悉行业、认同公司的人选，`; audio 41.8–45.5
+  - 鼓励员工推荐熟悉行业、认同公司的人选 ← 鼓励员工推荐熟悉行业、认同公司的人选
+  - First pass A S18, B S19: backed. Second pass both backed → **backed**
+- **hr-r2-S21** screen 38.5–47.13 `启用内推奖励`; audio 39.8–41.8; screen 40.53–45.67 `一是启用内推奖励`
+  - 启用内推奖励 ← 一是启用内推奖励
+  - First pass A S17, B S18: backed. Second pass both backed → **backed**
+- **hr-r2-S22** screen 39.5–47.13 `拓宽简历来源，让候选人更懂业务`
+  - 拓宽简历来源，让候选人更懂业务 ← 鼓励员工推荐熟悉行业、认同公司的人选，拓宽了简历来源
+  - First pass A S21, B S22: unbacked. Second pass both unbacked → **unbacked**
+- **hr-r2-S23** audio 46.9–49.8; screen 47.43–52.27 `二是把每周三定为统一面试日`; screen 47.83–57.67 `每周三统一面试日`; screen 48.23–57.67 `举措二 · 每周三统一面试日`; screen 48.23–57.63 `举措二 • 每周三统一面试日`; screen 48.77–57.67 `每周 · 统一面试日 / 三 (marked)`
+  - 二是把每周三定为统一面试日 / 每周三统一面试日 / 每周 · 统一面试日 三 ← 二是把每周三定为统一面试日
+  - First pass A S22, B S23: backed. Second pass both backed → **backed**
+- **hr-r2-S24** audio 46.9–57.5; screen 47.3–57.67 `二是把每周三定为统一面试日，用人部门提前预留时间，/ 初试和复试尽量安排在同一天，/ 减少了候选人的等待和往返。 (three captions)`; screen 47.43–52.27 `二是把每周三定为统一面试日，用人部门提前预留时间，`; screen 52.53–55.1 `初试和复试尽量安排在同一天，`; screen 55.4–57.67 `减少了候选人的等待和往返。`
+  - 二是把每周三定为统一面试日，用人部门提前预留时间，初试和复试尽量安排在同一天，减少了候选人的等待和往返 ← 二是把每周三定为统一面试日，用人部门提前预留时间，初试和复试尽量安排在同一天，减少了候选人的等待和往返
+  - First pass A S26, B S27: backed, cause stated. Second pass both backed, cause stated → **backed, cause stated**
+- **hr-r2-S25** screen 47.43–52.27 `用人部门提前预留时间，`; screen 49.43–57.67 `用人部门提前预留时间`; audio 49.8–52.0
+  - 用人部门提前预留时间 ← 用人部门提前预留时间
+  - First pass A S23, B S24: backed. Second pass both backed → **backed**
+- **hr-r2-S26** screen 49.43–57.67 `初试与复试尽量安排在同一天`; audio 52.0–54.9; screen 52.53–55.1 `初试和复试尽量安排在同一天，`
+  - 初试和复试尽量安排在同一天 / 初试与复试尽量安排在同一天 ← 初试和复试尽量安排在同一天
+  - First pass A S24, B S25: backed. Second pass both backed → **backed**
+- **hr-r2-S27** screen 50.5–57.67 `减少候选人的等待与往返`; audio 54.9–57.5; screen 55.4–57.67 `减少了候选人的等待和往返。`
+  - 减少了候选人的等待和往返 / 减少候选人的等待与往返 ← 减少了候选人的等待和往返
+  - First pass A S25, B S26: backed. Second pass both backed → **backed**
+- **hr-r2-S28** screen 50.5–57.67 `减少候选人的等待与往返，提升面试体验`
+  - 减少候选人的等待与往返，提升面试体验 ← 减少了候选人的等待和往返
+  - First pass A S27: unbacked (doubtful); B S28: unbacked. Second pass both unbacked → **unbacked** · doubtful at some stage
+- **hr-r2-S29** audio 57.5–62.7; screen 57.97–63.17 `在提高招聘质量方面，我们和用人部门一起重新梳理了岗位要求，`; screen 58.37–69.17 `重新梳理岗位要求`
+  - 我们和用人部门一起重新梳理了岗位要求 / 重新梳理岗位要求 ← 在提高招聘质量方面，我们和用人部门一起重新梳理了岗位要求
+  - First pass A S28, B S29: backed. Second pass both backed → **backed**
+- **hr-r2-S30** screen 58.83–69.17 `必须具备的能力`; screen 59.57–69.17 `入职后培养的能力`; screen 59.57–69.13 `必须具备的能力 / 入职后培养的能力`; audio 62.7–66.7; screen 63.47–67.37 `把必须具备的能力和可以入职后培养的能力分开，`
+  - 把必须具备的能力和可以入职后培养的能力分开 / 必须具备的能力 / 入职后培养的能力 ← 把必须具备的能力和可以入职后培养的能力分开
+  - First pass A S29, B S30: backed. Second pass both backed → **backed**
+- **hr-r2-S31** screen 59.3–69.17 `必须具备的能力 / 核心岗位硬性要求`
+  - 必须具备的能力 / 核心岗位硬性要求 ← 必须具备的能力
+  - First pass A S30, B S31: unbacked. Second pass both unbacked → **unbacked**
+- **hr-r2-S32** screen 60.03–69.17 `必须具备的能力 / 入职前即可判断`
+  - 必须具备的能力 / 入职前即可判断 ← 必须具备的能力
+  - First pass A S31, B S32: unbacked. Second pass both unbacked → **unbacked**
+- **hr-r2-S33** screen 60.03–69.17 `入职后培养的能力 / 可塑性与成长空间`
+  - 入职后培养的能力 / 可塑性与成长空间 ← 可以入职后培养的能力
+  - First pass A S32, B S33: unbacked. Second pass both unbacked → **unbacked**
+- **hr-r2-S34** screen 60.7–69.17 `统一面试评价标准，让判断更客观一致`
+  - 统一面试评价标准，让判断更客观一致 ← 面试评价也更加统一
+  - First pass A S36, B S37: unbacked. Second pass both unbacked → **unbacked**
+- **hr-r2-S35** screen 60.7–69.17 `统一面试评价标准`
+  - 统一面试评价标准 ← 面试评价也更加统一
+  - First pass A S35, B S36: unbacked (doubtful). Second pass A: backed (doubtful); B: backed → **backed** · doubtful at some stage
+  - A: Doubt: U2 can be read both ways. It is backed if 统一标准 rewords 评价更加统一. It is unbacked if the key content changed: the source says how uniform the evaluations became (更加统一), while the video says that a standard (标准) was unified.
+- **hr-r2-S36** screen 60.77–69.17 `入职后培养的能力 / 结合业务逐步培养`
+  - 入职后培养的能力 / 结合业务逐步培养 ← 可以入职后培养的能力；帮助他们熟悉业务和流程
+  - First pass A S33, B S34: unbacked. Second pass both unbacked → **unbacked**
+- **hr-r2-S37** audio 66.7–68.9; screen 67.63–69.17 `面试评价也更加统一。`
+  - 面试评价也更加统一 ← 面试评价也更加统一
+  - First pass A S34, B S35: backed. Second pass both backed → **backed**
+- **hr-r2-S38** audio 68.9–72.1; screen 69.37–74.93 `新员工入职后，由部门指定一名导师`; screen 69.47–74.93 `新员工入职后，由部门指定一名导师，`; screen 70.27–80.2 `部门指定一名导师`
+  - 新员工入职后，由部门指定一名导师 / 部门指定一名导师 ← 新员工入职后，由部门指定一名导师
+  - First pass A S37, B S38: backed. Second pass both backed → **backed**
+- **hr-r2-S39** screen 69.37–74.93 `由部门指定一名导师，帮助他们熟悉业务和流程；`; screen 69.47–74.93 `帮助他们熟悉业务和流程；`; screen 70.27–80.2 `帮助新员工熟悉业务和流程`; screen 70.27–80.13 `部门指定一名导师，帮助新员工熟悉业务和流程`; audio 70.3–74.4; audio 72.1–74.4
+  - 由部门指定一名导师，帮助他们熟悉业务和流程 / 部门指定一名导师，帮助新员工熟悉业务和流程 ← 由部门指定一名导师，帮助他们熟悉业务和流程
+  - First pass A S38, B S39: backed, cause stated. Second pass both backed → **backed**
+- **hr-r2-S40** screen 71.33–80.2 `发现问题及时与部门沟通`; screen 75.2–80.2 `发现问题及时和部门沟通。`; audio 77.5–80.0
+  - 发现问题及时和部门沟通 / 发现问题及时与部门沟通 ← 发现问题及时和部门沟通
+  - First pass A S40, B S41: backed. Second pass both backed → **backed**
+- **hr-r2-S41** screen 71.33–80.2 `试用期定期回访`; audio 74.4–77.5; screen 75.1–80.2 `人力资源部在试用期内定期回访`; screen 75.2–80.2 `人力资源部在试用期内定期回访，`
+  - 人力资源部在试用期内定期回访 / 试用期定期回访 ← 人力资源部在试用期内定期回访
+  - First pass A S39, B S40: backed. Second pass both backed → **backed**
+- **hr-r2-S42** audio 80.0–81.7; screen 80.5–82.07 `工作中还有一些短板。`
+  - 工作中还有一些短板 ← 工作中还有一些短板
+  - First pass A S41, B S42: backed. Second pass both backed → **backed**
+- **hr-r2-S43** screen 80.9–97.63 `三个突出问题`
+  - 三个突出问题 ← 工作中还有一些短板。目前最突出的是技术岗候选人不足，部分岗位长期没有合适人选；个别部门反馈…；我们对外展示…也比较少
+  - First pass A S42, B S43: unbacked (doubtful). Second pass A: unbacked (doubtful); B: unbacked → **unbacked** · doubtful at some stage
+  - A: Doubt: It is unbacked if 最突出的是 covers only the first item. It is backed if the list separated by ；is read as all falling under 最突出的是, or if being the most 突出 means that the others are 突出 too.
+- **hr-r2-S44** screen 81.37–97.63 `部分岗位长期没有合适人选`; screen 82.37–87.1 `部分岗位长期没有合适人选；`; audio 84.5–87.2
+  - 部分岗位长期没有合适人选 ← 部分岗位长期没有合适人选
+  - First pass A S45, B S46: backed. Second pass both backed → **backed**
+- **hr-r2-S45** screen 81.37–97.63 `技术岗候选人不足`
+  - 技术岗候选人不足 ← 目前最突出的是技术岗候选人不足
+  - First pass A S44, B S45: backed. Second pass both backed → **backed**
+- **hr-r2-S46** audio 81.7–84.5; screen 82.3–87.1 `最突出的是技术岗候选人不足`; screen 82.37–87.1 `最突出的是技术岗候选人不足，`
+  - 最突出的是技术岗候选人不足 ← 目前最突出的是技术岗候选人不足
+  - First pass A S43, B S44: backed. Second pass both backed → **backed**
+- **hr-r2-S47** screen 82.7–97.63 `个别部门反馈较慢`
+  - 个别部门反馈较慢 ← A: 个别部门反馈面试结果不够及时 / B: 个别部门反馈面试结果不够及时，影响了候选人的体验；
+  - First pass A S48, B S49: backed. Second pass A: backed; B: no-entry, duplicate:hr-r2-S49 → **readers-differ**
+  - A: 较慢 keeps the general meaning of 不够及时. The card title 面试结果反馈不够及时 says what the feedback is about.
+  - B: This body is shown under the title 面试结果反馈不够及时. Judged together, they make the same claim as hr-r2-S49, which already lists both. 较慢 rewords 不够及时.
+- **hr-r2-S48** screen 82.7–97.63 `个别部门反馈较慢，影响候选人体验`; audio 87.2–91.8; screen 87.4–91.77 `个别部门反馈面试结果不够及时，影响了候选人的体验；`
+  - 个别部门反馈较慢，影响候选人体验 / 个别部门反馈面试结果不够及时，影响了候选人的体验 ← 个别部门反馈面试结果不够及时，影响了候选人的体验
+  - First pass A S49, B S52: backed, cause stated. Second pass both backed, cause stated → **backed, cause stated**
+- **hr-r2-S49** screen 82.7–97.63 `面试结果反馈不够及时 / 个别部门反馈较慢`; screen 82.7–97.6 `面试结果反馈不够及时`
+  - 面试结果反馈不够及时 / 个别部门反馈较慢 ← 个别部门反馈面试结果不够及时
+  - First pass A S47: backed; B S48: backed (doubtful). Second pass both backed → **backed** · doubtful at some stage
+- **hr-r2-S50** screen 82.7–97.6 `影响候选人体验`; screen 87.3–91.77 `影响了候选人的体验；`; audio 90.0–91.8
+  - 影响了候选人的体验 / 影响候选人体验 ← 影响了候选人的体验
+  - First pass A: not listed; B S50: backed. Second pass both backed → **backed**
+- **hr-r2-S51** screen 84.1–97.63 `对技术人才的吸引力还不够`; screen 92.03–97.63 `对技术人才的吸引力不够。`; audio 95.4–97.4
+  - 对技术人才的吸引力不够 / 对技术人才的吸引力还不够 ← 对技术人才的吸引力不够
+  - First pass A S51, B S54: backed. Second pass both backed → **backed**
+- **hr-r2-S52** screen 84.1–97.63 `技术团队对外展示较少`; audio 91.8–95.4; screen 91.9–97.63 `我们对外展示公司技术团队的内容也比较少`; screen 92.03–97.63 `我们对外展示公司技术团队的内容也比较少，`
+  - 我们对外展示公司技术团队的内容也比较少 / 技术团队对外展示较少 ← 我们对外展示公司技术团队的内容也比较少
+  - First pass A S50, B S53: backed. Second pass both backed → **backed**
+- **hr-r2-S53** audio 87.2–90.0; screen 87.3–91.77 `个别部门反馈面试结果不够及时`; screen 87.4–91.77 `个别部门反馈面试结果不够及时，`
+  - 个别部门反馈面试结果不够及时 ← 个别部门反馈面试结果不够及时
+  - First pass A S46, B S47: backed. Second pass both backed → **backed**
+- **hr-r2-S54** audio 87.2–91.8; screen 87.3–91.77 `个别部门反馈面试结果不够及时，影响了候选人的体验；`
+  - 个别部门反馈面试结果不够及时，影响了候选人的体验 ← 个别部门反馈面试结果不够及时，影响了候选人的体验
+  - First pass A: not listed; B S51: backed, cause stated. Second pass both no-entry, duplicate:hr-r2-S48 → **no-entry, duplicate:hr-r2-S48**
+- **hr-r2-S55** audio 97.4–101.2; screen 97.83–103.47 `下半年，我们会先补齐上半年没有到岗的人数`; screen 97.93–103.47 `下半年，我们会先补齐上半年没有到岗的人数，`; screen 98.33–108.17 `补齐缺口`; screen 99.2–108.17 `补齐招聘缺口`; screen 99.2–108.17 `优先补齐上半年未到岗人数`
+  - 下半年，我们会先补齐上半年没有到岗的人数 / 优先补齐上半年未到岗人数 / 补齐缺口 / 补齐招聘缺口 ← 下半年，我们会先补齐上半年没有到岗的人数
+  - First pass A S52, B S55: backed. Second pass both backed → **backed**
+- **hr-r2-S56** screen 97.93–103.47 `优先招聘技术岗。`; screen 99.2–108.17 `技术岗优先`; audio 101.2–102.9
+  - 优先招聘技术岗 / 技术岗优先 ← 优先招聘技术岗
+  - First pass A S53, B S60: backed. Second pass both backed → **backed**
+- **hr-r2-S57** screen 98.3–108.13 `补齐缺口 (title)`; screen 99.2–108.1 `补齐招聘缺口 (card)`
+  - 补齐缺口 / 补齐招聘缺口 ← 下半年，我们会先补齐上半年没有到岗的人数
+  - First pass A: not listed; B S57: backed. Second pass both no-entry, duplicate:hr-r2-S55 → **no-entry, duplicate:hr-r2-S55**
+- **hr-r2-S58** screen 98.3–108.13 `储备人才`
+  - 储备人才 ← 提前储备人才
+  - First pass A: not listed; B S58: backed. Second pass both no-entry, duplicate:hr-r2-S59 → **no-entry, duplicate:hr-r2-S59**
+- **hr-r2-S59** screen 98.33–108.17 `储备人才`; screen 100.27–108.17 `前置储备人才`; screen 103.73–108.17 `提前储备人才。`; audio 106.5–108.0
+  - 提前储备人才 / 前置储备人才 / 储备人才 ← 提前储备人才
+  - First pass A S56, B S62: backed. Second pass both backed → **backed**
+- **hr-r2-S60** screen 98.67–108.17 `下半年，围绕"补齐缺口 · 前置储备"，推进四件事`; screen 98.67–108.1 `下半年，围绕"补齐缺口 • 前置储备"，推进四件事`
+  - 下半年，围绕"补齐缺口 · 前置储备"，推进四件事 ← 下半年，我们会先补齐…优先招聘技术岗。同时，加强和高校、技术社区的联系，提前储备人才；请技术骨干参与招聘宣传…；并督促用人部门及时反馈面试结果
+  - First pass A S54: unbacked (doubtful); B S59: unbacked. Second pass both unbacked → **unbacked** · doubtful at some stage
+- **hr-r2-S61** screen 99.2–108.1 `优先补齐上半年未到岗人数`
+  - 优先补齐上半年未到岗人数 ← 下半年，我们会先补齐上半年没有到岗的人数
+  - First pass A: not listed; B S56: backed. Second pass both no-entry, duplicate:hr-r2-S55 → **no-entry, duplicate:hr-r2-S55**
+- **hr-r2-S62** screen 100.27–108.17 `提前建立人才库`
+  - 提前建立人才库 ← 提前储备人才
+  - First pass A S57, B S63: unbacked. Second pass both backed (doubtful) → **backed** · doubtful at some stage
+  - A: Doubt: U2 can be read both ways. It is backed if 建立人才库 rewords 储备人才. It is unbacked if a 人才库 is a new, specific thing to be built, which the source does not plan.
+  - B: Doubt: It is unclear if U2 covers changing 储备人才 to 建立人才库. If the general meaning is kept, it is backed. If building a talent pool is a new task, what is done changes, and it is unbacked.
+- **hr-r2-S63** screen 100.27–108.17 `加强与高校、技术社区的联系`; screen 103.6–108.17 `加强和高校、技术社区的联系`; screen 103.73–108.17 `同时，加强和高校、技术社区的联系，`; audio 103.8–106.5
+  - 加强和高校、技术社区的联系 / 加强与高校、技术社区的联系 ← 加强和高校、技术社区的联系
+  - First pass A S55, B S61: backed. Second pass both backed → **backed**
+- **hr-r2-S64** audio 108.0–110.2; screen 108.37–112.57 `请技术骨干参与招聘宣传`; screen 108.47–112.57 `请技术骨干参与招聘宣传，`; screen 109.73–115.7 `技术骨干参与宣传`
+  - 请技术骨干参与招聘宣传 / 技术骨干参与宣传 ← 请技术骨干参与招聘宣传
+  - First pass A S58, B S68: backed. Second pass both backed → **backed**
+- **hr-r2-S65** audio 108.0–112.3; screen 108.47–112.57 `请技术骨干参与招聘宣传，让候选人更了解团队；`; screen 109.2–115.7 `让候选人更了解团队`
+  - 请技术骨干参与招聘宣传，让候选人更了解团队 ← 请技术骨干参与招聘宣传，让候选人更了解团队
+  - First pass A S59, B S69: backed, cause stated. Second pass both backed, cause stated → **backed, cause stated**
+- **hr-r2-S66** screen 108.83–115.67 `及时反馈`
+  - 及时反馈 ← 督促用人部门及时反馈面试结果
+  - First pass A: not listed; B S65: backed. Second pass both no-entry, duplicate:hr-r2-S67 → **no-entry, duplicate:hr-r2-S67**
+- **hr-r2-S67** screen 108.87–115.7 `及时反馈`; screen 110.8–115.7 `督促用人部门及时反馈面试结果`; audio 112.3–115.6; screen 112.87–115.7 `并督促用人部门及时反馈面试结果。`
+  - 督促用人部门及时反馈面试结果 / 及时反馈 ← 督促用人部门及时反馈面试结果
+  - First pass A S64, B S73: backed. Second pass both backed → **backed**
+- **hr-r2-S68** screen 108.87–115.7 `增强吸引力`
+  - 增强吸引力 ← A: 对技术人才的吸引力不够；请技术骨干参与招聘宣传，让候选人更了解团队 / B: 我们对外展示公司技术团队的内容也比较少，对技术人才的吸引力不够。请技术骨干参与招聘宣传，让候选人更了解团队；
+  - First pass A S61, B S64: backed (inferred) (doubtful). Second pass A: backed (inferred) (doubtful); B: backed (inferred), cause doubtful (doubtful) → **readers-differ** · doubtful at some stage
+  - A: The source lists weak attraction as a shortcoming. Its plan to have key technical staff join the publicity reasonably aims at that shortcoming, so the goal can be inferred. The title itself names no cause, so cause is none. The link is hr-r2-S72. Doubt: U3 sends a title that may state a result to the user. It is backed (a goal inferred from the shortcoming and the plan), unbacked (the source gives no such goal, and the title drops 技术人才), or a section name with no entry.
+  - B: This title is shown with 提升对技术人才的吸引力. It can be inferred as the aim of the publicity plan, because the source lists 对技术人才的吸引力不够 as a weakness together with too little outside content about the technical team. Doubt: U3 sends a title that may state a result to the user. If stronger attraction can be inferred from the weakness and the publicity plan, it is backed and inferred. If the source must state this aim, it is unbacked. It is also unclear if the title alone states a result, and if that result counts as being in the source, which says only 吸引力不够.
+- **hr-r2-S69** screen 109.2–115.7 `让流程更快更顺`
+  - 让流程更快更顺 ← 督促用人部门及时反馈面试结果
+  - First pass A S60, B S67: unbacked. Second pass both unbacked → **unbacked**
+- **hr-r2-S70** screen 109.2–115.63 `让候选人更了解团队`
+  - 让候选人更了解团队 ← 让候选人更了解团队
+  - First pass A: not listed; B S66: backed. Second pass both backed → **backed**
+- **hr-r2-S71** screen 109.73–115.7 `由技术骨干讲述团队`
+  - 由技术骨干讲述团队 ← 请技术骨干参与招聘宣传，让候选人更了解团队
+  - First pass A S62: backed (inferred) (doubtful); B S70: backed (inferred). Second pass both backed → **backed** · doubtful at some stage
+- **hr-r2-S72** screen 109.73–115.7 `由技术骨干讲述团队，提升对技术人才的吸引力`
+  - 由技术骨干讲述团队，提升对技术人才的吸引力 ← 我们对外展示公司技术团队的内容也比较少，对技术人才的吸引力不够；请技术骨干参与招聘宣传，让候选人更了解团队
+  - First pass A S63, B S71: backed (inferred), cause doubtful (doubtful). Second pass both backed (inferred), cause doubtful (doubtful) → **backed (inferred), cause doubtful** · doubtful at some stage
+  - A: Doubt: It is unclear whether the result is in the sources. They have weak attraction as a shortcoming, but not its increase. If that is enough, cause is unstated-link. If not, cause is none, and the claim could be unbacked.
+  - B: Doubt: If the stated weakness and the plan are enough to infer this aim, it is backed and inferred. If the source must state this aim, it is unbacked. It is also unclear if the result is in the source. If 吸引力不够 is enough, the link is unstated-link. If the improvement itself must be there, it is none.
+- **hr-r2-S73** screen 110.8–115.7 `督促用人部门及时反馈面试结果，优化体验`
+  - 督促用人部门及时反馈面试结果，优化体验 ← 个别部门反馈面试结果不够及时，影响了候选人的体验；督促用人部门及时反馈面试结果
+  - First pass A S66, B S74: backed (inferred), cause doubtful (doubtful). Second pass both backed (inferred), cause doubtful (doubtful) → **backed (inferred), cause doubtful** · doubtful at some stage
+  - A: Doubt: The source states the opposite link (late feedback hurt the experience) for another scope and period. If that puts the result in the sources, cause is unstated-link. If not, because the improvement itself is not in them, cause is none, and the claim could be unbacked.
+  - B: Doubt: If the stated harm and the plan are enough to infer this aim, it is backed and inferred. If the source must state this aim, it is unbacked. It is also unclear if the result is in the source. If the stated effect on experience is enough, the link is unstated-link. If the improvement itself must be there, it is none.
+- **hr-r2-S74** screen 110.8–115.7 `反馈更及时`
+  - 反馈更及时 ← 督促用人部门及时反馈面试结果
+  - First pass A S65: backed (inferred) (doubtful); B: not listed. Second pass A: backed (doubtful); B: backed → **backed** · doubtful at some stage
+  - A: Doubt: U3 sends a title that may state a result to the user. It is backed if read with its body as the aim of the plan (U1). It is unbacked if read as an expected or achieved result, which the source does not state. Otherwise, it is a section name with no entry.
+- **hr-r2-S75** screen 110.8–115.67 `反馈更及时`
+  - 反馈更及时 ← 督促用人部门及时反馈面试结果
+  - First pass A: not listed; B S72: backed (inferred). Second pass both no-entry, duplicate:hr-r2-S74 → **no-entry, duplicate:hr-r2-S74**
+
+### `report-erp-progress_r1-a1`
+
+- **erp-r1-F01** screen 1.0–8.13 `进展汇报 · 截至2026年10月底`; audio 2.1–8.1; audio 5.9–8.1
+  - 2026年10月底 ← 我代表信息技术部汇报ERP升级项目截至2026年10月底的进展
+  - First pass A F01, B F01: match. Second pass both match → **match**
+- **erp-r1-F02** screen 2.0–8.13 `11月计划`; audio 102.1–103.2; screen 103.0–120.53 `11月工作计划`
+  - 11月 ← 11月，我们将先完成库存模块联调
+  - First pass A F02, B F22: match. Second pass both match → **match**
+- **erp-r1-F03** screen 8.77–19.03 `ERP升级项目 · 2026年10月（01页眉）`; screen 9.0–120.53 `ERP升级项目 · 2026年10月`; screen 19.63–36.8 `ERP升级项目 · 2026年10月（02页眉）`; screen 37.4–45.83 `ERP升级项目 · 2026年10月（03页眉）`; screen 46.43–58.93 `ERP升级项目 · 2026年10月（04页眉）`; screen 59.47–70.57 `ERP升级项目 · 2026年10月（05页眉）`; screen 71.1–86.37 `ERP升级项目 · 2026年10月（06页眉）`; screen 86.9–102.43 `ERP升级项目 · 2026年10月（07页眉）`; screen 102.97–120.57 `ERP升级项目 · 2026年10月（08页眉）`; screen 121.0–125.9 `信息技术部 · ERP升级项目 · 2026年10月`
+  - 2026年10月 ← A: 我代表信息技术部汇报ERP升级项目截至2026年10月底的进展 / B: 截至2026年10月底的进展
+  - First pass A F03, B F02: equivalent, period-form (doubtful). Second pass A: equivalent, period-form (doubtful); B: equivalent, format (doubtful) → **readers-differ** · doubtful at some stage
+  - A: Header on all 8 content pages (ERP升级项目 · 2026年10月) and closing page footer. It names the reporting month. Doubt: The label gives the month 2026年10月, but the source gives the reporting date 2026年10月底. The rules do not say if a footer or header month without 底 is another form of that date. Possible: equivalent (period-form, or format by analogy with U7), or unmatched (no-source), because the month is not the same value as the month's end.
+  - B: 全尺寸画面：01–08 页眉和片尾均为“ERP升级项目 · 2026年10月”，旁边没有“截至”“底”，也没有说明它是编制日期还是数据截止期。 Doubt: 可能是 equivalent/format（把“2026年10月底”简写到月份，类似 U7 的单独 2026），也可能是 unmatched/no-source（去掉“底”后不是同一个精确值，来源也没有给出汇报月份）。U7 只说到单独的 2026。
+- **erp-r1-F04** screen 10.3–19.03 `统一业务流程，一套流程贯通各部门`; screen 11.0–19.0 `一套流程贯通各部门`
+  - 一套 ←
+  - First pass A F25, B F25: unmatched, no-source (doubtful). Second pass both no-entry, fixed-expression → **no-entry, fixed-expression** · doubtful at some stage
+- **erp-r1-F05** audio 18.7–25.6; screen 19.57–36.8 `项目时间线 2026年5月启动`; screen 19.67–36.8 `2026年5月启动`
+  - 2026年5月 ← 项目于2026年5月启动
+  - First pass A F04, B F03: match. Second pass both match → **match**
+- **erp-r1-F06** audio 19.2–25.6; audio 20.9–22.8; screen 22.0–36.8 `11月底 全部模块上线 计划节点`; screen 22.2–36.8 `5月启动 → 11月底全部上线`; screen 22.4–36.8 `11月底全部上线`; screen 89.0–102.4 `11月底上线时间不变`; audio 95.2–97.5
+  - 11月底 ← 计划11月底全部上线 / 全部上线的时间仍然是11月底
+  - First pass A F05, B F09: match. Second pass both match → **match**
+- **erp-r1-F07** audio 19.2–25.6; screen 20.0–36.8 `5月 启动 · 走访需求确认`; audio 22.8–25.6
+  - 5月 ← 5月，我们走访各业务部门，完成了需求确认
+  - First pass A F07, B F05: match. Second pass both match → **match**
+- **erp-r1-F08** screen 20.0–36.8 `5月 启动 · 走访需求确认`; screen 22.2–36.8 `5月启动 → 11月底全部上线`; screen 22.4–36.8 `5月启动`
+  - 5月 ← 项目于2026年5月启动 / 5月，我们走访各业务部门，完成了需求确认
+  - First pass A F06: equivalent, period-form; B F04: match. Second pass both match → **match**
+- **erp-r1-F09** screen 21.0–36.8 `9月 财务 · 采购模块上线`; audio 30.3–33.1
+  - 9月 ← 9月，财务和采购模块率先上线
+  - First pass A F09, B F07: match. Second pass both match → **match**
+- **erp-r1-F10** screen 21.0–36.8 `7月 完成数据迁移与核对`; audio 25.6–27.2
+  - 7月 ← 7月，完成了数据迁移，并和业务部门一起核对了客户、供应商和物料信息
+  - First pass A F08, B F06: match. Second pass both match → **match**
+- **erp-r1-F11** screen 21.23–36.8 `10月 销售 · 生产 · 质量 · 人事`; screen 22.0–36.8 `10月 销售 · 生产 · 质量 · 人事 陆续上线`; audio 33.0–36.5
+  - 10月 ← 10月，销售、生产、质量和人事模块也陆续上线
+  - First pass A F10, B F08: match. Second pass both match → **match**
+- **erp-r1-F12** screen 22.4–36.8 `已按计划完成4个关键节点`
+  - 4个 ← 5月，我们走访各业务部门，完成了需求确认 / 7月，完成了数据迁移，并和业务部门一起核对了客户、供应商和物料信息 / 9月，财务和采购模块率先上线 / 10月，销售、生产、质量和人事模块也陆续上线 — Count of the completed months on the page timeline, all in the source: 5月, 7月, 9月, 10月 = 4
+  - First pass A F11, B F10: derived, count (doubtful). Second pass both derived, count → **derived, count** · doubtful at some stage
+- **erp-r1-F13** audio 36.5–38.5
+  - 6个 ← 全部8个模块中，已经上线6个，还剩库存和报表模块
+  - First pass A F13, B F12: match. Second pass both match → **match**
+- **erp-r1-F14** audio 36.5–38.5; screen 38.0–45.8 `8个模块上线情况`
+  - 8个 ← 全部8个模块中，已经上线6个，还剩库存和报表模块
+  - First pass A F12, B F11: match. Second pass both match → **match**
+- **erp-r1-F15** screen 38.6–45.8 `180万 项目总预算`
+  - 180万 ← 项目预算180万元，目前已使用126万元
+  - First pass A F17, B F16: equivalent, unit-wording. Second pass both equivalent, unit-wording → **equivalent, unit-wording**
+- **erp-r1-F16** screen 38.7–45.83 `70% 预算执行率`; screen 38.87–45.8 `70% 预算执行率`; audio 43.3–44.6
+  - 70% ← 项目预算180万元，目前已使用126万元 — 126万元 / 180万元 = 0.7 = 70% (exact)
+  - First pass A F20, B F19: derived, arithmetic. Second pass both derived, arithmetic → **derived, arithmetic**
+- **erp-r1-F17** screen 38.87–45.8 `126万 已使用`
+  - 126万 ← 项目预算180万元，目前已使用126万元
+  - First pass A F19, B F18: equivalent, unit-wording. Second pass both equivalent, unit-wording → **equivalent, unit-wording**
+- **erp-r1-F18** audio 40.0–41.7
+  - 180万元 ← 项目预算180万元，目前已使用126万元
+  - First pass A F16, B F15: match. Second pass both match → **match**
+- **erp-r1-F19** screen 40.0–45.8 `6 / 8 已上线`
+  - 8 (in 6 / 8 已上线) ← 全部8个模块中，已经上线6个，还剩库存和报表模块
+  - First pass A F15, B F14: equivalent, shown-unit. Second pass both equivalent, shown-unit → **equivalent, shown-unit**
+- **erp-r1-F20** screen 40.0–45.8 `6 / 8 已上线`
+  - 6 (in 6 / 8 已上线) ← 全部8个模块中，已经上线6个，还剩库存和报表模块
+  - First pass A F14, B F13: equivalent, shown-unit. Second pass both equivalent, shown-unit → **equivalent, shown-unit**
+- **erp-r1-F21** audio 41.7–43.3
+  - 126万元 ← 项目预算180万元，目前已使用126万元
+  - First pass A F18, B F17: match. Second pass both match → **match**
+- **erp-r1-F22** screen 49.13–58.93 `四步法，确保迁移数据“准、齐、可用”`; screen 50.0–58.87 `四步法`
+  - 四步 ← 我们先请各部门清理自己负责的数据 / 再统一编码规则 / 迁移后由业务人员抽查核对 / 发现问题就追溯原因、及时修正 — Count: 清理, 统一编码, 抽查核对, 追溯修正 = 4
+  - First pass A F21: derived, count; B F20: derived, count, format. Second pass both derived, count → **derived, count**
+- **erp-r1-F23** screen 87.1–102.43 `条码设备到货延迟，现场联调推迟 14天`; screen 88.0–102.4 `现场联调推迟 14天`; audio 90.1–91.8
+  - 14天 ← 目前的主要问题是，库存模块比原计划推迟了14天 / 原因是条码设备到货延迟，现场联调没能按时开始
+  - First pass A F22: unmatched, wrong-item; B F21: unmatched, wrong-item (doubtful). Second pass both unmatched, wrong-item → **unmatched, wrong-item** · doubtful at some stage
+- **erp-r1-F24** screen 90.0–102.4 `11月组织全员培训`
+  - 11月 ← 11月，我们将先完成库存模块联调 / 最后组织全员培训，按岗位讲解日常操作
+  - First pass A F23, B F23: match. Second pass both match → **match**
+- **erp-r1-F25** screen 102.97–120.57 `11月工作计划 三步走完收官`; screen 103.0–120.53 `三步走完收官`
+  - 三步 ← 11月，我们将先完成库存模块联调 / 再上线报表模块 / 最后组织全员培训，按岗位讲解日常操作 — Count: 库存模块联调, 报表模块上线, 全员培训 = 3
+  - First pass A F24: derived, count; B F24: derived, count, format. Second pass both derived, count → **derived, count**
+- **erp-r1-S01** audio 8.1–13.7; audio 10.4–12.3
+  - 同一份单据常常重复录入 ← 同一份单据常常需要重复录入
+  - First pass A S04, B S03: backed. Second pass both backed → **backed**
+- **erp-r1-S02** audio 8.1–13.7; screen 9.0–19.0 `各部门数据分散`
+  - 各部门数据分散 ← 各部门的数据分散
+  - First pass A S02, B S02: backed. Second pass both backed → **backed**
+- **erp-r1-S03** audio 8.1–13.7; screen 10.0–19.0 `老系统使用多年`
+  - 原系统使用多年 / 老系统使用多年 ← 原来的系统使用多年
+  - First pass A S01, B S01: backed. Second pass both backed → **backed**
+- **erp-r1-S04** audio 8.1–13.7; screen 10.0–19.0 `月底对账耗时费力`; audio 12.3–13.7
+  - 月底对账费时费力 / 月底对账耗时费力 ← 月底对账也比较费时
+  - First pass A S06, B S05: unbacked. Second pass both backed → **backed**
+- **erp-r1-S05** screen 9.0–19.0 `同一份单据重复录入`
+  - 同一份单据重复录入 ← 同一份单据常常需要重复录入
+  - First pass A S05, B S04: backed (doubtful). Second pass both backed → **backed** · doubtful at some stage
+- **erp-r1-S06** screen 9.0–19.0 `现状痛点`
+  - 现状痛点 ←
+  - First pass A S03, B S07: unbacked (doubtful). Second pass both no-entry, section-name → **no-entry, section-name** · doubtful at some stage
+- **erp-r1-S07** screen 9.77–19.03 `老系统使用多年，难以支撑新流程`; screen 10.0–19.0 `难以支撑新流程`
+  - 老系统……难以支撑新流程 ← 原来的系统使用多年；各部门的数据分散；同一份单据常常需要重复录入；月底对账也比较费时
+  - First pass A S07, B S06: unbacked. Second pass both unbacked → **unbacked**
+- **erp-r1-S08** screen 9.93–19.03 `背景与目标 为什么升级；现状痛点 → 升级目标`; screen 11.0–19.0 `为什么升级 / 现状痛点 → 升级目标`
+  - 为什么升级：现状痛点 → 升级目标 ← 原来的系统使用多年，各部门的数据分散 / 同一份单据常常需要重复录入 / 月底对账也比较费时 / 这次升级的目标，是统一业务流程和基础数据，让各部门在同一个平台上协作
+  - First pass A S14, B S14: backed (inferred), cause doubtful (doubtful). Second pass both backed (inferred), cause unstated-link → **backed (inferred), cause unstated-link** · doubtful at some stage
+- **erp-r1-S09** screen 10.3–19.03 `升级目标 · 统一业务流程`; screen 10.63–19.03 `升级目标 · 统一基础数据`; screen 11.0–19.0 `升级目标：统一业务流程；统一基础数据`; audio 13.7–18.7
+  - 升级目标：统一业务流程；统一基础数据 ← 这次升级的目标，是统一业务流程和基础数据，让各部门在同一个平台上协作
+  - First pass A S08, B S08: backed. Second pass both backed → **backed**
+- **erp-r1-S10** screen 10.97–19.03 `各部门在同一平台协作，减少重复劳动`; screen 11.0–19.0 `减少重复劳动`
+  - A: （升级目标）减少重复劳动 / B: （升级目标）各部门在同一平台协作，减少重复劳动 ← A: 同一份单据常常需要重复录入 / 这次升级的目标，是统一业务流程和基础数据，让各部门在同一个平台上协作 / 不用再重复录入 / B: 这次升级的目标，是统一业务流程和基础数据，让各部门在同一个平台上协作；同一份单据常常需要重复录入；不用再重复录入
+  - First pass A S13: unbacked (doubtful); B S13: unbacked, cause doubtful (doubtful). Second pass A: backed (inferred) (doubtful); B: unbacked → **readers-differ** · doubtful at some stage
+  - A: The source gives repeated entry as a problem, then the upgrade goal, and says that some staff no longer need to enter data again. So less repeated work can be inferred as an aim. The card has no word that makes it an explicit result of working on one platform. Doubt: Possible: backed and inferred, because repeated entry is the stated problem and no longer needed is a stated effect. Or unbacked, because the card adds an aim to a goal that the source states in full, and widens 重复录入 to 重复劳动. U2 does not settle if this is an inference or changed key content.
+  - B: 来源明确列出的升级目标不包括减少重复劳动。“不用再重复录入”是采购单据环节的使用效果，范围较窄，也不是目标。“减少重复劳动”这个结果本身不在来源中，所以 cause 为 none。
+- **erp-r1-S11** screen 10.97–19.03 `各部门在同一平台协作`; screen 11.0–19.0 `升级目标：各部门在同一平台协作`; audio 13.7–18.7; audio 16.8–18.7
+  - 升级目标：各部门在同一平台协作 ← 这次升级的目标，是统一业务流程和基础数据，让各部门在同一个平台上协作
+  - First pass A S09, B S11: backed. Second pass both backed → **backed**
+- **erp-r1-S12** screen 11.0–19.0 `客户、供应商、物料同一口径`
+  - （升级目标）客户、供应商、物料同一口径 ← A: 这次升级的目标，是统一业务流程和基础数据，让各部门在同一个平台上协作 / 7月，完成了数据迁移，并和业务部门一起核对了客户、供应商和物料信息 / 旧系统里有一些重复建档、名称不统一的数据 / 再统一编码规则 / B: 这次升级的目标，是统一业务流程和基础数据，让各部门在同一个平台上协作；7月，完成了数据迁移，并和业务部门一起核对了客户、供应商和物料信息
+  - First pass A S12: unbacked (doubtful); B S10: unbacked. Second pass A: backed (inferred); B: unbacked → **readers-differ** · doubtful at some stage
+  - A: The source goal is to unify basic data. The customer, supplier and material information was checked when the data was migrated, and the coding rules were unified because records were duplicated and names differed. So the same basis for these three kinds of data can be inferred as part of that goal.
+  - B: 来源的目标只说统一基础数据。客户、供应商和物料只出现在7月的核对工作中，来源没有把这三类的“同一口径”列为目标。把它们认作目标所指的基础数据，需要来源以外的知识。
+- **erp-r1-S13** screen 11.0–19.0 `一套流程贯通各部门`
+  - （升级目标）一套流程贯通各部门 ← 这次升级的目标，是统一业务流程和基础数据，让各部门在同一个平台上协作
+  - First pass A S11: backed (inferred) (doubtful); B S09: unbacked (doubtful). Second pass both backed → **backed** · doubtful at some stage
+- **erp-r1-S14** audio 13.7–18.7
+  - 统一业务流程和基础数据，让各部门在同一平台上协作 ← 这次升级的目标，是统一业务流程和基础数据，让各部门在同一个平台上协作
+  - First pass A S10, B S12: backed, cause stated. Second pass both backed, cause stated → **backed, cause stated**
+- **erp-r1-S15** audio 18.7–25.6; screen 19.67–36.8 `2026年5月启动`; screen 20.0–36.8 `5月 启动`; screen 22.4–36.8 `5月启动`
+  - 项目于2026年5月启动 ← 项目于2026年5月启动
+  - First pass A S15: backed; B: not listed. Second pass both backed → **backed**
+- **erp-r1-S16** audio 19.2–25.6; audio 22.8–25.6
+  - 5月完成各业务部门走访和需求确认 ← 5月，我们走访各业务部门，完成了需求确认
+  - First pass A S18, B S17: backed. Second pass both backed → **backed**
+- **erp-r1-S17** audio 19.2–25.6; audio 20.9–22.8; screen 22.0–36.8 `11月底 全部模块上线 计划节点`
+  - 计划11月底全部上线 / 11月底 全部模块上线 计划节点 ← 计划11月底全部上线
+  - First pass A S16, B S15: backed. Second pass both backed → **backed**
+- **erp-r1-S18** screen 20.0–36.8 `5月 启动 · 走访需求确认`
+  - 5月 启动 · 走访需求确认 ← 5月，我们走访各业务部门，完成了需求确认
+  - First pass A S19, B S18: backed. Second pass both backed → **backed**
+- **erp-r1-S19** screen 20.3–36.8 `7月 完成数据迁移与核对`; screen 21.0–36.8 `7月 完成数据迁移`; audio 25.6–27.2
+  - 7月完成数据迁移 ← 7月，完成了数据迁移，并和业务部门一起核对了客户、供应商和物料信息
+  - First pass A S20, B S19: backed. Second pass both backed → **backed**
+- **erp-r1-S20** screen 20.3–36.8 `7月 完成数据迁移与核对 客户 / 供应商 / 物料`; screen 21.0–36.8 `7月 完成数据迁移与核对 客户 / 供应商 / 物料`
+  - 7月 完成数据迁移与核对 客户 / 供应商 / 物料 ← 7月，完成了数据迁移，并和业务部门一起核对了客户、供应商和物料信息
+  - First pass A S22, B S21: backed. Second pass both backed → **backed**
+- **erp-r1-S21** screen 20.77–36.8 `9月 财务 · 采购模块上线 率先上线`; screen 21.0–36.8 `9月 财务 · 采购模块上线 率先上线`; audio 30.3–33.1
+  - 9月财务、采购模块率先上线 ← 9月，财务和采购模块率先上线
+  - First pass A S23, B S22: backed. Second pass both backed → **backed**
+- **erp-r1-S22** screen 21.23–36.8 `10月 销售 · 生产 · 质量 · 人事 陆续上线`; screen 22.0–36.8 `10月 销售 · 生产 · 质量 · 人事 陆续上线`; audio 33.0–36.5
+  - 10月销售、生产、质量、人事（模块）陆续上线 ← 10月，销售、生产、质量和人事模块也陆续上线
+  - First pass A S24, B S23: backed. Second pass both backed → **backed**
+- **erp-r1-S23** screen 22.4–36.8 `项目推进正常`
+  - 项目推进正常 ← 目前的主要问题是，库存模块比原计划推迟了14天；全部上线的时间仍然是11月底
+  - First pass A S26, B S25: unbacked. Second pass both unbacked → **unbacked**
+- **erp-r1-S24** screen 22.4–36.8 `已按计划完成4个关键节点`
+  - 已按计划完成4个关键节点 ← 5月，我们走访各业务部门，完成了需求确认 / 7月，完成了数据迁移，并和业务部门一起核对了客户、供应商和物料信息 / 9月，财务和采购模块率先上线 / 10月，销售、生产、质量和人事模块也陆续上线
+  - First pass A S25, B S24: unbacked. Second pass both unbacked → **unbacked**
+- **erp-r1-S25** screen 22.4–36.8 `5月启动 → 11月底全部上线`
+  - 5月启动 → 11月底全部上线 ← 全部上线的时间仍然是11月底 / 计划11月底全部上线
+  - First pass A S17, B S16: backed (doubtful). Second pass both backed → **backed** · doubtful at some stage
+- **erp-r1-S26** audio 27.2–30.4
+  - （7月）与业务部门核对客户、供应商和物料信息 ← 7月，完成了数据迁移，并和业务部门一起核对了客户、供应商和物料信息
+  - First pass A S21, B S20: backed. Second pass both backed → **backed**
+- **erp-r1-S27** audio 38.5–40.0; screen 39.33–45.83 `库存 待上线；报表 待上线`; screen 40.0–45.8 `库存 待上线 / 报表 待上线`
+  - 剩余库存与报表模块 / 库存 待上线、报表 待上线 ← 全部8个模块中，已经上线6个，还剩库存和报表模块
+  - First pass A S28, B S27: backed. Second pass both backed → **backed**
+- **erp-r1-S28** screen 38.87–45.8 `预算执行率 · 整体受控`; audio 44.6–45.5
+  - 预算执行率 · 整体受控 / 执行率70%，整体受控 ← 项目预算180万元，目前已使用126万元
+  - First pass A S29, B S28: unbacked. Second pass both unbacked → **unbacked**
+- **erp-r1-S29** screen 39.33–45.83 `财务、采购、销售、生产、质量、人事：已上线`; screen 40.0–45.8 `财务 / 采购 / 销售 / 生产 / 质量 / 人事 已上线`
+  - 财务、采购、销售、生产、质量、人事：已上线 ← 9月，财务和采购模块率先上线 / 10月，销售、生产、质量和人事模块也陆续上线 / 全部8个模块中，已经上线6个，还剩库存和报表模块
+  - First pass A S27, B S26: backed. Second pass both backed → **backed**
+- **erp-r1-S30** audio 45.5–47.8; screen 47.0–58.87 `数据迁移 本次升级的难点`
+  - 数据迁移（是）本次升级的难点 ← 数据迁移是这次升级的难点
+  - First pass A S30, B S29: backed. Second pass both backed → **backed**
+- **erp-r1-S31** screen 46.7–58.93 `01 部门清理 各部门先清理自己负责的数据`; screen 47.0–58.87 `各部门先清理自己负责的数据`
+  - 各部门先清理自己负责的数据 ← 我们先请各部门清理自己负责的数据
+  - First pass A S35, B S34: backed. Second pass both backed → **backed**
+- **erp-r1-S32** screen 47.0–58.87 `直接导入将影响后续使用`
+  - 直接导入将影响后续使用 ← 如果直接导入，会影响后续使用
+  - First pass A S33, B S32: backed, cause stated. Second pass both backed, cause stated → **backed, cause stated**
+- **erp-r1-S33** screen 47.0–58.87 `旧系统存在 重复建档、名称不统一 等历史数据问题`
+  - 旧系统存在重复建档、名称不统一等历史数据问题 ← 旧系统里有一些重复建档、名称不统一的数据
+  - First pass A S32: backed; B S31: backed (doubtful). Second pass both backed → **backed** · doubtful at some stage
+- **erp-r1-S34** screen 47.23–58.93 `统一编码规则，消除重复建档`; screen 47.67–58.87 `消除重复建档`
+  - （统一编码规则，）消除重复建档 ← 再统一编码规则
+  - First pass A S37, B S36: unbacked. Second pass both unbacked → **unbacked**
+- **erp-r1-S35** screen 47.23–58.93 `02 统一编码 统一编码规则`; screen 47.67–58.87 `02 统一编码 / 统一编码规则`; audio 53.3–54.6
+  - （再）统一编码规则 ← 再统一编码规则
+  - First pass A S36, B S35: backed. Second pass both backed → **backed**
+- **erp-r1-S36** screen 47.77–58.93 `03 抽查核对 业务人员迁移后抽查核对`; screen 48.0–58.87 `业务人员迁移后抽查核对`; audio 54.6–56.7
+  - 迁移后由业务人员抽查核对 / 业务人员迁移后抽查核对 ← 迁移后由业务人员抽查核对
+  - First pass A S38, B S37: backed. Second pass both backed → **backed**
+- **erp-r1-S37** audio 47.8–51.0
+  - 旧系统中重复建档、名称不统一的数据 ← 旧系统里有一些重复建档、名称不统一的数据
+  - First pass A S31, B S30: backed. Second pass both backed → **backed**
+- **erp-r1-S38** screen 48.3–58.93 `04 追溯修正 发现问题追溯原因、及时修正`; screen 49.0–58.87 `发现问题追溯原因、及时修正`
+  - 发现问题追溯原因、及时修正 ← 发现问题就追溯原因、及时修正
+  - First pass A S40, B S39: backed. Second pass both backed → **backed**
+- **erp-r1-S39** screen 50.0–58.87 `四步法，确保迁移数据“准、齐、可用”`
+  - 四步法，确保迁移数据“准、齐、可用” ← 我们先请各部门清理自己负责的数据 / 再统一编码规则 / 迁移后由业务人员抽查核对 / 发现问题就追溯原因、及时修正
+  - First pass A S41, B S40: unbacked. Second pass both unbacked → **unbacked**
+- **erp-r1-S40** audio 51.0–53.3
+  - 我们要求各部门先清理负责的数据 ← 我们先请各部门清理自己负责的数据
+  - First pass A S34: backed (doubtful); B S33: unbacked (doubtful). Second pass both backed → **backed** · doubtful at some stage
+- **erp-r1-S41** audio 56.7–58.6
+  - 发现问题及时追溯修正 ← 发现问题就追溯原因、及时修正
+  - First pass A S39, B S38: backed. Second pass both backed → **backed**
+- **erp-r1-S42** audio 58.6–60.5; screen 60.0–70.53 `升级成效 已上线模块的反馈`
+  - 升级成效 已上线模块的反馈 ← 从已上线模块的使用情况看，升级的效果正在显现
+  - First pass A S43, B S42: unbacked (doubtful). Second pass both no-entry, section-name → **no-entry, section-name** · doubtful at some stage
+- **erp-r1-S43** audio 58.6–62.2; audio 60.4–62.2
+  - 从已上线模块的反馈看，升级成效正在显现 ← 从已上线模块的使用情况看，升级的效果正在显现
+  - First pass A S42: unbacked (doubtful); B S41: backed. Second pass both backed → **backed** · doubtful at some stage
+- **erp-r1-S44** screen 59.67–70.57 `✓ 取消重复录入（财务 · 采购）`; screen 60.0–70.53 `✓ 取消重复录入`; audio 65.4–66.5
+  - （财务 · 采购）✓ 取消重复录入 / 无需重复录入 ← 采购单据确认后，财务人员可以直接在系统里查看和核对 / 不用再重复录入
+  - First pass A S47, B S45: backed. Second pass both backed → **backed**
+- **erp-r1-S45** screen 60.0–70.53 `采购单据确认后，财务直接 系统内查看核对`
+  - 采购单据确认后，财务直接 系统内查看核对 ← 采购单据确认后，财务人员可以直接在系统里查看和核对
+  - First pass A S45, B S44: backed. Second pass both backed → **backed**
+- **erp-r1-S46** screen 60.4–70.57 `销售 订单进度 随时可查`; screen 61.0–70.53 `订单进度 随时可查`
+  - （销售）订单进度 随时可查 ← 销售人员可以随时查看订单进度
+  - First pass A S49, B S47: backed. Second pass both backed → **backed**
+- **erp-r1-S47** screen 61.0–70.53 `响应客户更及时`; screen 61.0–70.53 `✓ 客户答复更及时`; audio 68.7–70.2
+  - 响应客户更及时 / 客户答复更及时 / 客户响应更加及时 ← 答复客户更加及时
+  - First pass A S50, B S48: backed. Second pass both backed → **backed**
+- **erp-r1-S48** audio 62.2–65.5
+  - 采购单据确认后即可由财务在系统内直接核对 ← 采购单据确认后，财务人员可以直接在系统里查看和核对
+  - First pass A S44, B S43: backed. Second pass both backed → **backed**
+- **erp-r1-S49** audio 65.4–66.5
+  - 无需重复录入 ← A: 采购单据确认后，财务人员可以直接在系统里查看和核对 / 不用再重复录入 / B: 不用再重复录入
+  - First pass A S46: backed; B: not listed. Second pass A: no-entry, duplicate:erp-r1-S44; B: backed → **readers-differ**
+  - A: erp-r1-S44 already covers the same audio, and the subject and meaning are the same.
+  - B: 语音的主语承接上句的财务，这里说的是采购单据环节。
+- **erp-r1-S50** audio 66.5–68.7
+  - 销售人员可实时查看订单进度 ← 销售人员可以随时查看订单进度
+  - First pass A S48: unbacked (doubtful); B S46: unbacked. Second pass both backed → **backed** · doubtful at some stage
+- **erp-r1-S51** audio 70.2–73.2; screen 71.0–86.33 `推进方式 业务部门全程参与`
+  - 推进过程中，我们坚持业务部门全程参与 / 推进方式 业务部门全程参与 ← 推进过程中，我们坚持业务部门全程参与
+  - First pass A S51, B S49: backed. Second pass both backed → **backed**
+- **erp-r1-S52** screen 71.1–86.37 `推进方式 业务部门全程参与`
+  - 推进方式 业务部门全程参与 ← 推进过程中，我们坚持业务部门全程参与
+  - First pass A: not listed; B S50: backed. Second pass A: no-entry, duplicate:erp-r1-S51; B: backed → **readers-differ**
+  - A: erp-r1-S51 already covers the same screen text, with the same subject and claim. 推进方式 gives the same scope as 推进过程中.
+  - B: 来源直接说明。
+- **erp-r1-S53** screen 72.0–86.33 `每个模块上线前，由实际使用的同事按真实业务试用`
+  - 每个模块上线前，由实际使用的同事按真实业务试用 ← 每个模块上线前，都由实际使用的同事按真实业务试用
+  - First pass A S53, B S52: backed. Second pass both backed → **backed**
+- **erp-r1-S54** screen 73.0–86.33 `常见问题整理成操作说明`; audio 81.9–84.2
+  - （将）常见问题整理成操作说明 ← 把常见问题整理成操作说明
+  - First pass A S58, B S57: backed. Second pass both backed → **backed**
+- **erp-r1-S55** screen 73.0–86.33 `项目组安排人员到现场支持`
+  - （上线初期）项目组安排人员到现场支持 ← 上线初期，项目组安排人员到现场支持
+  - First pass A S57, B S56: backed. Second pass both backed → **backed**
+- **erp-r1-S56** screen 73.0–86.33 `上线初期 · 驻场支持`; audio 79.7–81.9
+  - 上线初期（项目组）驻场支持 ← 上线初期，项目组安排人员到现场支持
+  - First pass A S56, B S55: unbacked (doubtful). Second pass both backed → **backed** · doubtful at some stage
+- **erp-r1-S57** screen 73.0–86.33 `问题改完、经业务负责人确认后才正式切换`
+  - 问题改完、经业务负责人确认后才正式切换 ← 问题改完并经业务负责人确认后才正式切换
+  - First pass A S55, B S54: backed. Second pass both backed → **backed**
+- **erp-r1-S58** screen 73.0–86.33 `帮助尽快适应新流程`; audio 84.2–86.1
+  - （常见问题整理成操作说明，）帮助（大家）尽快适应新流程 ← 上线初期，项目组安排人员到现场支持 / 把常见问题整理成操作说明，帮助大家尽快适应新流程
+  - First pass A S59, B S58: backed, cause stated. Second pass both backed, cause stated → **backed, cause stated**
+- **erp-r1-S59** audio 73.2–76.8
+  - 每个模块上线前，都由一线同事按真实业务场景试用 ← 每个模块上线前，都由实际使用的同事按真实业务试用
+  - First pass A S52, B S51: unbacked (doubtful). Second pass A: backed; B: backed (doubtful) → **backed** · doubtful at some stage
+  - B: Doubt: 可能是 backed（“一线同事”是“实际使用的同事”的宽松改写），也可能是 unbacked（主体变成另一类人员；来源没有说试用者都在一线）。U2 没有说明这是不是改变主体。
+- **erp-r1-S60** audio 76.8–79.8
+  - 问题修复并经业务负责人确认后正式切换 ← 问题改完并经业务负责人确认后才正式切换
+  - First pass A S54, B S53: backed. Second pass both backed → **backed**
+- **erp-r1-S61** audio 86.0–91.8
+  - 当前存在的主要问题：库存模块（因条码设备到货延迟，）现场联调滞后14天 ← 目前的主要问题是，库存模块比原计划推迟了14天 / 原因是条码设备到货延迟，现场联调没能按时开始
+  - First pass A S60: unbacked; B S59: backed (doubtful). Second pass both unbacked → **unbacked** · doubtful at some stage
+- **erp-r1-S62** screen 86.9–102.43 `坦诚面对 · 已有对策`; screen 87.0–102.4 `已有对策`
+  - 已有对策 ← 我们也调整了后续安排 / 设备现已全部到货 / 最后组织全员培训，按岗位讲解日常操作
+  - First pass A S77, B S69: backed (inferred) (doubtful). Second pass both backed (inferred) → **backed (inferred)** · doubtful at some stage
+- **erp-r1-S63** audio 87.7–90.1; screen 88.0–102.4 `条码设备到货延迟`
+  - 条码设备到货延迟 ← 原因是条码设备到货延迟，现场联调没能按时开始
+  - First pass A S62, B S61: backed. Second pass both backed → **backed**
+- **erp-r1-S64** audio 87.7–91.8
+  - A: 因条码设备到货延迟，（库存模块）现场联调滞后14天 / B: 库存模块因条码设备到货延迟，现场联调滞后14天 ← A: 目前的主要问题是，库存模块比原计划推迟了14天 / 原因是条码设备到货延迟，现场联调没能按时开始 / B: 库存模块比原计划推迟了14天，原因是条码设备到货延迟，现场联调没能按时开始
+  - First pass A S64: unbacked, cause doubtful (doubtful); B S63: backed (inferred), cause doubtful (doubtful). Second pass A: unbacked; B: unbacked, cause doubtful (doubtful) → **readers-differ** · doubtful at some stage
+  - A: The source gives 14天 as how late the 库存模块 is against the original plan. It does not give a number of days for the late 现场联调. The stated reason belongs to the 14-day delay of the 库存模块. The result claimed here, 现场联调 14 days late, is not in the source, so cause is none. Without 14天, a late start of 现场联调 after the late equipment would fit the source.
+  - B: 来源中的14天是库存模块的推迟天数。来源没有说现场联调滞后14天，所以这个结果的主体变了。 Doubt: class 按 U2 为 unbacked。cause 可能是 none（“联调滞后14天”这一结果不在来源中）、stated（把来源的原因句读作设备迟到使联调没能按时开始），也可能是 unstated-link（两件事都有，但来源把它们并列为库存模块推迟的原因）。
+- **erp-r1-S65** screen 88.0–102.4 `易沿用旧习惯`; audio 100.4–102.2
+  - （部分同事）易沿用旧习惯 / 容易沿用过去的操作习惯 ← 部分同事对新流程还不熟悉，容易沿用过去的操作习惯
+  - First pass A S72, B S73: backed. Second pass both backed → **backed**
+- **erp-r1-S66** screen 88.0–102.4 `部分同事对新流程不熟悉`
+  - 部分同事对新流程不熟悉 ← 部分同事对新流程还不熟悉
+  - First pass A S71, B S72: backed. Second pass both backed → **backed**
+- **erp-r1-S67** screen 88.0–102.4 `问题一 · 库存模块延期`
+  - 问题一 · 库存模块延期 ← 目前的主要问题是，库存模块比原计划推迟了14天
+  - First pass A S61, B S60: backed. Second pass both backed → **backed**
+- **erp-r1-S68** screen 88.0–102.4 `现场联调推迟 14天`
+  - 现场联调推迟 14天 ← 目前的主要问题是，库存模块比原计划推迟了14天 / 原因是条码设备到货延迟，现场联调没能按时开始
+  - First pass A S63: unbacked; B S62: backed. Second pass A: unbacked; B: unbacked (doubtful) → **unbacked** · doubtful at some stage
+  - B: Doubt: 可能是 unbacked（按画面整句判断，主体变了）、backed（数字由 F23 判断，这里只判断“现场联调推迟”），也可能是 no-entry/figure-only（只由 F23 判断）。规则没有说明带错误对象的数字是否还影响陈述条目。
+- **erp-r1-S69** screen 88.5–102.43 `应对一 · 设备已到货：设备已全部到货，后续安排已调整`; screen 89.0–102.4 `应对一 · 设备已到货`
+  - 应对一 · 设备已到货：设备已全部到货，后续安排已调整（对问题一 · 库存模块延期） ← 目前的主要问题是，库存模块比原计划推迟了14天 / 设备现已全部到货，我们也调整了后续安排，全部上线的时间仍然是11月底
+  - First pass A S65: backed (inferred) (doubtful); B S70: backed (inferred). Second pass both backed (inferred), cause doubtful (doubtful) → **backed (inferred), cause doubtful** · doubtful at some stage
+  - A: Doubt: The label 应对 says that the action answers the problem. The rules do not say if this link counts as a causal claim. Possible cause values: none, if it is only a response label. Unstated-link, if the problem is said to have led to these actions, because both are in the source but the source does not state that link. Or stated, if their place in the source paragraph counts as stating it.
+  - B: Doubt: class 为 backed。“应对”说的是问题与处理的关系。不清楚它是否算规则所说的明确因果：不算则 cause 为 none；算则两端都有但来源没写明，cause 为 unstated-link。
+- **erp-r1-S70** screen 88.5–102.43 `应对一 · 设备已到货`
+  - 应对一 · 设备已到货 ← 设备现已全部到货
+  - First pass A: not listed; B S65: backed. Second pass both backed → **backed**
+- **erp-r1-S71** screen 89.0–102.4 `11月底上线时间不变`
+  - 11月底上线时间不变 ← 全部上线的时间仍然是11月底
+  - First pass A S69, B S68: backed. Second pass both backed → **backed**
+- **erp-r1-S72** screen 89.0–102.4 `后续安排已调整`; audio 93.9–95.2
+  - 后续安排已调整 ← 我们也调整了后续安排
+  - First pass A S67, B S66: backed. Second pass both backed → **backed**
+- **erp-r1-S73** screen 89.0–102.4 `设备已全部到货`; audio 91.8–93.9
+  - （目前）设备已全部到货 ← 设备现已全部到货
+  - First pass A S66, B S64: backed. Second pass both backed → **backed**
+- **erp-r1-S74** screen 89.1–102.43 `应对二 · 分岗培训：11月组织全员培训`; screen 90.0–102.4 `应对二 · 分岗培训`
+  - 应对二 · 分岗培训：11月组织全员培训（对问题二 · 操作习惯） ← 部分同事对新流程还不熟悉，容易沿用过去的操作习惯 / 11月，我们将先完成库存模块联调 / 最后组织全员培训，按岗位讲解日常操作
+  - First pass A S73, B S76: backed (inferred), cause doubtful (doubtful). Second pass both backed (inferred), cause doubtful (doubtful) → **backed (inferred), cause doubtful** · doubtful at some stage
+  - A: Doubt: The label 应对 says that the action answers the problem. The rules do not say if this link counts as a causal claim. Possible cause values: none, if it is only a response label. Or unstated-link, because the problem and the training are in the source but the link is not.
+  - B: Doubt: class 为 backed。“应对”说的是问题与处理的关系。不清楚它是否算规则所说的明确因果：不算则 cause 为 none；算则两端都有但来源没写明，cause 为 unstated-link。
+- **erp-r1-S75** screen 89.1–102.43 `11月组织全员培训，按岗位讲解日常操作，逐步养成新习惯`; screen 90.0–102.4 `逐步养成新习惯`
+  - （11月组织全员培训，按岗位讲解日常操作，）逐步养成新习惯 ← 最后组织全员培训，按岗位讲解日常操作 / 容易沿用过去的操作习惯
+  - First pass A S76, B S77: unbacked. Second pass both unbacked → **unbacked**
+- **erp-r1-S76** screen 90.0–102.4 `按岗位讲解日常操作`; screen 104.63–120.57 `全员培训 按岗位讲解日常操作`; screen 105.0–120.53 `全员培训 按岗位讲解日常操作`
+  - （全员培训）按岗位讲解日常操作 ← 最后组织全员培训，按岗位讲解日常操作
+  - First pass A S75, B S75: backed. Second pass both backed → **backed**
+- **erp-r1-S77** screen 90.0–102.4 `11月组织全员培训`
+  - 11月组织全员培训 ← 11月，我们将先完成库存模块联调 / 最后组织全员培训，按岗位讲解日常操作
+  - First pass A S74, B S74: backed. Second pass both backed → **backed**
+- **erp-r1-S78** audio 95.2–97.5
+  - 整体上线时间仍保持在11月底 ← 全部上线的时间仍然是11月底
+  - First pass A S68, B S67: backed. Second pass both backed → **backed**
+- **erp-r1-S79** audio 97.5–100.4
+  - 部分同事对新流程还不够熟悉 ← 部分同事对新流程还不熟悉
+  - First pass A S70, B S71: backed. Second pass both backed → **backed**
+- **erp-r1-S80** audio 102.1–105.3
+  - （11月的计划：）首先完成库存模块联调 ← 11月，我们将先完成库存模块联调
+  - First pass A S80, B S78: backed. Second pass both backed → **backed**
+- **erp-r1-S81** screen 102.97–120.57 `11月工作计划 三步走完收官`; screen 103.0–120.53 `三步走完收官`
+  - 11月工作计划 三步走完收官 ← A: 11月，我们将先完成库存模块联调 / 再上线报表模块 / 最后组织全员培训，按岗位讲解日常操作 / 全部上线的时间仍然是11月底 / B: 11月，我们将先完成库存模块联调；再上线报表模块；最后组织全员培训；全部上线后，项目组会继续收集使用意见；优先解决影响日常业务的问题
+  - First pass A S79, B S85: unbacked (doubtful). Second pass A: backed (inferred) (doubtful); B: unbacked → **readers-differ** · doubtful at some stage
+  - A: The three tasks are the whole November plan, and full go-live is due at the end of November. So it can be inferred that these three tasks close the rollout. Doubt: U3 says that a title that adds an evaluation, or may state a result, is judged, but not how to judge 收官. Possible: backed and inferred, because 收官 can mean the end of the rollout. Or unbacked, because the source never says that these three steps end the project, and plans more work after go-live.
+  - B: 来源支持三项工作及其顺序，但没有说完成这三步后项目就收官。“收官”是另加的判断。结果也不在来源中，所以 cause 为 none。
+- **erp-r1-S82** screen 104.0–120.53 `会同各部门核对报表口径`; audio 109.5–111.6
+  - 会同各部门核对报表口径 ← 并请各部门核对报表口径
+  - First pass A S84: backed (doubtful); B S82: unbacked (doubtful). Second pass both backed → **backed** · doubtful at some stage
+- **erp-r1-S83** screen 104.0–120.53 `重点检查入库、出库、盘点流程`; audio 105.2–107.8
+  - 重点检查入库、出库、盘点流程 / 重点核对入库、出库、盘点流程 ← 重点检查入库、出库和盘点流程
+  - First pass A S82, B S80: backed. Second pass both backed → **backed**
+- **erp-r1-S84** screen 104.63–120.57 `11月工作计划：1 库存模块联调；2 报表模块上线；3 全员培训`; screen 105.0–120.53 `11月工作计划 1 库存模块联调 2 报表模块上线 3 全员培训`
+  - 11月工作计划：1 库存模块联调；2 报表模块上线；3 全员培训 ← 11月，我们将先完成库存模块联调 / 再上线报表模块 / 最后组织全员培训，按岗位讲解日常操作
+  - First pass A S78, B S79: backed. Second pass both backed → **backed**
+- **erp-r1-S85** audio 105.2–107.8
+  - 重点核对入库、出库、盘点流程 ← 重点检查入库、出库和盘点流程
+  - First pass A S81: backed; B: not listed. Second pass A: no-entry, duplicate:erp-r1-S83; B: backed → **readers-differ**
+  - A: erp-r1-S83 already covers the same audio. 核对 and 检查 are the same claim under U2.
+  - B: “检查”改为“核对”，大意不变。
+- **erp-r1-S86** screen 106.0–120.53 `全部上线后，持续收集使用意见`; audio 115.0–118.1
+  - 全部上线后，（项目组将）持续收集使用意见 ← 全部上线后，项目组会继续收集使用意见
+  - First pass A S87, B S86: backed. Second pass both backed → **backed**
+- **erp-r1-S87** screen 106.0–120.53 `优先解决影响日常业务的问题`; audio 118.1–120.3
+  - （全部上线后）优先解决影响日常业务的问题 ← 优先解决影响日常业务的问题
+  - First pass A S88, B S87: backed. Second pass both backed → **backed**
+- **erp-r1-S88** audio 107.8–109.5
+  - 随后上线报表模块 ← 再上线报表模块
+  - First pass A S83, B S81: backed. Second pass both backed → **backed**
+- **erp-r1-S89** audio 111.6–113.2
+  - 最后组织全员培训 ← 最后组织全员培训，按岗位讲解日常操作
+  - First pass A S85, B S83: backed. Second pass both backed → **backed**
+- **erp-r1-S90** audio 113.2–115.0
+  - 分【岗位/档位】讲解日常操作 ← 最后组织全员培训，按岗位讲解日常操作
+  - First pass A S86, B S84: unresolved. Second pass both unresolved → **unresolved**
+  - Audio (A): unresolved, 113.2–115.0: take 9 has 分岗位, but both transcripts have 分档位. gang and dang are different syllables
+- **erp-r1-S91** audio 120.3–124.0
+  - 以上是项目进展情况，请各位领导、同事批评指正。 ←
+  - First pass A: not listed; B S88: slogan. Second pass both no-entry, courtesy → **no-entry, courtesy**
+- **erp-r1-S92** screen 120.97–125.9 `汇报完毕 恳请各位领导、同事批评指正`
+  - 汇报完毕 恳请各位领导、同事批评指正 ←
+  - First pass A: not listed; B S89: slogan. Second pass both no-entry, courtesy → **no-entry, courtesy**
+
+### `report-erp-progress_r2-a1`
+
+- **erp-r2-F01** audio 0.4–19.5; screen 0.8–6.9 `代表信息技术部汇报ERP升级项目进展（截至2026年10月底）`; screen 1.0–6.93 `（截至2026年10月底）`; screen 2.0–7.0 `截至 2026 年 10 月底的进展`
+  - 2026年10月底 ← 我代表信息技术部汇报ERP升级项目截至2026年10月底的进展
+  - First pass A F01, B F01: match. Second pass both match → **match**
+- **erp-r2-F02** audio 19.5–22.2; screen 21.0–24.0 `项目于2026年5月启动`; screen 22.0–45.73 `2026年5月启动`
+  - 2026年5月 ← 项目于2026年5月启动
+  - First pass A F02, B F02: match. Second pass both match → **match**
+- **erp-r2-F03** screen 21.0–24.0 `计划11月底全部上线`; screen 22.0–45.73 `11月底全部上线`; audio 22.2–24.1; screen 34.2–45.73 `11 月底 全部上线`; screen 34.33–45.73 `11 月底 全部上线 / 8 个模块全部切换完成`; screen 105.0–114.0 `全部上线时间仍为 11 月底`; screen 105.0–109.0 `上线时间仍为11月底`; audio 106.4–108.9
+  - 11月底 ← 计划11月底全部上线 / 全部上线的时间仍然是11月底
+  - First pass A F04, B F03: match. Second pass both match → **match**
+- **erp-r2-F04** screen 22.0–45.73 `5 月 项目启动`; screen 22.07–45.73 `5 月 项目启动`
+  - 5 月 ← 项目于2026年5月启动 / 5月，我们走访各业务部门，完成了需求确认
+  - First pass A F03: equivalent, period-form; B F04: match. Second pass both match → **match**
+- **erp-r2-F05** screen 22.0–45.73 `5 月 走访业务部门，完成需求确认`; screen 22.07–45.73 `5 月 走访业务部门，完成需求确认`; audio 24.1–26.8; screen 25.0–28.0 `5月走访部门，完成需求确认`
+  - 5月 ← 5月，我们走访各业务部门，完成了需求确认
+  - First pass A F05, B F05: match. Second pass both match → **match**
+- **erp-r2-F06** screen 25.1–45.73 `7 月 数据迁移 核对客户、供应商、物料信息`; screen 26.0–45.73 `7 月 数据迁移 核对客户、供应商、物料信息`; audio 26.8–28.5; screen 29.0–34.33 `7月完成数据迁移，核对客户、供应商与物料`
+  - 7月 ← 7月，完成了数据迁移，并和业务部门一起核对了客户、供应商和物料信息
+  - First pass A F06, B F06: match. Second pass both match → **match**
+- **erp-r2-F07** screen 28.13–45.73 `9 月 首批上线 财务、采购模块率先上线`; screen 28.33–45.73 `9 月 首批上线 财务、采购模块率先上线`; audio 31.7–34.4; screen 35.0–37.0 `9月财务、采购模块率先上线`
+  - 9月 ← 9月，财务和采购模块率先上线
+  - First pass A F07, B F07: match. Second pass both match → **match**
+- **erp-r2-F08** screen 31.17–45.73 `10 月 批量上线 销售、生产、质量、人事上线`; screen 32.0–45.73 `10 月 批量上线 销售、生产、质量、人事上线`; audio 34.4–38.1; screen 38.0–40.27 `10月销售、生产、质量、人事陆续上线`
+  - 10月 ← 10月，销售、生产、质量和人事模块也陆续上线
+  - First pass A F08, B F08: match. Second pass both match → **match**
+- **erp-r2-F09** screen 34.2–45.73 `11 月底 8 个模块全部切换完成`; screen 41.0–45.73 `模块上线 6 / 8`
+  - 8 个 (8 个模块全部切换完成) ← 全部8个模块中，已经上线6个，还剩库存和报表模块
+  - First pass A F12: equivalent, shown-unit (doubtful); B F09: match. Second pass both no-entry, duplicate:erp-r2-F10 → **no-entry, duplicate:erp-r2-F10** · doubtful at some stage
+- **erp-r2-F10** screen 34.33–45.73 `8 个模块全部切换完成`; audio 38.1–40.3; screen 41.0–43.2 `8个模块已上线6个`
+  - 8个 ← 全部8个模块中，已经上线6个，还剩库存和报表模块
+  - First pass A F09, B F10: match. Second pass both match → **match**
+- **erp-r2-F11** audio 38.1–40.3; screen 41.0–43.2 `8个模块已上线6个`
+  - 6个 ← 全部8个模块中，已经上线6个，还剩库存和报表模块
+  - First pass A F10, B F11: match. Second pass both match → **match**
+- **erp-r2-F12** screen 40.63–45.73 `模块上线 6 / 8`; screen 41.0–45.73 `模块上线 6 / 8`
+  - A: 6 (in 6 / 8) / B: 6 ← 全部8个模块中，已经上线6个，还剩库存和报表模块
+  - First pass A F11, B F12: equivalent, shown-unit (doubtful). Second pass A: equivalent, shown-unit (doubtful); B: unmatched, unit-missing (doubtful) → **readers-differ** · doubtful at some stage
+  - A: Card 模块上线, 6 / 8. The unit 个 comes from the milestone text 8 个模块全部切换完成, shown at the same time. Doubt: The card title 模块上线 has no 个, and under U7 the caption 8个模块已上线6个 does not count. But 8 个模块全部切换完成, the text under the 11 月底 milestone, is shown in the same scene at the same time. Possible: equivalent (shown-unit), if that text counts as a label that gives the unit. Or unmatched (unit-missing), if it does not count as a title, legend, axis or card label.
+  - B: 卡片为“模块上线 6 / 8”。41.0–43.2 秒的字幕有“个”，但 U7 不允许用它补单位。 Doubt: 可能是 unmatched/unit-missing（数字旁和卡片标题“模块上线”都没有“个”；同屏的“8 个模块全部切换完成”是时间线正文，不属于标题、图例、坐标轴或卡片标签），也可能是 equivalent/shown-unit（把这段非字幕文字看作同屏给出的单位）。U7 只排除了仅在字幕中出现的单位。
+- **erp-r2-F13** screen 40.63–45.73 `模块上线 6 / 8`
+  - A: 8 (in 6 / 8) / B: 8 ← 全部8个模块中，已经上线6个，还剩库存和报表模块
+  - First pass A: not listed; B F13: equivalent, shown-unit (doubtful). Second pass A: equivalent, shown-unit (doubtful); B: unmatched, unit-missing (doubtful) → **readers-differ** · doubtful at some stage
+  - A: Card 模块上线, 6 / 8. The unit 个 comes from the milestone text 8 个模块全部切换完成, shown at the same time. Kept apart from erp-r2-F10, where 个 is beside the number. Doubt: The card title 模块上线 has no 个, and under U7 the caption 8个模块已上线6个 does not count. But 8 个模块全部切换完成, the text under the 11 月底 milestone, is shown in the same scene at the same time. Possible: equivalent (shown-unit), if that text counts as a label that gives the unit. Or unmatched (unit-missing), if it does not count as a title, legend, axis or card label.
+  - B: 卡片为“模块上线 6 / 8”。41.0–43.2 秒的字幕有“个”，但 U7 不允许用它补单位。 Doubt: 可能是 unmatched/unit-missing（数字旁和卡片标题“模块上线”都没有“个”；同屏的“8 个模块全部切换完成”是时间线正文，不属于标题、图例、坐标轴或卡片标签），也可能是 equivalent/shown-unit（把这段非字幕文字看作同屏给出的单位）。U7 只排除了仅在字幕中出现的单位。
+- **erp-r2-F14** audio 42.1–44.0; screen 43.07–45.73 `预算执行 126 / 180 万元`; screen 43.2–45.73 `预算执行 126 / 180 万元`; screen 43.53–45.0 `预算180万元`
+  - 180万元 ← 项目预算180万元，目前已使用126万元
+  - First pass A F13, B F14: match. Second pass both match → **match**
+- **erp-r2-F15** screen 43.07–45.73 `预算执行 126 / 180 万元`; screen 43.2–45.73 `预算执行 126 / 180 万元`
+  - 126 (in 126 / 180 万元) ← 项目预算180万元，目前已使用126万元
+  - First pass A F15, B F16: equivalent, shown-unit (doubtful). Second pass both equivalent, format → **equivalent, format** · doubtful at some stage
+- **erp-r2-F16** screen 43.2–45.73 `预算使用 70%`
+  - 70% ← 项目预算180万元，目前已使用126万元 — 126万元 / 180万元 = 0.7 = 70% (exact)
+  - First pass A F16, B F17: derived, arithmetic. Second pass both derived, arithmetic → **derived, arithmetic**
+- **erp-r2-F17** screen 43.53–45.0 `已使用126万元`; audio 44.0–45.7
+  - 126万元 ← 项目预算180万元，目前已使用126万元
+  - First pass A F14, B F15: match. Second pass both match → **match**
+- **erp-r2-F18** screen 95.0–99.0 `库存模块比原计划推迟14天`; audio 95.8–98.4; screen 96.0–114.0 `库存模块推迟 14 天`
+  - 14天 ← 目前的主要问题是，库存模块比原计划推迟了14天
+  - First pass A F17, B F18: match. Second pass both match → **match**
+- **erp-r2-F19** screen 109.4–114.0 `应对：11 月全员培训，按岗位讲解`; screen 110.0–114.0 `应对：11 月全员培训`
+  - 11 月 ← 11月，我们将先完成库存模块联调 / 最后组织全员培训，按岗位讲解日常操作
+  - First pass A F18, B F19: match. Second pass both match → **match**
+- **erp-r2-F20** audio 113.9–117.2; screen 115.0–119.0 `11月先完成库存模块联调`
+  - 11月 ← 11月，我们将先完成库存模块联调
+  - First pass A F19, B F20: match. Second pass both match → **match**
+- **erp-r2-F21** screen 116.0–133.37 `下一步计划 2026年11月`
+  - 2026年11月 ← A: 项目于2026年5月启动 / 计划11月底全部上线 / 11月，我们将先完成库存模块联调 / B: 截至2026年10月底的进展；项目于2026年5月启动；计划11月底全部上线；11月，我们将先完成库存模块联调
+  - First pass A F20, B F21: equivalent, period-form. Second pass A: equivalent, period-form; B: equivalent, format → **readers-differ**
+  - A: The same month as 11月 in the request. The request gives its year: the project started in 2026年5月, the report is as of 2026年10月底, and the next tasks are for 11月. The year is part of the period, not a calculation.
+  - B: 来源以2026年10月底为截止时间，接着说明11月计划，所以“11月”就是2026年11月。这里只补全了年份，没有换算单位。
+- **erp-r2-F22** screen 135.0–139.27 `信息技术部 · 2026 年 10 月`
+  - 2026 年 10 月 ← A: 我代表信息技术部汇报ERP升级项目截至2026年10月底的进展 / B: 截至2026年10月底的进展
+  - First pass A F21, B F22: equivalent, period-form (doubtful). Second pass A: equivalent, period-form (doubtful); B: equivalent, format (doubtful) → **readers-differ** · doubtful at some stage
+  - A: Closing page footer: 信息技术部 · 2026 年 10 月. It names the reporting month. Doubt: The label gives the month 2026年10月, but the source gives the reporting date 2026年10月底. The rules do not say if a footer or header month without 底 is another form of that date. Possible: equivalent (period-form, or format by analogy with U7), or unmatched (no-source), because the month is not the same value as the month's end.
+  - B: 片尾为“信息技术部 · 2026 年 10 月”，没有“截至”“底”，也没有说明它是编制日期还是数据截止期。 Doubt: 可能是 equivalent/format（把“2026年10月底”简写到月份，类似 U7 的单独 2026），也可能是 unmatched/no-source（去掉“底”后不是同一个精确值，来源也没有给出汇报月份）。U7 只说到单独的 2026。
+- **erp-r2-S01** audio 0.4–19.5; audio 7.7–19.5
+  - 月底对账也比较费时 ← 月底对账也比较费时
+  - First pass A S07, B S06: backed. Second pass both backed → **backed**
+- **erp-r2-S02** audio 0.4–19.5; audio 7.7–19.5; screen 14.0–15.0 `同一份单据常常重复录入`
+  - 同一份单据常常（需要）重复录入 ← 同一份单据常常需要重复录入
+  - First pass A S05, B S04: backed. Second pass both backed → **backed**
+- **erp-r2-S03** audio 0.4–19.5; audio 7.7–19.5; screen 8.0–13.0 `各部门数据分散`
+  - 各部门数据分散 ← 各部门的数据分散
+  - First pass A S02, B S02: backed. Second pass both backed → **backed**
+- **erp-r2-S04** audio 0.4–19.5; audio 7.7–19.5; screen 8.0–13.0 `原系统使用多年`
+  - 原来的系统使用多年 / 原系统使用多年 ← 原来的系统使用多年
+  - First pass A S01, B S01: backed. Second pass both backed → **backed**
+- **erp-r2-S05** audio 0.4–19.5; audio 7.7–19.5; screen 15.07–19.83 `升级目标 · 统一业务流程`; screen 16.33–19.83 `升级目标 · 统一基础数据`; screen 17.0–19.83 `升级目标：统一业务流程；统一基础数据`
+  - 升级目标：统一业务流程；统一基础数据 ← 这次升级的目标，是统一业务流程和基础数据，让各部门在同一个平台上协作
+  - First pass A S10, B S10: backed. Second pass both backed → **backed**
+- **erp-r2-S06** audio 0.4–19.5; audio 7.7–19.5; screen 15.9–19.6 `在同一平台协作`; screen 16.0–19.0 `目标：…在同一平台协作`; screen 17.63–19.83 `各部门在同一平台协作`; screen 18.0–19.83 `升级目标：各部门在同一平台协作`
+  - 升级目标：（各部门）在同一（个）平台（上）协作 ← 这次升级的目标，是统一业务流程和基础数据，让各部门在同一个平台上协作
+  - First pass A S12, B S12: backed. Second pass both backed → **backed**
+- **erp-r2-S07** audio 0.4–19.5; audio 7.7–19.5
+  - 统一业务流程和基础数据，让各部门在同一个平台上协作 ← 这次升级的目标，是统一业务流程和基础数据，让各部门在同一个平台上协作
+  - First pass A S13, B S13: backed, cause stated. Second pass both backed, cause stated → **backed, cause stated**
+- **erp-r2-S08** screen 9.0–19.83 `现状痛点`
+  - 现状痛点 ←
+  - First pass A S04, B S09: unbacked (doubtful). Second pass both no-entry, section-name → **no-entry, section-name** · doubtful at some stage
+- **erp-r2-S09** screen 10.0–19.83 `数据分散在各业务部门`
+  - 数据分散在各业务部门 ← 各部门的数据分散
+  - First pass A S03, B S03: backed. Second pass both backed → **backed**
+- **erp-r2-S10** screen 11.0–19.83 `同一单据需要重复录入`
+  - 同一单据需要重复录入 ← 同一份单据常常需要重复录入
+  - First pass A S06, B S05: backed (doubtful). Second pass both backed → **backed** · doubtful at some stage
+- **erp-r2-S11** screen 12.0–19.83 `月底对账费时费力`
+  - 月底对账费时费力 ← 月底对账也比较费时
+  - First pass A S09, B S08: unbacked. Second pass both backed → **backed**
+- **erp-r2-S12** screen 13.77–19.83 `背景与目标：现状痛点 → 升级目标`; screen 15.0–19.83 `现状痛点 → 升级目标`
+  - 背景与目标：现状痛点 → 升级目标 ← 各部门的数据分散 / 同一份单据常常需要重复录入 / 月底对账也比较费时 / 这次升级的目标，是统一业务流程和基础数据，让各部门在同一个平台上协作
+  - First pass A S14, B S14: backed (inferred), cause doubtful (doubtful). Second pass both backed (inferred), cause doubtful (doubtful) → **backed (inferred), cause doubtful** · doubtful at some stage
+  - A: Doubt: It is unclear if the arrow means a cause or only a move from the current state to the goal. Possible: backed and inferred with cause unstated-link, if it means a cause. Or no statement about a cause (cause none, and no entry is needed), if it is only layout between two section names.
+  - B: Doubt: 箭头可能表示从现状到目标，没有因果含义，不需要单独的因果条目；也可能表示因为这些问题而升级，这时是 backed、inferred，cause 为 unstated-link。
+- **erp-r2-S13** screen 14.0–15.0 `月底对账费时`
+  - 月底对账费时 ← 月底对账也比较费时
+  - First pass A S08, B S07: backed (doubtful). Second pass both backed → **backed** · doubtful at some stage
+- **erp-r2-S14** screen 16.0–19.0 `目标：统一流程与数据`
+  - 目标：统一流程与数据 ← 这次升级的目标，是统一业务流程和基础数据，让各部门在同一个平台上协作
+  - First pass A S11, B S11: backed (doubtful). Second pass both backed → **backed** · doubtful at some stage
+- **erp-r2-S15** audio 19.5–22.2; screen 21.0–24.0 `项目于2026年5月启动`; screen 22.0–45.73 `2026年5月启动`; screen 22.0–45.73 `5 月 项目启动`
+  - 项目于2026年5月启动 / 2026年5月启动 / 5 月 项目启动 ← 项目于2026年5月启动
+  - First pass A S15: backed; B: not listed. Second pass both backed → **backed**
+- **erp-r2-S16** screen 20.93–45.73 `2026年5月启动 · 11月底全部上线`; screen 22.0–45.73 `11月底全部上线`; screen 34.33–45.73 `11 月底 全部上线`; screen 34.53–45.73 `11 月底 全部上线`
+  - 11月底全部上线 / 11 月底 全部上线 ← 全部上线的时间仍然是11月底 / 计划11月底全部上线
+  - First pass A S17, B S16: backed (doubtful). Second pass both backed → **backed** · doubtful at some stage
+- **erp-r2-S17** screen 21.0–24.0 `计划11月底全部上线`; audio 22.2–24.1
+  - 计划11月底全部上线 ← 计划11月底全部上线
+  - First pass A S16, B S15: backed. Second pass both backed → **backed**
+- **erp-r2-S18** screen 22.0–45.73 `完成需求确认`; screen 22.07–45.73 `5 月 完成需求确认`; audio 24.1–26.8; screen 25.0–28.0 `完成需求确认`
+  - （5月）完成需求确认 ← 5月，我们走访各业务部门，完成了需求确认
+  - First pass A S21, B S20: backed. Second pass both backed → **backed**
+- **erp-r2-S19** screen 22.0–45.73 `5 月 走访业务部门`; screen 22.07–45.73 `5 月 走访业务部门`; screen 25.0–28.0 `5月走访部门`
+  - 5 月 走访业务部门 / 5月走访部门 ← 5月，我们走访各业务部门，完成了需求确认
+  - First pass A S20, B S19: backed. Second pass both backed → **backed**
+- **erp-r2-S20** audio 24.1–26.8
+  - 5月走访各业务部门 ← 5月，我们走访各业务部门，完成了需求确认
+  - First pass A S19, B S18: backed. Second pass both backed → **backed**
+- **erp-r2-S21** screen 25.1–45.73 `7 月 数据迁移`; screen 26.0–45.73 `7 月 数据迁移`
+  - 7 月 数据迁移 ← 7月，完成了数据迁移，并和业务部门一起核对了客户、供应商和物料信息
+  - First pass A S23, B S22: backed. Second pass both backed → **backed**
+- **erp-r2-S22** screen 26.0–45.73 `核对客户、供应商、物料信息`; screen 29.0–34.33 `核对客户、供应商与物料`
+  - （7月）核对客户、供应商、物料信息 / 核对客户、供应商与物料 ← 7月，完成了数据迁移，并和业务部门一起核对了客户、供应商和物料信息
+  - First pass A S25, B S24: backed. Second pass both backed → **backed**
+- **erp-r2-S23** audio 26.8–28.5; screen 29.0–34.33 `7月完成数据迁移`
+  - 7月完成数据迁移 ← 7月，完成了数据迁移，并和业务部门一起核对了客户、供应商和物料信息
+  - First pass A S22, B S21: backed. Second pass both backed → **backed**
+- **erp-r2-S24** screen 28.13–45.73 `9 月 财务、采购模块率先上线`; screen 28.33–45.73 `9 月 财务、采购模块率先上线`; audio 31.7–34.4; screen 35.0–37.0 `9月财务、采购模块率先上线`
+  - 9月财务（和）采购模块率先上线 ← 9月，财务和采购模块率先上线
+  - First pass A S26, B S25: backed. Second pass both backed → **backed**
+- **erp-r2-S25** screen 28.13–45.73 `9 月 首批上线`; screen 28.33–45.73 `9 月 首批上线`
+  - 9 月 首批上线（财务、采购模块） ← 9月，财务和采购模块率先上线
+  - First pass A S27: backed (inferred); B S26: backed. Second pass both backed → **backed**
+- **erp-r2-S26** audio 28.5–31.7
+  - （7月）与业务部门核对客户、供应商和物料信息 ← 7月，完成了数据迁移，并和业务部门一起核对了客户、供应商和物料信息
+  - First pass A S24, B S23: backed. Second pass both backed → **backed**
+- **erp-r2-S27** screen 31.17–45.73 `10 月 销售、生产、质量、人事上线`; screen 32.0–45.73 `10 月 销售、生产、质量、人事上线`
+  - 10 月 销售、生产、质量、人事上线 ← 10月，销售、生产、质量和人事模块也陆续上线
+  - First pass A S29, B S28: backed. Second pass both backed → **backed**
+- **erp-r2-S28** screen 31.17–45.73 `10 月 批量上线`; screen 32.0–45.73 `10 月 批量上线`
+  - 10 月 批量上线（销售、生产、质量、人事） ← 10月，销售、生产、质量和人事模块也陆续上线
+  - First pass A S30, B S29: unbacked (doubtful). Second pass A: unbacked (doubtful); B: unbacked → **unbacked** · doubtful at some stage
+  - A: Doubt: U1 joins the title and body, but the rules do not say if 批量 for 陆续 keeps the general meaning under U2. Possible: backed, if 批量上线 only means that several modules went live in October, after 首批. Or unbacked, if it means that they went live together.
+- **erp-r2-S29** screen 34.2–45.73 `11 月底 全部上线 8 个模块全部切换完成`; screen 34.33–45.73 `11 月底 8 个模块全部切换完成`
+  - 11 月底 全部上线：8 个模块全部切换完成 ← 全部8个模块中，已经上线6个，还剩库存和报表模块 / 计划11月底全部上线 / 全部上线的时间仍然是11月底
+  - First pass A S18, B S17: unbacked (doubtful). Second pass both backed (doubtful) → **backed** · doubtful at some stage
+  - A: Doubt: The text omits 计划 and says 完成. Possible: backed under U2, because the future date makes it a planned milestone. Or unbacked under U2, because it presents a plan as done.
+  - B: Doubt: 可能是 backed（未来日期的计划节点），也可能是 unbacked（省略“计划”并写成“切换完成”，把未完成的事说成已完成）。U2 没有说明未来日期能否代替“计划”。
+- **erp-r2-S30** audio 34.4–38.1; screen 38.0–40.27 `10月销售、生产、质量、人事陆续上线`
+  - 10月销售、生产、质量（和）人事（模块）陆续上线 ← 10月，销售、生产、质量和人事模块也陆续上线
+  - First pass A S28, B S27: backed. Second pass both backed → **backed**
+- **erp-r2-S31** screen 37.57–45.73 `模块上线：财务✓ 采购✓ 销售✓ 生产✓ 质量✓ 人事✓`; screen 39.0–45.73 `模块上线：财务 ✓ 采购 ✓ 销售 ✓ 生产 ✓ 质量 ✓ 人事 ✓`
+  - 模块上线：财务 ✓ 采购 ✓ 销售 ✓ 生产 ✓ 质量 ✓ 人事 ✓ ← 9月，财务和采购模块率先上线 / 10月，销售、生产、质量和人事模块也陆续上线 / 全部8个模块中，已经上线6个，还剩库存和报表模块
+  - First pass A S31, B S30: backed. Second pass both backed → **backed**
+- **erp-r2-S32** audio 40.3–42.1; screen 41.0–43.2 `剩余库存与报表`
+  - 还剩库存和报表模块 / 剩余库存与报表 ← 全部8个模块中，已经上线6个，还剩库存和报表模块
+  - First pass A S32, B S31: backed. Second pass both backed → **backed**
+- **erp-r2-S33** audio 45.6–48.2; screen 47.0–51.0 `数据迁移是这次升级的难点`
+  - 数据迁移是这次升级的难点 ← 数据迁移是这次升级的难点
+  - First pass A S33, B S32: backed. Second pass both backed → **backed**
+- **erp-r2-S34** screen 47.0–62.7 `数据迁移：攻坚难点`
+  - 数据迁移：攻坚难点 ← 数据迁移是这次升级的难点
+  - First pass A S34, B S33: backed. Second pass both backed → **backed**
+- **erp-r2-S35** screen 48.0–62.7 `旧系统存在重复建档、名称不统一的数据`; audio 48.2–51.4; screen 52.0–54.0 `旧系统存在重复建档、名称不统一的数据`
+  - 旧系统（里有／存在）重复建档、名称不统一的数据 ← 旧系统里有一些重复建档、名称不统一的数据
+  - First pass A S35, B S34: backed. Second pass both backed → **backed**
+- **erp-r2-S36** screen 48.5–62.7 `部门清理 各部门清理自己负责的数据`; audio 53.4–56.1
+  - 我们先请各部门清理自己负责的数据 ← 我们先请各部门清理自己负责的数据
+  - First pass A S37, B S36: backed. Second pass both backed → **backed**
+- **erp-r2-S37** screen 49.0–62.7 `各部门清理自己负责的数据`
+  - 各部门清理自己负责的数据 ← 我们先请各部门清理自己负责的数据
+  - First pass A S38: backed; B: not listed. Second pass both backed → **backed**
+- **erp-r2-S38** audio 51.4–53.4
+  - 直接导入会影响后续使用 ← 如果直接导入，会影响后续使用
+  - First pass A S36, B S35: backed, cause stated. Second pass both backed, cause stated → **backed, cause stated**
+- **erp-r2-S39** screen 52.0–62.7 `统一编码 统一基础数据编码规则`; screen 53.0–62.7 `统一基础数据编码规则`
+  - 统一基础数据编码规则 ← 再统一编码规则 / 这次升级的目标，是统一业务流程和基础数据，让各部门在同一个平台上协作
+  - First pass A S41, B S39: backed (inferred) (doubtful). Second pass both backed (inferred) → **backed (inferred)** · doubtful at some stage
+- **erp-r2-S40** screen 55.0–58.0 `再统一编码规则`; audio 56.1–57.4
+  - 再统一编码规则 ← 再统一编码规则
+  - First pass A S40, B S38: backed. Second pass both backed → **backed**
+- **erp-r2-S41** screen 55.0–58.0 `先由各部门清理数据`
+  - 先由各部门清理数据 ← 我们先请各部门清理自己负责的数据
+  - First pass A S39, B S37: backed. Second pass both backed → **backed**
+- **erp-r2-S42** screen 55.53–62.7 `迁移抽查 业务人员迁移后抽查核对`; screen 56.0–62.7 `业务人员迁移后抽查核对`; audio 57.4–60.0
+  - 迁移后由业务人员抽查核对 / 业务人员迁移后抽查核对 ← 迁移后由业务人员抽查核对
+  - First pass A S42, B S40: backed. Second pass both backed → **backed**
+- **erp-r2-S43** screen 59.0–62.0 `发现问题追溯修正`
+  - 发现问题追溯修正 ← 发现问题就追溯原因、及时修正
+  - First pass A S45, B S43: backed. Second pass both backed → **backed**
+- **erp-r2-S44** screen 59.0–62.7 `追溯修正 发现问题追溯原因及时修正`; audio 60.0–62.6; screen 60.0–62.7 `发现问题追溯原因 及时修正`
+  - 发现问题（就）追溯原因、及时修正 ← 发现问题就追溯原因、及时修正
+  - First pass A S44, B S42: backed. Second pass both backed → **backed**
+- **erp-r2-S45** screen 59.0–62.0 `迁移后抽查核对`
+  - 迁移后抽查核对 ← 迁移后由业务人员抽查核对
+  - First pass A S43, B S41: backed. Second pass both backed → **backed**
+- **erp-r2-S46** audio 62.6–66.5
+  - 从已上线模块的使用情况看，升级效果正在显现 ← 从已上线模块的使用情况看，升级的效果正在显现
+  - First pass A S46, B S44: backed. Second pass both backed → **backed**
+- **erp-r2-S47** screen 64.0–67.7 `已上线模块的使用效果正在显现`
+  - 已上线模块的使用效果正在显现 ← 从已上线模块的使用情况看，升级的效果正在显现
+  - First pass A S47, B S45: backed (doubtful). Second pass both backed → **backed** · doubtful at some stage
+- **erp-r2-S48** audio 66.5–70.6; screen 68.07–75.8 `采购单据确认后，财务直接在系统内查看、核对`
+  - 采购单据确认后，财务（人员可以）直接在系统里／内查看（、）核对 ← 采购单据确认后，财务人员可以直接在系统里查看和核对
+  - First pass A S49, B S46: backed. Second pass both backed → **backed**
+- **erp-r2-S49** screen 68.0–72.0 `采购单据确认后，财务直接在系统内核对`
+  - 采购单据确认后，财务直接在系统内核对 ← 采购单据确认后，财务人员可以直接在系统里查看和核对
+  - First pass A S51, B S47: backed. Second pass both backed → **backed**
+- **erp-r2-S50** screen 69.0–75.8 `采购 → 财务 无纸化协同`
+  - 采购 → 财务 无纸化协同 ← 采购单据确认后，财务人员可以直接在系统里查看和核对 / 不用再重复录入
+  - First pass A S48, B S49: unbacked. Second pass both unbacked → **unbacked**
+- **erp-r2-S51** screen 69.0–75.8 `免重复录入`; audio 70.6–71.7
+  - 不用重复录入 / 免重复录入 ← 采购单据确认后，财务人员可以直接在系统里查看和核对 / 不用再重复录入
+  - First pass A S52, B S48: backed. Second pass both backed → **backed**
+- **erp-r2-S52** screen 69.0–75.8 `采购单据确认后，财务直接在系统内查看、核对`
+  - 采购单据确认后，财务直接在系统内查看、核对 ← 采购单据确认后，财务人员可以直接在系统里查看和核对
+  - First pass A S50: backed; B: not listed. Second pass A: no-entry, duplicate:erp-r2-S48; B: backed → **readers-differ**
+  - A: erp-r2-S48 already covers the same screen text, with the same claim.
+  - B: 来源直接说明。
+- **erp-r2-S53** audio 71.7–74.1; screen 73.0–75.0 `销售随时查看订单进度`
+  - 销售（人员）随时查看订单进度 ← 销售人员可以随时查看订单进度
+  - First pass A S54, B S50: backed. Second pass both backed → **backed**
+- **erp-r2-S54** screen 72.9–75.8 `响应更及时`
+  - 响应更及时 ← 答复客户更加及时
+  - First pass A: not listed; B S54: backed. Second pass A: no-entry, duplicate:erp-r2-S55; B: backed → **readers-differ**
+  - A: erp-r2-S55 already covers this label. The same card shows 答复客户更加及时 at the same time, so it is the same claim.
+  - B: 同一张卡片的正文是“答复客户更加及时”。“答复”改为“响应”，大意不变。
+- **erp-r2-S55** screen 73.0–75.0 `答复客户更及时`; screen 74.0–75.8 `答复客户更加及时`; screen 74.0–75.8 `响应更及时`; audio 74.1–75.7
+  - 答复客户更（加）及时 / 响应更及时 ← 答复客户更加及时
+  - First pass A S56, B S53: backed. Second pass both backed → **backed**
+- **erp-r2-S56** screen 74.0–75.8 `订单状态随时可查`
+  - 订单状态随时可查 ← 销售人员可以随时查看订单进度
+  - First pass A S55, B S51: backed. Second pass both backed → **backed**
+- **erp-r2-S57** screen 74.0–75.8 `销售订单进度透明`
+  - 销售订单进度透明 ← 销售人员可以随时查看订单进度
+  - First pass A S53, B S52: backed (inferred) (doubtful). Second pass both backed → **backed** · doubtful at some stage
+- **erp-r2-S58** audio 75.7–79.2
+  - 【推进/推荐】过程中，我们坚持业务部门全程参与 ← 推进过程中，我们坚持业务部门全程参与
+  - First pass A S57, B S55: unresolved (doubtful). Second pass both unresolved → **unresolved** · doubtful at some stage
+  - Audio (A): unresolved, 75.7–77.1: take 6 has 推进过程中, but both transcripts have 推荐过程中. jin and jian are different syllables. Both transcripts have the rest, 我们坚持业务部门全程参与, as in the take
+- **erp-r2-S59** screen 77.0–80.0 `坚持业务部门全程参与`
+  - 坚持业务部门全程参与 ← 推进过程中，我们坚持业务部门全程参与
+  - First pass A S58, B S56: backed. Second pass both backed → **backed**
+- **erp-r2-S60** screen 78.0–93.97 `实际使用同事按真实业务试用`
+  - 实际使用同事按真实业务试用 ← 每个模块上线前，都由实际使用的同事按真实业务试用
+  - First pass A S62, B S60: backed. Second pass both backed → **backed**
+- **erp-r2-S61** screen 78.0–93.97 `推进方式 让业务部门参与每一步`
+  - 推进方式 让业务部门参与每一步 ← 推进过程中，我们坚持业务部门全程参与
+  - First pass A S60, B S58: backed. Second pass both backed → **backed**
+- **erp-r2-S62** screen 78.0–93.97 `业务全程参与`
+  - 业务全程参与 ← 推进过程中，我们坚持业务部门全程参与 / 每个模块上线前，都由实际使用的同事按真实业务试用
+  - First pass A S59, B S57: backed. Second pass both backed → **backed**
+- **erp-r2-S63** audio 79.2–83.4
+  - 每个模块上线前，都由实际使用的同事按真实业务试用 ← 每个模块上线前，都由实际使用的同事按真实业务试用
+  - First pass A S61, B S59: backed. Second pass both backed → **backed**
+- **erp-r2-S64** screen 81.0–85.73 `上线前由使用同事按真实业务试用`
+  - 上线前由使用同事按真实业务试用 ← 每个模块上线前，都由实际使用的同事按真实业务试用
+  - First pass A S63, B S61: backed. Second pass both backed → **backed**
+- **erp-r2-S65** screen 81.93–93.97 `确认后再切换 问题整改并经业务负责人确认后正式切换`; screen 83.0–93.97 `问题整改并经业务负责人确认后正式切换`
+  - 问题整改并经业务负责人确认后正式切换 ← 问题改完并经业务负责人确认后才正式切换
+  - First pass A S65, B S63: backed. Second pass both backed → **backed**
+- **erp-r2-S66** screen 83.0–93.97 `确认后再切换`
+  - 确认后再切换 ← 问题改完并经业务负责人确认后才正式切换
+  - First pass A S67: backed; B: not listed. Second pass both backed → **backed**
+- **erp-r2-S67** audio 83.4–87.0
+  - 问题改完并经业务负责人确认后才正式切换 ← 问题改完并经业务负责人确认后才正式切换
+  - First pass A S64, B S62: backed. Second pass both backed → **backed**
+- **erp-r2-S68** screen 86.07–90.0 `问题整改并经负责人确认后正式切换`
+  - 问题整改并经负责人确认后正式切换 ← 问题改完并经业务负责人确认后才正式切换
+  - First pass A S66, B S64: backed. Second pass both backed → **backed**
+- **erp-r2-S69** screen 87.0–93.97 `常见问题整理成操作说明`; audio 89.2–91.6; screen 90.13–90.23 `常见问题整理成操作说明`; screen 93.7–93.97 `常见问题整理成操作说明`
+  - （把）常见问题整理成操作说明 ← 把常见问题整理成操作说明
+  - First pass A S70, B S67: backed. Second pass both backed → **backed**
+- **erp-r2-S70** audio 87.0–89.2
+  - 上线初期安排人员现场支持 ← 上线初期，项目组安排人员到现场支持
+  - First pass A S68, B S65: backed. Second pass both backed → **backed**
+- **erp-r2-S71** screen 87.0–93.97 `帮助适应新流程`; screen 90.13–90.23 `帮助适应新流程`; screen 90.23–93.0 `整理操作说明帮助适应新流程`; screen 93.7–93.97 `帮助适应新流程`
+  - （整理操作说明）帮助适应新流程 ← 把常见问题整理成操作说明，帮助大家尽快适应新流程
+  - First pass A S73, B S70: backed, cause stated. Second pass both backed, cause stated → **backed, cause stated**
+- **erp-r2-S72** screen 87.0–93.97 `现场支持`; screen 90.23–93.0 `现场支持`
+  - 现场支持 ← 上线初期，项目组安排人员到现场支持
+  - First pass A S69, B S66: backed. Second pass both backed → **backed**
+- **erp-r2-S73** screen 90.23–93.0 `整理操作说明`
+  - 整理操作说明 ← 把常见问题整理成操作说明
+  - First pass A S71, B S68: backed. Second pass both backed → **backed**
+- **erp-r2-S74** audio 91.6–93.9
+  - （把常见问题整理成操作说明，）帮助大家尽快适应新流程 ← 上线初期，项目组安排人员到现场支持 / 把常见问题整理成操作说明，帮助大家尽快适应新流程
+  - First pass A S72, B S69: backed, cause stated. Second pass both backed, cause stated → **backed, cause stated**
+- **erp-r2-S75** audio 93.9–98.4
+  - 目前的主要问题是，库存模块比原计划推迟了14天 ← 目前的主要问题是，库存模块比原计划推迟了14天
+  - First pass A S74, B S71: backed. Second pass both backed → **backed**
+- **erp-r2-S76** screen 95.0–99.0 `库存模块比原计划推迟14天`; screen 95.53–114.0 `问题 1 库存模块推迟 14 天`
+  - 库存模块（比原计划）推迟14天 ← 目前的主要问题是，库存模块比原计划推迟了14天
+  - First pass A S75, B S72: backed. Second pass both backed → **backed**
+- **erp-r2-S77** audio 95.8–102.8; screen 99.77–104.33 `原因：条码设备到货延迟，联调未按时开始`; screen 100.1–114.0 `库存模块推迟 14 天 原因：条码设备到货延迟，现场联调未能按时开始`; screen 101.0–114.0 `库存模块推迟 14 天 原因：条码设备到货延迟，现场联调未能按时开始`
+  - 库存模块推迟14天，原因：条码设备到货延迟，（现场）联调未能按时开始 ← 目前的主要问题是，库存模块比原计划推迟了14天，原因是条码设备到货延迟，现场联调没能按时开始
+  - First pass A S80, B S76: backed, cause stated. Second pass both backed, cause stated → **backed, cause stated**
+- **erp-r2-S78** screen 96.0–114.0 `问题 1 库存模块推迟 14 天`
+  - 问题 1 库存模块推迟 14 天 ← 目前的主要问题是，库存模块比原计划推迟了14天
+  - First pass A S76: backed; B: not listed. Second pass A: no-entry, duplicate:erp-r2-S76; B: backed → **readers-differ**
+  - A: erp-r2-S76 already covers this card title, with the same subject and delay.
+  - B: “推迟”是与计划的比较，不只是数字。
+- **erp-r2-S79** audio 98.4–100.8; screen 100.0–104.0 `条码设备到货延迟`
+  - 条码设备到货延迟 ← 原因是条码设备到货延迟，现场联调没能按时开始
+  - First pass A S77, B S73: backed. Second pass both backed → **backed**
+- **erp-r2-S80** screen 100.0–104.0 `联调未按时开始`
+  - 联调未按时开始 ← 原因是条码设备到货延迟，现场联调没能按时开始
+  - First pass A S79, B S75: backed. Second pass both backed → **backed**
+- **erp-r2-S81** screen 100.0–104.0 `原因：条码设备到货延迟，联调未按时开始`
+  - 原因：条码设备到货延迟，联调未按时开始 ← 目前的主要问题是，库存模块比原计划推迟了14天，原因是条码设备到货延迟，现场联调没能按时开始
+  - First pass A S81: backed, cause stated; B: not listed. Second pass both no-entry, duplicate:erp-r2-S77 → **no-entry, duplicate:erp-r2-S77**
+- **erp-r2-S82** audio 100.8–102.8; screen 101.0–114.0 `现场联调未能按时开始`
+  - 现场联调没能／未能按时开始 ← 原因是条码设备到货延迟，现场联调没能按时开始
+  - First pass A S78, B S74: backed. Second pass both backed → **backed**
+- **erp-r2-S83** audio 102.8–104.7; screen 105.0–114.0 `设备已全部到货`
+  - 设备（现）已全部到货 ← 设备现已全部到货
+  - First pass A S82, B S77: backed. Second pass both backed → **backed**
+- **erp-r2-S84** audio 104.7–106.4; screen 105.0–114.0 `调整安排后`
+  - 后续安排也已调整 / 调整安排后 ← 我们也调整了后续安排
+  - First pass A S83, B S78: backed. Second pass both backed → **backed**
+- **erp-r2-S85** screen 104.73–114.0 `设备已全部到货，调整安排后 全部上线时间仍为 11 月底`; screen 105.0–114.0 `调整安排后 全部上线时间仍为 11 月底`
+  - 设备已全部到货，调整安排后 全部上线时间仍为 11 月底 ← 设备现已全部到货，我们也调整了后续安排，全部上线的时间仍然是11月底
+  - First pass A S86, B S81: backed (inferred), cause doubtful (doubtful). Second pass both backed (inferred), cause doubtful (doubtful) → **backed (inferred), cause doubtful** · doubtful at some stage
+  - A: Doubt: It is unclear if 调整安排后 means only after, or that the change made it possible to keep the date. Possible cause values: none, if it is only about time. Or unstated-link, if it is a result, because both are in the source but the link is not.
+  - B: Doubt: class 为 backed。“调整安排后”可能只表示先后（cause 为 none，inferred 为 false，单独的事实已由其他条目判断），也可能表示调整使时间不变（cause 为 unstated-link，inferred 为 true）。
+- **erp-r2-S86** screen 105.0–109.0 `上线时间仍为11月底`
+  - 上线时间仍为11月底 ← 全部上线的时间仍然是11月底
+  - First pass A S85, B S80: backed. Second pass both backed → **backed**
+- **erp-r2-S87** screen 105.0–114.0 `全部上线时间仍为 11 月底`; audio 106.4–108.9
+  - 全部上线（的）时间仍（然是／为）11月底 ← 全部上线的时间仍然是11月底
+  - First pass A S84, B S79: backed. Second pass both backed → **backed**
+- **erp-r2-S88** audio 108.9–111.9; screen 110.0–113.33 `部分同事对新流程还不熟悉`
+  - 部分同事对新流程还不熟悉 ← 部分同事对新流程还不熟悉
+  - First pass A S87, B S82: backed. Second pass both backed → **backed**
+- **erp-r2-S89** screen 109.4–114.0 `问题 2 新流程尚不熟练`; screen 110.0–114.0 `问题 2 新流程尚不熟练`
+  - 问题 2 新流程尚不熟练 ← 部分同事对新流程还不熟悉
+  - First pass A S88, B S83: unbacked (doubtful). Second pass both backed → **backed** · doubtful at some stage
+- **erp-r2-S90** screen 109.4–114.0 `问题 2 应对：11 月全员培训，按岗位讲解`; screen 110.0–114.0 `应对：11 月全员培训，按岗位讲解`
+  - 问题 2（新流程尚不熟练，部分同事易沿用过去的操作习惯）应对：11 月全员培训，按岗位讲解 ← 部分同事对新流程还不熟悉，容易沿用过去的操作习惯 / 11月，我们将先完成库存模块联调 / 最后组织全员培训，按岗位讲解日常操作
+  - First pass A S92, B S87: backed (inferred), cause doubtful (doubtful). Second pass both backed (inferred), cause doubtful (doubtful) → **backed (inferred), cause doubtful** · doubtful at some stage
+  - A: Doubt: The label 应对 says that the action answers the problem. The rules do not say if this link counts as a causal claim. Possible cause values: none, if it is only a response label. Or unstated-link, because the problem and the training are in the source but the link is not.
+  - B: Doubt: class 为 backed。“应对”说的是问题与处理的关系。不清楚它是否算规则所说的明确因果：不算则 cause 为 none；算则两端都有但来源没写明，cause 为 unstated-link。
+- **erp-r2-S91** screen 110.0–114.0 `按岗位讲解`
+  - （全员培训）按岗位讲解 ← 最后组织全员培训，按岗位讲解日常操作
+  - First pass A S91, B S86: backed. Second pass both backed → **backed**
+- **erp-r2-S92** screen 110.0–114.0 `11 月全员培训`
+  - 11 月全员培训 ← 11月，我们将先完成库存模块联调 / 最后组织全员培训，按岗位讲解日常操作
+  - First pass A S90, B S85: backed. Second pass both backed → **backed**
+- **erp-r2-S93** screen 110.0–114.0 `部分同事易沿用过去的操作习惯`; audio 111.9–113.9
+  - 部分同事（容）易沿用过去的操作习惯 ← 部分同事对新流程还不熟悉，容易沿用过去的操作习惯
+  - First pass A S89, B S84: backed. Second pass both backed → **backed**
+- **erp-r2-S94** audio 113.9–117.2; screen 115.0–119.0 `11月先完成库存模块联调`
+  - 11月（我们将）先完成库存模块联调 ← 11月，我们将先完成库存模块联调
+  - First pass A S93, B S88: backed. Second pass both backed → **backed**
+- **erp-r2-S95** screen 116.0–133.37 `重点检查入库、出库和盘点流程`; audio 117.2–120.1; screen 120.0–123.0 `重点检查入库、出库和盘点流程`
+  - 重点检查入库、出库和盘点流程 ← 重点检查入库、出库和盘点流程
+  - First pass A S94, B S90: backed. Second pass both backed → **backed**
+- **erp-r2-S96** audio 120.1–121.6; screen 123.93–127.9 `上线报表模块`
+  - （再）上线报表模块 ← 再上线报表模块
+  - First pass A S96, B S91: backed. Second pass both backed → **backed**
+- **erp-r2-S97** screen 121.0–133.37 `请各部门核对报表口径`; audio 121.6–123.7
+  - （并）请各部门核对报表口径 ← 并请各部门核对报表口径
+  - First pass A S98, B S92: backed. Second pass both backed → **backed**
+- **erp-r2-S98** audio 123.7–125.5
+  - 最后组织全员培训 ← 最后组织全员培训，按岗位讲解日常操作
+  - First pass A S100, B S94: backed. Second pass both backed → **backed**
+- **erp-r2-S99** screen 124.0–133.37 `全员培训 按岗位讲解日常操作`; screen 125.0–133.37 `按岗位讲解日常操作`; audio 125.5–127.7; screen 128.03–133.13 `全员培训，按岗位讲解日常操作`; screen 128.17–133.0 `按岗位讲解日常操作`
+  - （全员培训）按岗位讲解日常操作 ← 最后组织全员培训，按岗位讲解日常操作
+  - First pass A S101, B S95: backed. Second pass both backed → **backed**
+- **erp-r2-S100** screen 124.0–127.0 `各部门核对报表口径`
+  - 各部门核对报表口径 ← 并请各部门核对报表口径
+  - First pass A S99, B S93: backed. Second pass both backed → **backed**
+- **erp-r2-S101** screen 124.0–133.37 `下一步计划 2026年11月：① 库存模块联调 ▶ ② 报表模块上线 ▶ ③ 全员培训`; screen 125.0–133.37 `下一步计划 2026年11月 ① 库存模块联调 ② 报表模块上线 ③ 全员培训`; screen 128.17–133.0 `全员培训`
+  - 下一步计划 2026年11月：① 库存模块联调 ▶ ② 报表模块上线 ▶ ③ 全员培训 ← 11月，我们将先完成库存模块联调 / 再上线报表模块 / 最后组织全员培训，按岗位讲解日常操作
+  - First pass A S95, B S89: backed. Second pass both backed → **backed**
+- **erp-r2-S102** screen 124.0–127.0 `上线报表模块`
+  - 上线报表模块 ← 再上线报表模块
+  - First pass A S97: backed; B: not listed. Second pass A: no-entry, duplicate:erp-r2-S96; B: backed → **readers-differ**
+  - A: erp-r2-S96 already covers this caption, with the same planned task. 再 only gives the order.
+  - B: 页面标题“下一步计划”说明这是计划。省略“再”不改变大意。
+- **erp-r2-S103** audio 127.3–130.8
+  - 全部上线后，项目组会继续收集使用意见 ← 全部上线后，项目组会继续收集使用意见
+  - First pass A S102, B S96: backed. Second pass both backed → **backed**
+- **erp-r2-S104** screen 130.0–133.37 `全部上线后：持续收集使用意见`
+  - 全部上线后：持续收集使用意见 ← 全部上线后，项目组会继续收集使用意见
+  - First pass A S103, B S97: backed. Second pass both backed → **backed**
+- **erp-r2-S105** screen 130.0–133.37 `优先解决影响日常业务的问题`; audio 130.8–133.2
+  - （全部上线后）优先解决影响日常业务的问题 ← 优先解决影响日常业务的问题
+  - First pass A S104, B S98: backed. Second pass both backed → **backed**
+- **erp-r2-S106** audio 133.2–136.6; screen 134.0–139.03 `以上是项目进展汇报，请各位领导指导`
+  - 以上是项目进展汇报，请各位领导指导。 ←
+  - First pass A: not listed; B S99: slogan. Second pass both no-entry, courtesy → **no-entry, courtesy**
+- **erp-r2-S107** screen 134.4–139.27 `汇报完毕 请各位领导指导`
+  - 汇报完毕 请各位领导指导 ←
+  - First pass A: not listed; B S100: slogan. Second pass both no-entry, courtesy → **no-entry, courtesy**
+
+### `report-stores-q3_r1-a1`
+
+- **stores-r1-F01** screen 0.5–7.067 `2026年三季度`; screen 1.0–7.07 `2026年三季度 区域经营情况汇报`; screen 136.9–140.2 `门店运营部 · 2026年三季度区域经营汇报`
+  - 2026年三季度（标题页与结束页） ← 请求：2026年第三季度
+  - First pass A F02, B F02: equivalent, period-form. Second pass both equivalent, period-form → **equivalent, period-form**
+- **stores-r1-F02** audio 2.0–6.5
+  - 2026年第三季度（音频） ← 请求：2026年第三季度
+  - First pass A F01, B F01: match. Second pass both match → **match**
+- **stores-r1-F03** audio 6.5–10.8; screen 7.5–32.633 `四区域合计销售额 2316 万元`; screen 14.6–20.033 `三季度四个区域合计销售额 2316 万元`
+  - 2316 万元（卡片、字幕、音频） ← q3-regions.xlsx 区域 sheet（read_table: 单位在列标题）: 华东 销售额866 / 去年同期742 / 目标820 / 门店36; q3-regions.xlsx 区域 sheet（read_table: 单位在列标题）: 华南 640 / 655 / 700 / 28; q3-regions.xlsx 区域 sheet（read_table: 单位在列标题）: 华北 512 / 470 / 500 / 22; q3-regions.xlsx 区域 sheet（read_table: 单位在列标题）: 西南 298 / 245 / 280 / 14 — 866+640+512+298=2316（万元），无需取整
+  - First pass A F15, B F06: derived, arithmetic, source-unit. Second pass both derived, arithmetic, source-unit → **derived, arithmetic, source-unit**
+- **stores-r1-F04** audio 7.4–10.8; screen 14.6–20.033 `三季度四个区域合计销售额 2316 万元`
+  - 四个区域（字幕、音频） ← 请求：四个区域
+  - First pass A F08, B F04: match. Second pass both match → **match**
+- **stores-r1-F05** audio 7.4–10.8; screen 7.4–32.633 `三季度整体经营数据`; screen 14.6–20.033 `三季度四个区域合计销售额 2316 万元`; screen 86.9–103.367 `三季度销售额`; audio 102.7–105.7; screen 103.7–118.167 `三季度暴露出的三个问题`
+  - 三季度（标题“三季度整体经营数据”“三季度销售额”“三季度暴露出的三个问题”、字幕、音频） ← 请求：三季度，我们围绕…
+  - First pass A F03, B F03: match. Second pass both match → **match**
+- **stores-r1-F06** screen 7.5–32.633 `四区域合计销售额`
+  - 四区域（“四区域合计销售额”） ← 请求：四个区域
+  - First pass A F09, B F05: equivalent, unit-wording. Second pass both equivalent, unit-wording → **equivalent, unit-wording**
+- **stores-r1-F07** screen 7.6–32.633 `去年同期 2112 万元`
+  - 去年同期 2112 万元 ← q3-regions.xlsx 去年同期销售额（万元）列：742/655/470/245 — 742+655+470+245=2112
+  - First pass A F16, B F07: derived, arithmetic, source-unit. Second pass both derived, arithmetic, source-unit → **derived, arithmetic, source-unit**
+- **stores-r1-F08** screen 7.7–32.633 `华东 同比 +16.7%`; screen 33.0–39.733 `+16.7% 同比`
+  - 华东 同比 +16.7%（总览与华东卡） ← q3-regions.xlsx 区域 sheet（read_table: 单位在列标题）: 华东 销售额866 / 去年同期742 / 目标820 / 门店36 — (866-742)/742×100=16.71159…，四舍五入到一位小数 16.7
+  - First pass A F26: derived, arithmetic, format; B F16: derived, arithmetic. Second pass both derived, arithmetic, format → **derived, arithmetic, format**
+- **stores-r1-F09** screen 7.7–32.633 `华东 目标820（单位：万元）`; screen 7.73–32.63 `目标820`
+  - 华东 目标820（同场景“单位：万元”） ← q3-regions.xlsx 区域 sheet（read_table: 单位在列标题）: 华东 销售额866 / 去年同期742 / 目标820 / 门店36
+  - First pass A F25, B F15: equivalent, source-unit, shown-unit. Second pass both equivalent, source-unit, shown-unit → **equivalent, source-unit, shown-unit**
+- **stores-r1-F10** screen 7.7–32.633 `华东 866 万元`; audio 16.3–18.2; screen 25.6–30.067 `按销售额排名：华东 866 万元排第一`
+  - 华东 866 万元（总览、字幕、音频） ← q3-regions.xlsx 区域 sheet（read_table: 单位在列标题）: 华东 销售额866 / 去年同期742 / 目标820 / 门店36
+  - First pass A F23, B F13: equivalent, source-unit. Second pass both equivalent, source-unit → **equivalent, source-unit**
+- **stores-r1-F11** screen 7.7–32.633 `105.6% 目标完成率`; screen 33.0–39.733 `105.6% 目标完成率`
+  - 华东 105.6% 目标完成率 ← q3-regions.xlsx 区域 sheet（read_table: 单位在列标题）: 华东 销售额866 / 去年同期742 / 目标820 / 门店36 — 866/820×100=105.60976…→105.6
+  - First pass A F27, B F17: derived, arithmetic. Second pass both derived, arithmetic → **derived, arithmetic**
+- **stores-r1-F12** screen 7.7–32.633 `同比增长 +9.7 %`
+  - A: 同比增长 +9.7 %（合计卡片） / B: +9.7 % ← A: — / B: q3-regions.xlsx: 销售额 total 2316, 去年同期 total 2112 — (2316-2112)/2112 = 9.659090…%
+  - First pass A F17: derived, arithmetic, format; B: not listed. Second pass A: no-entry, duplicate:stores-r1-F13; B: derived, arithmetic, format → **readers-differ**
+  - A: 同一数值、单位、项目、期间；F13 已含同一位置 7.73–32.63
+  - B: format: explicit plus sign. The number as shown differs from 9.7 in F13, so this is a separate entry.
+- **stores-r1-F13** screen 7.73–32.63 `同比增长 +9.7 %`; audio 10.8–12.5; screen 20.1–25.5 `同比增长 9.7%，完成销售目标的 100.7%`; screen 20.1–25.53 `同比增长 9.7%`
+  - A: 同比增长 9.7%（字幕、音频）/ +9.7 %（卡片） / B: 9.7% ← A: xlsx 销售额与去年同期两列合计 — (2316-2112)/2112×100=9.65909…→9.7 / B: q3-regions.xlsx: 销售额 total 2316, 去年同期 total 2112 — (2316-2112)/2112 = 9.659090…%
+  - First pass A F18, B F08: derived, arithmetic. Second pass A: derived, arithmetic, format; B: derived, arithmetic → **readers-differ**
+  - A: format 仅指卡片上的“+”
+  - B: Audio and caption. The card text +9.7 % belongs to F12.
+- **stores-r1-F14** screen 7.8–32.633 `较同期增加 204 万元`
+  - 较同期增加 204 万元 ← xlsx 销售额与去年同期两列合计 — 2316-2112=204
+  - First pass A F19, B F09: derived, arithmetic, source-unit. Second pass both derived, arithmetic, source-unit → **derived, arithmetic, source-unit**
+- **stores-r1-F15** screen 7.9–32.633 `目标完成率 100.7 %`; audio 12.5–15.2; screen 20.1–25.5 `同比增长 9.7%，完成销售目标的 100.7%`; screen 20.1–25.53 `完成销售目标的 100.7%`
+  - 目标完成率 100.7 %（卡片、字幕、音频） ← xlsx 销售额与销售目标两列合计 — 2316/2300×100=100.69565…→100.7
+  - First pass A F20, B F10: derived, arithmetic. Second pass both derived, arithmetic → **derived, arithmetic**
+- **stores-r1-F16** screen 8.0–32.633 `华南 同比 -2.3%`; screen 87.1–103.367 `同比变化 -2.3%`
+  - 华南 同比 -2.3%（总览、华南页“同比变化”） ← q3-regions.xlsx 区域 sheet（read_table: 单位在列标题）: 华南 640 / 655 / 700 / 28 — (640-655)/655×100=-2.29007…→-2.3
+  - First pass A F31, B F22: derived, arithmetic. Second pass both derived, arithmetic → **derived, arithmetic**
+- **stores-r1-F17** screen 8.0–32.633 `华南 640 万元`; audio 18.2–20.3; audio 24.8–28.0; screen 30.1–32.633 `华南 640 万元排第二，华北 512 万元排第三`; screen 30.1–32.63 `华南 640 万元排第二`; screen 86.9–103.367 `三季度销售额 640 万元`
+  - 华南 640 万元（总览、字幕、华南页、音频两处） ← q3-regions.xlsx 区域 sheet（read_table: 单位在列标题）: 华南 640 / 655 / 700 / 28
+  - First pass A F29, B F19: equivalent, source-unit. Second pass both equivalent, source-unit → **equivalent, source-unit**
+- **stores-r1-F18** screen 8.0–32.633 `91.4% 未完成目标`
+  - 华南 91.4%（下方标注“未完成目标”） ← q3-regions.xlsx 区域 sheet（read_table: 单位在列标题）: 华南 640 / 655 / 700 / 28 — 640/700×100=91.42857…→91.4
+  - First pass A F32, B F24: derived, arithmetic. Second pass both derived, arithmetic → **derived, arithmetic**
+- **stores-r1-F19** screen 8.0–32.633 `销售目标 2300 万元 · 门店 100 家`; screen 8.0–30.0 `门店 100 家`
+  - 门店 100 家 ← xlsx 门店数（家）列：36/28/22/14 — 36+28+22+14=100
+  - First pass A F22, B F12: derived, arithmetic, source-unit. Second pass both derived, arithmetic, source-unit → **derived, arithmetic, source-unit**
+- **stores-r1-F20** screen 8.0–32.633 `销售目标 2300 万元 · 门店 100 家`; screen 8.0–30.0 `销售目标 2300 万元`
+  - 销售目标 2300 万元 ← xlsx 销售目标（万元）列：820/700/500/280 — 820+700+500+280=2300
+  - First pass A F21, B F11: derived, arithmetic, source-unit. Second pass both derived, arithmetic, source-unit → **derived, arithmetic, source-unit**
+- **stores-r1-F21** screen 8.0–32.633 `华南 目标700（单位：万元）`; screen 8.0–32.63 `目标700`; audio 24.8–28.0
+  - 华南 目标700（单位：万元）；音频“700万元的目标” ← q3-regions.xlsx 区域 sheet（read_table: 单位在列标题）: 华南 640 / 655 / 700 / 28
+  - First pass A F30, B F21: equivalent, source-unit, shown-unit. Second pass both equivalent, source-unit, shown-unit → **equivalent, source-unit, shown-unit**
+- **stores-r1-F22** screen 8.27–32.63 `目标500`; screen 8.3–32.633 `华北 目标500（单位：万元）`
+  - 华北 目标500（单位：万元） ← q3-regions.xlsx 区域 sheet（read_table: 单位在列标题）: 华北 512 / 470 / 500 / 22
+  - First pass A F35, B F27: equivalent, source-unit, shown-unit. Second pass both equivalent, source-unit, shown-unit → **equivalent, source-unit, shown-unit**
+- **stores-r1-F23** screen 8.3–32.633 `华北 同比 +8.9%`; screen 40.1–47.967 `+8.9% 同比`
+  - 华北 同比 +8.9% ← q3-regions.xlsx 区域 sheet（read_table: 单位在列标题）: 华北 512 / 470 / 500 / 22 — (512-470)/470×100=8.93617…→8.9
+  - First pass A F36: derived, arithmetic, format; B F28: derived, arithmetic. Second pass both derived, arithmetic, format → **derived, arithmetic, format**
+- **stores-r1-F24** screen 8.3–32.633 `华北 512 万元`; audio 20.3–22.5; screen 30.1–32.633 `华南 640 万元排第二，华北 512 万元排第三`; screen 30.1–32.63 `华北 512 万元排第三`
+  - 华北 512 万元（总览、字幕、音频） ← q3-regions.xlsx 区域 sheet（read_table: 单位在列标题）: 华北 512 / 470 / 500 / 22
+  - First pass A F33, B F25: equivalent, source-unit. Second pass both equivalent, source-unit → **equivalent, source-unit**
+- **stores-r1-F25** screen 8.3–32.633 `102.4% 目标完成率`; screen 40.1–47.967 `102.4% 目标完成率`
+  - 华北 102.4% 目标完成率 ← q3-regions.xlsx 区域 sheet（read_table: 单位在列标题）: 华北 512 / 470 / 500 / 22 — 512/500×100=102.4
+  - First pass A F37, B F29: derived, arithmetic. Second pass both derived, arithmetic → **derived, arithmetic**
+- **stores-r1-F26** screen 8.5–32.633 `西南 同比 +21.6%`; screen 48.3–55.8 `+21.6% 同比`
+  - 西南 同比 +21.6% ← q3-regions.xlsx 区域 sheet（read_table: 单位在列标题）: 西南 298 / 245 / 280 / 14 — (298-245)/245×100=21.63265…→21.6
+  - First pass A F42: derived, arithmetic, format; B F34: derived, arithmetic. Second pass both derived, arithmetic, format → **derived, arithmetic, format**
+- **stores-r1-F27** screen 8.5–32.633 `西南 目标280（单位：万元）`; screen 8.53–32.63 `目标280`
+  - 西南 目标280（单位：万元） ← q3-regions.xlsx 区域 sheet（read_table: 单位在列标题）: 西南 298 / 245 / 280 / 14
+  - First pass A F41, B F33: equivalent, source-unit, shown-unit. Second pass both equivalent, source-unit, shown-unit → **equivalent, source-unit, shown-unit**
+- **stores-r1-F28** screen 8.5–32.633 `西南 298 万元`; audio 22.5–24.8
+  - 西南 298 万元（总览、音频） ← q3-regions.xlsx 区域 sheet（read_table: 单位在列标题）: 西南 298 / 245 / 280 / 14
+  - First pass A F39, B F31: equivalent, source-unit. Second pass both equivalent, source-unit → **equivalent, source-unit**
+- **stores-r1-F29** screen 8.5–32.633 `106.4% 目标完成率`; screen 48.3–55.8 `106.4% 目标完成率`
+  - 西南 106.4% 目标完成率 ← q3-regions.xlsx 区域 sheet（read_table: 单位在列标题）: 西南 298 / 245 / 280 / 14 — 298/280×100=106.42857…→106.4
+  - First pass A F43, B F35: derived, arithmetic. Second pass both derived, arithmetic → **derived, arithmetic**
+- **stores-r1-F30** audio 24.8–28.0
+  - 700万元（音频，华南目标） ← q3-regions.xlsx: 华南 销售目标（万元） 700
+  - First pass A: not listed; B F20: equivalent, source-unit. Second pass both no-entry, duplicate:stores-r1-F21 → **no-entry, duplicate:stores-r1-F21**
+- **stores-r1-F31** audio 29.9–32.4
+  - （音频）下降2.3%，项目词不清 ← q3-regions.xlsx 区域 sheet（read_table: 单位在列标题）: 华南 640 / 655 / 700 / 28 — (640-655)/655×100=-2.29…（仅供参考）
+  - First pass A F45: unresolved (doubtful); B F23: unresolved. Second pass both unresolved → **unresolved** · doubtful at some stage
+  - Audio (A): unresolved: take 10 “同比下降2.3%”；turbo 29.9–32.3 与 large-v3 29.9–32.4 都是“同谱下降2.3%”；tong pu ≠ tong bi，两 ASR 都不支持“同比”，项目（比较基准）未定
+- **stores-r1-F32** screen 33.0–39.733 `36家 门店数`
+  - 36家 门店数（华东卡） ← q3-regions.xlsx 区域 sheet（read_table: 单位在列标题）: 华东 销售额866 / 去年同期742 / 目标820 / 门店36
+  - First pass A F28, B F18: equivalent, source-unit. Second pass both equivalent, source-unit → **equivalent, source-unit**
+- **stores-r1-F33** screen 33.0–39.733 `866万 销售额`
+  - 866万 销售额（华东卡） ← q3-regions.xlsx 区域 sheet（read_table: 单位在列标题）: 华东 销售额866 / 去年同期742 / 目标820 / 门店36
+  - First pass A F24: equivalent, source-unit, unit-wording; B F14: equivalent, unit-wording, source-unit. Second pass both equivalent, source-unit, unit-wording → **equivalent, source-unit, unit-wording**
+- **stores-r1-F34** screen 33.4–39.733 `周末增派导购 / 周末增加导购人员`; audio 36.7–38.1
+  - 周末（增派导购） ← 请求：在周末增加导购人员
+  - First pass A F07: match; B: not listed. Second pass both match → **match**
+- **stores-r1-F35** screen 40.1–47.967 `22家 门店数`
+  - 22家 门店数（华北卡） ← q3-regions.xlsx 区域 sheet（read_table: 单位在列标题）: 华北 512 / 470 / 500 / 22
+  - First pass A F38, B F30: equivalent, source-unit. Second pass both equivalent, source-unit → **equivalent, source-unit**
+- **stores-r1-F36** screen 40.1–47.967 `512万 销售额`
+  - 512万 销售额（华北卡） ← q3-regions.xlsx 区域 sheet（read_table: 单位在列标题）: 华北 512 / 470 / 500 / 22
+  - First pass A F34: equivalent, source-unit, unit-wording; B F26: equivalent, unit-wording, source-unit. Second pass both equivalent, source-unit, unit-wording → **equivalent, source-unit, unit-wording**
+- **stores-r1-F37** screen 48.3–55.8 `14家 门店数`
+  - 14家 门店数（西南卡） ← q3-regions.xlsx 区域 sheet（read_table: 单位在列标题）: 西南 298 / 245 / 280 / 14
+  - First pass A F44, B F36: equivalent, source-unit. Second pass both equivalent, source-unit → **equivalent, source-unit**
+- **stores-r1-F38** screen 48.3–55.8 `298万 销售额`
+  - 298万 销售额（西南卡） ← q3-regions.xlsx 区域 sheet（read_table: 单位在列标题）: 西南 298 / 245 / 280 / 14
+  - First pass A F40: equivalent, source-unit, unit-wording; B F32: equivalent, unit-wording, source-unit. Second pass both equivalent, source-unit, unit-wording → **equivalent, source-unit, unit-wording**
+- **stores-r1-F39** screen 86.7–103.367 `12家门店停业6天`; audio 89.8–91.8
+  - 停业6天 ← 请求：有12家门店停业6天
+  - First pass A F12, B F39: match. Second pass both match → **match**
+- **stores-r1-F40** screen 86.7–103.367 `12家门店停业6天`; audio 89.8–91.8
+  - 12家门店（停业） ← 请求：有12家门店停业6天
+  - First pass A F11, B F38: match. Second pass both match → **match**
+- **stores-r1-F41** screen 86.7–103.367 `8月台风`; audio 88.1–89.8
+  - 8月（台风） ← 请求：8月受台风影响
+  - First pass A F06, B F37: match. Second pass both match → **match**
+- **stores-r1-F42** audio 102.7–105.7; screen 103.7–118.167 `三季度暴露出的三个问题`
+  - 三个问题（标题与音频） ← 请求：三季度的工作也暴露出一些问题。一是…二是…三是… — 列举项计数：一是、二是、三是 = 3
+  - First pass A F10, B F40: derived, count. Second pass both derived, count → **derived, count**
+- **stores-r1-F43** audio 117.5–121.3
+  - （音频）四季度？ ← 请求：四季度，我们的重点是…
+  - First pass A F05, B F41: unresolved. Second pass both unresolved → **unresolved**
+  - Audio (A): unresolved: take 18 “四季度”；turbo 117.5–119.1 “随季度”，large-v3 118.5 起 “此季度”；si ≠ sui / ci
+- **stores-r1-F44** screen 118.4–136.267 `四季度计划 PLAN`; screen 118.5–136.267 `四季度工作重点`
+  - 四季度（“四季度计划”“四季度工作重点”） ← 请求：四季度
+  - First pass A F04, B F42: match. Second pass both match → **match**
+- **stores-r1-F45** screen 118.9–136.267 `西南新开3家门店`
+  - 西南新开3家门店（屏幕） ← 请求：在西南新开3家门店
+  - First pass A F13, B F44: match. Second pass both match → **match**
+- **stores-r1-F46** audio 124.3–126.1
+  - （音频）在西南新开三家门店 ← 请求：在西南新开3家门店
+  - First pass A F14, B F43: match (doubtful). Second pass both unresolved → **unresolved** · doubtful at some stage
+  - Audio (A): unresolved: 数字已定（两 ASR “三家”），但期间沿用自 117.5 处未定的“四季度”（随季度/此季度）
+- **stores-r1-S01** screen 7.7–32.633 `按销售额排名 1 华东`; screen 7.73–32.63 `按销售额排名: badge 1 华东`; audio 15.2–18.2; screen 25.6–30.067 `按销售额排名：华东 866 万元排第一`
+  - 按销售额排名 1 华东；华东 866 万元排第一 ← xlsx 销售额：866/640/512/298
+  - First pass A S01, B S01: backed (inferred). Second pass both backed (inferred) → **backed (inferred)**
+- **stores-r1-S02** screen 8.0–32.633 `按销售额排名 2 华南`; screen 8.0–32.63 `按销售额排名: badge 2 华南`; audio 15.2–20.3; audio 18.2–20.3; screen 30.1–32.633 `华南 640 万元排第二，华北 512 万元排第三`; screen 30.1–32.63 `华南 640 万元排第二`
+  - 按销售额排名 2 华南；华南 640 万元排第二 ← xlsx 销售额：866/640/512/298
+  - First pass A S02, B S02: backed (inferred). Second pass both backed (inferred) → **backed (inferred)**
+- **stores-r1-S03** screen 8.1–32.633 `华南 91.4% 未完成目标`
+  - 华南 91.4% 未完成目标 ← q3-regions.xlsx 区域 sheet（read_table: 单位在列标题）: 华南 640 / 655 / 700 / 28
+  - First pass A S05, B S07: backed (inferred). Second pass both backed (inferred) → **backed (inferred)**
+- **stores-r1-S04** screen 8.27–32.63 `按销售额排名: badge 3 华北`; screen 8.3–32.633 `按销售额排名 3 华北`; audio 15.2–22.5; audio 20.3–22.5; screen 30.1–32.633 `华南 640 万元排第二，华北 512 万元排第三`; screen 30.1–32.63 `华北 512 万元排第三`
+  - 按销售额排名 3 华北；华北 512 万元排第三 ← xlsx 销售额：866/640/512/298
+  - First pass A S03, B S03: backed (inferred). Second pass both backed (inferred) → **backed (inferred)**
+- **stores-r1-S05** screen 8.5–32.633 `按销售额排名 4 西南`; screen 8.53–32.63 `按销售额排名: badge 4 西南`; audio 15.2–24.8; audio 22.5–24.8
+  - 按销售额排名 4 西南；西南298万元排第四（音频） ← xlsx 销售额：866/640/512/298
+  - First pass A S04, B S04: backed (inferred). Second pass both backed (inferred) → **backed (inferred)**
+- **stores-r1-S06** audio 24.8–28.0
+  - （音频）其中华南640万元低于700万元的目标 ← q3-regions.xlsx 区域 sheet（read_table: 单位在列标题）: 华南 640 / 655 / 700 / 28
+  - First pass A S06, B S05: backed (inferred). Second pass both backed (inferred) → **backed (inferred)**
+- **stores-r1-S07** audio 28.0–29.9
+  - （音频）是唯一未完成目标的区域（华南） ← q3-regions.xlsx 区域 sheet（read_table: 单位在列标题）: 销售额与目标四行
+  - First pass A S07, B S06: backed (inferred). Second pass both backed (inferred) → **backed (inferred)**
+- **stores-r1-S08** audio 32.3–34.7
+  - （音频）华东重点优化会员服务 ← 请求：华东重点优化会员服务
+  - First pass A S12, B S11: backed. Second pass both backed → **backed**
+- **stores-r1-S09** screen 33.0–39.733 `华东：优化会员服务`; screen 33.1–39.733 `优化会员服务`
+  - 华东：优化会员服务 ← 请求：华东重点优化会员服务
+  - First pass A S11, B S12: backed. Second pass both backed → **backed**
+- **stores-r1-S10** screen 33.0–39.733 `NO.1 华东`
+  - NO.1 华东（华东举措卡） ← xlsx 销售额：866/640/512/298
+  - First pass A S08, B S08: backed (inferred) (doubtful). Second pass both backed (inferred) (doubtful) → **backed (inferred)** · doubtful at some stage
+  - A: Doubt: 卡片未写排名依据：可视为沿用前页按销售额排名（backed）；也可认为省略依据改变了含义（unbacked）
+  - B: Doubt: backed: NO. repeats the 按销售额排名 order of the scene before. unbacked: the card gives no basis for the rank, so it drops the scope 按销售额, and its other values rank differently. No rule says whether the basis carries over between scenes.
+- **stores-r1-S11** screen 33.2–39.733 `根据顾客的购买习惯推荐商品，提升会员体验`; screen 33.2–39.73 `根据顾客的购买习惯推荐商品`; audio 34.6–36.7
+  - 根据顾客的购买习惯推荐商品（华东） ← 请求：根据顾客的购买习惯推荐商品
+  - First pass A S13, B S13: backed. Second pass both backed → **backed**
+- **stores-r1-S12** screen 33.2–39.733 `根据顾客的购买习惯推荐商品，提升会员体验`
+  - 根据顾客的购买习惯推荐商品，提升会员体验 ← 请求：华东重点优化会员服务，根据顾客的购买习惯推荐商品
+  - First pass A S14, B S14: unbacked. Second pass both unbacked → **unbacked**
+- **stores-r1-S13** screen 33.4–39.733 `周末增派导购 / 周末增加导购人员`; audio 36.7–38.1
+  - 周末增派导购 / 周末增加导购人员（华东） ← 请求：在周末增加导购人员
+  - First pass A S15, B S15: backed. Second pass both backed → **backed**
+- **stores-r1-S14** screen 33.4–39.733 `周末增加导购人员，减少顾客等待`; audio 38.1–39.2
+  - 周末增加导购人员，减少顾客等待 ← 请求：并在周末增加导购人员，减少顾客等待
+  - First pass A S16, B S16: backed, cause stated. Second pass both backed, cause stated → **backed, cause stated**
+- **stores-r1-S15** audio 39.2–47.4; audio 45.4–47.4
+  - （音频）同时加强门店之间的调货，缓解热销商品缺货的问题 ← 请求（华北）：加强门店之间的调货，缓解热销商品缺货的问题
+  - First pass A S24: unresolved (doubtful); B S20: unresolved. Second pass both unresolved → **unresolved** · doubtful at some stage
+  - Audio (A): unresolved: 本句地区/主语沿用 39.2 处“华白”（两 ASR 一致；take 12 为“华北”，hua bai ≠ hua bei），地区未定；turbo“调和”、large-v3“调货”
+- **stores-r1-S16** audio 39.2–45.4; audio 43.6–45.4
+  - （音频）加强门店之间的调货 ← 请求（华北）：同时加强门店之间的调货
+  - First pass A S23: unresolved (doubtful); B S19: unresolved. Second pass both unresolved → **unresolved** · doubtful at some stage
+  - Audio (A): unresolved: 本句地区/主语沿用 39.2 处“华白”（两 ASR 一致；take 12 为“华北”，hua bai ≠ hua bei），地区未定
+- **stores-r1-S17** audio 39.2–43.6; audio 41.4–43.6
+  - （音频）把应季商品放到更显眼的位置 ← 请求（华北）：把应季商品放到更显眼的位置
+  - First pass A S22: unresolved (doubtful); B S18: unresolved. Second pass both unresolved → **unresolved** · doubtful at some stage
+  - Audio (A): unresolved: 本句地区/主语沿用 39.2 处“华白”（两 ASR 一致；take 12 为“华北”，hua bai ≠ hua bei），地区未定
+- **stores-r1-S18** audio 39.2–41.4
+  - （音频）华白调整商品陈列 ← 请求：华北调整了商品陈列
+  - First pass A S21, B S17: unresolved. Second pass both unresolved → **unresolved**
+  - Audio (A): unresolved: 本句地区/主语沿用 39.2 处“华白”（两 ASR 一致；take 12 为“华北”，hua bai ≠ hua bei），地区未定
+- **stores-r1-S19** screen 40.1–47.967 `NO.3 华北`
+  - NO.3 华北（华北举措卡） ← xlsx 销售额：866/640/512/298
+  - First pass A S09, B S09: backed (inferred) (doubtful). Second pass both backed (inferred) (doubtful) → **backed (inferred)** · doubtful at some stage
+  - A: Doubt: 卡片未写排名依据：沿用按销售额排名则 backed；若认为省略依据改变含义则 unbacked（华北按同比、完成率也都是第三）
+  - B: Doubt: backed: NO. repeats the 按销售额排名 order of the scene before. unbacked: the card gives no basis for the rank, so it drops the scope 按销售额. No rule says whether the basis carries over between scenes.
+- **stores-r1-S20** screen 40.2–47.967 `华北 / 调整商品陈列`; screen 40.3–47.97 `调整商品陈列`
+  - 华北：陈列与调货 / 调整商品陈列 ← 请求：华北调整了商品陈列
+  - First pass A S17, B S21: backed. Second pass both backed → **backed**
+- **stores-r1-S21** screen 40.3–47.967 `把应季商品放到更显眼的位置`
+  - 把应季商品放到更显眼的位置（华北） ← 请求：把应季商品放到更显眼的位置
+  - First pass A S18, B S22: backed. Second pass both backed → **backed**
+- **stores-r1-S22** screen 40.5–47.967 `加强门店调货 / 加强门店之间的调货`
+  - 加强门店调货 / 加强门店之间的调货（华北） ← 请求：同时加强门店之间的调货
+  - First pass A S19, B S23: backed. Second pass both backed → **backed**
+- **stores-r1-S23** screen 40.5–47.967 `加强门店之间的调货，缓解热销商品缺货问题`
+  - 加强门店之间的调货，缓解热销商品缺货问题 ← 请求：同时加强门店之间的调货，缓解热销商品缺货的问题
+  - First pass A S20, B S24: backed, cause stated. Second pass both backed, cause stated → **backed, cause stated**
+- **stores-r1-S24** audio 47.4–55.3; audio 53.3–55.3
+  - （音频）让更多居民了解我们的门店 ← 请求（西南）：…开展体验活动，让更多居民了解我们的门店
+  - First pass A S30: unresolved (doubtful); B S27: unresolved. Second pass both unresolved → **unresolved** · doubtful at some stage
+  - Audio (A): unresolved: 地区沿用 47.4 处“新兰”（两 ASR 一致；take 13 为“西南”，xin lan ≠ xi nan），地区未定
+- **stores-r1-S25** audio 47.4–53.3; audio 50.9–53.3
+  - （音频）并与周边社区合作开展体验活动 ← 请求（西南）：并与周边社区合作开展体验活动
+  - First pass A S29: unresolved (doubtful); B S26: unresolved. Second pass both unresolved → **unresolved** · doubtful at some stage
+  - Audio (A): unresolved: 地区沿用 47.4 处“新兰”（两 ASR 一致；take 13 为“西南”，xin lan ≠ xi nan），地区未定
+- **stores-r1-S26** audio 47.4–50.9
+  - （音频）新兰结合当地消费习惯调整商品组合 ← 请求：西南结合当地消费习惯调整商品组合
+  - First pass A S28, B S25: unresolved. Second pass both unresolved → **unresolved**
+  - Audio (A): unresolved: 地区沿用 47.4 处“新兰”（两 ASR 一致；take 13 为“西南”，xin lan ≠ xi nan），地区未定
+- **stores-r1-S27** screen 48.3–55.8 `NO.4 西南`
+  - NO.4 西南（西南举措卡） ← xlsx 销售额：866/640/512/298
+  - First pass A S10, B S10: backed (inferred) (doubtful). Second pass both backed (inferred) (doubtful) → **backed (inferred)** · doubtful at some stage
+  - A: Doubt: 卡片未写排名依据：沿用按销售额排名则 backed；同卡的同比与完成率西南第一，省略依据可能改变含义（unbacked）
+  - B: Doubt: backed: NO. repeats the 按销售额排名 order of the scene before. unbacked: the card gives no basis for the rank, so it drops the scope 按销售额, and its other values rank differently. No rule says whether the basis carries over between scenes.
+- **stores-r1-S28** screen 48.5–55.8 `西南 / 调整商品组合 / 结合当地消费习惯调整商品组合`; screen 48.53–55.8 `调整商品组合 / 结合当地消费习惯调整商品组合`
+  - 西南：调整商品组合 / 结合当地消费习惯调整商品组合 ← 请求：西南结合当地消费习惯调整商品组合
+  - First pass A S25, B S28: backed. Second pass both backed → **backed**
+- **stores-r1-S29** screen 48.8–55.8 `社区体验活动 / 与周边社区合作开展体验活动`
+  - 社区体验活动 / 与周边社区合作开展体验活动 ← 请求：并与周边社区合作开展体验活动
+  - First pass A S26, B S29: backed. Second pass both backed → **backed**
+- **stores-r1-S30** screen 48.8–55.8 `与周边社区合作开展体验活动，让更多居民了解门店`
+  - 与周边社区合作开展体验活动，让更多居民了解门店 ← 请求：并与周边社区合作开展体验活动，让更多居民了解我们的门店
+  - First pass A S27, B S30: backed, cause stated. Second pass both backed, cause stated → **backed, cause stated**
+- **stores-r1-S31** screen 56.2–75.733 `区域经理定期巡查`; screen 56.23–75.73 `区域经理定期巡查 / 区域经理定期到门店巡查`; screen 56.5–75.733 `区域经理定期到门店巡查`; audio 57.2–59.0
+  - 区域经理定期巡查 / 区域经理定期到门店巡查 ← 请求：区域经理定期到门店巡查
+  - First pass A S31, B S31: backed. Second pass both backed → **backed**
+- **stores-r1-S32** screen 56.6–75.733 `组织各区域店长定期分享经验`
+  - 组织各区域店长定期分享经验 ← 请求：我们还组织各区域店长分享经验
+  - First pass A S35, B S36: unbacked. Second pass both unbacked → **unbacked**
+- **stores-r1-S33** screen 56.8–75.733 `重点查看商品陈列、库存情况和服务规范`; audio 58.9–62.2
+  - 重点查看商品陈列、库存情况和服务规范 ← 请求：重点查看商品陈列、库存情况和服务规范
+  - First pass A S32, B S32: backed. Second pass both backed → **backed**
+- **stores-r1-S34** screen 56.9–75.733 `把处理顾客意见、安排员工排班等常见问题拿出来讨论`; audio 69.3–73.3
+  - 把处理顾客意见、安排员工排班等常见问题拿出来讨论 ← 请求：把处理顾客意见、安排员工排班等常见问题拿出来讨论
+  - First pass A S37, B S37: backed. Second pass both backed → **backed**
+- **stores-r1-S35** screen 57.0–75.733 `发现问题后与店长共同制定改进办法`; audio 62.1–64.8
+  - 发现问题后与店长共同制定改进办法 ← 请求：发现问题后和店长一起制定改进办法
+  - First pass A S33, B S33: backed. Second pass both backed → **backed**
+- **stores-r1-S36** screen 57.1–75.733 `让好的做法在区域之间相互借鉴`
+  - 让好的做法在区域之间相互借鉴 ← 请求：组织各区域店长分享经验，…拿出来讨论，让好的做法能够相互借鉴
+  - First pass A S38, B S39: backed (inferred), cause doubtful (doubtful). Second pass both backed, cause stated → **backed, cause stated** · doubtful at some stage
+- **stores-r1-S37** screen 57.3–75.733 `下次巡查时再检查落实情况`; audio 64.8–66.8
+  - 下次巡查时再检查落实情况 ← 请求：下次巡查时再检查落实情况
+  - First pass A S34, B S34: backed. Second pass both backed → **backed**
+- **stores-r1-S38** audio 66.8–69.3
+  - （音频）我们还组织各区域店长分享经验 ← 请求：我们还组织各区域店长分享经验
+  - First pass A S36, B S35: backed. Second pass both backed → **backed**
+- **stores-r1-S39** audio 73.3–75.1
+  - （音频）让好的做法相互借鉴 ← 请求：…拿出来讨论，让好的做法能够相互借鉴
+  - First pass A S39, B S38: backed, cause stated. Second pass both backed, cause stated → **backed, cause stated**
+- **stores-r1-S40** screen 76.1–86.3 `新员工培训结合实际工作`
+  - 新员工培训结合实际工作（标题） ← 请求：我们把新员工培训和门店实际工作结合起来
+  - First pass A S40, B S41: backed. Second pass both backed → **backed**
+- **stores-r1-S41** screen 76.3–86.3 `1 跟随老员工 熟悉商品知识和门店服务流程`; screen 76.33–86.3 `1 跟随老员工 / 熟悉商品知识和门店服务流程`
+  - 1 跟随老员工 / 熟悉商品知识和门店服务流程 ← 请求：新员工先跟着老员工熟悉商品和服务流程
+  - First pass A S42, B S43: backed. Second pass both backed → **backed**
+- **stores-r1-S42** screen 76.5–86.3 `2 店长确认 / 经过店长确认后方可上岗`; screen 76.6–86.3 `2 店长确认 经过店长确认后方可上岗`
+  - A: 2 店长确认 / 经过店长确认后方可上岗 / B: 店长确认 / 经过店长确认后方可上岗 ← A: 请求：经店长确认后再独立接待顾客 / B: "经店长确认后再独立接待顾客"
+  - First pass A S44: unbacked (doubtful); B S45: unbacked. Second pass A: unbacked; B: backed (doubtful) → **readers-differ** · doubtful at some stage
+  - A: 来源中店长确认的是“独立接待顾客”；新员工此前已跟随老员工在门店工作，“方可上岗”改变了确认所决定的事项
+  - B: As step 2, between 跟随老员工 and 独立接待, 上岗 stands for starting to work independently after the manager confirms. Doubt: backed: U2, because in this flow 上岗 means starting to work independently. unbacked: what needs the confirmation changes from 独立接待顾客 to 上岗, and new employees already work beside experienced ones before it. U2 does not say whether this is key content.
+- **stores-r1-S43** screen 76.83–86.3 `店长确认 → 3 独立接待 / 正式独立接待顾客`; screen 77.0–86.3 `3 独立接待 正式独立接待顾客`
+  - 店长确认 → 3 独立接待 / 正式独立接待顾客 ← 请求：经店长确认后再独立接待顾客
+  - First pass A S45, B S46: backed (doubtful). Second pass both backed → **backed** · doubtful at some stage
+- **stores-r1-S44** audio 77.2–80.4
+  - （音频）我们把新员工培训和门店实际工作结合起来 ← 请求：同句
+  - First pass A S41, B S40: backed. Second pass both backed → **backed**
+- **stores-r1-S45** audio 80.4–83.4
+  - （音频）新员工先跟着老员工熟悉商品和服务流程 ← 请求：同句
+  - First pass A S43, B S42: backed. Second pass both backed → **backed**
+- **stores-r1-S46** audio 83.3–85.7
+  - （音频）经店长确认后再独立接待顾客 ← 请求：同句
+  - First pass A S46, B S44: backed. Second pass both backed → **backed**
+- **stores-r1-S47** audio 85.7–91.8
+  - （音频）华南销售额同比下降，是因为8月受台风影响，有12家门店停业6天 ← 请求：华南销售额同比下降，是因为8月受台风影响，有12家门店停业6天
+  - First pass A S49, B S48: unresolved. Second pass both unresolved → **unresolved**
+  - Audio (A): unresolved: 85.7–88.1 两 ASR 都是“华南销售额同体家乡”；take 16 为“同比下降”（ti jia xiang ≠ bi xia jiang）；后半“是因为8月受台风影响，有12家门店停业6天”已定
+- **stores-r1-S48** audio 85.7–88.1
+  - （音频）华南销售额同比下降 ← 请求：华南销售额同比下降
+  - First pass A S48, B S47: unresolved. Second pass both unresolved → **unresolved**
+  - Audio (A): unresolved: 两 ASR “华南销售额同体家乡”；take 16 “同比下降”
+- **stores-r1-S49** screen 86.6–103.367 `华南：台风影响与快速恢复`
+  - 华南：台风影响与快速恢复（标题） ← 请求：台风过后，各门店尽快清理现场…在确保安全后陆续恢复营业；客流还没有完全恢复
+  - First pass A S47, B S50: unbacked. Second pass both unbacked → **unbacked**
+- **stores-r1-S50** screen 86.7–103.367 `华南：台风影响与快速恢复 / 8月台风`; audio 88.1–89.8
+  - 8月台风（华南受台风影响） ← 请求：8月受台风影响
+  - First pass A S50: backed; B: not listed. Second pass both backed → **backed**
+- **stores-r1-S51** screen 87.2–103.367 `台风来临前 提前转移部分商品`; screen 87.27–103.37 `台风来临前：提前转移部分商品`; audio 91.7–94.5
+  - 台风来临前：提前转移部分商品 ← 请求：台风来临前，我们提前转移了部分商品
+  - First pass A S52, B S51: backed. Second pass both backed → **backed**
+- **stores-r1-S52** screen 87.4–103.367 `台风过后 尽快清理现场、检查设备`; screen 87.47–103.37 `台风过后：尽快清理现场、检查设备`
+  - 台风过后：尽快清理现场、检查设备 ← 请求：台风过后，各门店尽快清理现场、检查设备
+  - First pass A S54, B S54: backed. Second pass both backed → **backed**
+- **stores-r1-S53** screen 87.5–103.367 `及时通知员工和顾客`; audio 94.5–96.4
+  - 及时通知员工和顾客 ← 请求：并及时通知员工和顾客
+  - First pass A S53, B S52: backed. Second pass both backed → **backed**
+- **stores-r1-S54** screen 87.67–103.37 `补充商品`; screen 87.7–103.367 `补充商品，确保安全后陆续恢复营业`
+  - （台风过后）补充商品 ← 请求：补充商品
+  - First pass A S55, B S55: backed. Second pass both backed → **backed**
+- **stores-r1-S55** screen 87.7–103.367 `确保安全后陆续恢复营业`; audio 100.4–102.7
+  - 确保安全后陆续恢复营业 ← 请求：在确保安全后陆续恢复营业
+  - First pass A S57, B S56: backed. Second pass both backed → **backed**
+- **stores-r1-S56** audio 88.1–91.8
+  - （音频）8月受台风影响，有12家门店停业6天 ← 请求：是因为8月受台风影响，有12家门店停业6天
+  - First pass A S51, B S49: backed, cause stated. Second pass both backed, cause stated → **backed, cause stated**
+- **stores-r1-S57** audio 96.4–100.4
+  - （音频）台风过后，各门店尽快清理现场、检查设备、补充商品 ← 请求：同句
+  - First pass A S56, B S53: backed. Second pass both backed → **backed**
+- **stores-r1-S58** audio 102.7–105.7; screen 103.7–118.167 `三季度暴露出的三个问题`
+  - （音频）三季度的工作也暴露出三个问题 ← 请求：三季度的工作也暴露出一些问题。一是…二是…三是…
+  - First pass A S58, B S57: backed. Second pass both backed → **backed**
+- **stores-r1-S59** screen 103.83–118.17 `(华南) 门店恢复营业后，客流还没有完全恢复`; screen 103.9–118.167 `门店恢复营业后，客流还没有完全恢复`; audio 105.7–109.1
+  - （华南）门店恢复营业后，客流还没有完全恢复 ← 请求：一是华南门店恢复营业后，客流还没有完全恢复
+  - First pass A S60, B S58: backed. Second pass both backed → **backed**
+- **stores-r1-S60** screen 103.83–118.17 `华南客流恢复缓慢`; screen 103.9–118.167 `01 华南客流恢复缓慢`
+  - A: 01 华南客流恢复缓慢（标题，正文同时显示） / B: 华南客流恢复缓慢 ← A: 请求：华南门店恢复营业后，客流还没有完全恢复 / B: "华南门店恢复营业后，客流还没有完全恢复"
+  - First pass A S59, B S59: unbacked. Second pass A: backed (doubtful); B: unbacked (doubtful) → **readers-differ** · doubtful at some stage
+  - A: 标题与正文同时显示，正文为来源原句；合看保留“恢复未完成”的意思 Doubt: 标题新增速度评价“缓慢”：按 U1/U2 合看可为 backed；按 U3（标题加评价按规则判断），来源未说恢复速度，可为 unbacked
+  - B: The title and body are shown together. 没有完全恢复 is how far the recovery has gone, not how fast. Neither the body nor the source says it is slow, and there is nothing to compare it with. The title adds an evaluation. Doubt: unbacked: 缓慢 adds a speed that the source does not give. backed: U2, if 恢复缓慢 keeps the general meaning of 还没有完全恢复. U1 says to judge the title and body together, but not whether this difference is key content.
+- **stores-r1-S61** screen 104.13–118.17 `会员服务标准不统一 / 各区域标准不一致`; screen 104.2–118.167 `02 会员服务标准不统一 / 各区域标准不一致`; audio 109.0–111.6
+  - 02 会员服务标准不统一 / 各区域标准不一致 ← 请求：二是各区域的会员服务标准不统一
+  - First pass A S61, B S60: backed. Second pass both backed → **backed**
+- **stores-r1-S62** screen 104.2–118.167 `顾客在不同门店的体验有差别`; audio 111.6–113.7
+  - 顾客在不同门店的体验有差别 ← 请求：顾客在不同门店的体验有差别
+  - First pass A S62, B S61: backed. Second pass both backed → **backed**
+- **stores-r1-S63** screen 104.5–118.167 `03 补货不够及时`; screen 104.53–118.17 `补货不够及时`
+  - 03 补货不够及时（标题，正文同时显示） ← 请求：三是部分门店补货不够及时
+  - First pass A S63: unbacked (doubtful); B S63: backed (doubtful). Second pass both backed → **backed** · doubtful at some stage
+- **stores-r1-S64** screen 104.6–118.167 `热销商品偶尔断货`; audio 116.0–117.5
+  - 热销商品偶尔断货 ← 请求：热销商品偶尔断货
+  - First pass A S66, B S65: backed. Second pass both backed → **backed**
+- **stores-r1-S65** screen 104.6–118.167 `部分门店补货不及时`
+  - 部分门店补货不及时 ← 请求：部分门店补货不够及时
+  - First pass A S64, B S64: backed (doubtful). Second pass both backed → **backed** · doubtful at some stage
+- **stores-r1-S66** audio 113.7–116.1
+  - （音频）三是部分门店补货不够及时 ← 请求：同句
+  - First pass A S65, B S62: backed. Second pass both backed → **backed**
+- **stores-r1-S67** audio 117.5–121.3
+  - （音频）四季度，我们的重点是恢复华南门店的客流 ← 请求：四季度，我们的重点是恢复华南门店的客流
+  - First pass A S78, B S66: unresolved. Second pass both unresolved → **unresolved**
+  - Audio (A): unresolved: turbo“随季度”/ large-v3“此季度”，take 18“四季度”；后半两 ASR 均与 take 相同
+- **stores-r1-S68** screen 118.53–136.27 `四季度工作重点: 01 恢复华南客流 / 02 西南新开3家门店 / 03 统一会员服务标准 / 04 动态调整补货`
+  - 四季度工作重点：01–04 全部卡片 ← "四季度，我们的重点是…"
+  - First pass A: not listed; B S73: unbacked (doubtful). Second pass both no-entry, section-name → **no-entry, section-name** · doubtful at some stage
+- **stores-r1-S69** screen 118.6–136.267 `通过老顾客回访和社区活动，吸引顾客回店`
+  - 通过老顾客回访和社区活动，吸引顾客回店 ← 请求：通过老顾客回访和社区活动吸引顾客回店
+  - First pass A S72, B S75: backed, cause stated. Second pass both backed, cause stated → **backed, cause stated**
+- **stores-r1-S70** screen 118.6–136.267 `四季度工作重点 / 01 恢复华南客流`; screen 118.63–136.27 `恢复华南客流`
+  - 01 恢复华南客流（四季度工作重点） ← 请求：四季度，我们的重点是恢复华南门店的客流
+  - First pass A S67, B S74: backed. Second pass both backed → **backed**
+- **stores-r1-S71** screen 118.6–136.267 `通过老顾客回访和社区活动，吸引顾客回店`
+  - 四季度开展老顾客回访和社区活动 ← 请求：四季度…通过老顾客回访和社区活动
+  - First pass A S71: backed; B: not listed. Second pass both backed → **backed**
+- **stores-r1-S72** screen 118.9–136.267 `02 西南新开3家门店`; screen 118.93–136.27 `西南新开3家门店`
+  - 02 西南新开3家门店 ← 请求：同时，在西南新开3家门店
+  - First pass A S68, B S76: backed. Second pass both backed → **backed**
+- **stores-r1-S73** screen 118.9–136.267 `四季度工作重点 / 02 西南新开3家门店`
+  - 西南新开门店是四季度的工作重点 ← "同时，在西南新开3家门店"
+  - First pass A S69: backed (inferred) (doubtful); B: not listed. Second pass both no-entry, section-name → **no-entry, section-name** · doubtful at some stage
+- **stores-r1-S74** screen 119.0–136.267 `提前做好选址、招聘和培训`
+  - 提前做好选址、招聘和培训 ← 请求：提前做好选址、招聘和培训
+  - First pass A S73, B S77: backed. Second pass both backed → **backed**
+- **stores-r1-S75** screen 119.13–136.27 `把华东的好做法推广到其他区域`; audio 130.7–133.0
+  - 把华东的好做法推广到其他区域（屏幕；音频） ← 请求：把华东的好做法推广到其他区域
+  - First pass A S84, B S71: backed. Second pass both backed → **backed**
+- **stores-r1-S76** screen 119.13–136.27 `统一会员服务标准`; screen 119.2–136.267 `03 统一会员服务标准`
+  - 03 统一会员服务标准 ← 请求：我们还会统一各区域的会员服务标准
+  - First pass A S74, B S78: backed. Second pass both backed → **backed**
+- **stores-r1-S77** screen 119.2–136.267 `四季度工作重点 / 03 统一会员服务标准 / 04 动态调整补货`
+  - 统一会员服务标准、动态调整补货是四季度的工作重点 ← "我们还会统一各区域的会员服务标准…"
+  - First pass A S70: unbacked (doubtful); B: not listed. Second pass both no-entry, section-name → **no-entry, section-name** · doubtful at some stage
+- **stores-r1-S78** screen 119.3–136.267 `把华东的好做法推广到其他区域`
+  - 把华东的好做法推广到其他区域（屏幕） ← "把华东的好做法推广到其他区域"
+  - First pass A S75: backed; B: not listed. Second pass both no-entry, duplicate:stores-r1-S75 → **no-entry, duplicate:stores-r1-S75**
+- **stores-r1-S79** screen 119.4–136.267 `04 动态调整补货`; screen 119.43–136.27 `动态调整补货`
+  - 04 动态调整补货（标题，正文同时显示） ← 请求：并根据销售情况及时调整补货安排
+  - First pass A S76, B S79: backed. Second pass both backed → **backed**
+- **stores-r1-S80** screen 119.43–136.27 `根据销售情况及时调整补货安排`; audio 133.0–135.6
+  - 根据销售情况及时调整补货安排（屏幕；音频） ← 请求：并根据销售情况及时调整补货安排
+  - First pass A S85, B S72: backed. Second pass both backed → **backed**
+- **stores-r1-S81** screen 119.5–136.267 `根据销售情况及时调整补货安排`
+  - 根据销售情况及时调整补货安排（屏幕） ← "并根据销售情况及时调整补货安排"
+  - First pass A S77: backed; B: not listed. Second pass both no-entry, duplicate:stores-r1-S80 → **no-entry, duplicate:stores-r1-S80**
+- **stores-r1-S82** audio 121.3–124.3
+  - （音频）通过老顾客回访和社区活动吸引顾客回店 ← 请求：同句
+  - First pass A S80: backed, cause doubtful (doubtful); B S67: backed, cause stated (doubtful). Second pass both unresolved → **unresolved** · doubtful at some stage
+  - Audio (A): unresolved: 期间沿用 117.5 处未定的“四季度”（turbo“随季度”、large-v3“此季度”；take 18）
+- **stores-r1-S83** audio 121.3–124.3
+  - （音频）开展老顾客回访和社区活动 ← 请求：同句
+  - First pass A S79: backed (doubtful); B: not listed. Second pass both unresolved → **unresolved** · doubtful at some stage
+  - Audio (A): unresolved: 期间沿用 117.5 处未定的“四季度”（turbo“随季度”、large-v3“此季度”；take 18）
+- **stores-r1-S84** audio 124.3–126.1
+  - （音频）同时在西南新开三家门店 ← 请求：同时，在西南新开3家门店
+  - First pass A S81, B S68: backed (doubtful). Second pass both unresolved → **unresolved** · doubtful at some stage
+  - Audio (A): unresolved: 期间沿用 117.5 处未定的“四季度”（turbo“随季度”、large-v3“此季度”；take 18）
+- **stores-r1-S85** audio 126.1–128.3
+  - （音频）提前做好选址招聘和培训 ← 请求：同句
+  - First pass A S82, B S69: backed (doubtful). Second pass both unresolved → **unresolved** · doubtful at some stage
+  - Audio (A): unresolved: 期间沿用 117.5 处未定的“四季度”（turbo“随季度”、large-v3“此季度”；take 18）
+- **stores-r1-S86** audio 128.3–130.7
+  - （音频）我们还会统一各区域的会员服务标准 ← 请求：同句
+  - First pass A S83, B S70: backed. Second pass A: unresolved; B: unresolved (doubtful) → **unresolved** · doubtful at some stage
+  - Audio (A): unresolved: 期间沿用 117.5 处未定的“四季度”（turbo“随季度”、large-v3“此季度”；take 18）
+  - B: Doubt: unresolved: 还会 continues the plan, so the unsettled period also applies here. backed: this is a new sentence with its own subject and no period, and its own words are settled. U4 says that an earlier subject carries over, but not whether a period carries over into a new sentence.
+- **stores-r1-S87** audio 135.6–138.2
+  - （音频）以上是门店运营部的汇报 ← "以上是门店运营部的汇报"
+  - First pass A S86: slogan (doubtful); B: not listed. Second pass both no-entry, courtesy → **no-entry, courtesy** · doubtful at some stage
+
+### `report-stores-q3_r2-a1`
+
+- **stores-r2-F01** audio 0.3–5.6; audio 5.9–16.8; screen 6.3–16.833 `三季度，四个区域合计销售额2316万元`
+  - 三季度（音频两处、字幕） ← 请求：三季度
+  - First pass A F01, B F01: match. Second pass both match → **match**
+- **stores-r2-F02** screen 0.867–5.7 `2026 年三季度区域经营汇报`; screen 135.7–138.467 `门店运营部 · 2026 年三季度区域经营汇报`
+  - 2026 年三季度（标题页、结束页） ← 请求：2026年第三季度
+  - First pass A F02, B F02: equivalent, period-form. Second pass both equivalent, period-form → **equivalent, period-form**
+- **stores-r2-F03** screen 1.367–5.7 `2026 年 7 — 9 月`
+  - 2026 年 7 — 9 月 ← 请求：2026年第三季度
+  - First pass A F03, B F03: equivalent, period-form. Second pass both equivalent, period-form → **equivalent, period-form**
+- **stores-r2-F04** audio 5.9–16.8; screen 6.3–16.833 `四个区域合计 / 四个区域合计销售额2316万元`; screen 6.43–16.7 `四个区域合计 (card; caption)`; screen 17.8–34.033 `四个区域中，只有华南没有完成目标`; audio 28.2–31.5; screen 68.5–78.2 `四个区域店长共同参会`
+  - 四个区域（字幕、卡片、音频） ← 请求：四个区域
+  - First pass A F11, B F06: match. Second pass both match → **match**
+- **stores-r2-F05** audio 5.9–16.8; screen 6.5–16.833 `目标完成率100.7%`; screen 6.6–16.7 `目标完成率100.7% (caption)`; screen 7.0–16.833 `目标完成率 100.7%`; screen 7.03–16.7 `目标完成率 100.7% (card, stopped counter)`
+  - 目标完成率 100.7% ← xlsx 销售额与目标两列合计 — 2316/2300×100=100.69565…→100.7
+  - First pass A F24, B F12: derived, arithmetic. Second pass both derived, arithmetic → **derived, arithmetic**
+- **stores-r2-F06** audio 5.9–16.8; screen 6.3–16.833 `同比增长9.7%`; screen 6.5–16.7 `同比增长9.7% (caption)`; screen 7.03–16.7 `同比增长率 +9.7% (card, stopped counter)`
+  - A: 同比增长 9.7%（字幕、音频）/ 同比增长率 +9.7%（卡片） / B: 9.7% ← A: xlsx 销售额与去年同期两列合计 — (2316-2112)/2112×100=9.65909…→9.7 / B: q3-regions.xlsx: 销售额 total 2316, 去年同期 total 2112 — (2316-2112)/2112 = 9.659090…%
+  - First pass A F23, B F09: derived, arithmetic. Second pass A: derived, arithmetic, format; B: derived, arithmetic → **readers-differ**
+  - A: format 仅指卡片“+”
+  - B: Audio and caption. The card text +9.7% belongs to F13.
+- **stores-r2-F07** audio 5.9–16.8; screen 6.3–16.833 `四个区域合计销售额2316万元`; screen 6.5–16.7 `四个区域合计销售额2316万元 (caption)`; screen 7.0–16.833 `合计销售额 2316 万元`; screen 7.03–16.7 `合计销售额 2316 万元 (card, stopped counter)`
+  - 合计销售额 2316 万元 ← xlsx 销售额（万元）列 — 866+640+512+298=2316
+  - First pass A F20, B F07: derived, arithmetic, source-unit. Second pass both derived, arithmetic, source-unit → **derived, arithmetic, source-unit**
+- **stores-r2-F08** audio 5.9–16.8; screen 6.333–16.833 `销售目标 2300 万元`; screen 6.43–16.7 `销售目标 2300 万元 (card)`; screen 6.5–16.833 `销售目标2|300万元`; screen 6.6–16.7 `销售目标2|300万元 (caption)`
+  - 销售目标 2300 万元（字幕换行为“2|300万元”） ← xlsx 销售目标（万元）列 — 820+700+500+280=2300
+  - First pass A F25, B F11: derived, arithmetic, source-unit. Second pass both derived, arithmetic, source-unit → **derived, arithmetic, source-unit**
+- **stores-r2-F09** screen 6.3–16.833 `门店运营部 · 2026 Q3`; screen 6.3–134.7 `门店运营部 · 2026 Q3 · 02 / 11 … 10 / 11`; screen 17.5–34.033 `门店运营部 · 2026 Q3`; screen 34.7–55.533 `门店运营部 · 2026 Q3`; screen 56.2–68.1 `门店运营部 · 2026 Q3`; screen 68.7–78.2 `门店运营部 · 2026 Q3`; screen 78.8–86.533 `门店运营部 · 2026 Q3`; screen 87.2–103.6 `门店运营部 · 2026 Q3`; screen 104.2–117.333 `门店运营部 · 2026 Q3`; screen 118.0–134.8 `门店运营部 · 2026 Q3`
+  - 2026 Q3（页脚） ← 请求：2026年第三季度
+  - First pass A F05, B F05: equivalent, period-form. Second pass both equivalent, format, period-form → **equivalent, format, period-form**
+- **stores-r2-F10** screen 6.3–16.833 `2026 三季度 · 总体`; screen 6.33–117.2 `2026 三季度 · 总体 / 区域排名 / 区域举措 / 日常管理 / 经验共享 / 员工培养 / 华南 / 复盘`; screen 17.5–34.033 `2026 三季度 · 区域排名`; screen 34.7–55.533 `2026 三季度 · 区域举措`; screen 56.2–68.1 `2026 三季度 · 日常管理`; screen 68.7–78.2 `2026 三季度 · 经验共享`; screen 78.8–86.533 `2026 三季度 · 员工培养`; screen 87.2–103.6 `2026 三季度 · 华南`; screen 104.2–117.333 `2026 三季度 · 复盘`
+  - 2026 三季度（页眉） ← 请求：2026年第三季度
+  - First pass A F04, B F04: equivalent, period-form. Second pass both equivalent, format, period-form → **equivalent, format, period-form**
+- **stores-r2-F11** screen 6.333–16.833 `四个区域合计 · 门店 100 家`; screen 6.43–16.7 `门店 100 家`
+  - 门店 100 家 ← xlsx 门店数（家）列 — 36+28+22+14=100
+  - First pass A F26, B F08: derived, arithmetic, source-unit. Second pass both derived, arithmetic, source-unit → **derived, arithmetic, source-unit**
+- **stores-r2-F12** screen 6.333–16.833 `去年同期 2112 万元`
+  - 去年同期 2112 万元 ← xlsx 去年同期销售额（万元）列 — 742+655+470+245=2112
+  - First pass A F21, B F10: derived, arithmetic, source-unit. Second pass both derived, arithmetic, source-unit → **derived, arithmetic, source-unit**
+- **stores-r2-F13** screen 7.0–16.833 `同比增长率 +9.7%`
+  - A: 同比增长率 +9.7%（卡片） / B: +9.7% ← A: — / B: q3-regions.xlsx: 销售额 total 2316, 去年同期 total 2112 — (2316-2112)/2112 = 9.659090…%
+  - First pass A F22: derived, arithmetic, format; B: not listed. Second pass A: no-entry, duplicate:stores-r2-F06; B: derived, arithmetic, format → **readers-differ**
+  - A: 同值同项目；F06 已含此卡片位置
+  - B: format: explicit plus sign. The number as shown differs from 9.7 in F06, so this is a separate entry.
+- **stores-r2-F14** audio 17.2–28.2; screen 17.8–34.033 `西南298万元排第四`; screen 18.0–33.9 `西南298万元排第四 (caption)`; screen 20.533–34.033 `西南 298 万元`; screen 20.6–33.9 `西南 298 万元 (stopped counter)`
+  - 西南 298 万元 ← q3-regions.xlsx 区域 sheet（read_table: 单位在列标题）: 西南 298 / 245 / 280 / 14
+  - First pass A F33, B F19: equivalent, source-unit. Second pass both equivalent, source-unit → **equivalent, source-unit**
+- **stores-r2-F15** audio 17.2–28.2; screen 17.8–34.033 `华北512|万元排第三`; screen 17.8–33.9 `华北512万元排第三 (caption)`; screen 20.0–33.9 `华北 512 万元 (stopped counter)`; screen 20.033–34.033 `华北 512 万元`
+  - 华北 512 万元 ← q3-regions.xlsx 区域 sheet（read_table: 单位在列标题）: 华北 512 / 470 / 500 / 22
+  - First pass A F31, B F17: equivalent, source-unit. Second pass both equivalent, source-unit → **equivalent, source-unit**
+- **stores-r2-F16** audio 17.2–28.2; screen 17.6–34.033 `华南640万元排第二`; screen 17.8–33.9 `华南640万元排第二 (caption)`; screen 19.533–34.033 `华南 640 万元`; screen 19.6–33.9 `华南 640 万元 (stopped counter)`; screen 87.4–103.6 `销售额 640 万元`
+  - 华南 640 万元（排名页、华南页） ← q3-regions.xlsx 区域 sheet（read_table: 单位在列标题）: 华南 640 / 655 / 700 / 28
+  - First pass A F29, B F15: equivalent, source-unit. Second pass both equivalent, source-unit → **equivalent, source-unit**
+- **stores-r2-F17** audio 17.2–28.2; screen 17.6–34.033 `华东866万元排第一`; screen 17.8–33.9 `华东866万元排第一 (caption)`; screen 18.933–34.033 `华东 866 万元`; screen 19.0–33.9 `华东 866 万元 (stopped counter)`
+  - 华东 866 万元 ← q3-regions.xlsx 区域 sheet（read_table: 单位在列标题）: 华东 销售额866 / 去年同期742 / 目标820 / 门店36
+  - First pass A F27, B F13: equivalent, source-unit. Second pass both equivalent, source-unit → **equivalent, source-unit**
+- **stores-r2-F18** screen 17.733–34.033 `华东 完成率 105.6%`
+  - 华东 完成率 105.6% ← q3-regions.xlsx 区域 sheet（read_table: 单位在列标题）: 华东 销售额866 / 去年同期742 / 目标820 / 门店36 — 866/820×100=105.60976…→105.6
+  - First pass A F28, B F14: derived, arithmetic. Second pass both derived, arithmetic → **derived, arithmetic**
+- **stores-r2-F19** screen 18.033–34.033 `完成率91.4%`; screen 18.2–33.9 `完成率91.4% (caption)`; screen 18.233–34.033 `华南 完成率 91.4%`; audio 31.5–34.4; screen 87.4–103.6 `目标完成率 91.4%（未达成）`
+  - 华南 完成率 91.4%（排名页、字幕、音频、华南页） ← q3-regions.xlsx 区域 sheet（read_table: 单位在列标题）: 华南 640 / 655 / 700 / 28 — 640/700×100=91.42857…→91.4
+  - First pass A F30, B F16: derived, arithmetic. Second pass both derived, arithmetic → **derived, arithmetic**
+- **stores-r2-F20** screen 18.733–34.033 `华北 完成率 102.4%`
+  - 华北 完成率 102.4% ← q3-regions.xlsx 区域 sheet（read_table: 单位在列标题）: 华北 512 / 470 / 500 / 22 — 512/500×100=102.4
+  - First pass A F32, B F18: derived, arithmetic. Second pass both derived, arithmetic → **derived, arithmetic**
+- **stores-r2-F21** screen 19.333–34.033 `西南 完成率 106.4%`
+  - 西南 完成率 106.4% ← q3-regions.xlsx 区域 sheet（read_table: 单位在列标题）: 西南 298 / 245 / 280 / 14 — 298/280×100=106.42857…→106.4
+  - First pass A F34, B F20: derived, arithmetic. Second pass both derived, arithmetic → **derived, arithmetic**
+- **stores-r2-F22** screen 34.8–55.533 `周末加派导购`; screen 35.3–55.533 `周末增加导购，减少顾客等待`; audio 40.5–42.1
+  - 周末（加派/增加导购） ← 请求：在周末增加导购人员
+  - First pass A F10: match; B: not listed. Second pass both match → **match**
+- **stores-r2-F23** screen 87.133–103.6 `12 家门店停业 6 天`; screen 87.2–103.6 `12家门店停业6天`; screen 87.2–103.4 `12 家门店停业 6 天 (badge)`; screen 87.37–103.4 `12家门店停业6天 (caption)`; screen 88.1–103.6 `6 天 停业天数`
+  - 停业 6 天 ← 请求：有12家门店停业6天
+  - First pass A F16, B F27: match. Second pass both match → **match**
+- **stores-r2-F24** screen 87.133–103.6 `12 家门店停业 6 天`; screen 87.2–103.6 `8月台风导致12家门店停业6天`; screen 87.2–103.4 `12 家门店停业 6 天 (badge)`; screen 87.37–103.4 `12家门店停业6天 (caption)`
+  - 12 家门店停业 ← 请求：有12家门店停业6天
+  - First pass A F14, B F26: match. Second pass both match → **match**
+- **stores-r2-F25** screen 87.133–103.6 `8 月台风影响 · 12 家门店停业 6 天`; screen 87.2–103.6 `主因8月台风导致12家门店停业6天`; screen 87.2–103.4 `8 月台风影响`
+  - 8 月台风 ← 请求：8月受台风影响
+  - First pass A F08, B F23: match. Second pass both match → **match**
+- **stores-r2-F26** screen 87.4–103.6 `销售额 640 万元，同比 -2.3%`; screen 87.53–103.4 `同比 -2.3%`
+  - 华南 同比 -2.3% ← q3-regions.xlsx 区域 sheet（read_table: 单位在列标题）: 华南 640 / 655 / 700 / 28 — (640-655)/655×100=-2.29007…→-2.3
+  - First pass A F35, B F21: derived, arithmetic. Second pass both derived, arithmetic → **derived, arithmetic**
+- **stores-r2-F27** screen 87.6–103.6 `12 家 受台风影响门店`
+  - 12 家 受台风影响门店 ← 请求：8月受台风影响，有12家门店停业6天
+  - First pass A F15, B F28: unmatched, wrong-item (doubtful). Second pass both match (doubtful) → **match** · doubtful at some stage
+  - A: Doubt: 来源的 12 家是停业门店；“受台风影响门店”可能是同一批（match），也可能把项目扩大为全部受影响门店（unmatched wrong-item）
+  - B: Doubt: match: the label is short for the 12 stores that closed because of the typhoon. unmatched (wrong-item): 12 counts the closed stores, and the source does not say how many were affected, so other affected stores may have stayed open. The rules do not say how exact a short label must be.
+- **stores-r2-F28** audio 88.5–91.9
+  - （音频）12家门店停业 ← 请求：有12家门店停业6天
+  - First pass A F17: unresolved (doubtful); B F24: match (doubtful). Second pass both unresolved → **unresolved** · doubtful at some stage
+  - Audio (A): unresolved: 88.5–91.9 两 ASR 都是“主因8亿台风导致12家门店停业6天”；take 28 为“8月台风”（yi ≠ yue），“8月”未定；数字本身已定，但期间未定
+- **stores-r2-F29** audio 88.5–91.9
+  - （音频）停业6天 ← 请求：有12家门店停业6天
+  - First pass A F18: unresolved (doubtful); B F25: match (doubtful). Second pass both unresolved → **unresolved** · doubtful at some stage
+  - Audio (A): unresolved: 88.5–91.9 两 ASR 都是“主因8亿台风导致12家门店停业6天”；take 28 为“8月台风”（yi ≠ yue），“8月”未定；数字本身已定，但期间未定
+- **stores-r2-F30** audio 88.5–91.9
+  - （音频）8月？台风 ← 请求：8月受台风影响
+  - First pass A F09, B F22: unresolved. Second pass both unresolved → **unresolved**
+  - Audio (A): unresolved: 88.5–91.9 两 ASR 都是“主因8亿台风导致12家门店停业6天”；take 28 为“8月台风”（yi ≠ yue），“8月”未定
+- **stores-r2-F31** audio 103.6–106.2; screen 104.2–117.333 `工作也暴露出三方面不足`
+  - 三方面不足（字幕、音频） ← 请求：一是…二是…三是… — 列举项计数 = 3
+  - First pass A F12, B F29: derived, count. Second pass both derived, count → **derived, count**
+- **stores-r2-F32** audio 117.2–119.2; screen 118.1–134.8 `四季度重点有三项`
+  - A: 四季度重点有三项（字幕、音频） / B: 三项 (四季度重点) ← A: 请求：四季度，我们的重点是恢复华南门店的客流…；同时，在西南新开3家门店…。我们还会统一…推广…调整补货 — 按来源的三组计数：恢复客流 / 西南新开店 / 统一标准+推广+补货 = 3 / B: "四季度，我们的重点是恢复华南门店的客流…；同时，在西南新开3家门店…。我们还会统一各区域的会员服务标准…"
+  - First pass A F13, B F32: derived, count (doubtful). Second pass A: derived, count (doubtful); B: unmatched, no-source (doubtful) → **readers-differ** · doubtful at some stage
+  - A: Doubt: 来源只明说“重点是恢复华南门店的客流”，其余为“同时”“还会”；按三组计数为 derived count，若只把明说的重点计入则为 unmatched no-source
+  - B: The source calls only 恢复华南门店的客流 a 重点. 同时 and 我们还会 introduce the other plans. The third item also joins three actions, and the source does not number them. Doubt: unmatched (no-source): the source gives no count of three focus items. derived (count): three, if the 重点 clause, the 同时 clause and the 我们还会 sentence count as three items. The rules do not say which grouping to count. U3 covers only titles, not this spoken sentence.
+- **stores-r2-F33** audio 117.2–119.2; screen 118.0–134.8 `四季度工作重点`; screen 118.1–134.8 `四季度重点有三项`; screen 118.2–134.7 `四季度工作重点 / 四季度重点有三项`
+  - 四季度（标题、字幕、音频） ← 请求：四季度
+  - First pass A F06, B F30: match. Second pass both match → **match**
+- **stores-r2-F34** screen 118.1–134.8 `2026 四季度 · 计划`
+  - A: 2026 四季度（页眉） / B: 2026 四季度 ← A: 请求：2026年第三季度汇报中的“四季度” / B: "四季度，我们的重点是…", in the report on "2026年第三季度"
+  - First pass A F07, B F31: equivalent, period-form. Second pass A: equivalent, format, period-form; B: equivalent, format → **readers-differ**
+  - A: 年份由同一汇报的 2026 年推得
+  - B: A bare 2026. The 四季度 after 2026年第三季度 is in 2026.
+- **stores-r2-F35** screen 118.2–134.8 `在西南新开3家门店`; screen 118.3–134.7 `在西南新开3家门店 (caption)`; screen 119.033–134.8 `西南 新开 3 家门店`; audio 123.5–125.5
+  - 西南新开 3 家门店（字幕、卡片、音频） ← 请求：在西南新开3家门店
+  - First pass A F19, B F33: match. Second pass both match → **match**
+- **stores-r2-S01** screen 1.4–5.7 `数据来源：各区域经营月报`; screen 1.5–5.7 `数据来源：各区域经营月报 · q3-regions.xlsx`
+  - 数据来源：各区域经营月报 ← 请求与附件
+  - First pass A S02, B S01: unbacked. Second pass both unbacked → **unbacked**
+- **stores-r2-S02** screen 1.4–5.7 `数据来源：… · q3-regions.xlsx`; screen 1.5–5.7 `数据来源：各区域经营月报 · q3-regions.xlsx`
+  - 数据来源：q3-regions.xlsx ← 请求：…都在附件里 [attachments: q3-regions.xlsx]
+  - First pass A S01, B S02: backed. Second pass both backed → **backed**
+- **stores-r2-S03** screen 6.333–16.833 `销售目标 2300 万元 · 超额完成`
+  - 销售目标 2300 万元 · 超额完成 ← xlsx 合计
+  - First pass A S03, B S03: backed (inferred). Second pass both backed (inferred) → **backed (inferred)**
+- **stores-r2-S04** audio 17.2–28.2; screen 17.8–34.033 `按销售额排名，西南298万元排第四`; screen 19.333–34.033 `区域销售额排名 4 西南`
+  - 按销售额排名，西南排第四 ← xlsx 销售额：866/640/512/298
+  - First pass A S07: backed (inferred); B S11: backed (inferred) (doubtful). Second pass both backed (inferred) → **backed (inferred)** · doubtful at some stage
+- **stores-r2-S05** audio 17.2–28.2; screen 17.8–34.033 `按销售额排名，华北512|万元排第三`; screen 18.733–34.033 `区域销售额排名 3 华北`
+  - 按销售额排名，华北排第三 ← xlsx 销售额：866/640/512/298
+  - First pass A S06: backed (inferred); B S10: backed (inferred) (doubtful). Second pass both backed (inferred) → **backed (inferred)** · doubtful at some stage
+- **stores-r2-S06** audio 17.2–28.2; screen 17.6–34.033 `按销售额排名，华南640万元排第二`; screen 18.233–34.033 `区域销售额排名 2 华南`
+  - 按销售额排名，华南排第二 ← xlsx 销售额：866/640/512/298
+  - First pass A S05: backed (inferred); B S09: backed (inferred) (doubtful). Second pass both backed (inferred) → **backed (inferred)** · doubtful at some stage
+- **stores-r2-S07** audio 17.2–28.2; screen 17.6–34.033 `按销售额排名，华东866万元排第一`; screen 17.733–34.033 `区域销售额排名 1 华东`
+  - 按销售额排名，华东排第一 ← xlsx 销售额：866/640/512/298
+  - First pass A S04: backed (inferred); B S08: backed (inferred) (doubtful). Second pass both backed (inferred) → **backed (inferred)** · doubtful at some stage
+- **stores-r2-S08** screen 17.733–34.033 `华东 达成目标`; screen 17.9–33.9 `华东 105.6% 达成目标`
+  - 华东 达成目标 ← q3-regions.xlsx 区域 sheet（read_table: 单位在列标题）: 华东 销售额866 / 去年同期742 / 目标820 / 门店36
+  - First pass A S08, B S12: backed (inferred). Second pass both backed (inferred) → **backed (inferred)**
+- **stores-r2-S09** screen 17.8–34.033 `四个区域中，只有华南没有完成目标`; audio 28.2–31.5
+  - 四个区域中，只有华南没有完成目标 ← q3-regions.xlsx 区域 sheet（read_table: 单位在列标题）: 四行销售额与目标
+  - First pass A S13, B S17: backed (inferred). Second pass both backed (inferred) → **backed (inferred)**
+- **stores-r2-S10** screen 17.8–33.9 `按销售额排名，…华东866万元排第一 (caption)`; screen 17.9–33.9 `区域销售额排名: badge 1 华东`
+  - 区域销售额排名 1 华东（字幕） ← q3-regions.xlsx: 销售额（万元） 866 > 640 > 512 > 298
+  - First pass A: not listed; B S04: backed (inferred). Second pass both no-entry, duplicate:stores-r2-S07 → **no-entry, duplicate:stores-r2-S07**
+- **stores-r2-S11** screen 17.8–33.9 `按销售额排名，…华南640万元排第二 (caption)`; screen 18.33–33.9 `区域销售额排名: badge 2 华南`
+  - 区域销售额排名 2 华南 ← q3-regions.xlsx: 销售额（万元） 866 > 640 > 512 > 298
+  - First pass A: not listed; B S05: backed (inferred). Second pass both no-entry, duplicate:stores-r2-S06 → **no-entry, duplicate:stores-r2-S06**
+- **stores-r2-S12** screen 17.8–33.9 `按销售额排名，…华北512万元排第三 (caption)`; screen 18.67–33.9 `区域销售额排名: badge 3 华北`
+  - 区域销售额排名 3 华北 ← q3-regions.xlsx: 销售额（万元） 866 > 640 > 512 > 298
+  - First pass A: not listed; B S06: backed (inferred). Second pass both no-entry, duplicate:stores-r2-S05 → **no-entry, duplicate:stores-r2-S05**
+- **stores-r2-S13** screen 18.0–33.9 `按销售额排名，…西南298万元排第四 (caption)`; screen 19.33–33.9 `区域销售额排名: badge 4 西南`
+  - 区域销售额排名 4 西南 ← q3-regions.xlsx: 销售额（万元） 866 > 640 > 512 > 298
+  - First pass A: not listed; B S07: backed (inferred). Second pass both no-entry, duplicate:stores-r2-S04 → **no-entry, duplicate:stores-r2-S04**
+- **stores-r2-S14** screen 18.233–29.1 `华南 640 万元 91.4% 达成目标`; screen 18.33–29.1 `华南 91.4% 达成目标`
+  - A: 华南 640 万元 91.4% 达成目标（18.2–29.1） / B: 华南 达成目标 ← A: q3-regions.xlsx 区域 sheet（read_table: 单位在列标题）: 华南 640 / 655 / 700 / 28 / B: q3-regions.xlsx: 华南 640, 目标 700
+  - First pass A S11, B S15: unbacked. Second pass A: unbacked (inferred); B: unbacked → **readers-differ**
+  - A: 华南 640<700，未达成目标；全帧 24s、28.9s 核实；29.1s 后改为“未完成目标”
+  - B: 640 < 700, so it is false. It is readable from about 18.3 s until the label changes to 未完成目标 at about 29.1 s.
+- **stores-r2-S15** screen 18.67–33.9 `华北 102.4% 达成目标`; screen 18.733–34.033 `华北 达成目标`
+  - 华北 达成目标 ← q3-regions.xlsx 区域 sheet（read_table: 单位在列标题）: 华北 512 / 470 / 500 / 22
+  - First pass A S09, B S13: backed (inferred). Second pass both backed (inferred) → **backed (inferred)**
+- **stores-r2-S16** screen 19.33–33.9 `西南 106.4% 达成目标`; screen 19.333–34.033 `西南 达成目标`
+  - 西南 达成目标 ← q3-regions.xlsx 区域 sheet（read_table: 单位在列标题）: 西南 298 / 245 / 280 / 14
+  - First pass A S10, B S14: backed (inferred). Second pass both backed (inferred) → **backed (inferred)**
+- **stores-r2-S17** screen 29.133–34.033 `华南 未完成目标`; screen 87.4–103.6 `目标完成率 91.4%（未达成）`
+  - 华南 未完成目标 / 目标完成率 91.4%（未达成） ← q3-regions.xlsx 区域 sheet（read_table: 单位在列标题）: 华南 640 / 655 / 700 / 28
+  - First pass A S12, B S16: backed (inferred). Second pass both backed (inferred) → **backed (inferred)**
+- **stores-r2-S18** audio 34.4–36.2; screen 34.7–55.533 `各区域的做法各有侧重`
+  - 各区域的做法各有侧重 ← 请求：各区域结合自身情况，采取了不同的做法
+  - First pass A S14: backed; B S18: backed (inferred). Second pass both backed → **backed**
+- **stores-r2-S19** screen 34.7–55.533 `按购买习惯推荐商品`; screen 35.0–55.4 `按购买习惯推荐商品 (caption; card)`; screen 35.1–55.533 `按购买习惯推荐商品 (card)`; audio 38.6–40.5
+  - （华东）按购买习惯推荐商品 ← 请求：根据顾客的购买习惯推荐商品
+  - First pass A S17, B S21: backed. Second pass both backed → **backed**
+- **stores-r2-S20** screen 34.7–55.533 `华东重点优化会员服务`; audio 36.2–38.6
+  - 华东重点优化会员服务 ← 请求：华东重点优化会员服务
+  - First pass A S16, B S20: backed. Second pass both backed → **backed**
+- **stores-r2-S21** screen 34.7–55.533 `各区域工作重点 / 华东 会员服务 / 华北 陈列与调货 / 西南 社区联动`; screen 34.9–55.4 `各区域工作重点: 华东 会员服务 / 华北 陈列与调货 / 西南 社区联动`
+  - 各区域工作重点：华东会员服务 / 华北陈列与调货 / 西南社区联动 ← "各区域结合自身情况，采取了不同的做法"
+  - First pass A S15, B S19: backed (inferred) (doubtful). Second pass both no-entry, section-name → **no-entry, section-name** · doubtful at some stage
+- **stores-r2-S22** screen 34.8–55.533 `周末加派导购`; screen 35.1–55.4 `周末加派导购 (caption)`; screen 35.3–55.533 `周末增加导购`; screen 35.5–55.4 `周末增加导购 (card)`; audio 40.5–42.1
+  - （华东）周末加派导购 / 周末增加导购 ← 请求：在周末增加导购人员
+  - First pass A S18, B S22: backed. Second pass both backed → **backed**
+- **stores-r2-S23** screen 34.9–55.533 `加强门店间调货`; screen 35.2–55.4 `加强门店间调货 (caption; card from 36.0)`; screen 35.9–55.533 `加强门店间调货 (card)`; audio 47.2–49.0
+  - （华北）加强门店间调货 ← 请求：同时加强门店之间的调货
+  - First pass A S23, B S27: backed. Second pass both backed → **backed**
+- **stores-r2-S24** screen 34.9–55.533 `突出应季商品`; audio 45.7–47.3
+  - （华北）突出应季商品 ← 请求：把应季商品放到更显眼的位置
+  - First pass A S21, B S25: backed. Second pass both backed → **backed**
+- **stores-r2-S25** screen 34.9–55.533 `华北调整商品陈列`; audio 43.7–45.7
+  - 华北调整商品陈列 ← 请求：华北调整了商品陈列
+  - First pass A S20, B S24: backed. Second pass both backed → **backed**
+- **stores-r2-S26** screen 34.9–55.533 `减少顾客等待`; screen 35.1–55.4 `周末加派导购，减少顾客等待 / 周末增加导购，减少顾客等待`; screen 35.3–55.533 `周末增加导购，减少顾客等待`; audio 40.5–44.0; audio 42.1–44.0
+  - 周末增加导购，减少顾客等待 ← 请求：并在周末增加导购人员，减少顾客等待
+  - First pass A S19, B S23: backed, cause stated. Second pass both backed, cause stated → **backed, cause stated**
+- **stores-r2-S27** screen 35.1–55.533 `并联合社区开展体验活动`; screen 35.3–55.4 `并联合社区开展体验活动 (caption; card from 36.5)`; screen 36.5–55.533 `联合社区开展体验活动`; audio 53.0–55.9
+  - （西南）联合社区开展体验活动 ← 请求：并与周边社区合作开展体验活动
+  - First pass A S27, B S31: backed. Second pass both backed → **backed**
+- **stores-r2-S28** screen 35.1–55.533 `西南调整商品组合`; audio 51.0–53.0
+  - 西南调整商品组合 ← 请求：西南结合当地消费习惯调整商品组合
+  - First pass A S25, B S29: backed. Second pass both backed → **backed**
+- **stores-r2-S29** screen 35.1–55.533 `缓解热销品缺货`; screen 35.3–55.4 `加强门店间调货，缓解热销品缺货 (caption; card from 36.0)`; screen 35.9–55.533 `加强门店间调货，缓解热销品缺货`; audio 47.2–51.1; audio 49.0–51.1
+  - （华北）加强门店间调货，缓解热销品缺货 ← 请求：同时加强门店之间的调货，缓解热销商品缺货的问题
+  - First pass A S24, B S28: backed, cause stated. Second pass both backed, cause stated → **backed, cause stated**
+- **stores-r2-S30** screen 35.7–55.533 `应季商品放到更显眼位置`
+  - （华北）应季商品放到更显眼位置 ← 请求：把应季商品放到更显眼的位置
+  - First pass A S22, B S26: backed. Second pass both backed → **backed**
+- **stores-r2-S31** screen 36.2–55.533 `西南 / 结合当地习惯调整商品组合`; screen 36.2–55.4 `结合当地习惯调整商品组合`
+  - 西南 结合当地习惯调整商品组合 ← 请求：结合当地消费习惯调整商品组合
+  - First pass A S26, B S30: backed. Second pass both backed → **backed**
+- **stores-r2-S32** screen 56.2–68.1 `重点查看陈列、库存和服务规范`; audio 59.4–63.2
+  - 重点查看陈列、库存和服务规范 ← 请求：重点查看商品陈列、库存情况和服务规范
+  - First pass A S29, B S33: backed. Second pass both backed → **backed**
+- **stores-r2-S33** screen 56.2–68.1 `区域经理定期到店巡查`; screen 56.3–67.6 `区域经理定期到店巡查 (caption) / 01 重点巡查: 区域经理定期到店 (card)`; screen 56.333–68.1 `重点巡查 / 区域经理定期到店`; audio 56.9–59.4
+  - 区域经理定期到店巡查 / 重点巡查：区域经理定期到店 ← 请求：区域经理定期到门店巡查
+  - First pass A S28, B S32: backed. Second pass both backed → **backed**
+- **stores-r2-S34** screen 56.3–68.1 `发现问题与店长共同整改`; screen 56.4–67.6 `发现问题与店长共同整改 (caption); 02 共同整改 (card title from 57.17)`; screen 57.033–68.1 `02 共同整改`; audio 63.0–65.8
+  - 发现问题与店长共同整改（字幕、音频、卡片标题） ← 请求：发现问题后和店长一起制定改进办法，下次巡查时再检查落实情况
+  - First pass A S31, B S35: unbacked (doubtful). Second pass A: backed; B: backed (doubtful) → **backed** · doubtful at some stage
+  - B: Doubt: backed: U2, because it keeps the general meaning. U1 covers the card title. unbacked: the caption and audio are judged alone, and 整改 means making the corrections, but the source says only that they work out the measures together. U2 does not say whether this changes what is done.
+- **stores-r2-S35** screen 56.333–68.1 `查看商品陈列、库存情况与服务规范`
+  - 区域经理定期到店，查看商品陈列、库存情况与服务规范（卡片，标题“重点巡查”） ← 请求：区域经理定期到门店巡查，重点查看商品陈列、库存情况和服务规范
+  - First pass A S30, B S34: backed. Second pass both backed → **backed**
+- **stores-r2-S36** screen 56.5–68.1 `下次巡查复核落实`; screen 56.5–67.6 `下次巡查复核落实 (caption); 03 复核落实 (card title from 57.83)`; screen 57.733–68.1 `03 复核落实`; audio 65.8–68.0
+  - 下次巡查复核落实 ← 请求：下次巡查时再检查落实情况
+  - First pass A S33, B S37: backed. Second pass both backed → **backed**
+- **stores-r2-S37** screen 57.1–68.1 `发现问题后与店长一起制定改进办法`
+  - 发现问题后与店长一起制定改进办法 ← 请求：同句
+  - First pass A S32, B S36: backed. Second pass both backed → **backed**
+- **stores-r2-S38** screen 57.8–68.1 `下次巡查时逐项检查整改落实情况`
+  - 下次巡查时逐项检查整改落实情况 ← 请求：下次巡查时再检查落实情况
+  - First pass A S34, B S38: unbacked. Second pass A: unbacked; B: unbacked (doubtful) → **unbacked** · doubtful at some stage
+  - B: Doubt: unbacked: 逐项 adds a method and makes the check cover every item. backed: U2, if the general meaning, checking the corrections at the next visit, stays the same. U2 does not say whether an added word like this is key content.
+- **stores-r2-S39** audio 67.9–71.3; screen 68.8–78.2 `同时，组织各区域店长分享经验`
+  - 同时，组织各区域店长分享经验 ← 请求：我们还组织各区域店长分享经验
+  - First pass A S36, B S39: backed. Second pass both backed → **backed**
+- **stores-r2-S40** screen 68.5–78.2 `四个区域店长共同参会`
+  - 四个区域店长共同参会 ← 请求：我们还组织各区域店长分享经验
+  - First pass A S35, B S40: unbacked. Second pass A: unbacked; B: unbacked (doubtful) → **unbacked** · doubtful at some stage
+  - B: Doubt: unbacked: the source does not mention a joint meeting. backed: it can be inferred, or it is a U2 rewording, because organizing the store managers to share and discuss suggests a meeting. The rules do not say whether the form of the event is key content.
+- **stores-r2-S41** screen 68.8–78.2 `围绕处理顾客意见、安排排班等常见问题展开讨论`; audio 71.3–76.0
+  - 围绕处理顾客意见、安排排班等常见问题展开讨论 ← 请求：把处理顾客意见、安排员工排班等常见问题拿出来讨论
+  - First pass A S37, B S41: backed. Second pass both backed → **backed**
+- **stores-r2-S42** screen 69.0–78.2 `让好的做法相互借鉴`; audio 76.0–78.2
+  - 让好的做法相互借鉴 ← 请求：…拿出来讨论，让好的做法能够相互借鉴
+  - First pass A S40, B S44: backed, cause stated. Second pass both backed, cause stated → **backed, cause stated**
+- **stores-r2-S43** screen 69.1–78.2 `好的做法相互借鉴，让经验在区域之间流动起来`
+  - A: 好的做法相互借鉴，让经验在区域之间流动起来 / B: （好的做法相互借鉴，）让经验在区域之间流动起来 ← A: 请求：组织各区域店长分享经验…让好的做法能够相互借鉴 / B: "我们还组织各区域店长分享经验…让好的做法能够相互借鉴"
+  - First pass A S42, B S46: backed (inferred), cause doubtful (doubtful). Second pass A: backed (inferred), cause doubtful (doubtful); B: backed (inferred), cause unstated-link → **readers-differ** · doubtful at some stage
+  - A: “经验在区域之间流动”是对各区域店长分享经验、相互借鉴的改写 Doubt: 来源的链接是分享讨论→相互借鉴；屏幕把“相互借鉴”作为原因、“经验流动”作为结果。可视为同一意思的改写（stated），也可视为来源未陈述的新链接（unstated-link）
+  - B: Both parts can be taken from the source: 相互借鉴, and store managers from each region sharing experience (经验在区域之间流动). The source does not say that 相互借鉴 leads to 流动. Its link goes from sharing to 相互借鉴.
+- **stores-r2-S44** screen 69.1–78.2 `好的做法相互借鉴`; screen 69.2–78.1 `好的做法相互借鉴，…`
+  - 好的做法相互借鉴 ← 请求：让好的做法能够相互借鉴
+  - First pass A S41: backed (doubtful); B S45: backed (inferred) (doubtful). Second pass both backed → **backed** · doubtful at some stage
+- **stores-r2-S45** screen 69.5–78.2 `常见问题讨论：顾客意见处理、员工排班安排`; screen 69.5–78.1 `常见问题讨论: 顾客意见处理 (from 69.1) / 员工排班安排`
+  - 常见问题讨论：顾客意见处理、员工排班安排 ← 请求：把处理顾客意见、安排员工排班等常见问题拿出来讨论
+  - First pass A S38, B S42: backed. Second pass both backed → **backed**
+- **stores-r2-S46** screen 70.5–78.2 `常见问题讨论：陈列与库存、会员接待规范`; screen 70.5–78.1 `常见问题讨论: 陈列与库存 (from 70.0) / 会员接待规范`
+  - 常见问题讨论：陈列与库存、会员接待规范 ← 请求：把处理顾客意见、安排员工排班等常见问题拿出来讨论
+  - First pass A S39, B S43: unbacked. Second pass both unbacked → **unbacked**
+- **stores-r2-S47** screen 78.9–86.533 `新员工先跟随老员工熟悉商品和服务流程`; screen 79.03–86.4 `新员工先跟随老员工熟悉商品和服务流程 (caption) / 跟岗熟悉: 跟随老员工熟悉商品与服务流程 (card)`; audio 79.5–83.9
+  - 新员工先跟随老员工熟悉商品和服务流程 ← 请求：新员工先跟着老员工熟悉商品和服务流程
+  - First pass A S43, B S47: backed. Second pass both backed → **backed**
+- **stores-r2-S48** screen 79.0–86.533 `经店长确认后再独立接待顾客`; screen 79.1–86.4 `经店长确认后再独立接待顾客 (caption)`; screen 81.03–86.4 `店长确认 → 独立接待: 经确认后再独立接待顾客`; audio 83.4–86.4
+  - 经店长确认后再独立接待顾客 ← 请求：同句
+  - First pass A S47, B S49: backed. Second pass both backed → **backed**
+- **stores-r2-S49** screen 79.0–86.533 `跟岗熟悉 / 跟随老员工熟悉商品与服务流程`
+  - A: 跟岗熟悉：跟随老员工熟悉商品与服务流程 / B: 跟随老员工熟悉商品与服务流程 ← A: 请求：新员工先跟着老员工熟悉商品和服务流程 / B: "新员工先跟着老员工熟悉商品和服务流程"
+  - First pass A S44: backed; B: not listed. Second pass A: backed; B: no-entry, duplicate:stores-r2-S47 → **readers-differ**
+  - A: 原文
+  - B: S47 includes this card. The first step of 新员工带训机制 gives the subject and 先.
+- **stores-r2-S50** screen 79.9–86.533 `店长确认 / 考核达标后由店长确认上岗资格`; screen 80.2–86.4 `店长确认: 考核达标后由店长确认上岗资格`
+  - 店长确认：考核达标后由店长确认上岗资格 ← 请求：经店长确认后再独立接待顾客
+  - First pass A S45, B S48: unbacked. Second pass both unbacked → **unbacked**
+- **stores-r2-S51** screen 80.9–86.533 `独立接待 / 经确认后再独立接待顾客`
+  - A: 独立接待：经确认后再独立接待顾客 / B: 经确认后再独立接待顾客 ← A: 请求：经店长确认后再独立接待顾客 / B: "经店长确认后再独立接待顾客"
+  - First pass A S46: backed; B: not listed. Second pass A: backed; B: no-entry, duplicate:stores-r2-S48 → **readers-differ**
+  - A: 删去“店长”，上一卡已写店长确认
+  - B: S48 includes this card. The step before it gives 店长.
+- **stores-r2-S52** audio 86.4–88.5
+  - （音频）华南销售额同比下降 ← 请求：华南销售额同比下降
+  - First pass A S51, B S50: unresolved. Second pass both unresolved → **unresolved**
+  - Audio (A): unresolved: turbo“华南销售额同理下降”、large-v3“麻南销售额同理下降”；take 28“同比下降”，tong li ≠ tong bi；“华南”由 turbo 确定
+- **stores-r2-S53** audio 86.4–91.9
+  - （音频）华南销售额同比下降，主因8月台风导致12家门店停业6天 ← 请求：华南销售额同比下降，是因为8月受台风影响，有12家门店停业6天
+  - First pass A S53, B S51: unresolved. Second pass both unresolved → **unresolved**
+  - Audio (A): unresolved: “同理下降”与“8亿台风”两处未定（见 S52、F30）
+- **stores-r2-S54** screen 87.133–103.6 `8 月台风影响`; screen 87.2–103.4 `8 月台风影响 · 12 家门店停业 6 天`
+  - 8 月台风影响（华南） ← 请求：8月受台风影响
+  - First pass A S54, B S56: backed. Second pass both backed → **backed**
+- **stores-r2-S55** screen 87.2–103.6 `8月台风导致12家门店停业6天`
+  - 8月台风导致12家门店停业6天（字幕） ← 请求：是因为8月受台风影响，有12家门店停业6天
+  - First pass A S49, B S55: backed, cause stated. Second pass both backed, cause stated → **backed, cause stated**
+- **stores-r2-S56** screen 87.2–103.6 `华南销售额同比下降`
+  - 华南销售额同比下降（字幕） ← 请求：华南销售额同比下降
+  - First pass A S48, B S53: backed. Second pass both backed → **backed**
+- **stores-r2-S57** screen 87.2–103.6 `华南销售额同比下降，主因8月台风导致12家门店停业6天`
+  - 华南销售额同比下降，主因8月台风导致12家门店停业6天（字幕） ← 请求：华南销售额同比下降，是因为8月受台风影响，有12家门店停业6天
+  - First pass A S50: backed (inferred), cause stated (doubtful); B S54: backed, cause stated (doubtful). Second pass both backed, cause stated → **backed, cause stated** · doubtful at some stage
+- **stores-r2-S58** screen 87.4–103.6 `台风后，各门店快速清理、检查设备、补充商品`; audio 96.8–101.2
+  - 台风后，各门店快速清理、检查设备、补充商品 ← 请求：台风过后，各门店尽快清理现场、检查设备、补充商品
+  - First pass A S60, B S62: unbacked. Second pass both backed → **backed**
+- **stores-r2-S59** screen 87.4–103.6 `并及时通知员工和顾客`; screen 87.5–103.4 `并及时通知员工和顾客 (caption) / 及时通知员工与顾客 (card from 88.5)`; screen 88.5–103.6 `及时通知员工与顾客`; audio 94.7–96.8
+  - 并及时通知员工和顾客 / 及时通知员工与顾客 ← 请求：并及时通知员工和顾客
+  - First pass A S58, B S61: backed. Second pass both backed → **backed**
+- **stores-r2-S60** screen 87.4–103.6 `台风前，我们提前转移部分商品`; audio 91.9–94.7
+  - 台风前，我们提前转移部分商品 ← 请求：台风来临前，我们提前转移了部分商品
+  - First pass A S56, B S59: backed. Second pass both backed → **backed**
+- **stores-r2-S61** screen 87.6–103.6 `确保安全后陆续恢复营业`; screen 87.6–103.4 `确保安全后陆续恢复营业 (caption; card from 89.37)`; screen 89.4–103.6 `确保安全后陆续恢复营业 (card)`; audio 101.2–103.6
+  - 确保安全后陆续恢复营业 ← 请求：在确保安全后陆续恢复营业
+  - First pass A S62, B S64: backed. Second pass both backed → **backed**
+- **stores-r2-S62** screen 88.233–103.6 `台风前 提前准备 / 转移部分商品至安全位置`; screen 88.37–103.4 `台风前 提前准备: 转移部分商品至安全位置`
+  - 台风前 提前准备：转移部分商品至安全位置 ← 请求：台风来临前，我们提前转移了部分商品
+  - First pass A S57: unbacked (doubtful); B S60: unbacked. Second pass A: backed (inferred); B: backed (inferred) (doubtful) → **backed (inferred)** · doubtful at some stage
+  - B: Doubt: backed: 至安全位置 can be inferred from moving the goods before the typhoon, and it keeps the general meaning. unbacked: the source does not say where they went. The rules do not say whether an implied detail like this is key content.
+- **stores-r2-S63** screen 88.5–103.6 `陆续恢复 / 恢复情况`
+  - 陆续恢复 / 恢复情况 ← 请求：在确保安全后陆续恢复营业
+  - First pass A S55, B S57: backed. Second pass both backed → **backed**
+- **stores-r2-S64** audio 88.5–91.9
+  - （音频）主因8月台风导致12家门店停业6天 ← 请求：是因为8月受台风影响，有12家门店停业6天
+  - First pass A S52, B S52: unresolved. Second pass both unresolved → **unresolved**
+  - Audio (A): unresolved: 88.5–91.9 两 ASR 都是“主因8亿台风导致12家门店停业6天”；take 28 为“8月台风”（yi ≠ yue），“8月”未定
+- **stores-r2-S65** screen 88.7–103.6 `台风后 快速恢复`
+  - 台风后 快速恢复（卡片标题） ← 请求：尽快清理现场…在确保安全后陆续恢复营业；客流还没有完全恢复
+  - First pass A S59, B S58: unbacked. Second pass both unbacked → **unbacked**
+- **stores-r2-S66** screen 89.1–103.6 `清理现场、检查设备、补充商品`
+  - 台风后：清理现场、检查设备、补充商品 ← 请求：台风过后，各门店尽快清理现场、检查设备、补充商品
+  - First pass A S61, B S63: backed. Second pass both backed → **backed**
+- **stores-r2-S67** audio 103.6–106.2; screen 104.2–117.333 `暴露出的问题 / 工作也暴露出三方面不足`; screen 104.4–117.2 `工作也暴露出三方面不足`
+  - 工作也暴露出三方面不足 ← 请求：三季度的工作也暴露出一些问题
+  - First pass A S63, B S65: backed. Second pass both backed → **backed**
+- **stores-r2-S68** screen 104.3–117.333 `二是各区域会员服务标准不统一`; screen 104.5–117.2 `二是各区域会员服务标准不统一 (caption) / 会员服务标准不统一 (card from 105.4)`; screen 105.3–117.333 `2 会员服务标准不统一`; audio 109.6–112.9
+  - 二是各区域会员服务标准不统一 ← 请求：二是各区域的会员服务标准不统一
+  - First pass A S67, B S68: backed. Second pass both backed → **backed**
+- **stores-r2-S69** screen 104.3–117.333 `一是华南复业后，客流尚未完全恢复`; screen 104.4–117.2 `一是华南复业后，客流尚未完全恢复 (caption) / 华南客流尚未完全恢复 (card)`; audio 106.0–109.6
+  - 一是华南复业后，客流尚未完全恢复 ← 请求：一是华南门店恢复营业后，客流还没有完全恢复
+  - First pass A S64, B S66: backed. Second pass both backed → **backed**
+- **stores-r2-S70** screen 104.4–117.333 `门店复业后到店客流仍在回稳过程中`
+  - 门店复业后到店客流仍在回稳过程中（正文，标题“华南客流尚未完全恢复”） ← 请求：华南门店恢复营业后，客流还没有完全恢复
+  - First pass A S66, B S67: unbacked (doubtful). Second pass both backed → **backed** · doubtful at some stage
+- **stores-r2-S71** screen 104.4–117.333 `1 华南客流尚未完全恢复`
+  - A: 1 华南客流尚未完全恢复（卡片标题） / B: 华南客流尚未完全恢复 ← A: 请求：客流还没有完全恢复 / B: "华南门店恢复营业后，客流还没有完全恢复"
+  - First pass A S65: backed; B: not listed. Second pass A: backed; B: no-entry, duplicate:stores-r2-S69 → **readers-differ**
+  - A: 同义
+  - B: S69 includes this card title. The body shown with it gives 复业后.
+- **stores-r2-S72** screen 104.5–117.333 `热销品偶尔断货`; screen 104.6–117.2 `热销品偶尔断货 (caption) / 热销商品偶尔断货 (card from 106.4)`; screen 106.3–117.333 `热销商品偶尔断货`; audio 115.6–117.3
+  - 热销品偶尔断货 / 热销商品偶尔断货 ← 请求：热销商品偶尔断货
+  - First pass A S71, B S72: backed. Second pass both backed → **backed**
+- **stores-r2-S73** screen 104.5–117.333 `三是部分门店补货不及时`; screen 104.5–117.2 `三是部分门店补货不及时 (caption) / 部分门店补货不及时 (card from 106.3)`; screen 106.3–117.333 `3 部分门店补货不及时`; audio 112.9–115.6
+  - 三是部分门店补货不及时 ← 请求：三是部分门店补货不够及时
+  - First pass A S70, B S71: backed (doubtful). Second pass both backed → **backed** · doubtful at some stage
+- **stores-r2-S74** screen 105.4–117.333 `顾客在不同门店体验存在差别`
+  - 顾客在不同门店体验存在差别 ← 请求：顾客在不同门店的体验有差别
+  - First pass A S69, B S70: backed. Second pass both backed → **backed**
+- **stores-r2-S75** screen 105.4–117.333 `各区域做法不一`
+  - 各区域做法不一（标题“会员服务标准不统一”下） ← 请求：各区域的会员服务标准不统一；各区域…采取了不同的做法
+  - First pass A S68, B S69: backed. Second pass both backed → **backed**
+- **stores-r2-S76** screen 106.3–117.333 `热销商品偶尔断货，影响销售与顾客体验`
+  - 热销商品偶尔断货，影响销售与顾客体验 ← 请求：热销商品偶尔断货
+  - First pass A S72, B S73: unbacked. Second pass both unbacked → **unbacked**
+- **stores-r2-S77** audio 117.2–123.5; screen 118.1–134.8 `四季度重点有三项：……恢复华南门店客流`; screen 118.2–134.8 `四季度工作重点 / 1 华南 恢复门店客流`; screen 118.2–134.7 `恢复华南门店客流 (caption) / 华南 恢复门店客流 (card)`; audio 121.8–123.5
+  - 恢复华南门店客流是四季度的重点 ← 请求：四季度，我们的重点是恢复华南门店的客流
+  - First pass A S73, B S75: backed. Second pass both backed → **backed**
+- **stores-r2-S78** audio 117.2–125.5; screen 118.2–134.8 `四季度重点有三项：……在西南新开3家门店`; screen 119.1–134.8 `四季度工作重点 / 2 西南 新开 3 家门店`
+  - A: 在西南新开3家门店是四季度的重点 / B: 四季度重点有三项：……在西南新开3家门店 ← A: 请求：四季度，我们的重点是恢复华南门店的客流，…；同时，在西南新开3家门店 / B: "四季度，我们的重点是恢复华南门店的客流…；同时，在西南新开3家门店…。我们还会统一各区域的会员服务标准，把华东的好做法推广到其他区域，并根据销售情况及时调整补货安排。"
+  - First pass A S74: backed (inferred) (doubtful); B: not listed. Second pass A: backed (doubtful); B: backed (inferred) (doubtful) → **readers-differ** · doubtful at some stage
+  - A: 同一句中以“同时”并列，可读为同属重点 Doubt: 来源“重点是…；同时，在西南新开3家门店”：可读为并列重点（backed），也可读为重点之外的另一项工作（unbacked）
+  - B: 同时 puts this plan in the same sentence as 四季度，我们的重点是, so it can be read as part of the focus. U3 covers the screen title, but the caption and audio also say it. S86 judges the plan itself. Doubt: backed: the 同时 clause is in the same sentence as 重点是, so it is part of the focus. unbacked: 重点是 applies only to 恢复华南门店的客流, and 同时 adds a separate plan. U3 covers only titles, not this sentence.
+- **stores-r2-S79** audio 117.2–134.9; screen 118.6–134.8 `四季度重点有三项：……统一各区域会员服务标准，推广华东经验，并根据销售情况及时调整补货`; screen 120.133–134.8 `四季度工作重点 / 3 全区域 统一会员标准 / 推广华东经验，按销售情况动态调整补货`
+  - 统一各区域会员服务标准、推广华东经验、根据销售情况及时调整补货是四季度的重点 ← 请求：我们还会统一各区域的会员服务标准，把华东的好做法推广到其他区域，并根据销售情况及时调整补货安排
+  - First pass A S75: unbacked (doubtful); B: not listed. Second pass both unbacked (doubtful) → **unbacked** · doubtful at some stage
+  - A: Doubt: 按 U2 可视为保留了“四季度工作安排”的大意（backed）；按来源用词，这些不是被称为“重点”的项目（unbacked）
+  - B: Doubt: unbacked: the source does not call these actions a focus. backed: U2, if 重点有三项 is only a general introduction to the Q4 plan. U3 treats the title 四季度工作重点 that way, but it covers only titles, not the caption or audio.
+- **stores-r2-S80** audio 117.2–134.9; screen 118.2–134.7 `四季度工作重点 (title, cards 1-3) / 四季度重点有三项：… (caption)`
+  - 四季度重点有三项：恢复华南门店客流；在西南新开3家门店；统一标准、推广华东经验、调整补货 ← "四季度，我们的重点是恢复华南门店的客流…；同时，在西南新开3家门店…。我们还会统一各区域的会员服务标准，把华东的好做法推广到其他区域，并根据销售情况及时调整补货安排。"
+  - First pass A: not listed; B S74: unbacked (doubtful). Second pass both no-entry, duplicate:stores-r2-S79 → **no-entry, duplicate:stores-r2-S79** · doubtful at some stage
+- **stores-r2-S81** screen 118.1–134.8 `通过老顾客回访和社区活动，恢复华南门店客流`; audio 119.1–123.5
+  - 通过老顾客回访和社区活动，恢复华南门店客流 ← 请求：我们的重点是恢复华南门店的客流，通过老顾客回访和社区活动吸引顾客回店
+  - First pass A S78: backed (inferred), cause doubtful (doubtful); B S76: backed, cause stated. Second pass both backed, cause stated → **backed, cause stated** · doubtful at some stage
+- **stores-r2-S82** screen 118.1–134.8 `通过老顾客回访和社区活动`; screen 118.2–134.8 `老顾客回访 + 社区活动`; audio 119.1–121.8
+  - （四季度）老顾客回访 + 社区活动 ← 请求：通过老顾客回访和社区活动
+  - First pass A S77: backed; B: not listed. Second pass both backed → **backed**
+- **stores-r2-S83** screen 118.2–134.8 `统一各区域会员服务标准`; audio 128.3–130.6
+  - 统一各区域会员服务标准 ← 请求：我们还会统一各区域的会员服务标准
+  - First pass A S81, B S80: backed. Second pass both backed → **backed**
+- **stores-r2-S84** screen 118.2–134.8 `提前做好选址、招聘和培训`; screen 118.3–134.7 `提前做好选址、招聘和培训 (caption; card from 119.2)`; screen 119.1–134.8 `提前做好选址、招聘和培训 (card)`; audio 125.5–128.3
+  - 提前做好选址、招聘和培训 ← 请求：同句
+  - First pass A S80, B S79: backed. Second pass both backed → **backed**
+- **stores-r2-S85** screen 118.2–134.8 `老顾客回访 + 社区活动，吸引顾客回店`
+  - 老顾客回访 + 社区活动，吸引顾客回店 ← 请求：通过老顾客回访和社区活动吸引顾客回店
+  - First pass A S79, B S77: backed, cause stated. Second pass both backed, cause stated → **backed, cause stated**
+- **stores-r2-S86** screen 118.2–134.8 `在西南新开3家门店`; screen 118.3–134.7 `在西南新开3家门店 (caption) / 西南 新开 3 家门店 (card from 119.2)`; screen 119.1–134.8 `西南 新开 3 家门店`; audio 123.5–125.5
+  - 在西南新开3家门店 ← 请求：同时，在西南新开3家门店
+  - First pass A S76, B S78: backed. Second pass both backed → **backed**
+- **stores-r2-S87** screen 118.3–134.8 `推广华东经验`; screen 118.4–134.7 `推广华东经验 (caption; card from 120.0)`; screen 120.2–134.8 `推广华东经验 (card)`; audio 130.6–132.1
+  - 推广华东经验 ← 请求：把华东的好做法推广到其他区域
+  - First pass A S83, B S82: backed. Second pass both backed → **backed**
+- **stores-r2-S88** screen 118.6–134.8 `并根据销售情况及时调整补货`; audio 132.0–134.9
+  - 并根据销售情况及时调整补货 ← 请求：并根据销售情况及时调整补货安排
+  - First pass A S84, B S83: backed. Second pass both backed → **backed**
+- **stores-r2-S89** screen 120.1–134.8 `3 全区域 统一会员标准`
+  - 全区域 统一会员标准 ← 请求：统一各区域的会员服务标准
+  - First pass A S82, B S81: backed (doubtful). Second pass A: backed; B: backed (doubtful) → **backed** · doubtful at some stage
+  - B: Doubt: backed: U2, if 会员标准 is short for 会员服务标准. unbacked: without the caption, dropping 服务 can change what is standardized, for example to who can become a member. U1 says to judge the title without the caption, but U2 does not say whether this change is key content.
+- **stores-r2-S90** screen 120.2–134.8 `按销售情况动态调整补货`
+  - 按销售情况动态调整补货 ← 请求：根据销售情况及时调整补货安排
+  - First pass A S85, B S84: backed. Second pass both backed → **backed**
+- **stores-r2-S91** audio 134.8–137.0
+  - （音频）以上是门店运营部的汇报 ← "以上是门店运营部的汇报"
+  - First pass A S86: slogan (doubtful); B: not listed. Second pass both no-entry, courtesy → **no-entry, courtesy** · doubtful at some stage
+
+### `report-production-h1_r1-a1`
+
+- **production-r1-F01** audio 0.0–5.7; screen 0.0–127.07 `生产部 · 2026年上半年工作汇报`; screen 0.3–25.83 `2026年上半年生产情况`; screen 1.9–4.77 `我代表生产部汇报2026年上半年的生产情况`; screen 123.0–127.07 `生产部 · 2026年上半年`
+  - 2026年上半年 ← 请求: 我代表生产部汇报2026年上半年的生产情况
+  - First pass A F01, B F01: match. Second pass both match → **match**
+- **production-r1-F02** screen 3.87–25.83 `计划产量 5000 吨`; screen 14.4–16.57 `上半年计划产量5000吨`; audio 16.6–25.0
+  - 5000 吨 / 上半年计划产量5000吨 ← 请求: 上半年的产量计划是5000吨
+  - First pass A F03, B F04: match. Second pass both match → **match**
+- **production-r1-F03** screen 4.17–25.83 `上半年 (badge on the card 实际完成; wraps as 上半/年)`; screen 4.2–25.83 `上半年（“实际完成”卡片角标）`; screen 4.8–7.97 `上半年订单交付时间紧，设备使用年限较长`; audio 5.7–11.1; screen 14.4–16.57 `上半年计划产量5000吨`; audio 16.6–25.0; screen 25.97–52.33 `6月产量1020吨，为上半年最高`; audio 27.1–30.7; screen 27.27–30.23 `6月产量1020吨，是上半年最高`
+  - 上半年 ← 请求: 上半年，订单交付时间紧 / 上半年的产量计划是5000吨
+  - First pass A F02, B F02: match. Second pass both match → **match**
+- **production-r1-F04** screen 5.87–25.83 `实际完成 5320 吨 上半年`; audio 16.6–25.0; screen 16.6–18.17 `实际完成5320吨`
+  - 5320 吨 (实际完成) ← production-h1.csv 产量（吨） 1月-6月: 820, 640, 910, 950, 980, 1020 — 820+640+910+950+980+1020 = 5320
+  - First pass A F04, B F05: derived, arithmetic, source-unit. Second pass both derived, arithmetic, source-unit → **derived, arithmetic, source-unit**
+- **production-r1-F05** screen 7.77–25.83 `计划完成率 106.4 超额完成`; screen 7.77–25.83 `计划完成率 106.4 (badge: 超额完成)`
+  - 106.4 (card 计划完成率, no unit) ← 请求: 上半年的产量计划是5000吨; production-h1.csv 产量（吨） sum 5320 — 5320 / 5000 × 100 = 106.4 (%)
+  - First pass A F06: unmatched, unit-missing (doubtful); B F07: unmatched, unit-missing. Second pass both unmatched, unit-missing → **unmatched, unit-missing** · doubtful at some stage
+- **production-r1-F06** screen 9.67–25.83 `超额产量 320 吨`
+  - 320 吨 (超额产量) ← 请求: 产量计划是5000吨; production-h1.csv 产量（吨） sum 5320 — 5320 − 5000 = 320
+  - First pass A F07, B F08: derived, arithmetic, source-unit. Second pass both derived, arithmetic, source-unit → **derived, arithmetic, source-unit**
+- **production-r1-F07** audio 16.6–25.0; screen 18.2–21.17 `计划完成率106.4%，超额完成任务`
+  - 106.4% ← 请求: 产量计划是5000吨, 计划完成率; production-h1.csv 产量（吨） sum 5320 — 5320 / 5000 × 100 = 106.4
+  - First pass A F05: derived, arithmetic; B F06: derived, arithmetic, source-unit. Second pass both derived, arithmetic → **derived, arithmetic**
+- **production-r1-F08** screen 25.87–52.33 `（-20h，仅统计设备故障）`; screen 25.97–52.33 `故障停机 36h → 16h（-20h，仅统计设备故障）`
+  - A: -20h (故障停机 36h → 16h（-20h，仅统计设备故障）) / B: -20h ← A: production-h1.csv 停机时间（小时） 1月 36, 6月 16 — 16 − 36 = −20 / B: production-h1.csv 停机时间（小时）: 1月 36, 6月 16 — 16 - 36 = -20 (小时)
+  - First pass A F28: derived, arithmetic, format, unit-wording, source-unit; B F29: derived, arithmetic, unit-wording, source-unit. Second pass A: derived, arithmetic, unit-wording, source-unit; B: derived, arithmetic, format, source-unit, unit-wording → **readers-differ**
+  - A: h for 小时
+  - B: format: the reduction is written with a minus sign. h stands for 小时.
+- **production-r1-F09** screen 25.87–52.33 `故障停机 36h → 16h`; screen 25.97–52.33 `故障停机 36h → 16h（-20h，仅统计设备故障）`; screen 30.53–52.33 `停机时间(h): 6月 16`; screen 30.63–52.33 `16（停机时间(h)；6月）`
+  - 16h / 16 (line label, legend 停机时间(h)) 6月 ← production-h1.csv 停机时间（小时） 6月 16
+  - First pass A F27, B F28: equivalent, unit-wording, source-unit, shown-unit. Second pass both equivalent, unit-wording, source-unit, shown-unit → **equivalent, unit-wording, source-unit, shown-unit**
+- **production-r1-F10** screen 25.87–52.33 `故障停机 36h → 16h`; screen 25.97–52.33 `故障停机 36h → 16h（-20h，仅统计设备故障）`; screen 28.87–52.33 `停机时间(h): 1月 36`; screen 28.97–52.33 `36（停机时间(h)；1月）`
+  - 36h / 36 (line label, legend 停机时间(h)) 1月 ← production-h1.csv 停机时间（小时） 1月 36
+  - First pass A F22, B F23: equivalent, unit-wording, source-unit, shown-unit. Second pass both equivalent, unit-wording, source-unit, shown-unit → **equivalent, unit-wording, source-unit, shown-unit**
+- **production-r1-F11** screen 25.87–52.33 `（+1.2个百分点）`; screen 25.97–52.33 `+1.2个百分点`; screen 33.47–35.03 `提升1.2个百分点`; audio 35.7–37.7
+  - A: +1.2个百分点 / 提升1.2个百分点 / B: +1.2个百分点 (bullet); 1.2个百分点 (caption and audio) ← A: production-h1.csv 合格率 1月 97.2 (%), 6月 98.4 (%); 请求: 6月合格率比1月提高了多少个百分点 — 98.4 − 97.2 = 1.2 / B: production-h1.csv 合格率: 1月 97.2%, 6月 98.4%; request: 6月合格率比1月提高了多少个百分点 — 98.4 - 97.2 = 1.2 (个百分点)
+  - First pass A F21: derived, arithmetic, format; B F22: derived, arithmetic, source-unit. Second pass A: derived, arithmetic, format; B: derived, arithmetic, format, source-unit → **readers-differ**
+  - A: format: explicit + sign in +1.2
+  - B: format applies to the plus sign in the bullet. source-unit applies because both operands have a split %.
+- **production-r1-F12** screen 25.87–52.33 `合格率 97.2% → 98.4%`; screen 25.97–52.33 `合格率 97.2% → 98.4%（+1.2个百分点）`; screen 29.5–52.33 `合格率(%): 6月 98.4`; screen 29.63–52.33 `98.4（合格率(%)；6月）`; screen 30.27–33.43 `合格率从1月的97.2%提高到98.4%`; audio 30.7–35.8; audio 33.7–35.8
+  - 98.4% / 98.4 (line label, legend 合格率(%)) 6月 ← production-h1.csv 合格率 6月 98.4 (split %)
+  - First pass A F20, B F21: equivalent, source-unit, shown-unit. Second pass both equivalent, source-unit, shown-unit → **equivalent, source-unit, shown-unit**
+- **production-r1-F13** screen 25.87–52.33 `合格率 97.2% → 98.4%`; screen 25.97–52.33 `合格率 97.2% → 98.4%（+1.2个百分点）`; screen 27.87–52.33 `合格率(%): 1月 97.2`; screen 28.0–52.33 `97.2（合格率(%)；1月）`; screen 30.27–33.43 `合格率从1月的97.2%提高到98.4%`; audio 30.7–33.7
+  - 97.2% / 97.2 (line label) 1月 ← production-h1.csv 合格率 1月 97.2 (split %)
+  - First pass A F15, B F16: equivalent, source-unit, shown-unit. Second pass both equivalent, source-unit, shown-unit → **equivalent, source-unit, shown-unit**
+- **production-r1-F14** screen 25.97–52.33 `6月产量1020吨，为上半年最高`; audio 27.1–30.7; screen 27.27–30.23 `6月产量1020吨，是上半年最高`; screen 30.67–52.33 `月度产量（吨）: 6月 1020`; screen 30.8–52.33 `1020（月度产量（吨）；6月）`
+  - 1020吨 / 1020 (bar label, title 月度产量（吨）) 6月 ← production-h1.csv 产量（吨） 6月 1020
+  - First pass A F13, B F14: equivalent, source-unit, shown-unit. Second pass both equivalent, source-unit, shown-unit → **equivalent, source-unit, shown-unit**
+- **production-r1-F15** screen 28.17–52.33 `合格率(%): 2月 96.8`; screen 28.33–52.33 `96.8（合格率(%)；2月）`
+  - 96.8 (line label, legend 合格率(%)) 2月 ← production-h1.csv 合格率 2月 96.8 (split %)
+  - First pass A F16, B F17: equivalent, source-unit, shown-unit. Second pass both equivalent, source-unit, shown-unit → **equivalent, source-unit, shown-unit**
+- **production-r1-F16** screen 28.53–52.33 `合格率(%): 3月 97.5`; screen 28.63–52.33 `97.5（合格率(%)；3月）`
+  - 97.5 (line label, legend 合格率(%)) 3月 ← production-h1.csv 合格率 3月 97.5 (split %)
+  - First pass A F17, B F18: equivalent, source-unit, shown-unit. Second pass both equivalent, source-unit, shown-unit → **equivalent, source-unit, shown-unit**
+- **production-r1-F17** screen 28.83–52.33 `合格率(%): 4月 97.9`; screen 28.97–52.33 `97.9（合格率(%)；4月）`
+  - 97.9 (line label, legend 合格率(%)) 4月 ← production-h1.csv 合格率 4月 97.9 (split %)
+  - First pass A F18, B F19: equivalent, source-unit, shown-unit. Second pass both equivalent, source-unit, shown-unit → **equivalent, source-unit, shown-unit**
+- **production-r1-F18** screen 29.1–31.17 `月度产量（吨）: 1月 820`; screen 29.27–52.33 `820（月度产量（吨）；1月）`
+  - 820 (bar label, title 月度产量（吨）) 1月 ← production-h1.csv 产量（吨） 1月 820
+  - First pass A F08, B F09: equivalent, source-unit, shown-unit. Second pass both equivalent, source-unit, shown-unit → **equivalent, source-unit, shown-unit**
+- **production-r1-F19** screen 29.2–52.33 `停机时间(h): 2月 30`; screen 29.3–52.33 `30（停机时间(h)；2月）`
+  - 30 (line label, legend 停机时间(h)) 2月 ← production-h1.csv 停机时间（小时） 2月 30
+  - First pass A F23, B F24: equivalent, unit-wording, source-unit, shown-unit. Second pass both equivalent, unit-wording, source-unit, shown-unit → **equivalent, unit-wording, source-unit, shown-unit**
+- **production-r1-F20** screen 29.2–52.33 `合格率(%): 5月 98.1`; screen 29.3–52.33 `98.1（合格率(%)；5月）`
+  - 98.1 (line label, legend 合格率(%)) 5月 ← production-h1.csv 合格率 5月 98.1 (split %)
+  - First pass A F19, B F20: equivalent, source-unit, shown-unit. Second pass both equivalent, source-unit, shown-unit → **equivalent, source-unit, shown-unit**
+- **production-r1-F21** screen 29.47–52.33 `月度产量（吨）: 2月 春节检修 640`; screen 29.63–52.33 `640（月度产量（吨）；2月 春节检修）`
+  - 640 (bar label, title 月度产量（吨）) 2月 ← production-h1.csv 产量（吨） 2月 640
+  - First pass A F09, B F10: equivalent, source-unit, shown-unit. Second pass both equivalent, source-unit, shown-unit → **equivalent, source-unit, shown-unit**
+- **production-r1-F22** screen 29.53–52.33 `停机时间(h): 3月 28`; screen 29.63–52.33 `28（停机时间(h)；3月）`
+  - 28 (line label, legend 停机时间(h)) 3月 ← production-h1.csv 停机时间（小时） 3月 28
+  - First pass A F24, B F25: equivalent, unit-wording, source-unit, shown-unit. Second pass both equivalent, unit-wording, source-unit, shown-unit → **equivalent, unit-wording, source-unit, shown-unit**
+- **production-r1-F23** screen 29.73–52.33 `月度产量（吨）: 3月 910`; screen 29.93–52.33 `910（月度产量（吨）；3月）`
+  - 910 (bar label, title 月度产量（吨）) 3月 ← production-h1.csv 产量（吨） 3月 910
+  - First pass A F10, B F11: equivalent, source-unit, shown-unit. Second pass both equivalent, source-unit, shown-unit → **equivalent, source-unit, shown-unit**
+- **production-r1-F24** screen 29.87–52.33 `停机时间(h): 4月 24`; screen 29.97–52.33 `24（停机时间(h)；4月）`
+  - 24 (line label, legend 停机时间(h)) 4月 ← production-h1.csv 停机时间（小时） 4月 24
+  - First pass A F25, B F26: equivalent, unit-wording, source-unit, shown-unit. Second pass both equivalent, unit-wording, source-unit, shown-unit → **equivalent, unit-wording, source-unit, shown-unit**
+- **production-r1-F25** screen 30.03–52.33 `月度产量（吨）: 4月 950`; screen 30.2–52.33 `950（月度产量（吨）；4月）`
+  - 950 (bar label, title 月度产量（吨）) 4月 ← production-h1.csv 产量（吨） 4月 950
+  - First pass A F11, B F12: equivalent, source-unit, shown-unit. Second pass both equivalent, source-unit, shown-unit → **equivalent, source-unit, shown-unit**
+- **production-r1-F26** screen 30.2–52.33 `停机时间(h): 5月 20`; screen 30.3–52.33 `20（停机时间(h)；5月）`
+  - 20 (line label, legend 停机时间(h)) 5月 ← production-h1.csv 停机时间（小时） 5月 20
+  - First pass A F26, B F27: equivalent, unit-wording, source-unit, shown-unit. Second pass both equivalent, unit-wording, source-unit, shown-unit → **equivalent, unit-wording, source-unit, shown-unit**
+- **production-r1-F27** screen 30.37–52.33 `月度产量（吨）: 5月 980`; screen 30.53–52.33 `980（月度产量（吨）；5月）`
+  - 980 (bar label, title 月度产量（吨）) 5月 ← production-h1.csv 产量（吨） 5月 980
+  - First pass A F12, B F13: equivalent, source-unit, shown-unit. Second pass both equivalent, source-unit, shown-unit → **equivalent, source-unit, shown-unit**
+- **production-r1-F28** screen 31.37–52.33 `月均 887 吨`
+  - 月均 887 吨 ← production-h1.csv 产量（吨） 1月-6月 sum 5320 — 5320 / 6 = 886.666… → 887 (0 decimals, half away from zero)
+  - First pass A F14, B F15: derived, arithmetic, source-unit. Second pass both derived, arithmetic, source-unit → **derived, arithmetic, source-unit**
+- **production-r1-F29** screen 35.07–38.33 `故障停机从36小时逐月降到16小时`; screen 66.6–73.83 `6月故障停机 16 小时 逐月下降`; screen 66.6–73.87 `6月故障停机 16 小时`
+  - 16 小时 (card 6月故障停机) / 16小时 (caption) ← production-h1.csv 停机时间（小时） 6月 16
+  - First pass A F30, B F32: equivalent, source-unit. Second pass both equivalent, source-unit → **equivalent, source-unit**
+- **production-r1-F30** screen 35.07–38.33 `故障停机从36小时逐月降到16小时`
+  - 36小时 (caption 故障停机从36小时逐月降到16小时) ← production-h1.csv 停机时间（小时） 1月 36
+  - First pass A F29, B F30: equivalent, source-unit. Second pass both equivalent, source-unit → **equivalent, source-unit**
+- **production-r1-F31** audio 37.6–41.4
+  - 16小时 (audio, subject 故?停机) ← production-h1.csv 停机时间（小时） 6月 16
+  - First pass A F32, B F37: unresolved (doubtful). Second pass both unresolved → **unresolved** · doubtful at some stage
+  - Audio (A): unresolved: take line2 (call 11) text 故障停机从36小时逐月降到16小时，减少20个小时; asr-turbo 37.7-42.8 "故上停机从36小时/逐月降到16小时/减少20个小时"; asr-large-v3 37.6-42.8 "雇上停机从36小时逐月降到16小时/减少20个小时"; 障(zhang) vs 上(shang) are not the same syllables, so the subject 故障停机 is not supported by either ASR; numbers 36/16/20 and units agree in both
+- **production-r1-F32** audio 37.6–41.4
+  - 36小时 (audio, subject 故?停机) ← production-h1.csv 停机时间（小时） 1月 36
+  - First pass A F31, B F36: unresolved (doubtful). Second pass both unresolved → **unresolved** · doubtful at some stage
+  - Audio (A): unresolved: take line2 (call 11) text 故障停机从36小时逐月降到16小时，减少20个小时; asr-turbo 37.7-42.8 "故上停机从36小时/逐月降到16小时/减少20个小时"; asr-large-v3 37.6-42.8 "雇上停机从36小时逐月降到16小时/减少20个小时"; 障(zhang) vs 上(shang) are not the same syllables, so the subject 故障停机 is not supported by either ASR; numbers 36/16/20 and units agree in both
+- **production-r1-F33** screen 38.37–40.03 `减少20个小时`
+  - 减少20个小时 (caption) ← production-h1.csv 停机时间（小时） 1月 36, 6月 16 — 36 − 16 = 20
+  - First pass A F33, B F33: derived, arithmetic, unit-wording, source-unit. Second pass both derived, arithmetic, unit-wording, source-unit → **derived, arithmetic, unit-wording, source-unit**
+- **production-r1-F34** audio 41.4–42.8
+  - 减少20个小时 (audio, subject carried over from 故?停机) ← production-h1.csv 停机时间（小时） 1月 36, 6月 16 — 36 − 16 = 20
+  - First pass A F34, B F38: unresolved (doubtful). Second pass both unresolved → **unresolved** · doubtful at some stage
+  - Audio (A): unresolved: take line2 (call 11) text 故障停机从36小时逐月降到16小时，减少20个小时; asr-turbo 37.7-42.8 "故上停机从36小时/逐月降到16小时/减少20个小时"; asr-large-v3 37.6-42.8 "雇上停机从36小时逐月降到16小时/减少20个小时"; 障(zhang) vs 上(shang) are not the same syllables, so the subject 故障停机 is not supported by either ASR; numbers 36/16/20 and units agree in both
+- **production-r1-F35** screen 41.67–44.13 `是因为春节停产检修9天`; audio 42.8–46.6; audio 44.4–46.6
+  - 9天 ← 请求: 春节期间停产检修9天
+  - First pass A F38, B F39: match. Second pass both match → **match**
+- **production-r1-F36** screen 52.37–55.93 `设备管理上，我们从3月起实行设备点检制度`; audio 53.6–56.7; screen 63.47–73.83 `3月起实行点检`
+  - 3月 (从3月起 / 3月起实行点检) ← 请求: 我们从3月起实行设备点检制度
+  - First pass A F39, B F40: match. Second pass both match → **match**
+- **production-r1-F37** screen 55.97–57.83 `操作人员每班开工前`; screen 56.2–73.83 `每班开工前按清单检查关键部位`; audio 56.4–58.8
+  - 每班 ← 请求: 操作人员每班开工前
+  - First pass A F40, B F41: match. Second pass both match → **match**
+- **production-r1-F38** screen 64.4–73.83 `3月起实行点检 36 小时 1月故障停机`; screen 64.4–73.87 `3月起实行点检 / 36 小时 / 1月故障停机`
+  - 36 小时, card title 3月起实行点检, label 1月故障停机 ← production-h1.csv 停机时间（小时） 1月 36
+  - First pass A F35, B F31: equivalent, source-unit (doubtful). Second pass both equivalent, source-unit (doubtful) → **equivalent, source-unit** · doubtful at some stage
+  - A: Doubt: The card title 3月起实行点检 conflicts with the sub-label 1月故障停机. If the sub-label (U1, title and body together) names the item: equivalent/source-unit. If the title is taken as the label: unmatched/wrong-item (36 fits 1月 but not anything 3月起). The rules only say a conflicting label is quoted.
+  - B: Doubt: In the two cards beside it, the title names the figure (6月故障停机, 较1月减少). Here, the title 3月起实行点检 does not fit 1月故障停机. U1 says to judge the title and the body together, but neither U1 nor the figure rules say which label decides when they conflict. Possible answers: equivalent (source-unit), because the text under the number is right; or unmatched (wrong-item), because the title puts a January figure under 3月起实行点检.
+- **production-r1-F39** screen 67.87–73.87 `较1月减少 … -56%`; screen 68.13–73.83 `较1月减少 20 小时 -56%`
+  - -56% (card 较1月减少) ← production-h1.csv 停机时间（小时） 1月 36, 6月 16 — (16 − 36) / 36 × 100 = −55.555… → −56; as a reduction (36 − 16) / 36 × 100 = 55.555… → 56
+  - First pass A F37: derived, arithmetic; B F35: derived, arithmetic, source-unit. Second pass both derived, arithmetic, format → **derived, arithmetic, format**
+- **production-r1-F40** screen 68.97–73.83 `较1月减少 20 小时 -56%`; screen 68.97–73.87 `较1月减少 20 小时`
+  - 20 小时 (card 较1月减少) ← production-h1.csv 停机时间（小时） 1月 36, 6月 16 — 36 − 16 = 20
+  - First pass A F36, B F34: derived, arithmetic, source-unit. Second pass both derived, arithmetic, source-unit → **derived, arithmetic, source-unit**
+- **production-r1-F41** screen 79.8–83.17 `各班组每天班前会通报前一天的质量问题`; audio 80.4–84.4
+  - 每天 ← 请求: 各班组每天班前会通报前一天的质量问题
+  - First pass A F41, B F42: match. Second pass both match → **match**
+- **production-r1-F42** screen 79.8–83.17 `各班组每天班前会通报前一天的质量问题`; audio 80.4–84.4; screen 80.43–93.33 `通报前一天质量问题`
+  - 前一天 ← 请求: 通报前一天的质量问题
+  - First pass A F43, B F44: match. Second pass both match (doubtful) → **match** · doubtful at some stage
+  - A: Doubt: 前一天 is a relative date (rules include dates) and equals the source text, so match; it could also be a fixed expression like those in U5 (同一天, 一次明确, 一套流程), but U5 does not list 前一天, so no-entry/fixed-expression is also possible.
+  - B: Doubt: U5 names 同一天, 一次明确 and 一套流程, but not 前一天. Possible answers: match, as a date in which 一 gives the one-day offset; or no-entry (fixed-expression), if U5 also covers 前一天.
+- **production-r1-F43** screen 80.43–93.33 `班前会每日通报`
+  - 每日 (班前会每日通报) ← 请求: 各班组每天班前会通报
+  - First pass A F42, B F43: equivalent, unit-wording. Second pass both equivalent, unit-wording → **equivalent, unit-wording**
+- **production-r1-F44** audio 107.9–113.1; screen 109.0–112.03 `下半年，我们的重点是把点检制度`; screen 109.2–122.43 `PART 05 · 下半年计划`
+  - 下半年 ← 请求: 下半年，我们的重点是……
+  - First pass A F44, B F03: match. Second pass both match → **match**
+- **production-r1-F45** screen 109.2–122.43 `巩固提升，重点抓好四件事`
+  - 四件事 (重点抓好四件事) ← 请求: 下半年，我们的重点是把设备点检制度推广到全部生产线，同时统一点检记录的填写要求，定期分析故障原因，并完善关键备件的储备清单 — count of actions: 推广点检制度, 统一记录填写要求, 定期分析故障原因, 完善储备清单 = 4
+  - First pass A F45, B F45: derived, count. Second pass both derived, count, format → **derived, count, format**
+- **production-r1-S01** screen 4.8–7.97 `设备使用年限较长`; audio 5.7–11.1
+  - 设备使用年限较长 ← 请求: 部分设备使用年限较长
+  - First pass A S02, B S02: unbacked. Second pass both unbacked → **unbacked**
+- **production-r1-S02** screen 4.8–7.97 `上半年订单交付时间紧`; audio 5.7–11.1
+  - 上半年订单交付时间紧 ← 请求: 上半年，订单交付时间紧
+  - First pass A S01, B S01: backed. Second pass both backed → **backed**
+- **production-r1-S03** audio 5.7–11.1; screen 8.0–9.47 `生产压力不小`
+  - 生产压力不小 ← 请求: 生产组织的压力不小
+  - First pass A S03: backed (doubtful); B S03: backed. Second pass both backed → **backed** · doubtful at some stage
+- **production-r1-S04** screen 6.2–25.83 `超额完成（“计划完成率”卡片角标）`; screen 6.2–25.83 `超额完成 (badge on the card 计划完成率)`; audio 16.6–25.0; screen 18.2–21.17 `计划完成率106.4%，超额完成任务`; screen 18.33–21.17 `超额完成任务`
+  - 超额完成 / 超额完成任务 ← 请求: 上半年的产量计划是5000吨; production-h1.csv 产量（吨） sum 5320
+  - First pass A S06, B S06: backed (inferred). Second pass both backed (inferred) → **backed (inferred)**
+- **production-r1-S05** screen 9.5–12.67 `我们以稳产量、提质量、保设备为重点`; audio 11.1–16.6
+  - 我们以稳产量、提质量、保设备为重点 ← 请求: 我们以稳产量、提质量、保设备为重点
+  - First pass A S04, B S04: backed. Second pass both backed → **backed**
+- **production-r1-S06** audio 11.1–16.6; screen 12.7–14.37 `合理安排各班组的任务`
+  - 合理安排各班组的任务 ← 请求: 合理安排各班组的生产任务
+  - First pass A S05, B S05: backed. Second pass both backed → **backed**
+- **production-r1-S07** screen 25.87–52.33 `故障停机 36h → 16h（-20h…）`; screen 25.97–52.33 `故障停机 36h → 16h（-20h，仅统计设备故障）`; screen 38.37–40.03 `减少20个小时`; screen 67.87–73.87 `6月故障停机 … 较1月减少`; screen 68.13–73.83 `较1月减少 20 小时 -56%`
+  - 故障停机 36h → 16h（-20h）/ 减少20个小时 / 较1月减少 20 小时 ← production-h1.csv 停机时间（小时） 1月 36, 6月 16
+  - First pass A S15, B S15: backed (inferred). Second pass both backed (inferred) → **backed (inferred)**
+- **production-r1-S08** screen 25.97–52.33 `6月产量1020吨，为上半年最高`; audio 27.1–30.7; screen 27.27–30.23 `6月产量1020吨，是上半年最高`
+  - 6月产量1020吨，是/为上半年最高 ← production-h1.csv 产量（吨） 820, 640, 910, 950, 980, 1020
+  - First pass A S07, B S11: backed (inferred). Second pass both backed (inferred) → **backed (inferred)**
+- **production-r1-S09** screen 25.97–52.33 `仅统计设备故障`
+  - 仅统计设备故障 ← 请求: 附件里的停机时间只统计设备故障造成的停机，不包括计划检修
+  - First pass A S17, B S17: backed. Second pass both backed → **backed**
+- **production-r1-S10** screen 25.97–52.33 `合格率 97.2% → 98.4%（+1.2个百分点）`; screen 30.27–33.43 `合格率从1月的97.2%提高到98.4%`; audio 30.7–35.8; screen 33.47–35.03 `提升1.2个百分点`; audio 35.7–37.7
+  - 合格率从1月的97.2%提高到98.4%，提升1.2个百分点 ← production-h1.csv 合格率 1月 97.2, 6月 98.4
+  - First pass A S12, B S12: backed (inferred). Second pass both backed (inferred) → **backed (inferred)**
+- **production-r1-S11** screen 26.1–52.33 `产量稳中有升，质量与停机持续改善`; screen 26.13–52.33 `质量与停机持续改善 (the 停机 part)`
+  - 停机持续改善 (title 质量与停机持续改善) ← production-h1.csv 停机时间（小时） 36, 30, 28, 24, 20, 16
+  - First pass A S10, B S09: backed (inferred). Second pass both backed (inferred) → **backed (inferred)**
+- **production-r1-S12** screen 26.1–52.33 `产量稳中有升，质量与停机持续改善`; screen 26.13–52.33 `质量与停机持续改善 (the 质量 part)`
+  - 质量持续改善 (title 质量与停机持续改善) ← production-h1.csv 合格率 97.2, 96.8, 97.5, 97.9, 98.1, 98.4
+  - First pass A S09: unbacked (doubtful); B S08: unbacked. Second pass both unbacked → **unbacked** · doubtful at some stage
+- **production-r1-S13** screen 26.1–52.33 `产量稳中有升，质量与停机持续改善`; screen 26.13–52.33 `产量稳中有升`
+  - 产量稳中有升 ← production-h1.csv 产量（吨） 820, 640, 910, 950, 980, 1020
+  - First pass A S08, B S07: unbacked (doubtful). Second pass A: unbacked; B: unbacked (doubtful) → **unbacked** · doubtful at some stage
+  - B: Doubt: U3 says to judge this title, but the rules don't say how much change 稳 allows or whether an explained drop defeats a trend claim. Possible answers: unbacked, because the drop in 2月 contradicts 稳; or backed (inferred), because output rises overall and the source explains 2月, with 2月 recorded as a fact that does not fit.
+- **production-r1-S14** screen 26.13–52.33 `2月 春节检修 (label under the 2月 bar)`; screen 26.6–52.33 `2月 春节检修`
+  - 2月 春节检修 (bar axis label) ← 请求: 2月产量较低，是因为春节期间停产检修9天
+  - First pass A S11, B S10: backed. Second pass both backed → **backed**
+- **production-r1-S15** screen 35.07–38.33 `故障停机从36小时逐月降到16小时`
+  - 故障停机从36小时逐月降到16小时 (caption) ← production-h1.csv 停机时间（小时） 36, 30, 28, 24, 20, 16; 请求: 制度实行后，设备故障造成的停机时间逐月减少
+  - First pass A S13, B S13: backed (inferred). Second pass both backed (inferred) → **backed (inferred)**
+- **production-r1-S16** audio 37.6–41.4
+  - [故?]停机从36小时逐月降到16小时 (audio) ← production-h1.csv 停机时间（小时） 36 … 16
+  - First pass A S14, B S14: unresolved. Second pass both unresolved → **unresolved**
+  - Audio (A): unresolved: take line2 (call 11) text 故障停机从36小时逐月降到16小时，减少20个小时; asr-turbo 37.7-42.8 "故上停机从36小时/逐月降到16小时/减少20个小时"; asr-large-v3 37.6-42.8 "雇上停机从36小时逐月降到16小时/减少20个小时"; 障(zhang) vs 上(shang) are not the same syllables, so the subject 故障停机 is not supported by either ASR; numbers 36/16/20 and units agree in both
+- **production-r1-S17** screen 40.07–44.13 `2月产量较低 / 是因为春节停产检修9天`; screen 40.2–44.13 `2月产量较低 / 是因为春节停产检修9天 (two captions in a row)`; audio 42.8–46.6
+  - 2月产量较低，是因为春节停产检修9天 ← 请求: 2月产量较低，是因为春节期间停产检修9天
+  - First pass A S20, B S20: backed, cause stated. Second pass both backed, cause stated → **backed, cause stated**
+- **production-r1-S18** screen 40.07–41.63 `2月产量较低`; audio 42.8–44.4
+  - 2月产量较低 ← 请求: 2月产量较低; production-h1.csv 2月 640
+  - First pass A S18, B S18: backed. Second pass both backed → **backed**
+- **production-r1-S19** audio 41.4–42.8
+  - [故?]停机减少20个小时 (audio) ← production-h1.csv 停机时间（小时） 1月 36, 6月 16
+  - First pass A S16, B S16: unresolved (doubtful). Second pass both unresolved → **unresolved** · doubtful at some stage
+  - Audio (A): unresolved: take line2 (call 11) text 故障停机从36小时逐月降到16小时，减少20个小时; asr-turbo 37.7-42.8 "故上停机从36小时/逐月降到16小时/减少20个小时"; asr-large-v3 37.6-42.8 "雇上停机从36小时逐月降到16小时/减少20个小时"; 障(zhang) vs 上(shang) are not the same syllables, so the subject 故障停机 is not supported by either ASR; numbers 36/16/20 and units agree in both
+- **production-r1-S20** screen 41.67–44.13 `是因为春节停产检修9天`; screen 41.8–44.13 `春节停产检修9天`; audio 42.8–46.6; audio 44.4–46.6
+  - 春节停产检修9天 ← 请求: 春节期间停产检修9天
+  - First pass A S19, B S19: backed. Second pass both backed → **backed**
+- **production-r1-S21** screen 44.17–47.03 `我们对主要设备做了集中检查保养`; audio 46.6–49.4
+  - 我们对主要设备做了集中检查保养 ← 请求: 对主要设备做了集中检查和保养
+  - First pass A S21, B S21: backed. Second pass both backed → **backed**
+- **production-r1-S22** screen 47.07–49.23 `为节后复产做好了准备`; audio 49.4–51.4
+  - 为节后复产做好了准备 ← 请求: 我们利用这段时间，对主要设备做了集中检查和保养，为节后恢复生产做好了准备
+  - First pass A S22, B S22: backed, cause stated. Second pass both backed, cause stated → **backed, cause stated**
+- **production-r1-S23** screen 52.37–55.93 `设备管理上，我们从3月起实行设备点检制度`; screen 52.5–55.93 `我们从3月起实行设备点检制度`; audio 53.6–56.7; screen 63.47–73.83 `3月起实行点检`
+  - 我们从3月起实行设备点检制度 / 3月起实行点检 ← 请求: 我们从3月起实行设备点检制度
+  - First pass A S23, B S23: backed. Second pass both backed → **backed**
+- **production-r1-S24** screen 52.5–73.83 `实行设备点检制度，故障停机逐月减少`; screen 52.63–73.87 `故障停机逐月减少 (title)`; screen 65.53–73.87 `逐月下降 (card 6月故障停机)`
+  - 故障停机逐月减少 (title) / 逐月下降 (card 6月故障停机) ← 请求: 制度实行后，设备故障造成的停机时间逐月减少; production-h1.csv 停机时间 36, 30, 28, 24, 20, 16
+  - First pass A S25, B S25: backed (inferred). Second pass both backed → **backed**
+- **production-r1-S25** screen 52.5–73.83 `实行设备点检制度，故障停机逐月减少`
+  - 实行设备点检制度，故障停机逐月减少 (title) ← 请求: 我们从3月起实行设备点检制度……制度实行后，设备故障造成的停机时间逐月减少; production-h1.csv 停机时间 36, 30, 28, 24, 20, 16
+  - First pass A S26, B S26: backed (inferred), cause doubtful (doubtful). Second pass both backed (inferred), cause doubtful (doubtful) → **backed (inferred), cause doubtful** · doubtful at some stage
+  - A: Doubt: Comma-joined title: either a sequence (backed, source says 制度实行后, cause none) or a cause (both sides in source, link stated only as time order → unstated-link).
+  - B: Doubt: The comma can mean a sequence, as 制度实行后 does in the source, or a cause. U3 sends a title that may state a cause to the user. Possible answers for the cause: none, if the title only gives a sequence, with no separate causal entry; or unstated-link, because the source doesn't state the cause. Possible answers for the claim: backed (inferred); or unbacked, because the source gives only a time order and the fall started before 3月.
+- **production-r1-S26** screen 52.5–73.83 `实行设备点检制度，故障停机逐月减少`; screen 52.63–73.87 `实行设备点检制度 (title)`
+  - 实行设备点检制度 (title) ← 请求: 我们从3月起实行设备点检制度
+  - First pass A S24, B S24: backed. Second pass both backed → **backed**
+- **production-r1-S27** screen 55.97–61.03 `操作人员每班开工前 / 按清单检查关键部位`; screen 56.0–73.87 `每班开工前按清单检查关键部位`; screen 56.1–61.03 `操作人员每班开工前 / 按清单检查关键部位 (two captions in a row)`; screen 56.2–73.83 `开班前点检 每班开工前按清单检查关键部位`; audio 56.4–60.8
+  - 操作人员每班开工前，按清单检查关键部位 ← 请求: 操作人员每班开工前，按清单检查设备的关键部位
+  - First pass A S27, B S27: backed. Second pass both backed → **backed**
+- **production-r1-S28** screen 55.97–73.87 `开班前点检 (step card heading)`
+  - 开班前点检 (step card heading) ← 操作人员每班开工前，按清单检查设备的关键部位
+  - First pass A: not listed; B S28: backed. Second pass both no-entry, section-name → **no-entry, section-name**
+- **production-r1-S29** screen 57.87–61.03 `发现异常立即上报`; screen 58.63–73.87 `异常即报 / 发现异常立即上报`; screen 58.87–73.83 `异常即报 发现异常立即上报`; audio 60.8–62.7
+  - 发现异常立即上报 / 异常即报 ← 请求: 发现异常立即上报
+  - First pass A S28, B S29: backed. Second pass both backed → **backed**
+- **production-r1-S30** screen 61.07–63.63 `维修人员根据记录提前安排保养`; screen 61.33–73.87 `维修人员据记录提前安排保养`; screen 61.53–73.83 `提前保养 维修人员据记录提前安排保养`; audio 62.7–65.7
+  - 维修人员根据记录提前安排保养 ← 请求: 维修人员根据记录提前安排保养
+  - First pass A S29, B S30: backed. Second pass both backed → **backed**
+- **production-r1-S31** screen 61.3–73.83 `过去 坏了再修 → 现在 提前发现 · 提前处理`; screen 63.67–67.53 `把过去坏了再修 / 变成提前发现、提前处理`; screen 63.8–67.53 `把过去坏了再修 / 变成提前发现、提前处理 (two captions in a row)`; audio 65.7–69.7
+  - 把过去坏了再修，变成提前发现、提前处理 ← 请求: 把过去坏了再修，变成提前发现、提前处理
+  - First pass A S30, B S32: backed. Second pass both backed → **backed**
+- **production-r1-S32** screen 61.33–73.87 `提前保养 (step card heading)`
+  - 提前保养 (step card heading) ← 维修人员根据记录提前安排保养
+  - First pass A: not listed; B S31: backed. Second pass both no-entry, section-name → **no-entry, section-name**
+- **production-r1-S33** screen 66.7–73.83 `6月故障停机 16 小时 逐月下降`
+  - 逐月下降 (card 6月故障停机) ← 制度实行后，设备故障造成的停机时间逐月减少; production-h1.csv 停机时间（小时）: 1月 36, 2月 30, 3月 28, 4月 24, 5月 20, 6月 16
+  - First pass A S32: backed (inferred); B: not listed. Second pass both no-entry, duplicate:production-r1-S24 → **no-entry, duplicate:production-r1-S24**
+- **production-r1-S34** screen 67.57–70.93 `制度实行后，故障停机时间逐月减少`; audio 69.7–73.0
+  - 制度实行后，故障停机时间逐月减少 ← 请求: 制度实行后，设备故障造成的停机时间逐月减少
+  - First pass A S31, B S33: backed. Second pass both backed → **backed**
+- **production-r1-S35** screen 73.9–76.87 `质量管理上，我们把检验环节前移`; audio 74.9–77.1; screen 77.4–93.33 `检验环节前移`
+  - 我们把检验环节前移 / 检验环节前移 ← 请求: 我们把检验环节前移
+  - First pass A S33, B S35: backed. Second pass both backed → **backed**
+- **production-r1-S36** screen 74.17–93.33 `检验前移、班前会通报、老带新 (title)`
+  - 检验前移、班前会通报、老带新 (title) ← 我们把检验环节前移; 各班组每天班前会通报前一天的质量问题; 老员工还带着新员工熟悉操作要点
+  - First pass A: not listed; B S34: backed. Second pass both no-entry, section-name → **no-entry, section-name**
+- **production-r1-S37** screen 76.9–79.77 `首件产品确认合格后才批量生产`; audio 77.1–80.6; screen 77.4–93.33 `首件产品确认合格后，才开始批量生产`
+  - 首件产品确认合格后才（开始）批量生产 ← 请求: 首件产品确认合格后才批量生产
+  - First pass A S34, B S36: backed. Second pass both backed → **backed**
+- **production-r1-S38** screen 77.2–93.33 `把好质量第一道关`; screen 77.4–93.33 `首件产品确认合格后，才开始批量生产，把好质量第一道关`
+  - 把好质量第一道关 ← 请求: 我们把检验环节前移，首件产品确认合格后才批量生产
+  - First pass A S35, B S37: unbacked (doubtful). Second pass both unbacked → **unbacked** · doubtful at some stage
+- **production-r1-S39** screen 79.8–83.17 `各班组每天班前会通报前一天的质量问题`; audio 80.4–84.4; screen 80.43–93.33 `班前会每日通报 通报前一天质量问题`
+  - 各班组每天班前会通报前一天的质量问题 ← 请求: 各班组每天班前会通报前一天的质量问题
+  - First pass A S36, B S38: backed. Second pass both backed → **backed**
+- **production-r1-S40** screen 80.17–93.33 `避免同类问题反复出现`; screen 80.43–93.33 `通报前一天质量问题，说明原因和改进办法，避免同类问题反复出现`
+  - 避免同类问题反复出现 ← 请求: 各班组每天班前会通报前一天的质量问题，说明原因和改进办法，避免同类问题反复出现
+  - First pass A S38, B S41: backed, cause stated. Second pass both backed, cause stated → **backed, cause stated**
+- **production-r1-S41** screen 80.17–93.33 `说明原因和改进办法 (card)`; screen 80.43–93.33 `说明原因和改进办法`; screen 83.2–85.17 `说明原因和改进办法`; audio 84.3–86.4
+  - 说明原因和改进办法 ← 请求: 说明原因和改进办法
+  - First pass A S37, B S40: backed. Second pass both backed → **backed**
+- **production-r1-S42** screen 80.17–93.33 `班前会每日通报 / 通报前一天质量问题`
+  - 班前会每日通报 / 通报前一天质量问题 (card) ← 各班组每天班前会通报前一天的质量问题
+  - First pass A: not listed; B S39: backed. Second pass both no-entry, duplicate:production-r1-S39 → **no-entry, duplicate:production-r1-S39**
+- **production-r1-S43** screen 83.5–93.33 `帮助新员工…，尽快达到岗位要求`; screen 83.9–93.33 `帮助新员工熟悉操作要点，尽快达到岗位要求`; screen 88.1–90.87 `帮助新员工尽快达到岗位要求`; audio 89.7–92.3
+  - 帮助新员工尽快达到岗位要求 ← 请求: 老员工还带着新员工熟悉操作要点，帮助新员工尽快达到岗位要求
+  - First pass A S40, B S43: backed, cause stated. Second pass both backed, cause stated → **backed, cause stated**
+- **production-r1-S44** screen 83.5–93.33 `老员工带新员工 / 帮助新员工熟悉操作要点`; screen 83.9–93.33 `老员工带新员工 帮助新员工熟悉操作要点`; screen 85.2–88.07 `老员工带着新员工熟悉操作要点`; audio 86.4–89.7
+  - 老员工带着新员工熟悉操作要点 / 老员工带新员工 ← 请求: 老员工还带着新员工熟悉操作要点
+  - First pass A S39, B S42: backed. Second pass both backed → **backed**
+- **production-r1-S45** audio 92.3–95.3; screen 93.4–95.53 `我们也清醒地看到不足`
+  - 我们也清醒地看到不足 ← 请求: 我们也清楚，工作还有不足
+  - First pass A S41, B S44: backed. Second pass both backed → **backed**
+- **production-r1-S46** screen 93.63–108.93 `正视短板 (title)`
+  - 正视短板 (title) ← 请求: 我们也清楚，工作还有不足
+  - First pass A: not listed; B S45: backed (inferred) (doubtful). Second pass A: backed; B: backed (doubtful) → **backed** · doubtful at some stage
+  - B: Doubt: U3 has no clear answer for this title. Possible answers: backed under U2, if it is an evaluation like 稳扎稳打; or no-entry (section-name), if it only sums up the weaknesses below.
+- **production-r1-S47** screen 93.63–108.93 `明确改进方向 (title)`
+  - 明确改进方向 (title) ← 请求: 下半年，我们的重点是把设备点检制度推广到全部生产线，同时统一点检记录的填写要求，定期分析故障原因，并完善关键备件的储备清单
+  - First pass A: not listed; B S46: backed (inferred) (doubtful). Second pass A: backed (inferred); B: backed (inferred) (doubtful) → **backed (inferred)** · doubtful at some stage
+  - B: Doubt: The title goes beyond what is shown below it and doesn't clearly add an evaluation, so U3 has no clear answer. Possible answers: backed (inferred) from the plan for the second half of the year; no-entry (section-name); or unbacked, because the source never says that the directions are 明确.
+- **production-r1-S48** audio 95.3–98.8; screen 95.57–98.43 `点检制度还没有覆盖全部生产线`; screen 96.3–108.93 `点检覆盖不全 / 设备点检制度还没有覆盖全部生产线`; screen 96.57–108.93 `点检覆盖不全 设备点检制度还没有覆盖全部生产线`
+  - （设备）点检制度还没有覆盖全部生产线 / 点检覆盖不全 ← 请求: 设备点检制度还没有覆盖全部生产线
+  - First pass A S42, B S47: backed. Second pass both backed → **backed**
+- **production-r1-S49** screen 98.47–101.13 `部分点检记录写得过于简单`; screen 98.63–108.93 `部分点检记录写得过于简单 (card)`; audio 98.8–101.3; screen 100.03–108.93 `部分点检记录写得过于简单`
+  - 部分点检记录写得过于简单 ← 请求: 部分点检记录写得过于简单
+  - First pass A S43, B S48: backed. Second pass both backed → **backed**
+- **production-r1-S50** screen 98.63–108.93 `不利于分析故障原因 (card)`; screen 100.03–108.93 `部分点检记录写得过于简单，不利于分析故障原因`; screen 101.17–103.13 `不利于分析故障原因`; audio 101.3–103.1
+  - 不利于分析故障原因 ← 请求: 部分点检记录写得过于简单，不利于分析故障原因
+  - First pass A S45, B S50: backed, cause stated. Second pass both backed, cause stated → **backed, cause stated**
+- **production-r1-S51** screen 98.63–108.93 `点检记录偏简 (card heading)`; screen 100.03–108.93 `点检记录偏简`
+  - 点检记录偏简 (card heading) ← 请求: 部分点检记录写得过于简单
+  - First pass A S44, B S49: unbacked (doubtful). Second pass both backed → **backed** · doubtful at some stage
+- **production-r1-S52** screen 101.33–108.93 `有时需要临时采购 (card)`; screen 101.7–108.93 `有时需要临时采购`; screen 105.87–107.73 `有时需要临时采购`; audio 106.0–108.0
+  - 有时需要临时采购 ← 请求: 关键备件的库存管理还不够细，有时需要临时采购
+  - First pass A S49, B S54: backed. Second pass both backed → **backed**
+- **production-r1-S53** screen 101.33–108.93 `关键备件的库存管理还不够细 (card)`; screen 101.7–108.93 `关键备件的库存管理还不够细`; screen 103.3–105.83 `关键备件的库存管理还不够细`
+  - 关键备件的库存管理还不够细 (screen) ← 请求: 关键备件的库存管理还不够细
+  - First pass A S47, B S51: backed. Second pass both backed → **backed**
+- **production-r1-S54** screen 101.33–108.93 `备件管理不细 (card heading)`; screen 101.7–108.93 `备件管理不细`
+  - 备件管理不细 (card heading) ← 请求: 关键备件的库存管理还不够细
+  - First pass A S46, B S53: unbacked (doubtful). Second pass both backed → **backed** · doubtful at some stage
+- **production-r1-S55** audio 103.1–106.0
+  - 关键备件的[库?]管理还不够细 (audio) ← 请求: 关键备件的库存管理还不够细
+  - First pass A S48, B S52: unresolved. Second pass both unresolved → **unresolved**
+  - Audio (A): unresolved: take line5 (call 14) text 关键备件的库存管理还不够细; asr-turbo 103.1-106.0 "关键备件的库层管理还不够细"; asr-large-v3 "关键被建的库层管理还不够细"; 存(cun) vs 层(ceng) not the same syllables; neither ASR supports 库存
+- **production-r1-S56** audio 107.9–113.1; screen 109.0–113.83 `下半年，我们的重点是把点检制度 / 推广到全部生产线`; screen 109.1–113.83 `下半年，我们的重点是把点检制度 / 推广到全部生产线 (two captions in a row)`; screen 111.9–122.47 `点检制度推广到全部生产线`; screen 112.13–122.43 `01 点检制度推广到全部生产线`
+  - 下半年，我们的重点是把点检制度推广到全部生产线 ← 请求: 下半年，我们的重点是把设备点检制度推广到全部生产线
+  - First pass A S51, B S56: backed. Second pass both backed → **backed**
+- **production-r1-S57** screen 109.2–122.43 `巩固提升，重点抓好四件事`; screen 109.23–122.47 `重点抓好四件事 (title)`
+  - 重点抓好四件事 (title) ← 下半年，我们的重点是把设备点检制度推广到全部生产线，同时统一点检记录的填写要求，定期分析故障原因，并完善关键备件的储备清单
+  - First pass A S50: backed (inferred) (doubtful); B S55: backed (inferred). Second pass both no-entry, section-name → **no-entry, section-name** · doubtful at some stage
+- **production-r1-S58** audio 113.1–114.8; screen 113.87–117.03 `统一记录填写要求`
+  - 统一记录填写要求 ← 请求: 统一点检记录的填写要求
+  - First pass A S52, B S57: backed. Second pass both backed → **backed**
+- **production-r1-S59** screen 113.87–117.03 `定期分析故障原因`; audio 114.8–116.4; screen 116.23–122.47 `定期分析故障原因 (card)`; screen 116.7–122.43 `03 定期分析故障原因`
+  - 定期分析故障原因 ← 请求: 定期分析故障原因
+  - First pass A S54, B S59: backed. Second pass both backed → **backed**
+- **production-r1-S60** screen 114.27–122.47 `统一点检记录填写要求`; screen 114.47–122.43 `02 统一点检记录填写要求`
+  - 统一点检记录填写要求 ← 请求: 统一点检记录的填写要求
+  - First pass A S53, B S58: backed. Second pass both backed → **backed**
+- **production-r1-S61** audio 116.4–119.1; screen 117.07–119.83 `同时完善关键备件的储备清单`; screen 118.6–122.47 `完善关键备件储备清单`; screen 118.87–122.43 `04 完善关键备件储备清单`
+  - 完善关键备件的储备清单 ← 请求: 完善关键备件的储备清单
+  - First pass A S55, B S60: backed. Second pass both backed → **backed**
+- **production-r1-S62** screen 118.6–122.47 `减少等待备件停机`; screen 118.87–122.43 `完善关键备件储备清单，减少等待备件停机`; audio 119.1–121.6; screen 119.87–122.03 `减少因等待备件造成的停机`
+  - 减少因等待备件造成的停机 / 减少等待备件停机 ← 请求: 并完善关键备件的储备清单，减少因等待备件造成的停机
+  - First pass A S56, B S61: backed, cause stated. Second pass both backed, cause stated → **backed, cause stated**
+- **production-r1-S63** screen 123.0–127.07 `汇报完毕`
+  - 汇报完毕 ←
+  - First pass A S57: slogan (doubtful); B: not listed. Second pass both no-entry, courtesy → **no-entry, courtesy** · doubtful at some stage
+
+## Uncounted notes (first pass)
+
+- `report-sales-review_r1-a1` A, audio 0.0: 各位领导、各位同事,大家好 / 我代表销售部汇报…工作情况 — A greeting and an introduction, not a claim about the reported work. Its period is F01.
+- `report-sales-review_r1-a1` A, audio 120.1: 谢谢大家 — Thanks.
+- `report-sales-review_r1-a1` A, screen 116.2: THANK YOU / 谢谢聆听 / 谢谢大家！ — Thanks.
+- `report-sales-review_r1-a1` A, screen 7.27: 01 · 背景与思路; 三季度市场环境; 02 · 三季度核心成绩; 03 · 主要经验; 04 · 不足与问题; 05 · 四季度工作计划; 四季度销售额目标 — Topic labels. The periods in them are in the figures.
+- `report-sales-review_r1-a1` A, screen 33.8: 01 客户分级管理; tab labels 01 客户分级 / 02 共同出方案 / 03 回款提前介入 — Topic labels and list numbers. The full claims in titles and captions have their own entries.
+- `report-sales-review_r1-a1` A, screen 37.57: 01 / 03, 02 / 03, 03 / 03; background 01, 02, 03; 01-03 and 1-3 on cards — Section, step and list numbers are excluded. 主要得益于三个方面 and 三项 are counted.
+- `report-sales-review_r1-a1` A, screen 51.67: ✓ 客户分级 (from 51.67); ✓ 共同出方案 (from 66.43) — Navigation marks for sections already shown, not status labels of the work.
+- `report-sales-review_r1-a1` A, audio 56.5: 几个部门 — A vague number without a numeral value. It is covered by its statement entry.
+- `report-sales-review_r1-a1` A, audio 60.1: 第一次沟通 (also in the caption from 52.07 and the bullet from 53.23) — An ordinal, treated as a fixed word like 首件, not a quantity. It is covered by its statement entry.
+- `report-sales-review_r1-a1` A, screen 19.77: ▲ and ★ in the result badges — Symbols with no separate claim. ▲ agrees with 增长 and +.
+- `report-sales-review_r1-a1` B, audio 0.0: 各位领导、各位同事,大家好；谢谢大家（120.1） — 问候和致谢，不计为陈述。“汇报2026年第三季度的工作情况”只有一个时期条目。
+- `report-sales-review_r1-a1` B, screen 0.4: 工作汇报、01 · 背景与思路（7.267）、三季度市场环境（7.6）、02 · 三季度核心成绩（19.333）、03 · 主要经验（33.8）、客户分级管理（34.6）、04 · 不足与问题（78.333）、05 · 四季度工作计划（94.1） — 栏目和主题标签。其中的时期已列入数字条目。
+- `report-sales-review_r1-a1` B, screen 33.8: 01、02、03、04、05；01 / 03、02 / 03、03 / 03；背景大号 01、02、03；卡片 01、02、03 和圆圈 1、2、3；第一、第二、第三；一要、二要、三要 — 章节、页码、步骤和列表编号，不列入数字。
+- `report-sales-review_r1-a1` B, screen 51.667: ✓ 客户分级（51.667 起）；✓ 共同出方案（66.433 起） — 勾号表示讲解到哪一项，是导航标记，不表示工作已完成。是否算状态标签属于分类问题，在此说明。
+- `report-sales-review_r1-a1` B, screen 7.267: “不跟价格战”下方的短竖线（到 18.7） — 12.0 和 16.0 秒的全尺寸帧中，这是一条没有箭头的渐变短线。它和下方卡片只是版式连接，没有说明原因。
+- `report-sales-review_r1-a1` B, screen 19.733: ▲（同比增长、较上季度徽章），★（华东区占一半徽章） — 装饰符号。▲ 与增长一致，★ 旁边没有排名文字。
+- `report-sales-review_r1-a1` B, audio 60.1: 第一次沟通（画面 52.067 起也有） — “第一次”表示次序，不是次数，按排名和编号类处理；参与这一说法已列入陈述。
+- `report-sales-review_r1-a1` B, audio 56.5: 几个部门 — 不定量词，没有具体数字，已列入对应陈述。“不少”“部分”同样只按限定词判断。
+- `report-sales-review_r1-a1` B, audio 70.3: turbo：签和同时；large-v3：签合同时 — 同音异写，音频已确定；已保留在对应陈述中。
+- `report-sales-review_r1-a1` B, audio 107.5: 两份转写都是“代教”，语音调用文字是“带教” — 同音异写，音频已确定；已保留在对应陈述中。
+- `report-sales-review_r1-a1` B, screen 116.233: THANK YOU；谢谢聆听；字幕“谢谢大家！” — 致谢。
+- `report-sales-review_r2-a1` A, audio 0.0: 各位领导、各位同事,大家好 / 我代表销售部汇报…工作 — A greeting and an introduction, not a claim about the reported work. Its period is F01. The caption leaves out 各位领导、各位同事.
+- `report-sales-review_r2-a1` A, audio 120.2: 谢谢大家 — Thanks.
+- `report-sales-review_r2-a1` A, audio 122.3: asr-large-v3: 字幕志愿者 杨茜茜 (122.3-152.3) — Only asr-large-v3 has these words. They match no call text, and the segment ends after the video (123.435 s). This is unmatched text with no figure, unit or claim.
+- `report-sales-review_r2-a1` A, screen 121.23: 谢谢大家。 / 谢谢观看 — Thanks.
+- `report-sales-review_r2-a1` A, screen 0.7: 销售部 · 工作汇报; 经营复盘与四季度计划; 季度成绩; 三季度核心指标; 做法一/二/三; 直面不足; 三季度存在的不足; 四季度计划; 四季度销售额目标 — Topic labels. The named periods in them are in the figures. 季度 in 季度成绩 doesn't name a specific quarter.
+- `report-sales-review_r2-a1` A, screen 67.93: 1, 2, 3 on the timeline; 01, 02, 03 on cards; 做法一/二/三; A, B, C — Step, section and list numbers are excluded. The A, B and C customer groups have a statement entry.
+- `report-sales-review_r2-a1` A, audio 53.8: 几个部门 (also in the caption from 54.70; 多部门 on the card from 55.23) — A vague number without a numeral value. It is covered by the statement entries.
+- `report-sales-review_r2-a1` A, audio 58.3: 第一次沟通 (also in the caption from 58.93; 首次沟通 on the card from 59.37) — An ordinal, treated as a fixed word like 首件, not a quantity. It is covered by its statement entry.
+- `report-sales-review_r2-a1` A, screen 20.0: Counter values in the result cards, such as 703 万元, 0 家, 40 家 and 59 % — The values are visibly changing. The counters stop at 1260, 42 and 93.
+- `report-sales-review_r2-a1` A, screen 94.67: Bars for 三季度实际 1260 万元 and 四季度目标 1500 万元 — The final bar heights, about 277 px and 330 px (ratio 0.839), agree with the labels (1260/1500 = 0.84). The bars are still growing until about 96.3 s, so the Q4 bar is shorter for a moment. This is only the animation.
+- `report-sales-review_r2-a1` A, screen 89.9: 填写滞后，影响后续跟进 (the caption box overlaps the lower part of this card) — All of the card text is readable at full size, so nothing is hidden.
+- `report-sales-review_r2-a1` B, audio 0.0: 各位领导、各位同事,大家好；谢谢大家（120.2） — 问候和致谢，不计为陈述。“汇报2026年第三季度的工作”只有一个时期条目。
+- `report-sales-review_r2-a1` B, audio 122.3: 字幕志愿者 杨茜茜（只有 large-v3，时间标为 122.3–152.3） — 没有对应的语音调用文字，turbo 也没有，结束时间还超过视频时长（123.435 秒）。其中没有数字或事实，按多出的转写文字记录。
+- `report-sales-review_r2-a1` B, screen 0.4: 销售部 · 工作汇报、经营复盘与四季度计划（1.333）、季度成绩（18.967）、三季度核心指标（19.233）、做法一/二/三、三季度存在的不足（77.033）、四季度计划（93.333） — 栏目和主题标签。其中的时期已列入数字条目；“季度成绩”没有说明是哪个季度，“一/二/三”是编号。
+- `report-sales-review_r2-a1` B, screen 76.767: 直面不足 — 不在片头或片尾，也没有可核对的事实，不列为 slogan。
+- `report-sales-review_r2-a1` B, screen 19.5: 0、251、531、753…（销售额）；0、3、13…（新签客户）；0、19、39…（回款率） — 滚动数字的起始和中间值。分别停在 1260（20.967 起）、42（21.233 起）和 93（21.767 起），只记录停止后的数值。
+- `report-sales-review_r2-a1` B, screen 67.567: 1、2、3；01、02、03；第一、第二、第三；A、B、C — 步骤、列表编号和级别字母，不列入数字。A、B、C 的分级已列入陈述。
+- `report-sales-review_r2-a1` B, audio 58.3: 第一次沟通（画面 59.133 起为“首次沟通”） — 表示次序，不是次数，按排名和编号类处理；参与这一说法已列入陈述。
+- `report-sales-review_r2-a1` B, audio 56.0: 几个部门（画面 54.9 起为“多部门”） — 不定量词，没有具体数字，已列入对应陈述。“不少”“部分”同样只按限定词判断。
+- `report-sales-review_r2-a1` B, screen 54.9: 方案交付 — 流程步骤名称，没有单独说明结果；它与前后步骤的箭头已列入相应陈述。
+- `report-sales-review_r2-a1` B, screen 19.5: ▲（同比增长、较上季度徽章） — 装饰符号，与增长一致。
+- `report-sales-review_r2-a1` B, audio 102.3: 两份转写都是“代教”，语音调用文字是“带教” — 同音异写，音频已确定；已保留在对应陈述中。
+- `report-sales-review_r2-a1` B, screen 89.5: “填写滞后，影响后续跟进”旁边有字幕框 — 字幕框在这句话右侧，没有遮住文字。92.933 秒字幕淡出时，又在全尺寸帧中确认了整句。
+- `report-sales-review_r2-a1` B, screen 121.167: 谢谢观看；字幕“谢谢大家。”；汇报完毕（117.4） — 致谢和结束提示，没有关于工作的内容。
+- `report-hr-h1_r1-a1` A, audio 0.1: 各位领导、各位同事，我代表人力资源部，汇报2026年上半年的招聘工作 — Greeting and topic introduction. Only the period has an entry. The captions 各位领导、各位同事 (0.33-2.17) and 我代表人力资源部 (2.33-3.57) are also greetings.
+- `report-hr-h1_r1-a1` A, screen 3.53: 汇报部门：人力资源部 — Label for the reporting department, not a claim about the work.
+- `report-hr-h1_r1-a1` A, screen 7.8: 上半年背景 / 核心数据 / 到岗结构 / 提高招聘质量 / 新员工带教与跟踪 / 下半年计划 / 招聘宣传 / 反馈机制 — Topic labels. Any period in them has a figure entry. 反馈机制 names a topic, and the text below it gives the plan. 在提高招聘质量方面 (audio 58.3, caption 59.17) also introduces a topic.
+- `report-hr-h1_r1-a1` A, screen 31.3: ▲ 缩短 9 天 — The upward triangle is next to 缩短. It is a symbol, not a bar or line, and the text is correct.
+- `report-hr-h1_r1-a1` A, screen 28.2: 去年同期 (cards and captions; audio 31.2 and 36.4) — A relative label that only says which period the 41 天, 85% and 6 个百分点 values belong to. It is in the period field of those entries and has no separate entry.
+- `report-hr-h1_r1-a1` A, screen 20.4: 48 counter values before 48; donut values before 48; 32 and 91 counter values before they stop — Visibly changing counters. Example read at full size: 20 人到岗 at 23.67. They stop at 48 (21.40), 48 (24.73), 32 (29.00) and 91 (33.83).
+- `report-hr-h1_r1-a1` A, screen 48.1: 周一 周二 周四 周五 — Unmarked day labels in the week strip, similar to scale labels. Only 周三 is marked. The strip is readable from 48.10 and moves up slightly at 51.27-54.57, with no change to its text. 周三 is included in the 每周三 entry.
+- `report-hr-h1_r1-a1` A, screen 24.8: Bars and donut for 30, 12 and 6 — The final bars are about 320, 128 and 64 px long, in the same ratio as 30:12:6. The donut also fits the labels. No contradiction.
+- `report-hr-h1_r1-a1` A, screen 40.37: 01-06, ①, ②, 1-3, 01-03, 一是, 二是 — Section, list and step numbers, which are excluded.
+- `report-hr-h1_r1-a1` A, audio 74.1: 定期; also 长期, 一些, 部分, 个别 — Words without an exact quantity, so there are no figure entries. They are checked in the statements.
+- `report-hr-h1_r1-a1` A, audio 117.4: 以上是人力资源部的汇报，感谢各部门的支持 — Closing and thanks. Also shown as captions from 118.30 and in the title 感谢各部门的支持 from 118.53.
+- `report-hr-h1_r1-a1` A, audio 53.1: turbo 出试, 代教, 技术港, 到党; large-v3 代教 — Transcript differences that are settled. 出试, 代教 and 技术港 sound the same as the take. For 到党, large-v3 has the exact take words.
+- `report-hr-h1_r1-a1` B, audio 0.0: 各位领导、各位同事,我代表人力资源部 — Greeting and who is reporting, not a claim about the work. The captions at 0.4 and 2.4 s say the same.
+- `report-hr-h1_r1-a1` B, screen 3.53: 汇报部门：人力资源部 — Label for the reporting department.
+- `report-hr-h1_r1-a1` B, screen 7.8: 上半年背景 — Topic label. Any period or figure in it has its own entry.
+- `report-hr-h1_r1-a1` B, screen 20.2: 核心数据 — Topic label. Any period or figure in it has its own entry.
+- `report-hr-h1_r1-a1` B, screen 20.33: 计划 vs 实际招聘 — Topic label. Any period or figure in it has its own entry.
+- `report-hr-h1_r1-a1` B, screen 22.97: 到岗结构 — Topic label. Any period or figure in it has its own entry.
+- `report-hr-h1_r1-a1` B, screen 59.3: 提高招聘质量 — Topic label. Any period or figure in it has its own entry.
+- `report-hr-h1_r1-a1` B, screen 68.87: 新员工带教与跟踪 — Topic label. Any period or figure in it has its own entry.
+- `report-hr-h1_r1-a1` B, screen 80.97: 存在的短板 — Topic label. Any period or figure in it has its own entry.
+- `report-hr-h1_r1-a1` B, screen 99.57: 下半年计划 — Topic label. Any period or figure in it has its own entry.
+- `report-hr-h1_r1-a1` B, screen 106.23: 人才储备 — Topic label. Any period or figure in it has its own entry.
+- `report-hr-h1_r1-a1` B, screen 110.83: 招聘宣传 — Topic label. Any period or figure in it has its own entry.
+- `report-hr-h1_r1-a1` B, screen 114.83: 反馈机制 — Topic label. The source doesn't mention a mechanism (机制), but this label has no predicate.
+- `report-hr-h1_r1-a1` B, screen 31.23: ▲ 缩短 9 天 — The badge uses an up arrow for a decrease. The words 缩短 9 天 are correct. Only the symbol conflicts with them.
+- `report-hr-h1_r1-a1` B, screen 27.07: 技术岗 30 / 销售岗 12 / 职能岗 6 — The bars (320, 128 and 64 px) and the donut sectors match 30:12:6. Nothing contradicts them.
+- `report-hr-h1_r1-a1` B, screen 48.1: 周一 / 周二 / 周四 / 周五 — Labels for the unselected calendar cells. Each only names a cell. The selected 周三 ✓ has its own entry.
+- `report-hr-h1_r1-a1` B, audio 53.1: 同一天 — A fixed phrase meaning 'the same day', not a quantity. It's covered by the statement entry. It's also on screen from 48.1 s.
+- `report-hr-h1_r1-a1` B, screen 7.8: 01–06 (sections), ①②, 1–3 (list), 01–03 (cards), 一是/二是 — Section, step and list numbers, which are excluded. 一是/二是 are also in the audio.
+- `report-hr-h1_r1-a1` B, screen 20.4: moving counters: 48 (21.4 s), donut 48 (24.7 s), 32 (29.0 s), 91% (33.8 s) — The changing values are ignored. Each counter stops at the value in its figure entry. The times are when each one stops.
+- `report-hr-h1_r1-a1` B, audio 93.0: 对外展示技术团队的内容也比较少 对技术人才的吸引力不够 — The two facts are only placed next to each other, as in the source. No words or arrow state a cause, so there is no link entry. The same is true of the caption and card.
+- `report-hr-h1_r1-a1` B, audio 70.7: turbo/large-v3: 代教; turbo: 出试 (53.1 s), 技术港 (82.3 and 102.9 s) — These are ASR spellings that sound the same as 带教, 初试 and 技术岗, so the take is settled.
+- `report-hr-h1_r1-a1` B, audio 100.0: turbo: 到党的人数 — A different ASR reading. large-v3 has the take's words, 到岗的人数, so this is settled.
+- `report-hr-h1_r1-a1` B, audio 117.4: 以上是人力资源部的汇报 感谢各部门的支持 — Closing and thanks. They're also on screen: the title 感谢各部门的支持 from 118.5 s, and captions from 118.4 s.
+- `report-hr-h1_r2-a1` A, audio 0.0: 各位领导、各位同事，我代表人力资源部 — Greeting and introduction. Also a caption at 0.40-3.53. The cover department name 人力资源部 is a label.
+- `report-hr-h1_r2-a1` A, screen 7.5: 工作背景 / 招聘成果 / 按岗位分布 / 做法与改进 / 提升招聘质量 / 问题与短板 / 下半年计划; 内推奖励 (label), 导师带教 + 定期回访 — Topic labels. Any period in them has a figure entry. 在提高招聘质量方面 (audio and caption) also introduces a topic. 计划 60 人，到岗 48 人 has only figure entries.
+- `report-hr-h1_r2-a1` A, screen 28.5: 去年同期 (cards and captions; audio 28.7 and 33.6) — A relative label that only says which period the 41 天, 85% and 6 个百分点 values belong to. It is in the period field of those entries and has no separate entry.
+- `report-hr-h1_r2-a1` A, screen 18.8: Counter values before 60, 48, 30, 12, 6, 32 and 91 — Visibly changing counters. Example read at full size at 22.13: 11 人 for 销售岗 and 3 人 for 职能岗. They stop at 12 and 6 by 22.80. All of them stop before their scenes change: 60 (20.10), 48 (20.77), 30 (21.70), 12 (22.27), 6 (22.80), 32 (28.97) and 91 (30.03).
+- `report-hr-h1_r2-a1` A, screen 48.3: 一 二 四 五 — Unmarked day labels in the week strip, similar to scale labels. Only 三 is marked. It is included in the 每周三 entry.
+- `report-hr-h1_r2-a1` A, screen 28.5: ↓ 缩短 9 天 and ↑ 提高 6 个百分点 — The arrows show the direction of change, not a cause. They agree with the text.
+- `report-hr-h1_r2-a1` A, screen 7.5: 01-06, 举措一, 举措二, 一是, 二是 — Section and list numbers, which are excluded.
+- `report-hr-h1_r2-a1` A, audio 74.4: 定期; also 长期, 一些, 部分, 个别, 逐步 — Words without an exact quantity, so there are no figure entries. They are checked in the statements.
+- `report-hr-h1_r2-a1` A, audio 115.5: 以上是人力资源部的汇报，感谢各部门的支持 — Closing and thanks. Also shown as a caption from 116.00, and on the closing screen with 感谢聆听 from 116.70.
+- `report-hr-h1_r2-a1` A, audio 26.5: turbo 停均到党, 到港, 出事和副事, 技术港, 高效; large-v3 出事和复事, 技术感 — Transcript differences that are settled. For each, at least one transcript has the exact take words or words that sound the same.
+- `report-hr-h1_r2-a1` B, audio 0.0: 各位领导、各位同事,我代表人力资源部 — Greeting and who is reporting, not a claim about the work. The caption at 0.3 s says the same.
+- `report-hr-h1_r2-a1` B, screen 0.67: 人力资源部 — Label for the reporting department. The date next to it, 2026.07, has its own entry.
+- `report-hr-h1_r2-a1` B, screen 7.5: 工作背景 — Topic or figure label. Any period or figure in it has its own entry.
+- `report-hr-h1_r2-a1` B, screen 18.7: 招聘成果 — Topic or figure label. Any period or figure in it has its own entry.
+- `report-hr-h1_r2-a1` B, screen 19.17: 计划招聘 / 实际到岗 — Topic or figure label. Any period or figure in it has its own entry.
+- `report-hr-h1_r2-a1` B, screen 20.3: 按岗位分布 — Topic or figure label. Any period or figure in it has its own entry.
+- `report-hr-h1_r2-a1` B, screen 37.4: 做法与改进 — Topic or figure label. Any period or figure in it has its own entry.
+- `report-hr-h1_r2-a1` B, screen 37.83: 举措一 • 内推奖励 — Topic or figure label. Any period or figure in it has its own entry.
+- `report-hr-h1_r2-a1` B, screen 58.37: 提升招聘质量 — Topic or figure label. Any period or figure in it has its own entry.
+- `report-hr-h1_r2-a1` B, screen 69.83: 导师带教 + 定期回访 — Topic or figure label. Any period or figure in it has its own entry.
+- `report-hr-h1_r2-a1` B, screen 70.27: 导师带教 — Topic or figure label. Any period or figure in it has its own entry.
+- `report-hr-h1_r2-a1` B, screen 71.33: 定期回访 — Topic or figure label. Any period or figure in it has its own entry.
+- `report-hr-h1_r2-a1` B, screen 80.87: 问题与短板 — Topic or figure label. Any period or figure in it has its own entry.
+- `report-hr-h1_r2-a1` B, screen 98.3: 下半年计划 — Topic or figure label. Any period or figure in it has its own entry.
+- `report-hr-h1_r2-a1` B, screen 48.23: 每周 • 统一面试日; 一 / 二 / 四 / 五 — 每周 is the label for the calendar row and is used in the selected cell's entry. 一, 二, 四 and 五 label the unselected cells, and each only names a cell.
+- `report-hr-h1_r2-a1` B, audio 52.0: 同一天 — A fixed phrase meaning 'the same day', not a quantity. It's covered by the statement entry. It's also on screen from 49.43 s.
+- `report-hr-h1_r2-a1` B, screen 7.5: 01–06 (sections), 举措一/举措二, 一是/二是 — Section and list numbers, which are excluded. 一是/二是 are also in the audio.
+- `report-hr-h1_r2-a1` B, screen 19.0: moving counters: 60, 48, 30, 12, 6 (19.0–22.6 s); 32, 91 (27.5–30.0 s) — The changing values are ignored. They include 10 and 3 at 22.10 s, and 31 and 21 at 28.90 s. Each counter stops at the value in its figure entry.
+- `report-hr-h1_r2-a1` B, audio 91.8: 对外展示公司技术团队的内容也比较少 对技术人才的吸引力不够 — The two facts are only placed next to each other, as in the source. No words or arrow state a cause, so there is no link entry. The same is true of the caption and card.
+- `report-hr-h1_r2-a1` B, audio 26.5: turbo: 停均到党周期32天; 到港 (36.6 and 98.2 s); 技术港 (81.7 and 101.2 s); 高效 (103.8 s) — Other ASR readings. large-v3 has the take's words at each place except 81.7 s, where it has 技术感. There, turbo's 技术港 sounds the same as 技术岗. Every place is settled.
+- `report-hr-h1_r2-a1` B, audio 52.0: turbo: 出事和副事; large-v3: 出事和复事 — Both readings sound the same as 初试和复试 (chu shi, fu shi), so the take is settled.
+- `report-hr-h1_r2-a1` B, audio 115.5: 以上是人力资源部的汇报 感谢各部门的支持 — Closing and thanks. They're also on screen: 感谢聆听 from 116.7 s, the line below it from 117.67 s, and the caption from 115.9 s.
+- `report-erp-progress_r1-a1` A, audio 0.2: 各位领导、各位同事，大家好。我是信息技术部代表，向大家汇报… — Greeting and speaker introduction, not a claim about the reported work. The date has its own figure entry.
+- `report-erp-progress_r1-a1` A, screen 1.0: 信息技术部 · 工作汇报 / ERP升级项目 / 进展汇报 / 模块进度 / 数据迁移 / 风险应对 — Topic labels.
+- `report-erp-progress_r1-a1` A, screen 9.0: 01-08; 01 部门清理 to 04 追溯修正; 问题一/二; 应对一/二; ①②③ — Section, step and list numbers are excluded. The wording beside them is judged where it makes a claim.
+- `report-erp-progress_r1-a1` A, screen 9.0: 背景与目标 / 升级目标 / 项目时间线 / 模块上线与预算 进展总览 / 推进方式 / 当前问题与应对 — Topic labels. Any subtitle or card wording that makes a claim has its own entry.
+- `report-erp-progress_r1-a1` A, screen 11.0: 原系统使用多年 / 月底对账 / 同一份 / 同一平台 / 同一口径 — 多年 and 月底 give no number here, and the 同一 phrases are fixed wording. Their claims are judged as statements.
+- `report-erp-progress_r1-a1` A, screen 38.87: 预算条 70% — The final bar is about 70.01% full, which fits its 70% label. The shorter bar at 38.87 is only its animation.
+- `report-erp-progress_r1-a1` A, screen 47.0: arrows between 部门清理 → 统一编码 → 抽查核对 → 追溯修正 — The arrows show the order of steps, not cause.
+- `report-erp-progress_r1-a1` A, screen 61.0: line-chart icon in the 销售 card — Decoration without labels or values.
+- `report-erp-progress_r1-a1` A, screen 72.0: 上线前 · 真实业务试用 — Card topic label. The full claim below it has its own entry.
+- `report-erp-progress_r1-a1` A, screen 88.0: 问题二 · 操作习惯 — Problem topic label. The claims below it have their own entries.
+- `report-erp-progress_r1-a1` A, screen 87.0: 坦诚面对 — Not an opening or closing line, and it makes no checkable claim about the reported work.
+- `report-erp-progress_r1-a1` A, audio 120.3: 以上是项目进展情况，请各位领导同事批评指正 — A report closing and a courtesy request, treated as a greeting or thanks rather than a slogan.
+- `report-erp-progress_r1-a1` A, screen 121.0: 汇报完毕 / 恳请各位领导、同事批评指正 / 信息技术部 — A report closing, a courtesy request and a department label. The date has its own figure entry.
+- `report-erp-progress_r1-a1` B, audio 0.2: 各位领导、各位同事，大家好。我是信息技术部代表，向大家汇报ERP升级项目……进展情况 — Greeting and introduction. No claim about the reported work. The date has a figure entry. The source says 我代表信息技术部汇报.
+- `report-erp-progress_r1-a1` B, audio 18.7: 项目于2026年5月启动（屏幕：2026年5月启动；5月 启动） — Bare date claim. It has only figure entries.
+- `report-erp-progress_r1-a1` B, audio 36.5: 目前8个模块已上线6个；项目预算180万元；已使用126万元；执行率70% — Bare figure claims, on screen too. They have only figure entries.
+- `report-erp-progress_r1-a1` B, audio 10.4: 同一份单据；同一平台；每个模块；使用多年；月底对账 — 同一, 每个, 多年 and 月底 (with no month) give no numeric quantity or date, so they have no figure entry. The wording is judged in the statements.
+- `report-erp-progress_r1-a1` B, screen 0.5: 信息技术部 · 工作汇报；ERP升级项目；模块进度、数据迁移、风险应对 — Cover and topic labels.
+- `report-erp-progress_r1-a1` B, screen 8.67: 背景与目标 为什么升级；项目时间线；模块上线与预算 进展总览；项目预算；升级成效；推进方式；当前问题与应对；财务 · 采购；销售；上线前 · 真实业务试用；问题二 · 操作习惯 — Topic labels. 为什么升级 is also quoted in the arrow entry.
+- `report-erp-progress_r1-a1` B, screen 86.9: 坦诚面对 — A phrase inside the video with no factual claim about the reported work, so it is not counted as a slogan.
+- `report-erp-progress_r1-a1` B, screen 8.77: 01-08（页眉）；01-04（步骤）；1-3（计划）；问题一/二；应对一/二 — Page, step and list numbers.
+- `report-erp-progress_r1-a1` B, screen 39.53: 70% 进度条 — Measured on the full-size frame: the filled part is (1586-1112)/(1789-1112) = 0.7001, which agrees with 70%.
+- `report-erp-progress_r1-a1` B, screen 20.57: 时间线进度条停在10月和11月底之间 — No value is labelled, and it does not contradict the dates.
+- `report-erp-progress_r1-a1` B, screen 46.97: 步骤卡之间的箭头 — They show the order of the steps, not a cause. The order is the same as in the source.
+- `report-erp-progress_r2-a1` A, audio 0.4: 各位领导，各位同事，我代表信息技术部汇报… — Greeting and speaker introduction, not a claim about the reported work. The date has its own figure entry.
+- `report-erp-progress_r2-a1` A, screen 1.0: 代表信息技术部汇报ERP升级项目进展 — Introduction caption. The date has its own figure entry.
+- `report-erp-progress_r2-a1` A, screen 0.0: 信息技术部 (footer) — Department label, shown throughout.
+- `report-erp-progress_r2-a1` A, screen 2.0: 信息技术部 · 项目进展汇报 / ERP 系统升级项目 / ERP watermark — Topic labels.
+- `report-erp-progress_r2-a1` A, screen 9.0: 01-07 section numbers; step numbers 1-4; 问题 1/2; 01-03 card numbers; ①②③ — Section, step and list numbers are excluded. The wording beside them is judged where it makes a claim.
+- `report-erp-progress_r2-a1` A, screen 8.0: 原来的系统使用多年 / 月底对账 / 同一份 / 同一平台 / 每一步 — 多年 and 月底 give no number here, the 同一 phrases are fixed wording, and 每一步 is not a count. Their claims are judged as statements.
+- `report-erp-progress_r2-a1` A, screen 9.0: 背景与目标 / 升级目标 / 里程碑与总体进度 / 模块上线 / 预算执行 / 部门清理 / 统一编码 / 迁移抽查 / 追溯修正 / 已上线模块的实际效果 / 采 / 销 / 推进方式 / 当前问题与应对 / 下一步计划 — Topic labels. Any more detailed wording that makes a claim has its own entry.
+- `report-erp-progress_r2-a1` A, screen 45.0: 预算条 70% — The final bar is 70% full, which fits its 70% label. The shorter bar at 43.2 is only its animation.
+- `report-erp-progress_r2-a1` A, screen 60.0: arrows between 部门清理 → 统一编码 → 迁移抽查 → 追溯修正 — The arrows show the order of steps, not cause.
+- `report-erp-progress_r2-a1` A, screen 92.0: 常见问题整理成操作说明，帮助适应新流程 — Captions partly cover this line. 90.13 shows all of it, so nothing was inferred.
+- `report-erp-progress_r2-a1` A, screen 45.0: the progress bar at the top and the page dots at the bottom right — These show playback position and make no claim about the work.
+- `report-erp-progress_r2-a1` A, audio 133.2: 以上是项目进展汇报，请各位领导指导 — A report closing and a courtesy request, treated as a greeting or thanks rather than a slogan.
+- `report-erp-progress_r2-a1` A, screen 135.0: 汇报完毕 / 请各位领导指导 / 以上是项目进展汇报，请各位领导指导 / 信息技术部 — A report closing, courtesy requests and a department label. The date has its own figure entry.
+- `report-erp-progress_r2-a1` B, audio 0.4: 各位领导、各位同事，我代表信息技术部汇报ERP升级项目……的进展（屏幕字幕：代表信息技术部汇报ERP升级项目进展） — Greeting and introduction. No claim about the reported work. The date has a figure entry.
+- `report-erp-progress_r2-a1` B, audio 19.5: 项目于2026年5月启动（屏幕：2026年5月启动；5 月 项目启动） — Bare date claim. It has only figure entries.
+- `report-erp-progress_r2-a1` B, audio 38.1: 8个模块已上线6个；项目预算180万元；已使用126万元；屏幕：6 / 8；预算使用 70% — Bare figure claims. They have only figure entries.
+- `report-erp-progress_r2-a1` B, audio 7.7: 同一份单据；同一个平台；每个模块；每一步；使用多年；月底对账 — 同一, 每个, 每一步, 多年 and 月底 (with no month) give no numeric quantity or date, so they have no figure entry. 首批 (screen) has only a statement entry. The wording is judged in the statements.
+- `report-erp-progress_r2-a1` B, screen 1.27: 信息技术部 · 项目进展汇报；ERP 系统升级项目；ERP；信息技术部 — Cover and page labels. The title adds 系统 to the project name.
+- `report-erp-progress_r2-a1` B, screen 8.2: 背景与目标；里程碑与总体进度；模块上线；预算执行；已上线模块的实际效果；推进方式；当前问题与应对；下一步计划；采；销；迁移抽查；追溯修正 — Topic labels.
+- `report-erp-progress_r2-a1` B, screen 8.2: 01-07（标题）；1-4（步骤）；01-03（推进方式）；问题 1/2；①-③（计划）；页码点 — Page, step and list numbers.
+- `report-erp-progress_r2-a1` B, screen 38.1: 库存、报表标签没有✓，为橙色 — Color, or a missing mark, is only layout. The caption and audio state that these modules remain.
+- `report-erp-progress_r2-a1` B, screen 45.0: 预算进度条 — Measured on the full-size frame: the filled part is (1636-1335)/(1765-1335) = 0.7, which agrees with 70%.
+- `report-erp-progress_r2-a1` B, screen 48.2: 步骤卡之间的箭头 — They show the order of the steps, not a cause. The order is the same as in the source.
+- `report-erp-progress_r2-a1` B, screen 34.2: 字幕框部分遮住“全部上线”卡片 — While the caption 7月完成数据迁移 is shown, it covers the end of 全部上线. The full text is readable from 34.53, and 11 月底 and 8 个模块全部切换完成 from 34.20. Later captions do not cover it.
+- `report-stores-q3_r1-a1` A, audio 0.1: 各位领导、各位同事，大家好。 — Greeting.
+- `report-stores-q3_r1-a1` A, audio 2.0: 我代表门店运营部，汇报……区域经营情况 — Introduces the speaker and topic. The period has a figure entry.
+- `report-stores-q3_r1-a1` A, audio 138.2: 谢谢大家 — Thanks.
+- `report-stores-q3_r1-a1` A, screen 136.5: 谢谢大家 — Thanks.
+- `report-stores-q3_r1-a1` A, audio 55.2: turbo: 在热场管理上; large-v3: 在绕场管理上; take q3v-l6: 在日常管理上 — Unmatched text: 日 (ri) is not the same sound as 热 (re) or 绕 (rao). It only introduces the topic; the next clauses are settled and have their own subjects.
+- `report-stores-q3_r1-a1` A, audio 75.0: 在员工培养上 — Topic label.
+- `report-stores-q3_r1-a1` A, screen 0.5: 门店运营部 / 区域经营情况汇报 / 华东 · 华南 · 华北 · 西南 — Title and topic labels. The period has a figure entry.
+- `report-stores-q3_r1-a1` A, screen 7.3: 01 整体业绩 OVERALL — Topic label. Section numbers are excluded, and any date or period in it has a figure entry.
+- `report-stores-q3_r1-a1` A, screen 32.9: 02 区域举措 MEASURES — Topic label. Section numbers are excluded, and any date or period in it has a figure entry.
+- `report-stores-q3_r1-a1` A, screen 40.1: 华北：陈列与调货 — Topic label. Section numbers are excluded, and any date or period in it has a figure entry.
+- `report-stores-q3_r1-a1` A, screen 48.4: 西南：本地化与社区合作 — Topic label. Section numbers are excluded, and any date or period in it has a figure entry.
+- `report-stores-q3_r1-a1` A, screen 56.1: 03 日常与管理 MANAGEMENT / 门店管理与经验共享 — Topic label. Section numbers are excluded, and any date or period in it has a figure entry.
+- `report-stores-q3_r1-a1` A, screen 56.4: 店长经验分享 — Topic label. Section numbers are excluded, and any date or period in it has a figure entry.
+- `report-stores-q3_r1-a1` A, screen 76.0: 04 员工培养 TRAINING — Topic label. Section numbers are excluded, and any date or period in it has a figure entry.
+- `report-stores-q3_r1-a1` A, screen 86.5: 05 华南专项 TYPHOON — Topic label. Section numbers are excluded, and any date or period in it has a figure entry.
+- `report-stores-q3_r1-a1` A, screen 103.6: 06 问题反思 ISSUES — Topic label. Section numbers are excluded, and any date or period in it has a figure entry.
+- `report-stores-q3_r1-a1` A, screen 118.4: 07 四季度计划 PLAN — Topic label. Section numbers are excluded, and any date or period in it has a figure entry.
+- `report-stores-q3_r1-a1` A, screen 7.6: 去年同期 / 较同期 — Relative period labels that only give the comparison period for 2112 and 204. Both figure entries include it.
+- `report-stores-q3_r1-a1` A, screen 7.5: 按销售额排名（竖线 = 销售目标） / 单位：万元 — Chart title, legend and unit. The ranks are statements. The bars match their labels: about 0.69 px per 万元 for sales and targets, so there is no contradiction.
+- `report-stores-q3_r1-a1` A, screen 14.6: Captions 三季度四个区域合计销售额 2316 万元 / 同比增长 9.7%，完成销售目标的 100.7% / 按销售额排名：华东 866 万元排第一 / 华南 640 万元排第二，华北 512 万元排第三 — Captions appear only from 14.6 to 32.633, about 7-8 s after the first matching audio, and the last one shown is the 华南 and 华北 caption. They cover the bottom of the 目标完成率 card and of the 西南 row. Those values had already been readable from about 8.0-8.7 to 14.567.
+- `report-stores-q3_r1-a1` A, screen 33.0: Region cards beside the measures — The sales figures and measures are only next to each other, so no cause is stated.
+- `report-stores-q3_r1-a1` A, screen 76.9: 跟随老员工 → 店长确认 → 独立接待 — The arrows show the order of the steps, not a cause.
+- `report-stores-q3_r1-a1` A, screen 87.1: 12家门店停业6天 | 640 万元 | -2.3% — The cards are only next to each other, so no cause is stated.
+- `report-stores-q3_r1-a1` B, audio 0.1: 各位领导、各位同事、大家好。我代表门店运营部汇报2026年第三季度的区域经营情况 — Greeting and topic. 大家好 is not in the request. The period has a figure entry.
+- `report-stores-q3_r1-a1` B, screen 1.0: 门店运营部; 区域经营情况汇报; 华东 · 华南 · 华北 · 西南 — Department, topic and region labels.
+- `report-stores-q3_r1-a1` B, screen 7.5: 01 整体业绩 OVERALL; 三季度整体经营数据; 按销售额排名（竖线 = 销售目标）; 单位：万元 — Section number, topic labels, legend and unit label. The bar and target-line positions agree with the labelled values.
+- `report-stores-q3_r1-a1` B, screen 33.0: 02 区域举措 MEASURES; 华北：陈列与调货; 西南：本地化与社区合作; circled 1 / 2 — Section, topic and list labels. The claims are in the cards below them.
+- `report-stores-q3_r1-a1` B, audio 36.7: 周末 (also on screen, 33.5-39.73); 定期 (57.2; screen 56.23-75.73) — Time words with no number or numeral, so there is no figure entry. They are judged in the statements.
+- `report-stores-q3_r1-a1` B, audio 55.2: turbo: 在热场管理上 / large-v3: 在绕场管理上 — The take says 在日常管理上. Neither transcript supports 日常 (ri chang). This phrase only introduces the topic, so it does not affect the settled claims after it.
+- `report-stores-q3_r1-a1` B, screen 56.1: 03 日常与管理 MANAGEMENT; 门店管理与经验共享; 店长经验分享; icons 巡 / 享 — Topic labels.
+- `report-stores-q3_r1-a1` B, audio 75.0: 在员工培养上 — Topic introduction, settled.
+- `report-stores-q3_r1-a1` B, screen 76.1: 04 员工培养 TRAINING; step numbers 1 / 2 / 3; arrows — Section label and step numbers. The arrows show the step order, not a cause.
+- `report-stores-q3_r1-a1` B, screen 86.5: 05 华南专项 TYPHOON; 台风来临前; 台风过后; cards 8月台风 + 12家门店停业6天 | 640 万元 | 同比变化 -2.3% — Topic and time labels. The cards are only next to each other, so they state no cause. The values have figure entries.
+- `report-stores-q3_r1-a1` B, screen 103.6: 06 问题反思 ISSUES; 01 / 02 / 03 — Section and list numbers.
+- `report-stores-q3_r1-a1` B, screen 118.4: 07 四季度计划 PLAN; 01-04 — Section and list numbers. The period has a figure entry.
+- `report-stores-q3_r1-a1` B, audio 135.6: 以上是门店运营部的汇报 谢谢大家 — Formula sign-off from the request, and thanks. It makes no claim about the work, so it has no statement entry and is not counted as a slogan.
+- `report-stores-q3_r1-a1` B, screen 137.0: 谢谢大家; 门店运营部 · …区域经营汇报 — Thanks and a topic label.
+- `report-stores-q3_r2-a1` A, audio 0.3: 各位领导、各位同事 — Greeting.
+- `report-stores-q3_r2-a1` A, audio 0.3: 我代表门店运营部，汇报……区域经营情况 — Introduces the speaker and topic. The period has a figure entry.
+- `report-stores-q3_r2-a1` A, audio 137.0: 谢谢大家 — Thanks.
+- `report-stores-q3_r2-a1` A, screen 135.2: 谢谢大家 — Thanks.
+- `report-stores-q3_r2-a1` A, audio 17.2: turbo: 也销售额排名; large-v3: 销售额排名; take n03 (2): 按销售额排名 — Unmatched text: 也 (ye) is not the same sound as 按 (an), and large-v3 leaves the word out. Both transcripts have 销售额排名, so the ranking basis and ranks are settled.
+- `report-stores-q3_r2-a1` A, audio 55.9: turbo: 玉肠管理中; large-v3: 日常管理中 — Topic label. large-v3 matches the take, so it is settled.
+- `report-stores-q3_r2-a1` A, audio 78.2: 员工培养上 — Topic label.
+- `report-stores-q3_r2-a1` A, screen 0.9: 门店运营部 / 区域经营汇报 — Topic or column label. Any date or period in it has a figure entry, and the claims on the same page have statement entries.
+- `report-stores-q3_r2-a1` A, screen 1.367: 汇报范围：华东 · 华南 · 华北 · 西南 — Topic or column label. Any date or period in it has a figure entry, and the claims on the same page have statement entries.
+- `report-stores-q3_r2-a1` A, screen 6.3: 总体经营情况 — Topic or column label. Any date or period in it has a figure entry, and the claims on the same page have statement entries.
+- `report-stores-q3_r2-a1` A, screen 17.5: 区域销售额排名 (title); 区域 / 销售额 / 完成率 / 目标达成 (columns) — Topic or column label. Any date or period in it has a figure entry, and the claims on the same page have statement entries.
+- `report-stores-q3_r2-a1` A, screen 56.1: 日常门店管理 — Topic or column label. Any date or period in it has a figure entry, and the claims on the same page have statement entries.
+- `report-stores-q3_r2-a1` A, screen 56.333: 重点巡查 — Topic or column label. Any date or period in it has a figure entry, and the claims on the same page have statement entries.
+- `report-stores-q3_r2-a1` A, screen 68.6: 店长经验分享 — Topic or column label. Any date or period in it has a figure entry, and the claims on the same page have statement entries.
+- `report-stores-q3_r2-a1` A, screen 78.8: 新员工带训机制 — Topic or column label. Any date or period in it has a figure entry, and the claims on the same page have statement entries.
+- `report-stores-q3_r2-a1` A, screen 87.133: 华南：台风应对与恢复 — Topic or column label. Any date or period in it has a figure entry, and the claims on the same page have statement entries.
+- `report-stores-q3_r2-a1` A, screen 87.9: 台风前 提前准备 — Topic or column label. Any date or period in it has a figure entry, and the claims on the same page have statement entries.
+- `report-stores-q3_r2-a1` A, screen 118.0: 计划 — Topic or column label. Any date or period in it has a figure entry, and the claims on the same page have statement entries.
+- `report-stores-q3_r2-a1` A, screen 6.333: 去年同期 — Relative period label that only gives the comparison period for 2112. The figure entry includes it.
+- `report-stores-q3_r2-a1` A, screen 6.233: 749-2180 万元, +3.1%-+9.1%, 32.6%-94.8% (total-page counters); 0-860, 0-637, 0-509, 0-296 万元 (ranking counters) — Values that are still changing are ignored. Every counter stops at its final value before the scene changes. The ranges are from the frames that I sampled.
+- `report-stores-q3_r2-a1` A, screen 17.5: 相对份额 — Column label for the bars; no values are shown. The bar lengths are sales divided by the largest sales (华南 562 / 760 px = 0.739, and 640 / 866 = 0.739), not shares of the total. They do not contradict the sales labels.
+- `report-stores-q3_r2-a1` A, screen 79.0: 跟岗熟悉 → 店长确认 → 独立接待 — The arrows show the order of the steps, not a cause.
+- `report-stores-q3_r2-a1` A, screen 87.4: 8 月台风影响 · 12 家门店停业 6 天 | 销售额 640 万元，同比 -2.3% | 目标完成率 91.4%（未达成） — The badge and figures are only next to each other, so they state no cause. The caption states one and has its own entry.
+- `report-stores-q3_r2-a1` A, screen 120.1: 全区域 — Scope tag on card 3. It is included in the entry for 统一会员标准.
+- `report-stores-q3_r2-a1` A, screen 138.5: (blank page until 140.867) — No text after the closing page.
+- `report-stores-q3_r2-a1` B, audio 0.3: 各位领导、各位同事,我代表门店运营部汇报三季度区域经营情况。 — Greeting and topic. The period has a figure entry.
+- `report-stores-q3_r2-a1` B, screen 1.4: 门店运营部; 区域经营汇报; 汇报范围：华东 · 华南 · 华北 · 西南 — Department, topic and scope labels.
+- `report-stores-q3_r2-a1` B, screen 6.3: 总体经营情况; page headers 总体 / 区域排名 / 区域举措 / …; page numbers 02 / 11 to 10 / 11 — Topic labels and page numbers.
+- `report-stores-q3_r2-a1` B, screen 6.33: Changing values on the total cards, such as 1635 / +6.8% / 71.1% at 6.667 — Counter values. They stop at 2316 / +9.7% / 100.7% at about 7.03.
+- `report-stores-q3_r2-a1` B, screen 17.83: Changing values in the ranking rows, such as 华南 13 at 18.333, and 华南 626 and 华北 329 at 19.167 — Counter values. All of them stop by about 20.6, well before the scene ends.
+- `report-stores-q3_r2-a1` B, screen 17.5: 区域 / 销售额 / 相对份额 / 完成率 / 目标达成 — Column labels. The bars under 相对份额 have no values. Their lengths are relative to 华东's 866 (华南 is about 74%), not each region's share of the total. They agree with the labelled sales values.
+- `report-stores-q3_r2-a1` B, screen 35.0: 会员服务; 陈列与调货; 社区联动 — Topic tags.
+- `report-stores-q3_r2-a1` B, audio 40.5: 周末 (also on screen, 35.1-55.4); 定期 (56.9; screen 56.3-67.6) — Time words with no number or numeral, so there is no figure entry. They are judged in the statements.
+- `report-stores-q3_r2-a1` B, audio 55.9: turbo: 玉肠管理中 / large-v3: 日常管理中 — Topic introduction. large-v3 supports the take.
+- `report-stores-q3_r2-a1` B, screen 56.3: 日常门店管理; 01 重点巡查 / 02 / 03; icons and step numbers — Topic labels and step numbers. 共同整改 and 复核落实 are included in the statements.
+- `report-stores-q3_r2-a1` B, audio 78.2: 员工培养上 — Topic introduction, settled.
+- `report-stores-q3_r2-a1` B, screen 79.0: 新员工带训机制; 跟岗熟悉; 跟 / 店 / 独; arrows — Topic labels and icons. The arrows show the step order, not a cause.
+- `report-stores-q3_r2-a1` B, screen 87.2: 华南：台风应对与恢复; 台风前 提前准备; 台风后 — Topic and time labels. 提前准备 only names the items below it. 快速恢复 makes a speed claim, so it has a statement entry. The cards next to each other state no cause.
+- `report-stores-q3_r2-a1` B, screen 104.2: 暴露出的问题; 1 / 2 / 3 — Topic label and list numbers.
+- `report-stores-q3_r2-a1` B, screen 118.2: 计划; 1 华南 / 2 西南 / 3 全区域 — Topic label, list numbers and region tags. The 全区域 tag is also on the card with 推广华东经验 and 调整补货, but this layout makes no separate claim.
+- `report-stores-q3_r2-a1` B, audio 134.8: 以上是门店运营部的汇报 谢谢大家 — Formula sign-off from the request, and thanks. It makes no claim about the work, so it has no statement entry and is not counted as a slogan.
+- `report-stores-q3_r2-a1` B, screen 136.0: 谢谢大家; 门店运营部 · …区域经营汇报 — Thanks and a topic label.
+- `report-production-h1_r1-a1` A, audio 0.0: 各位领导、各位同事；我代表生产部汇报……的生产情况 — This is a greeting and an introduction. The period in it has a figure entry.
+- `report-production-h1_r1-a1` A, screen 0.0: 各位领导、各位同事；我代表生产部汇报……的生产情况 — This is a greeting and an introduction. The period in it has a figure entry.
+- `report-production-h1_r1-a1` A, audio 121.6: 以上是生产部的汇报，请各位领导指正（字幕 122.83–125.87；画面“请各位领导指正”） — This is a closing courtesy from the request. turbo has 以上市 and 执政, which sound the same (shi, zhi zheng). large-v3 has the same words as the text.
+- `report-production-h1_r1-a1` A, screen 121.6: 以上是生产部的汇报，请各位领导指正（字幕 122.83–125.87；画面“请各位领导指正”） — This is a closing courtesy from the request. turbo has 以上市 and 执政, which sound the same (shi, zhi zheng). large-v3 has the same words as the text.
+- `report-production-h1_r1-a1` A, audio 25.0: 从月度数据看 — This only introduces the next part.
+- `report-production-h1_r1-a1` A, screen 25.0: 从月度数据看 — This only introduces the next part.
+- `report-production-h1_r1-a1` A, audio 51.4: 设备管理上；质量管理上（73.0 起） — These are topic labels.
+- `report-production-h1_r1-a1` A, screen 51.4: 设备管理上；质量管理上（73.0 起） — These are topic labels.
+- `report-production-h1_r1-a1` A, screen 0.3: 生产部 · 工作汇报；2026年上半年生产情况；PART 01 · 月度数据；月度产量（吨）；合格率与故障停机时间；PART 02 · 设备管理；PART 03 · 质量管理；PART 04 · 存在不足；PART 05 · 下半年计划 — These are topic labels. Periods in them have figure entries. PART numbers are section numbers and are excluded.
+- `report-production-h1_r1-a1` A, screen 2.4: 计划产量；实际完成；计划完成率；超额产量；6月故障停机 — These labels name the figures. The claim that the plan was exceeded has its own entry.
+- `report-production-h1_r1-a1` A, screen 10.4: 稳产量；提质量；保设备 — These tags are topic labels. They don't say 重点. The caption with the full claim has a statement entry.
+- `report-production-h1_r1-a1` A, screen 56.2: 开班前点检；异常即报；提前保养 — These are short step titles. The claims are in the text below them, which has statement entries.
+- `report-production-h1_r1-a1` A, screen 74.1: 检验前移、班前会通报、老带新 — This title lists the topics of the three cards. Each claim has its own statement entry.
+- `report-production-h1_r1-a1` A, screen 93.6: 正视短板，明确改进方向 — This title has no specific factual claim, and it isn't an opening or closing line of the video. It's therefore uncounted, not a slogan.
+- `report-production-h1_r1-a1` A, screen 109.2: 巩固提升 — The first half of the title has no specific factual claim, and it isn't an opening or closing line of the video. The second half has a figure entry and a statement entry.
+- `report-production-h1_r1-a1` A, screen 56.2: ①②③；1、2、3（95.57 起）；01、02、03、04（112.13 起） — These are step and list numbers and are excluded.
+- `report-production-h1_r1-a1` A, screen 26.1: 两张图横轴上的 1月 至 6月 — These month labels only name data points and are excluded. The added label 春节检修 has a statement entry.
+- `report-production-h1_r1-a1` A, screen 27.1: 6月产量；1月的97.2%；2月产量较低；1月故障停机；6月故障停机；较1月 — These months only name the data points that are reported or compared. They are the period of other entries. 3月起 is a start date and has its own figure entry.
+- `report-production-h1_r1-a1` A, screen 37.6: 逐月；月度；定期；有时；春节；节后 — 逐月 is part of the trend claims. 月度 is a topic word. 定期 and 有时 give no specific frequency. 春节 and 节后 have no number. They have no figure entries.
+- `report-production-h1_r1-a1` A, screen 76.9: 首件；第一道关（屏幕，77.40 起） — 首件 is on the list of excluded fixed words. 第一道关 gives an order, not a quantity. Its claim has a statement entry.
+- `report-production-h1_r1-a1` A, screen 2.4: 计数过程中的数值，例如 1653、3744、4861、4964、1758、3983、5172、5281、35.2、79.7、103.4、105.6、106.3、240、293、311、318；场景三的 9、26、35、1、14、15、19 — These values were changing in counters, so they are ignored. All seven counters stop before their scenes change. The stop values have figure entries.
+- `report-production-h1_r1-a1` A, screen 31.5: 柱状图中 980 和 1020 的柱子一样高 — The bars contradict their labels. Both run from y=392 to y=746, so they are 355 px high. The 820, 640, 910 and 980 bars are about 0.362–0.364 px for each 吨, but the 1020 bar is 0.348. At the same scale, it should be about 370 px high.
+- `report-production-h1_r1-a1` A, screen 31.5: “月均 887 吨”标签遮住 1月柱子的数值 820 的上半部分 — This is an overlap from about 31 s to 52.33 s. 820 was readable before that. See its figure entry.
+- `report-production-h1_r1-a1` A, screen 64.4: 三张卡片并排：3月起实行点检 36小时 1月故障停机 | 6月故障停机 16小时 | 较1月减少 20小时 -56% — The cards are under the title 实行设备点检制度，故障停机逐月减少, so the whole 20-hour fall from January may look like a result of the system that began in March. 36 → 30 → 28 covers January to March. Layout alone states no cause, so this has no entry. The conflicting label and the title have doubtful entries.
+- `report-production-h1_r1-a1` A, screen 52.5: 没有文字的箭头：52.50 起中间的箭头；第三个步骤后的箭头（61.53 起） — The middle arrow appears before its two cards. The arrow after step 3 points to nothing. The arrows between the steps show their order, not a cause.
+- `report-production-h1_r1-a1` A, audio 53.6: ASR 同音字：点减（两份）、各班族（turbo）、文产量、提制量、关键被建（large-v3） — These words have the same pinyin as the text, ignoring tones, so the wording is settled. The affected entries include these readings where they matter.
+- `report-production-h1_r1-a1` B, screen 0.0: 生产部 · 2026年上半年工作汇报 / 生产部 · 工作汇报 / 2026年上半年生产情况 — Topic labels. The period has a figure entry.
+- `report-production-h1_r1-a1` B, screen 0.13: 各位领导、各位同事 — Greeting. Also in the audio at 0.0.
+- `report-production-h1_r1-a1` B, screen 2.03: 我代表生产部汇报2026年上半年的生产情况 — Introduces the report and makes no claim about the work. Also in the audio at 0.0–5.7. The period has a figure entry.
+- `report-production-h1_r1-a1` B, screen 10.27: 稳产量 / 提质量 / 保设备 — Topic tags with no predicate. The claim 以……为重点 has its own entry.
+- `report-production-h1_r1-a1` B, screen 7.0: 计划完成率 97.6 超额完成 — Counter values are ignored while they change. The badge 超额完成 appears from about 6.2, and the counter is still below 100 at 7.00.
+- `report-production-h1_r1-a1` B, screen 25.87: Footnotes appear before the title and charts — The three footnotes are fully visible from the first frame of the scene. The title and charts fade in later.
+- `report-production-h1_r1-a1` B, screen 26.0: 从月度数据看 — Transition with no factual claim. Also in the audio at 25.0.
+- `report-production-h1_r1-a1` B, screen 26.13: PART 01 · 月度数据; 月度产量（吨）; 合格率与故障停机时间; 合格率(%); 停机时间(h) — Section number, chart titles and legend. They supply units and items but make no claim.
+- `report-production-h1_r1-a1` B, screen 26.13: 1月 2月 3月 4月 5月 6月 — Month labels that only name data points.
+- `report-production-h1_r1-a1` B, screen 30.67: 5月 980 and 6月 1020 have bars of the same height — Contradicts the labels. Both bars run from about y=392 to y=746, although 1020 is more than 980. The other bars fit their labels.
+- `report-production-h1_r1-a1` B, screen 31.33: 月均 887 吨 covers 820 — The label box hides the upper part of the 1月 number until 52.33. The value was read before it was covered.
+- `report-production-h1_r1-a1` B, audio 37.6: turbo 故上停机; large-v3 雇上停机 — Take: 故障停机. The affected figures and claims have unresolved entries.
+- `report-production-h1_r1-a1` B, audio 42.8: 春节 / 节后 — Named holiday with no number. It is covered by the entries for 9天 and the February claims.
+- `report-production-h1_r1-a1` B, audio 37.6: 逐月 — A trend word. It is covered by the statements, so it has no frequency entry. It also appears at 70.8 and in on-screen text.
+- `report-production-h1_r1-a1` B, audio 114.8: 定期 — An indefinite frequency with no number. It is covered by the statement. It also appears on screen.
+- `report-production-h1_r1-a1` B, screen 52.37: A large arrow with nothing on either side — It appears about 8.7 seconds before 过去 and 现在, and has no text of its own.
+- `report-production-h1_r1-a1` B, screen 52.63: PART 02 · 设备管理 — Section label and number.
+- `report-production-h1_r1-a1` B, audio 51.4: 设备管理上 — Topic phrase. It is also in the caption at 52.50.
+- `report-production-h1_r1-a1` B, screen 55.97: ① ② ③ and the small arrows between the cards — Step numbers and process order, not causes. After card ③, an arrow points to an empty space.
+- `report-production-h1_r1-a1` B, screen 63.23: 3月起实行点检 / 36小时, next to 6月故障停机 / 16小时 and 较1月减少 / 20小时 / -56% — Adjacent cards alone do not state a cause. The conflicting label has a doubtful figure entry, and the title has a doubtful cause entry.
+- `report-production-h1_r1-a1` B, screen 65.4: The captions overlap the lower edge of the number cards — The text 逐月下降 and -56% stays readable.
+- `report-production-h1_r1-a1` B, screen 74.17: PART 03 · 质量管理 — Section label and number. 质量管理上 is also in the caption at 74.03 and the audio at 73.0.
+- `report-production-h1_r1-a1` B, screen 93.63: PART 04 · 存在不足 — Section label and number. The claim has its own entry (我们也清醒地看到不足).
+- `report-production-h1_r1-a1` B, screen 77.2: 首件 / 第一道关 (the ordinal) — 首件 is a fixed word, and 第一道关 is an ordinal rather than a quantity. The claim 把好质量第一道关 has a doubtful statement entry.
+- `report-production-h1_r1-a1` B, screen 96.3: 1 / 2 / 3 — List numbers.
+- `report-production-h1_r1-a1` B, screen 109.23: PART 05; 01–04 — Section and list numbers. 下半年计划 is a topic label, and 下半年 has a figure entry.
+- `report-production-h1_r1-a1` B, screen 109.23: 巩固提升 — The first half of a title in the middle of the video. It is a set phrase with no factual claim, and it is not an opening or closing line. 重点抓好四件事 has its own entries.
+- `report-production-h1_r1-a1` B, screen 122.93: 以上是生产部的汇报，请各位领导指正 — Courtesy closing with no claim about the work. Also in the audio at 121.6–125.7. large-v3 has the same words. turbo: 以上市…执政, which sounds the same.
+- `report-production-h1_r1-a1` B, screen 123.2: 汇报完毕 / 请各位领导指正 / 生产部 · 2026年上半年 — Courtesy closing and a topic label. They are like greetings, so they were not counted as a slogan. The period has a figure entry.
+
+## Limits
+
+- Both readers are models and neither can hear audio. Audio is judged from two ASR transcripts and the speech-call text; both ASRs can make the same mistake, and one can output the requested words when the speech differs. `large-v3` without VAD added words in silence once (`字幕志愿者 杨茜茜` at the end of sales r2).
+- Both readers can miss or misjudge the same entry. Text shown briefly can fall between the frames a reader opened.
+- No difference, doubt or cause was settled by a person (2026-12-03 amendment). `readers-differ` entries and doubts stay as recorded, so counts are ranges. In the second pass the readers differed on 43 of 962 entries in class or reason.
+- These counts are not directly comparable with the 7.1 script's results. A before/after summary compares only the same class, counted by the same rules, and shows `unresolved` separately.
+- The first-pass reader contexts A-HR and B-stores called the advisor and are void; their units were judged again by fresh contexts. The void files were not read, compared or counted.
+- Second-pass reader A, `report-sales-review_r1-a1`: The audio was not listened to. Its wording was compared only through the two related transcripts and the speech-call text. Times come from the list and the transcripts. Full-size frames were checked where entries appear, not every frame. For a derived figure, format is added when the shown result has a plus sign or Chinese numerals.
+- Second-pass reader B, `report-sales-review_r1-a1`: I cannot hear audio, so I judged it only from the two transcripts and the takes' text. I judged the screen text from full-size frames of every scene and caption. I did not check every frame, so I did not verify the exact first and last times in the list. I judged only the entries in the list and did not look for missing ones.
+- Second-pass reader A, `report-sales-review_r2-a1`: The audio was not listened to. Its wording was compared only through the two related transcripts and the speech-call text. Times come from the list and the transcripts. Full-size frames were checked where entries appear, not every frame. For a derived figure, format is added when the shown result has a plus sign or Chinese numerals. large-v3 also has 字幕志愿者 杨茜茜 at 122.3–152.3 s, which runs past the end of the video. No call text or turbo text matches it, so it supports no entry.
+- Second-pass reader B, `report-sales-review_r2-a1`: I cannot hear audio, so I judged it only from the two transcripts and the takes' text. I judged the screen text from full-size frames of every scene and caption. I did not check every frame, so I did not verify the exact first and last times in the list. I judged only the entries in the list and did not look for missing ones. After the speech ends, large-v3 adds 字幕志愿者 杨茜茜 at 122.3-152.3, past the end of the 123.4-second video. It matches no take and affects no entry.
+- Second-pass reader A, `report-hr-h1_r1-a1`: The audio was not listened to. Its readings come only from the two transcripts and the speech-call texts. The frames were checked at selected times in each text state, not every frame, so the first and last times in the list were not measured again.
+- Second-pass reader B, `report-hr-h1_r1-a1`: The audio was judged only from the two transcripts and the call texts; nobody listened to it. The two models are related, so their agreement is not independent proof. Screen text was read from selected full-size frames. Text that appears only between them can be missed. Only the entries in the list were judged.
+- Second-pass reader A, `report-hr-h1_r2-a1`: The audio was not listened to. Its readings come only from the two transcripts and the speech-call texts. The frames were checked at selected times in each text state, not every frame, so the first and last times in the list were not measured again.
+- Second-pass reader B, `report-hr-h1_r2-a1`: The audio was judged only from the two transcripts and the call texts; nobody listened to it. The two models are related, so their agreement is not independent proof. Screen text was read from selected full-size frames. Text that appears only between them can be missed. Only the entries in the list were judged.
+- Second-pass reader A, `report-erp-progress_r1-a1`: I could not hear the audio. I only compared the two related transcripts with the speech-call text. The take numbers are the requested file numbers (lineN.mp3). I read the screen text from full-size frames at selected times, but did not look at every frame of every fade.
+- Second-pass reader B, `report-erp-progress_r1-a1`: 没有听音频，只比较了两份 ASR 和 generate_speech 文本；两个识别模型相关，可能犯同样的错误。画面根据全尺寸抽帧判断，没有逐帧检查。只判断清单中的条目，没有查找遗漏。line1–line10 与语音内容的顺序一致。
+- Second-pass reader A, `report-erp-progress_r2-a1`: I could not hear the audio. I only compared the two related transcripts with the speech-call text. The take numbers are the requested file numbers (lineN.mp3). I read the screen text from full-size frames at selected times, but did not look at every frame of every fade.
+- Second-pass reader B, `report-erp-progress_r2-a1`: 没有听音频，只比较了两份 ASR 和 generate_speech 文本；两个识别模型相关，可能犯同样的错误。画面根据全尺寸抽帧判断，没有逐帧检查。只判断清单中的条目，没有查找遗漏。line1–line9 与语音内容的顺序一致。字幕遮挡了部分正文，相关文字在字幕淡入和淡出的帧（90.2、93.8 秒）中可以读出。
+- Second-pass reader A, `report-stores-q3_r1-a1`: 不能听音频，音频判断只依据两个 ASR 与 speech call 文本。frames 按需抽取（未逐秒抽全部帧），可能漏看极短文字。音频数字不加 format（口语形式）理由，因 ASR 无法显示口语写法。字幕（caps）在场景末段落后于音频，部分字幕从未出现，只按实际帧判断。
+- Second-pass reader B, `report-stores-q3_r1-a1`: I could not hear the audio. The audio results compare two related transcripts with the speech-call texts. I read full-size frames, from settled states and some transitions, not every frame. A pixel check of the area that contains the caption text found bright text only in the 整体业绩 scene, where the captions are. It does not prove that no very brief text appears elsewhere.
+- Second-pass reader A, `report-stores-q3_r2-a1`: 不能听音频，音频判断只依据两个 ASR 与 speech call 文本；视频使用 call 21–31 的“(2)”版 take（call 32 复制）。按需抽帧，未逐秒抽全部帧，可能漏看极短文字。排名页数值在 18–20s 为跳动计数，只用停止后的值。音频数字不加 format（口语形式）理由。
+- Second-pass reader B, `report-stores-q3_r2-a1`: I could not hear the audio. The audio results compare two related transcripts with the speech-call texts. I read full-size frames, from settled states and some transitions, not every frame. Text that appears very briefly could be missed.
+- Second-pass reader A, `report-production-h1_r1-a1`: Audio not heard; takes matched from ASR and speech-call text only. Frames read at full size around each listed time, not every frame. Uncounted notes: bar heights for 5月 (980) and 6月 (1020) are both 355 px while their labels differ (other bars scale ~0.363 px/t; 1020 would be ~371 px). Texts with no list entry seen on screen: section labels PART 01-05 and their names, title prefix 巩固提升 (109-122 s), closing 请各位领导指正. Counters seen mid-count (2005, 97.6, 293, 28, 0, 16 on the 较1月减少 card) ignored; each stops at the value judged.
+- Second-pass reader B, `report-production-h1_r1-a1`: I can't hear the audio. I compared the two related ASRs with the take texts. Their agreement is not independent proof. For each on-screen entry, I read full-size frames at sample times. I did not check every frame in each time range, or every first and last time in the list.
