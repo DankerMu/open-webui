@@ -2049,6 +2049,148 @@ This follows the explainer change's batches.
 
   Verify that the per-preset gate tests are green with the batch's approvals, that a report renders and probes in the picked report theme, and that `new --preset report` yields an example that passes validation unchanged and uses every approved image-free report kind.
 
+  **Task 4.2 required evidence** (issue #966; authoritative where it is more specific than the bullets above). Line references are OCU `remotion-template` at `6a9c8d7`.
+  - Triage: feature. Fixture level expanded, as the group declares. One OCU PR in `remotion-template` with two commits: the candidate commit (stage 1) and the approval commit (stage 2). The width exception is the issue's: a report validates only with `cover`, `summary`, `end-card` and one body kind, and the theme pick needs their samples.
+  - Governing invariant: explainers stay as they are at `6a9c8d7`. That covers `tests/explainer-baseline.test.mjs` and `tests/fixtures/explainer-baseline.mjs:57` (the `explainerScenes` output), `script.schema.json`, the explainer example, the registry's explainer entries, and explainer frames. A report kind enters the kit only through its `report:<kind>` approval of a sample rendered in the report themes. A report renders and is probed with the picked report theme.
+  - Sibling surfaces:
+    - `bin/explainer-scenes.mjs`;
+    - `src/kit/render/Explainer.tsx` (`:61`, `:85`);
+    - `bin/check-rules.mjs` (`:191`, `:316`, `:373`), the probe and contact-sheet consumers of `explainerScenes`;
+    - `src/kit/render/registry.ts`;
+    - `src/kit/gallery/{entry.tsx,components.tsx,catalog.ts,catalog-rules.ts}`;
+    - `bin/{gallery.mjs,gallery-page.mjs,gallery-approvals.mjs,scene-timing.mjs,script-schema.mjs,kit.mjs}`;
+    - `src/kit/{theme.ts,presets.ts}`.
+  - **Stage 1, the candidate commit.** The report view approves nothing, and every test is green at its head.
+    - **Themes.**
+      - `themes` gains `report-light` and `report-dark`: Onda's 12 `Brand` slots, with the shared `canvas`, `safeArea`, `type`, `spacing` and `motion`.
+      - The two have visibly different grounds, light and dark. Neither copies `light`'s palette, and both suit business reports.
+      - `PRESETS.report.themeCandidates` becomes `['report-light', 'report-dark']`.
+      - `PICKS` gains nothing, so `themeFor('report')` still throws.
+    - **`Cover`.**
+      - A new `src/kit/scenes/Cover.tsx` takes `{title, subject, period}` and draws them on three lines, in the title, heading and body sizes, inside `TEXT_BOX`.
+      - It has the same header source notice as the other scenes. With no Onda code copied, that is `Only the choreography comes from the source above, no code`.
+      - It is added to `SCENE_FILES` (`tests/scenes.test.mjs:423`), so the notice and `FORBIDDEN` rules at `:540–569` read it.
+      - The report schema refuses `image` on a `cover` scene, at that scene's `image`. A cover has no image layout.
+      - `bin/scene-timing.mjs` gains `cover` in `MIN_SCENE_FRAMES` and `ENTRANCE_FRAMES`, equal to `hook`'s.
+    - **The report props seam.**
+      - One function in `bin/explainer-scenes.mjs` builds report scene props. `explainerScenes(script, timeline, items)` applies it only when `script.preset === "report"`. A report `key-number` `{figure, label}` becomes `{display: items[figure].display, label}`, and other report contents pass unchanged.
+      - For explainers, the third argument is ignored and the output equals `6a9c8d7`'s. The baseline pin proves this.
+      - `Explainer.tsx` passes the items that the data module resolves from the script and the `tables` input prop. The probe and contact-sheet calls in `check-rules.mjs` pass the same items.
+    - **Registry.**
+      - `components.tsx` exports `components = {explainer, report}`. The explainer map holds today's entries. The report map holds `cover: Cover`, and `'key-number': KeyNumber`, `summary: Summary` and `'end-card': EndCard`, the same imported identifiers as the explainer map's entries.
+      - `registry.ts` entries become `'<kind>': components.explainer['<id>']` for every explainer catalog candidate, in catalog order, plus `'cover': components.report['cover']`. The shared kinds keep one entry each, which points at the explainer map, so explainers render the same function objects as today.
+      - A new textual test reads `components.tsx` and `registry.ts`. For every report candidate, the identifier in the report map entry equals the identifier that the registry entry resolves to through the map it names. So a report renders exactly the component that the report gallery showed.
+    - **Gallery, per preset.** These close the #966 comments' four gaps and the catalog gap.
+      - **Catalog.** `catalogs.report` holds `cover`, `key-number`, `summary` and `end-card`.
+        - Samples: `max` and `min` for each kind; `image` (with `sample.png`) for `key-number`, `summary` and `end-card`; and for `key-number`, `long`, whose `display` is `-1234567.8万元`, 12 code points.
+        - Each report sample's `content` is the component's props.
+      - **`catalog-rules.ts`.** `validateCatalog(candidates, preset)` checks each sample with that preset's props schema.
+        - The explainer schema is today's `contentSchema(kind)` and `KINDS`.
+        - The report schema is strict:
+          - `cover` `{title 1–16, subject 1–12, period 1–12}` code points;
+          - `key-number` `{display 1–12, label 1–12}`;
+          - `summary` and `end-card`, the explainer's content schemas.
+        - It refuses, with today's `kit gallery: <id>/<sample>: content: <path>: <message>` or `kind is not a scene kind` form:
+          - a 13-code-point `display`;
+          - an explainer `{value, label}` key-number in the report catalog;
+          - a `cover` candidate in the explainer catalog.
+      - **`entry.tsx`, `components.tsx`.**
+        - `components` becomes `{explainer, report}`, one map per preset.
+        - The gallery's input props become `{preset, candidate, sample, theme}` (`bin/gallery.mjs:102`, `:133`; the catalog check at `:189` gets the preset).
+        - `resolveSample` and `checkComponents` use that preset's catalog and map.
+        - The in-image fixtures under `tests/render/fixtures/gallery/` move to the new export shapes, as declared updates.
+      - **`bin/gallery-page.mjs:123,127`.** The title and `h1` say `Explainer kit gallery` or `Report kit gallery`, by preset.
+    - **Example and `new`.**
+      - `examples/report/` holds `script.json` (`preset: "report"`, using the four candidates) and its committed `data/<table>.json`. `examples` joins `NOT_COPIED` (`bin/kit.mjs:28`).
+      - `new` gains `options: ["preset"]`. Its usage becomes `node /opt/remotion-template/bin/kit.mjs new <name> [--preset report]`.
+        - `--preset report` copies the template as today, then writes the example's `script.json` and `data/`.
+        - No option, or `--preset explainer`, gives a project whose files equal today's, byte for byte. From stage 2 the project also has `report.schema.json`, copied as `script.schema.json` is.
+        - Any other value is a usage error, exit 2, as `bin/gallery.mjs:224–226` does. It writes one stderr line, prefixed like the command's other refusals, with the value and `report`.
+  - **The user's review.** In the workspace image built from the stage-1 commit:
+    - `node bin/gallery.mjs --out <dir> --preset report` renders every report sample in both theme candidates, and every item has empty `violations`.
+    - The orchestrator gives the user the page. The user records a decision for each `report:<kind>` and one `report:theme` pick in the page's decisions file, whose `page` digest ties it to the run.
+    - A dropped kind goes back to stage 1 as a revision, with a new gallery run. All four kinds must be approved, or the batch cannot merge.
+  - **Stage 2, the approval commit.**
+    - It holds:
+      - the export, `gallery/exports/<date>-report-batch-a.json`, committed byte-identical;
+      - the `report:` entries and `report:theme` in `gallery/approvals.json`;
+      - `themeCandidates` set to `[pick]`, the other report theme deleted from `themes`, and `PICKS.report` set to the pick;
+      - `REPORT_KINDS` equal to `["cover", "key-number", "summary", "end-card"]`, all approved kinds in `REPORT_CANDIDATES` order;
+      - the committed `report.schema.json`;
+      - the example, using every approved image-free report kind.
+    - The stage-2 tests below are committed only in this commit. Their red run is shown locally: the stage-2 test files applied to the stage-1 head, without the export and its code changes. They are green at the stage-2 head.
+  - **Tests, stage 1.** Each new test is red at `6a9c8d7`, or declared a characterization test:
+    - **`explainerScenes`.** For `tests/fixtures/report/fixture.mjs` with a `key-number` on an item displaying `12345元` and labelled `销售额`, the scene's content is `{display: "12345元", label: "销售额"}`. Red: at the base it is `{figure, label}`.
+    - **In-image `tests/render/report-props.test.mjs`.**
+      - The report `key-number` from that props seam marks the number text `12345元` at frames 0, ⌊E/2⌋ and E.
+      - `Cover` `{title: "销售部第三季度工作汇报", subject: "销售部", period: "2026年第三季度"}` marks exactly those three texts at frames E and exit, inside `TEXT_BOX`, with `violations` empty. Red: no `Cover` at the base.
+    - **Catalog checks.** The three refusals above, and the report catalog accepted. Red: `validateCatalog` takes no preset.
+    - **Gallery page.** `Report kit gallery` for a report export. Red: hardcoded at the base.
+    - **Newest export per preset.** A temporary root, like `pickRoot` (`tests/registry-approvals.test.mjs:115–126`), with an explainer export and a newer report export. The explainer row binds its own newest export. Red: the base takes the newest of all.
+    - **Registry import binding.** The textual test above.
+    - **`new --preset report`.**
+      - The project's `script.json` and `data/` equal `examples/report/`'s.
+      - `--preset course` exits 2 with the stderr line.
+      - No option gives today's explainer example byte for byte (characterization).
+      - `examples/` is not copied.
+    - **Cover image.** A report with an `image` on its cover is refused at the cover scene with `image is not allowed (limit unknown key)`, in the `<where>: <field> is not allowed (limit unknown key)` form that `tests/report-schema.test.mjs:565` shows. It is tested with a test kind set, as that file does.
+    - **Characterization:** a report holding an unapproved candidate fails (`tests/report-schema.test.mjs:786–807`, green at the base and kept).
+  - **Tests, stage 2** (committed in the approval commit; red against the stage-1 head as above):
+    - **`themeFor('report')`** is the pick, and `themes` holds `light` and the pick.
+    - **The report row's approved-set binding.** The schema's report kinds, the registry's report kinds, the JSON Schema's report branch and the example's kinds equal the approved set. For each kind in turn, the binding computed against a temporary root whose approvals mark that kind `drop` fails with exactly `<surface> has extra <kind>` for each of the four surfaces, in `differences()` form (`tests/registry-approvals.test.mjs:100–107`). This proves that the binding notices a drop; the kit's files do not change.
+    - **The example.** `new --preset report` validates unchanged with its `data/`, and uses every approved image-free report kind.
+  - **Declared updates to existing tests.** No other existing assertion changes.
+    - Stage 1:
+      - `tests/registry-approvals.test.mjs`:
+        - `REPORT_ROW` (`:218–245`) keeps: no `report:` entry; `themeFor('report')` throws; `REPORT_KINDS` empty; no `report.schema.json`; `cover` absent from `LIMITS.content` and `script.schema.json`. It drops "no report kind in the registry".
+        - The `PRESETS` deepEqual (`:249–254`) and `catalogs.report` (`:260`) take the candidates.
+        - The registry literal (`:130–134`) and the approved-set registry surface (`:165`) compare explainer entries only.
+        - The import pin (`:132`) and the entry pin (`:133`) take the `components.explainer[...]` form plus `cover`.
+      - `tests/scene-timing.test.mjs:83–87` and `:255–266` (`cover` now has timing).
+      - `tests/check-rules.test.mjs:1059`.
+      - `tests/report-wiring.test.mjs:275`, `:279`.
+      - `tests/scenes.test.mjs:528–531` (fourteen scene files) and `SCENE_FILES` (`:423`).
+      - `tests/gallery-approvals.test.mjs:287` and `tests/gallery.test.mjs:300`. The production table now has report candidates, so each refusal is shown with a test table or catalog.
+      - `tests/kit-data.test.mjs:420`, the `new` usage line.
+      - `tests/kit.test.mjs:167–171`, the copied set.
+      - `tests/report-schema.test.mjs:140`: `maximalReport()` drops the cover's `image`, so `:262`, `:538` and `:621–627`, which build on it, keep their assertions.
+      - `tests/render/scenes.test.mjs`. It gains report-theme coverage of the four kinds; its explainer cases are unchanged.
+    - Stage 2. Each replacement still covers the no-theme or not-approved branch, through a test preset table or kind set:
+      - `tests/theme.test.mjs:104`;
+      - `tests/check-rules.test.mjs:671–676`, `:1023`, `:1030`, `:1034`;
+      - `tests/report-wiring.test.mjs:171`, `:443`;
+      - `tests/report-schema.test.mjs:186`;
+      - the stage-1 `REPORT_ROW` block, replaced by the binding.
+  - **Risk packs**, each mapped to evidence:
+    - **Explainer regression:** `explainer-baseline.test.mjs`, the unchanged `script.schema.json`, and the frame differential below.
+    - **Approval-gate integrity:** the approved-set binding, the drop test and the registry import binding.
+    - **Display fidelity:** the `explainerScenes` and `12345元` tests.
+    - **Layout bounds:** gallery items probe clean at the `max`, `long` and `image` samples.
+    - **Option handling in `new`:** the `new` tests.
+    - **Not selected:**
+      - Security and auth: no network or input surface beyond a CLI option.
+      - Migration: no stored data.
+  - **Explainer frames unchanged.** This is the orchestrator's differential, recorded in the PR, not a committed test. In one image built from the PR head, take render stills of every explainer catalog sample in `light` at its probe frames:
+    - from the `6a9c8d7` tree, through its own gallery entry with `{candidate, sample, theme}`;
+    - from the head tree, with `{preset: "explainer", candidate, sample, theme}`.
+      Every pair must be byte-equal (`cmp`).
+  - **Verification.**
+    - `node --test "remotion-template/tests/*.test.mjs"` from the repository root, and `./tests/test-project-structure.sh`.
+    - In the workspace image built from each stage's commit, `node --test --test-concurrency=1 "tests/render/*.test.mjs"`.
+    - In stage 2, in a scratch directory of that image:
+      - run `new r --preset report`;
+      - generate tone WAVs with ffmpeg `lavfi` for the stems `voice` lists, as `tests/timeline.test.mjs` makes them, then run `voice-import`;
+      - run `timeline`, `check` (`status` reports the check passed), and `render` (`status` reports the MP4 published).
+        Each exits 0, with no edit to `script.json`. The render is probed with the picked theme. `data` is not run, because the example ships its tables.
+    - The PR records the image digests, each file's test count against a `6a9c8d7` baseline, the gallery page digest and the user's decisions file.
+  - **Non-goals:**
+    - the other report kinds (#967–#970);
+    - `figures.json` (5.3);
+    - the report check rules (5.1);
+    - `report-kit.md` (6.2);
+    - an image layout for `cover`.
+  - **Residual risk.** Approvals bind export digests, not source. The registry import binding is the only link from a reviewed component to the rendered one, as for the explainer.
+
 - [ ] 4.3 Batch B: `kpi-grid`, `target-progress` and `share`. Verify that the gate tests are green with the batch's approvals, and run the render tests of the three kinds.
 - [ ] 4.4 Batch C: `trend`, `ranking` and the report `chart`. Verify that the gate tests are green, and run render tests that include the trend-from-a-table-column scenario.
 - [ ] 4.5 Batch D: `table`. Verify that the gate tests are green, and run the render test at 5 rows by 3 columns.
