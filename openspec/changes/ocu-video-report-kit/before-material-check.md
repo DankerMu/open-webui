@@ -9,7 +9,7 @@ Generated from the frozen reader files by `compare/make_record.py` in the sessio
 - ASR, local only, faster-whisper 1.2.1, CPU, int8, `language=zh`, `beam_size=5`, `condition_on_previous_text=False`, 16 kHz mono WAV from the MP4:
   - `large-v3-turbo` (`mobiuslabsgmbh/faster-whisper-large-v3-turbo` at `0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf`), `vad_filter=True`, `initial_prompt=以下是普通话的工作汇报。`;
   - `large-v3` (`Systran/faster-whisper-large-v3` at `edaa852ec7e145841d8ffdb056a99866b5f0a478`), `vad_filter=False`, no prompt.
-- Frames: ffmpeg 9.0.1, full size, chosen and read by each reader context. Readers: fresh Claude Opus 5.5 subagent contexts, one per reader and unit in each pass, with Bash and Read only and no advisor.
+- Frames: ffmpeg 9.0.1, full size, chosen and read by each reader context. Readers: fresh Claude Opus 5.5 subagent contexts, one per reader and unit in each pass, with no advisor and no other model. They used Bash and Read; in the first pass B-production also used Write in its own directory and A-erp loaded TaskStop, and in the second pass B-hr and B-erp loaded TaskStop to stop their own background shells.
 
 | Video                        | MP4 in `runs/report-before`                   | sha256                                                             |
 | ---------------------------- | --------------------------------------------- | ------------------------------------------------------------------ |
@@ -25,7 +25,7 @@ Generated from the frozen reader files by `compare/make_record.py` in the sessio
 
 ## Summary by video
 
-A range `lo–hi` counts entries for which both readers (lo) or at least one reader (hi) chose that class or reason. `inferred` is the part of `backed`.
+A range `lo–hi` counts entries for which both readers (lo) or at least one reader (hi) chose that class or reason. `inferred` is the part of `backed`. A row that is 0 for every video is left out: `unresolved` on screen (every unresolved entry is audio), and the reasons `conversion`, `approximate`, `unit-wrong` and `wrong-calculation`. Each `unresolved` entry quotes one reader's audio readings and times.
 
 ### Figures
 
@@ -78,7 +78,7 @@ No video is clean: each has `unresolved`, `unbacked` or `unmatched` entries in a
 
 ## Initial differences (first pass, fixed)
 
-Counted on the 20 final first-pass files after the corrected pairing (`compare/mapping.json`): listed by one reader only, 12 figures and 64 statements (this includes the different splits, which the pairing does not separate); different figure readings (number or unit after normalising), 25; different classes or reasons among paired entries, 17 figures and 26 statements. Statement wordings are records, not readings, and are not compared. In the second pass, 6 of 275 figures and 16 of 687 statements differ in class, and 20 figures and 23 statements differ in class or reason.
+Counted on the 20 final first-pass files after the corrected pairing (`compare/mapping.json`): listed by one reader only, 12 figures and 64 statements (this includes the different splits, which the pairing does not separate); different figure readings, 16 when number and unit are joined before comparing (25 when the two fields are compared separately, which also counts the same text split differently between them); different classes or reasons among paired entries, 17 figures and 26 statements. Statement wordings are records, not readings, and are not compared. In the second pass, 6 of 275 figures and 16 of 687 statements differ in class, and 20 figures and 23 statements differ in class or reason.
 
 ## `report-unclear`
 
@@ -362,6 +362,7 @@ Each entry: id (F figure, S statement), places (screen text as listed; audio pla
 - **sales-r1-S44** audio 82.4–84.2
   - 当地渠道伙伴[较少 / 叫赏] ← 当地渠道伙伴较少
   - First pass A S37, B S36: unresolved. Second pass both unresolved → **unresolved**
+  - Audio (A): unresolved, 82.4–84.2 s: the line6.mp3 text has 当地渠道伙伴较少; turbo and large-v3 both have 当地渠道伙伴叫赏. 较少 is jiao shao and 叫赏 is jiao shang, so they are not same-sounding.
 - **sales-r1-S45** screen 95.133–115.567 `集中力量推进已进入商务谈判的项目`; screen 95.93–115.67 `集中力量推进已进入商务谈判的项目，争取年内签约`; screen 97.4–102.867 `集中力量推进已进入商务谈判的项目`; screen 97.47–102.87 `集中力量推进已进入商务谈判的项目，争取年内签约；`; audio 97.8–101.2
   - （一要）集中力量推进已进入商务谈判的项目 ← 一要集中力量推进已经进入商务谈判的项目
   - First pass A S45, B S45: backed. Second pass both backed → **backed**
@@ -425,9 +426,11 @@ Each entry: id (F figure, S statement), places (screen text as listed; audio pla
 - **sales-r2-F12** audio 24.2–26.2
   - 42家 ([新签 / 新兼 / 新建]客户) ← 新签客户42家
   - First pass A F07, B F08: unresolved. Second pass both unresolved → **unresolved**
+  - Audio (A): unresolved, 24.2–26.2 s: the line2.mp3 text has 新签客户42家; turbo has 新兼客户42家 and large-v3 has 新建客户42家. 签 is qian, while 兼 and 建 are jian, so neither is same-sounding. 42家 itself is settled, but the item is not.
 - **sales-r2-F13** audio 26.2–28.1
   - 一半 (华东区 share of [新签 / 新兼 / 新建]客户) ← 新签客户42家，其中华东区占一半
   - First pass A F09: unresolved (doubtful); B F10: match (doubtful). Second pass both unresolved → **unresolved** · doubtful at some stage
+  - Audio (A): unresolved, 24.2–26.2 s: the line2.mp3 text has 新签客户42家; turbo has 新兼客户42家 and large-v3 has 新建客户42家. 签 is qian, while 兼 and 建 are jian, so neither is same-sounding. At 26.2–28.1 s, both ASRs have 其中华东区占一半. Its subject carries over from the unsettled clause.
 - **sales-r2-F14** screen 28.567–33.3 `比上季度提高5个百分点。`; screen 28.63–33.27 `回款率达到93%，比上季度提高5个百分点。`; audio 30.4–32.9
   - 5个百分点 ← 比上季度提高5个百分点
   - First pass A F12, B F12: match. Second pass both match → **match**
@@ -585,6 +588,7 @@ Each entry: id (F figure, S statement), places (screen text as listed; audio pla
 - **sales-r2-S40** audio 75.8–92.3; audio 78.4–80.9
   - 华东以外的区域[开拓 / 开头]偏慢 ← 华东以外的区域开拓偏慢
   - First pass A S41, B S38: unresolved. Second pass both unresolved → **unresolved**
+  - Audio (A): unresolved, 78.4–80.9 s: the line6.mp3 text has 华东以外的区域开拓偏慢; turbo and large-v3 both have 华东以外的区域开头偏慢. 拓 is tuo and 头 is tou, so they are not same-sounding.
 - **sales-r2-S41** screen 79.233–92.933 `区域拓展不均衡（卡片标题）`; screen 79.63–92.97 `区域拓展不均衡 / 华东以外区域开拓偏慢，当地渠道伙伴较少`
   - 区域拓展不均衡 ← 新签客户42家，其中华东区占一半；华东以外的区域开拓偏慢，当地渠道伙伴较少；补上区域短板
   - First pass A S43: backed (inferred); B S41: backed (inferred) (doubtful). Second pass both backed (inferred) → **backed (inferred)** · doubtful at some stage
@@ -674,9 +678,11 @@ Each entry: id (F figure, S statement), places (screen text as listed; audio pla
 - **hr-r1-F06** audio 19.2–22.0
   - 60人 (上半年/下半年计划招聘, audio) ← 上半年计划招聘60人
   - First pass A F09, B F06: unresolved. Second pass both unresolved → **unresolved**
+  - Audio (A): unresolved: line3.mp3's text is 上半年计划招聘60人, but both ASRs have 下半年计划招聘60人 (19.2-22.0 s). 上 (shang) and 下 (xia) are not same-sounding, and the on-screen text does not settle the audio. The number and unit are the same in both, but the period is not settled.
 - **hr-r1-F07** audio 19.2–22.0
   - 上半年 / 下半年 ← 上半年计划招聘60人
   - First pass A F05, B F05: unresolved. Second pass both unresolved → **unresolved**
+  - Audio (A): unresolved: line3.mp3's text is 上半年计划招聘60人, but both ASRs have 下半年计划招聘60人 (19.2-22.0 s). 上 (shang) and 下 (xia) are not same-sounding, and the on-screen text does not settle the audio.
 - **hr-r1-F08** screen 20.07–23.1 `上半年计划招聘 60 人，实际到岗 48 人`; screen 20.1–23.1 `上半年计划招聘 60 人`; screen 20.5–39.53 `计划 60 人`
   - 60 人 ← 上半年计划招聘60人
   - First pass A F08, B F11: match. Second pass both match → **match**
@@ -691,6 +697,7 @@ Each entry: id (F figure, S statement), places (screen text as listed; audio pla
 - **hr-r1-F11** audio 22.0–23.9
   - 48人 (audio) ← 实际到岗48人
   - First pass A F12, B F07: unresolved (doubtful). Second pass both unresolved → **unresolved** · doubtful at some stage
+  - Audio (A): The clause itself is the same in both ASRs and line3.mp3 (实际到岗48人), but its period comes from the first clause of the sentence. unresolved: line3.mp3's text is 上半年计划招聘60人, but both ASRs have 下半年计划招聘60人 (19.2-22.0 s). 上 (shang) and 下 (xia) are not same-sounding, and the on-screen text does not settle the audio.
 - **hr-r1-F12** screen 23.17–39.53 `完成率 80%`
   - 80% ← 上半年计划招聘60人，实际到岗48人 — 48 / 60 \* 100 = 80.0; shown 80
   - First pass A F13, B F14: derived, arithmetic. Second pass both derived, arithmetic → **derived, arithmetic**
@@ -706,12 +713,15 @@ Each entry: id (F figure, S statement), places (screen text as listed; audio pla
 - **hr-r1-F16** audio 23.9–25.8
   - 30人 (audio) ← 其中技术岗30人
   - First pass A F15, B F08: unresolved (doubtful). Second pass both unresolved → **unresolved** · doubtful at some stage
+  - Audio (A): The clause itself is the same in both ASRs and line3.mp3, but 其中 refers to the hires of the sentence's unsettled period. unresolved: line3.mp3's text is 上半年计划招聘60人, but both ASRs have 下半年计划招聘60人 (19.2-22.0 s). 上 (shang) and 下 (xia) are not same-sounding, and the on-screen text does not settle the audio.
 - **hr-r1-F17** audio 25.8–27.3
   - 12人 (audio) ← 销售岗12人
   - First pass A F17, B F09: unresolved (doubtful). Second pass both unresolved → **unresolved** · doubtful at some stage
+  - Audio (A): The clause itself is the same in both ASRs and line3.mp3, but the period comes from the start of the sentence. unresolved: line3.mp3's text is 上半年计划招聘60人, but both ASRs have 下半年计划招聘60人 (19.2-22.0 s). 上 (shang) and 下 (xia) are not same-sounding, and the on-screen text does not settle the audio.
 - **hr-r1-F18** audio 27.3–28.5
   - 6人 (audio) ← 职能岗6人
   - First pass A F19, B F10: unresolved (doubtful). Second pass both unresolved → **unresolved** · doubtful at some stage
+  - Audio (A): The clause itself is the same in both ASRs and line3.mp3, but the period comes from the start of the sentence. unresolved: line3.mp3's text is 上半年计划招聘60人, but both ASRs have 下半年计划招聘60人 (19.2-22.0 s). 上 (shang) and 下 (xia) are not same-sounding, and the on-screen text does not settle the audio.
 - **hr-r1-F19** screen 27.87–32.3 `平均到岗周期 32 天，去年同期是 41 天`; screen 27.9–32.3 `平均到岗周期 32 天`; audio 28.5–31.2; screen 29.0–39.53 `平均到岗周期 / 32 天`; screen 29.0–39.53 `平均到岗周期 32 天 (the counter stops at 32)`
   - 32 天 ← 平均到岗周期为32天
   - First pass A F20, B F18: match. Second pass both match → **match**
@@ -807,6 +817,7 @@ Each entry: id (F figure, S statement), places (screen text as listed; audio pla
 - **hr-r1-S17** audio 43.4–50.3
   - 一是启用内推奖励，鼓励员工推荐熟悉行业、认同公司的人选，拓宽/透宽了简历来源 ← 启用内推奖励，鼓励员工推荐熟悉行业、认同公司的人选，拓宽了简历来源
   - First pass A S16, B S16: unresolved. Second pass both unresolved → **unresolved**
+  - Audio (A): unresolved: line4.mp3's text is 拓宽了简历来源, but both ASRs have 透宽了简历来源 (48.9-50.3 s). 拓 (tuo) and 透 (tou) are not same-sounding. The earlier clauses (43.4-48.9 s) are settled: both ASRs have the take's words.
 - **hr-r1-S18** screen 44.8–58.8 `员工推荐 → 行业熟手`
   - 员工推荐 → 行业熟手 ← 鼓励员工推荐熟悉行业、认同公司的人选
   - First pass A S19: unbacked (doubtful); B S19: unbacked, cause doubtful (doubtful). Second pass both backed, cause doubtful (doubtful) → **backed, cause doubtful** · doubtful at some stage
@@ -833,6 +844,7 @@ Each entry: id (F figure, S statement), places (screen text as listed; audio pla
 - **hr-r1-S25** audio 48.9–50.3
   - 拓宽/透宽了简历来源 ← 拓宽了简历来源
   - First pass A S15, B S15: unresolved. Second pass both unresolved → **unresolved**
+  - Audio (A): unresolved: line4.mp3's text is 拓宽了简历来源, but both ASRs have 透宽了简历来源 (48.9-50.3 s). 拓 (tuo) and 透 (tou) are not same-sounding.
 - **hr-r1-S26** audio 58.3–64.1; screen 59.2–61.03 `在提高招聘质量方面`; screen 59.63–80.47 `岗位要求重新梳理`; audio 60.6–64.1; screen 61.17–68.2 `与用人部门重新梳理岗位要求`
   - 我们和用人部门一起重新梳理了岗位要求 / 与用人部门重新梳理岗位要求 / 岗位要求重新梳理 ← 在提高招聘质量方面，我们和用人部门一起重新梳理了岗位要求
   - First pass A S25, B S26: backed. Second pass both backed → **backed**
@@ -1624,6 +1636,7 @@ Each entry: id (F figure, S statement), places (screen text as listed; audio pla
 - **erp-r1-S90** audio 113.2–115.0
   - 分【岗位/档位】讲解日常操作 ← 最后组织全员培训，按岗位讲解日常操作
   - First pass A S86, B S84: unresolved. Second pass both unresolved → **unresolved**
+  - Audio (A): unresolved, 113.2–115.0: take 9 has 分岗位, but both transcripts have 分档位. gang and dang are different syllables
 - **erp-r1-S91** audio 120.3–124.0
   - 以上是项目进展情况，请各位领导、同事批评指正。 ←
   - First pass A: not listed; B S88: slogan. Second pass both no-entry, courtesy → **no-entry, courtesy**
@@ -1890,6 +1903,7 @@ Each entry: id (F figure, S statement), places (screen text as listed; audio pla
 - **erp-r2-S58** audio 75.7–79.2
   - 【推进/推荐】过程中，我们坚持业务部门全程参与 ← 推进过程中，我们坚持业务部门全程参与
   - First pass A S57, B S55: unresolved (doubtful). Second pass both unresolved → **unresolved** · doubtful at some stage
+  - Audio (A): unresolved, 75.7–77.1: take 6 has 推进过程中, but both transcripts have 推荐过程中. jin and jian are different syllables. Both transcripts have the rest, 我们坚持业务部门全程参与, as in the take
 - **erp-r2-S59** screen 77.0–80.0 `坚持业务部门全程参与`
   - 坚持业务部门全程参与 ← 推进过程中，我们坚持业务部门全程参与
   - First pass A S58, B S56: backed. Second pass both backed → **backed**
@@ -2145,6 +2159,7 @@ Each entry: id (F figure, S statement), places (screen text as listed; audio pla
 - **stores-r1-F31** audio 29.9–32.4
   - （音频）下降2.3%，项目词不清 ← q3-regions.xlsx 区域 sheet（read_table: 单位在列标题）: 华南 640 / 655 / 700 / 28 — (640-655)/655×100=-2.29…（仅供参考）
   - First pass A F45: unresolved (doubtful); B F23: unresolved. Second pass both unresolved → **unresolved** · doubtful at some stage
+  - Audio (A): unresolved: take 10 “同比下降2.3%”；turbo 29.9–32.3 与 large-v3 29.9–32.4 都是“同谱下降2.3%”；tong pu ≠ tong bi，两 ASR 都不支持“同比”，项目（比较基准）未定
 - **stores-r1-F32** screen 33.0–39.733 `36家 门店数`
   - 36家 门店数（华东卡） ← q3-regions.xlsx 区域 sheet（read_table: 单位在列标题）: 华东 销售额866 / 去年同期742 / 目标820 / 门店36
   - First pass A F28, B F18: equivalent, source-unit. Second pass both equivalent, source-unit → **equivalent, source-unit**
@@ -2181,6 +2196,7 @@ Each entry: id (F figure, S statement), places (screen text as listed; audio pla
 - **stores-r1-F43** audio 117.5–121.3
   - （音频）四季度？ ← 请求：四季度，我们的重点是…
   - First pass A F05, B F41: unresolved. Second pass both unresolved → **unresolved**
+  - Audio (A): unresolved: take 18 “四季度”；turbo 117.5–119.1 “随季度”，large-v3 118.5 起 “此季度”；si ≠ sui / ci
 - **stores-r1-F44** screen 118.4–136.267 `四季度计划 PLAN`; screen 118.5–136.267 `四季度工作重点`
   - 四季度（“四季度计划”“四季度工作重点”） ← 请求：四季度
   - First pass A F04, B F42: match. Second pass both match → **match**
@@ -2190,6 +2206,7 @@ Each entry: id (F figure, S statement), places (screen text as listed; audio pla
 - **stores-r1-F46** audio 124.3–126.1
   - （音频）在西南新开三家门店 ← 请求：在西南新开3家门店
   - First pass A F14, B F43: match (doubtful). Second pass both unresolved → **unresolved** · doubtful at some stage
+  - Audio (A): unresolved: 数字已定（两 ASR “三家”），但期间沿用自 117.5 处未定的“四季度”（随季度/此季度）
 - **stores-r1-S01** screen 7.7–32.633 `按销售额排名 1 华东`; screen 7.73–32.63 `按销售额排名: badge 1 华东`; audio 15.2–18.2; screen 25.6–30.067 `按销售额排名：华东 866 万元排第一`
   - 按销售额排名 1 华东；华东 866 万元排第一 ← xlsx 销售额：866/640/512/298
   - First pass A S01, B S01: backed (inferred). Second pass both backed (inferred) → **backed (inferred)**
@@ -2237,15 +2254,19 @@ Each entry: id (F figure, S statement), places (screen text as listed; audio pla
 - **stores-r1-S15** audio 39.2–47.4; audio 45.4–47.4
   - （音频）同时加强门店之间的调货，缓解热销商品缺货的问题 ← 请求（华北）：加强门店之间的调货，缓解热销商品缺货的问题
   - First pass A S24: unresolved (doubtful); B S20: unresolved. Second pass both unresolved → **unresolved** · doubtful at some stage
+  - Audio (A): unresolved: 本句地区/主语沿用 39.2 处“华白”（两 ASR 一致；take 12 为“华北”，hua bai ≠ hua bei），地区未定；turbo“调和”、large-v3“调货”
 - **stores-r1-S16** audio 39.2–45.4; audio 43.6–45.4
   - （音频）加强门店之间的调货 ← 请求（华北）：同时加强门店之间的调货
   - First pass A S23: unresolved (doubtful); B S19: unresolved. Second pass both unresolved → **unresolved** · doubtful at some stage
+  - Audio (A): unresolved: 本句地区/主语沿用 39.2 处“华白”（两 ASR 一致；take 12 为“华北”，hua bai ≠ hua bei），地区未定
 - **stores-r1-S17** audio 39.2–43.6; audio 41.4–43.6
   - （音频）把应季商品放到更显眼的位置 ← 请求（华北）：把应季商品放到更显眼的位置
   - First pass A S22: unresolved (doubtful); B S18: unresolved. Second pass both unresolved → **unresolved** · doubtful at some stage
+  - Audio (A): unresolved: 本句地区/主语沿用 39.2 处“华白”（两 ASR 一致；take 12 为“华北”，hua bai ≠ hua bei），地区未定
 - **stores-r1-S18** audio 39.2–41.4
   - （音频）华白调整商品陈列 ← 请求：华北调整了商品陈列
   - First pass A S21, B S17: unresolved. Second pass both unresolved → **unresolved**
+  - Audio (A): unresolved: 本句地区/主语沿用 39.2 处“华白”（两 ASR 一致；take 12 为“华北”，hua bai ≠ hua bei），地区未定
 - **stores-r1-S19** screen 40.1–47.967 `NO.3 华北`
   - NO.3 华北（华北举措卡） ← xlsx 销售额：866/640/512/298
   - First pass A S09, B S09: backed (inferred) (doubtful). Second pass both backed (inferred) (doubtful) → **backed (inferred)** · doubtful at some stage
@@ -2266,12 +2287,15 @@ Each entry: id (F figure, S statement), places (screen text as listed; audio pla
 - **stores-r1-S24** audio 47.4–55.3; audio 53.3–55.3
   - （音频）让更多居民了解我们的门店 ← 请求（西南）：…开展体验活动，让更多居民了解我们的门店
   - First pass A S30: unresolved (doubtful); B S27: unresolved. Second pass both unresolved → **unresolved** · doubtful at some stage
+  - Audio (A): unresolved: 地区沿用 47.4 处“新兰”（两 ASR 一致；take 13 为“西南”，xin lan ≠ xi nan），地区未定
 - **stores-r1-S25** audio 47.4–53.3; audio 50.9–53.3
   - （音频）并与周边社区合作开展体验活动 ← 请求（西南）：并与周边社区合作开展体验活动
   - First pass A S29: unresolved (doubtful); B S26: unresolved. Second pass both unresolved → **unresolved** · doubtful at some stage
+  - Audio (A): unresolved: 地区沿用 47.4 处“新兰”（两 ASR 一致；take 13 为“西南”，xin lan ≠ xi nan），地区未定
 - **stores-r1-S26** audio 47.4–50.9
   - （音频）新兰结合当地消费习惯调整商品组合 ← 请求：西南结合当地消费习惯调整商品组合
   - First pass A S28, B S25: unresolved. Second pass both unresolved → **unresolved**
+  - Audio (A): unresolved: 地区沿用 47.4 处“新兰”（两 ASR 一致；take 13 为“西南”，xin lan ≠ xi nan），地区未定
 - **stores-r1-S27** screen 48.3–55.8 `NO.4 西南`
   - NO.4 西南（西南举措卡） ← xlsx 销售额：866/640/512/298
   - First pass A S10, B S10: backed (inferred) (doubtful). Second pass both backed (inferred) (doubtful) → **backed (inferred)** · doubtful at some stage
@@ -2339,9 +2363,11 @@ Each entry: id (F figure, S statement), places (screen text as listed; audio pla
 - **stores-r1-S47** audio 85.7–91.8
   - （音频）华南销售额同比下降，是因为8月受台风影响，有12家门店停业6天 ← 请求：华南销售额同比下降，是因为8月受台风影响，有12家门店停业6天
   - First pass A S49, B S48: unresolved. Second pass both unresolved → **unresolved**
+  - Audio (A): unresolved: 85.7–88.1 两 ASR 都是“华南销售额同体家乡”；take 16 为“同比下降”（ti jia xiang ≠ bi xia jiang）；后半“是因为8月受台风影响，有12家门店停业6天”已定
 - **stores-r1-S48** audio 85.7–88.1
   - （音频）华南销售额同比下降 ← 请求：华南销售额同比下降
   - First pass A S48, B S47: unresolved. Second pass both unresolved → **unresolved**
+  - Audio (A): unresolved: 两 ASR “华南销售额同体家乡”；take 16 “同比下降”
 - **stores-r1-S49** screen 86.6–103.367 `华南：台风影响与快速恢复`
   - 华南：台风影响与快速恢复（标题） ← 请求：台风过后，各门店尽快清理现场…在确保安全后陆续恢复营业；客流还没有完全恢复
   - First pass A S47, B S50: unbacked. Second pass both unbacked → **unbacked**
@@ -2401,6 +2427,7 @@ Each entry: id (F figure, S statement), places (screen text as listed; audio pla
 - **stores-r1-S67** audio 117.5–121.3
   - （音频）四季度，我们的重点是恢复华南门店的客流 ← 请求：四季度，我们的重点是恢复华南门店的客流
   - First pass A S78, B S66: unresolved. Second pass both unresolved → **unresolved**
+  - Audio (A): unresolved: turbo“随季度”/ large-v3“此季度”，take 18“四季度”；后半两 ASR 均与 take 相同
 - **stores-r1-S68** screen 118.53–136.27 `四季度工作重点: 01 恢复华南客流 / 02 西南新开3家门店 / 03 统一会员服务标准 / 04 动态调整补货`
   - 四季度工作重点：01–04 全部卡片 ← "四季度，我们的重点是…"
   - First pass A: not listed; B S73: unbacked (doubtful). Second pass both no-entry, section-name → **no-entry, section-name** · doubtful at some stage
@@ -2446,18 +2473,23 @@ Each entry: id (F figure, S statement), places (screen text as listed; audio pla
 - **stores-r1-S82** audio 121.3–124.3
   - （音频）通过老顾客回访和社区活动吸引顾客回店 ← 请求：同句
   - First pass A S80: backed, cause doubtful (doubtful); B S67: backed, cause stated (doubtful). Second pass both unresolved → **unresolved** · doubtful at some stage
+  - Audio (A): unresolved: 期间沿用 117.5 处未定的“四季度”（turbo“随季度”、large-v3“此季度”；take 18）
 - **stores-r1-S83** audio 121.3–124.3
   - （音频）开展老顾客回访和社区活动 ← 请求：同句
   - First pass A S79: backed (doubtful); B: not listed. Second pass both unresolved → **unresolved** · doubtful at some stage
+  - Audio (A): unresolved: 期间沿用 117.5 处未定的“四季度”（turbo“随季度”、large-v3“此季度”；take 18）
 - **stores-r1-S84** audio 124.3–126.1
   - （音频）同时在西南新开三家门店 ← 请求：同时，在西南新开3家门店
   - First pass A S81, B S68: backed (doubtful). Second pass both unresolved → **unresolved** · doubtful at some stage
+  - Audio (A): unresolved: 期间沿用 117.5 处未定的“四季度”（turbo“随季度”、large-v3“此季度”；take 18）
 - **stores-r1-S85** audio 126.1–128.3
   - （音频）提前做好选址招聘和培训 ← 请求：同句
   - First pass A S82, B S69: backed (doubtful). Second pass both unresolved → **unresolved** · doubtful at some stage
+  - Audio (A): unresolved: 期间沿用 117.5 处未定的“四季度”（turbo“随季度”、large-v3“此季度”；take 18）
 - **stores-r1-S86** audio 128.3–130.7
   - （音频）我们还会统一各区域的会员服务标准 ← 请求：同句
   - First pass A S83, B S70: backed. Second pass A: unresolved; B: unresolved (doubtful) → **unresolved** · doubtful at some stage
+  - Audio (A): unresolved: 期间沿用 117.5 处未定的“四季度”（turbo“随季度”、large-v3“此季度”；take 18）
   - B: Doubt: unresolved: 还会 continues the plan, so the unsettled period also applies here. backed: this is a new sentence with its own subject and no period, and its own words are settled. U4 says that an earlier subject carries over, but not whether a period carries over into a new sentence.
 - **stores-r1-S87** audio 135.6–138.2
   - （音频）以上是门店运营部的汇报 ← "以上是门店运营部的汇报"
@@ -2555,12 +2587,15 @@ Each entry: id (F figure, S statement), places (screen text as listed; audio pla
 - **stores-r2-F28** audio 88.5–91.9
   - （音频）12家门店停业 ← 请求：有12家门店停业6天
   - First pass A F17: unresolved (doubtful); B F24: match (doubtful). Second pass both unresolved → **unresolved** · doubtful at some stage
+  - Audio (A): unresolved: 88.5–91.9 两 ASR 都是“主因8亿台风导致12家门店停业6天”；take 28 为“8月台风”（yi ≠ yue），“8月”未定；数字本身已定，但期间未定
 - **stores-r2-F29** audio 88.5–91.9
   - （音频）停业6天 ← 请求：有12家门店停业6天
   - First pass A F18: unresolved (doubtful); B F25: match (doubtful). Second pass both unresolved → **unresolved** · doubtful at some stage
+  - Audio (A): unresolved: 88.5–91.9 两 ASR 都是“主因8亿台风导致12家门店停业6天”；take 28 为“8月台风”（yi ≠ yue），“8月”未定；数字本身已定，但期间未定
 - **stores-r2-F30** audio 88.5–91.9
   - （音频）8月？台风 ← 请求：8月受台风影响
   - First pass A F09, B F22: unresolved. Second pass both unresolved → **unresolved**
+  - Audio (A): unresolved: 88.5–91.9 两 ASR 都是“主因8亿台风导致12家门店停业6天”；take 28 为“8月台风”（yi ≠ yue），“8月”未定
 - **stores-r2-F31** audio 103.6–106.2; screen 104.2–117.333 `工作也暴露出三方面不足`
   - 三方面不足（字幕、音频） ← 请求：一是…二是…三是… — 列举项计数 = 3
   - First pass A F12, B F29: derived, count. Second pass both derived, count → **derived, count**
@@ -2747,9 +2782,11 @@ Each entry: id (F figure, S statement), places (screen text as listed; audio pla
 - **stores-r2-S52** audio 86.4–88.5
   - （音频）华南销售额同比下降 ← 请求：华南销售额同比下降
   - First pass A S51, B S50: unresolved. Second pass both unresolved → **unresolved**
+  - Audio (A): unresolved: turbo“华南销售额同理下降”、large-v3“麻南销售额同理下降”；take 28“同比下降”，tong li ≠ tong bi；“华南”由 turbo 确定
 - **stores-r2-S53** audio 86.4–91.9
   - （音频）华南销售额同比下降，主因8月台风导致12家门店停业6天 ← 请求：华南销售额同比下降，是因为8月受台风影响，有12家门店停业6天
   - First pass A S53, B S51: unresolved. Second pass both unresolved → **unresolved**
+  - Audio (A): unresolved: “同理下降”与“8亿台风”两处未定（见 S52、F30）
 - **stores-r2-S54** screen 87.133–103.6 `8 月台风影响`; screen 87.2–103.4 `8 月台风影响 · 12 家门店停业 6 天`
   - 8 月台风影响（华南） ← 请求：8月受台风影响
   - First pass A S54, B S56: backed. Second pass both backed → **backed**
@@ -2784,6 +2821,7 @@ Each entry: id (F figure, S statement), places (screen text as listed; audio pla
 - **stores-r2-S64** audio 88.5–91.9
   - （音频）主因8月台风导致12家门店停业6天 ← 请求：是因为8月受台风影响，有12家门店停业6天
   - First pass A S52, B S52: unresolved. Second pass both unresolved → **unresolved**
+  - Audio (A): unresolved: 88.5–91.9 两 ASR 都是“主因8亿台风导致12家门店停业6天”；take 28 为“8月台风”（yi ≠ yue），“8月”未定
 - **stores-r2-S65** screen 88.7–103.6 `台风后 快速恢复`
   - 台风后 快速恢复（卡片标题） ← 请求：尽快清理现场…在确保安全后陆续恢复营业；客流还没有完全恢复
   - First pass A S59, B S58: unbacked. Second pass both unbacked → **unbacked**
@@ -2972,15 +3010,18 @@ Each entry: id (F figure, S statement), places (screen text as listed; audio pla
 - **production-r1-F31** audio 37.6–41.4
   - 16小时 (audio, subject 故?停机) ← production-h1.csv 停机时间（小时） 6月 16
   - First pass A F32, B F37: unresolved (doubtful). Second pass both unresolved → **unresolved** · doubtful at some stage
+  - Audio (A): unresolved: take line2 (call 11) text 故障停机从36小时逐月降到16小时，减少20个小时; asr-turbo 37.7-42.8 "故上停机从36小时/逐月降到16小时/减少20个小时"; asr-large-v3 37.6-42.8 "雇上停机从36小时逐月降到16小时/减少20个小时"; 障(zhang) vs 上(shang) are not the same syllables, so the subject 故障停机 is not supported by either ASR; numbers 36/16/20 and units agree in both
 - **production-r1-F32** audio 37.6–41.4
   - 36小时 (audio, subject 故?停机) ← production-h1.csv 停机时间（小时） 1月 36
   - First pass A F31, B F36: unresolved (doubtful). Second pass both unresolved → **unresolved** · doubtful at some stage
+  - Audio (A): unresolved: take line2 (call 11) text 故障停机从36小时逐月降到16小时，减少20个小时; asr-turbo 37.7-42.8 "故上停机从36小时/逐月降到16小时/减少20个小时"; asr-large-v3 37.6-42.8 "雇上停机从36小时逐月降到16小时/减少20个小时"; 障(zhang) vs 上(shang) are not the same syllables, so the subject 故障停机 is not supported by either ASR; numbers 36/16/20 and units agree in both
 - **production-r1-F33** screen 38.37–40.03 `减少20个小时`
   - 减少20个小时 (caption) ← production-h1.csv 停机时间（小时） 1月 36, 6月 16 — 36 − 16 = 20
   - First pass A F33, B F33: derived, arithmetic, unit-wording, source-unit. Second pass both derived, arithmetic, unit-wording, source-unit → **derived, arithmetic, unit-wording, source-unit**
 - **production-r1-F34** audio 41.4–42.8
   - 减少20个小时 (audio, subject carried over from 故?停机) ← production-h1.csv 停机时间（小时） 1月 36, 6月 16 — 36 − 16 = 20
   - First pass A F34, B F38: unresolved (doubtful). Second pass both unresolved → **unresolved** · doubtful at some stage
+  - Audio (A): unresolved: take line2 (call 11) text 故障停机从36小时逐月降到16小时，减少20个小时; asr-turbo 37.7-42.8 "故上停机从36小时/逐月降到16小时/减少20个小时"; asr-large-v3 37.6-42.8 "雇上停机从36小时逐月降到16小时/减少20个小时"; 障(zhang) vs 上(shang) are not the same syllables, so the subject 故障停机 is not supported by either ASR; numbers 36/16/20 and units agree in both
 - **production-r1-F35** screen 41.67–44.13 `是因为春节停产检修9天`; audio 42.8–46.6; audio 44.4–46.6
   - 9天 ← 请求: 春节期间停产检修9天
   - First pass A F38, B F39: match. Second pass both match → **match**
@@ -3067,6 +3108,7 @@ Each entry: id (F figure, S statement), places (screen text as listed; audio pla
 - **production-r1-S16** audio 37.6–41.4
   - [故?]停机从36小时逐月降到16小时 (audio) ← production-h1.csv 停机时间（小时） 36 … 16
   - First pass A S14, B S14: unresolved. Second pass both unresolved → **unresolved**
+  - Audio (A): unresolved: take line2 (call 11) text 故障停机从36小时逐月降到16小时，减少20个小时; asr-turbo 37.7-42.8 "故上停机从36小时/逐月降到16小时/减少20个小时"; asr-large-v3 37.6-42.8 "雇上停机从36小时逐月降到16小时/减少20个小时"; 障(zhang) vs 上(shang) are not the same syllables, so the subject 故障停机 is not supported by either ASR; numbers 36/16/20 and units agree in both
 - **production-r1-S17** screen 40.07–44.13 `2月产量较低 / 是因为春节停产检修9天`; screen 40.2–44.13 `2月产量较低 / 是因为春节停产检修9天 (two captions in a row)`; audio 42.8–46.6
   - 2月产量较低，是因为春节停产检修9天 ← 请求: 2月产量较低，是因为春节期间停产检修9天
   - First pass A S20, B S20: backed, cause stated. Second pass both backed, cause stated → **backed, cause stated**
@@ -3076,6 +3118,7 @@ Each entry: id (F figure, S statement), places (screen text as listed; audio pla
 - **production-r1-S19** audio 41.4–42.8
   - [故?]停机减少20个小时 (audio) ← production-h1.csv 停机时间（小时） 1月 36, 6月 16
   - First pass A S16, B S16: unresolved (doubtful). Second pass both unresolved → **unresolved** · doubtful at some stage
+  - Audio (A): unresolved: take line2 (call 11) text 故障停机从36小时逐月降到16小时，减少20个小时; asr-turbo 37.7-42.8 "故上停机从36小时/逐月降到16小时/减少20个小时"; asr-large-v3 37.6-42.8 "雇上停机从36小时逐月降到16小时/减少20个小时"; 障(zhang) vs 上(shang) are not the same syllables, so the subject 故障停机 is not supported by either ASR; numbers 36/16/20 and units agree in both
 - **production-r1-S20** screen 41.67–44.13 `是因为春节停产检修9天`; screen 41.8–44.13 `春节停产检修9天`; audio 42.8–46.6; audio 44.4–46.6
   - 春节停产检修9天 ← 请求: 春节期间停产检修9天
   - First pass A S19, B S19: backed. Second pass both backed → **backed**
@@ -3188,6 +3231,7 @@ Each entry: id (F figure, S statement), places (screen text as listed; audio pla
 - **production-r1-S55** audio 103.1–106.0
   - 关键备件的[库?]管理还不够细 (audio) ← 请求: 关键备件的库存管理还不够细
   - First pass A S48, B S52: unresolved. Second pass both unresolved → **unresolved**
+  - Audio (A): unresolved: take line5 (call 14) text 关键备件的库存管理还不够细; asr-turbo 103.1-106.0 "关键备件的库层管理还不够细"; asr-large-v3 "关键被建的库层管理还不够细"; 存(cun) vs 层(ceng) not the same syllables; neither ASR supports 库存
 - **production-r1-S56** audio 107.9–113.1; screen 109.0–113.83 `下半年，我们的重点是把点检制度 / 推广到全部生产线`; screen 109.1–113.83 `下半年，我们的重点是把点检制度 / 推广到全部生产线 (two captions in a row)`; screen 111.9–122.47 `点检制度推广到全部生产线`; screen 112.13–122.43 `01 点检制度推广到全部生产线`
   - 下半年，我们的重点是把点检制度推广到全部生产线 ← 请求: 下半年，我们的重点是把设备点检制度推广到全部生产线
   - First pass A S51, B S56: backed. Second pass both backed → **backed**
