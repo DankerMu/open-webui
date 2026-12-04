@@ -2040,7 +2040,7 @@ This follows the explainer change's batches.
     - `node --test "remotion-template/tests/*.test.mjs"` from the repository root, and `./tests/test-project-structure.sh`;
     - in the workspace image built from the PR's commit: `tests/render/report-props.test.mjs`, `scenes.test.mjs`, `check.test.mjs`, `probe.test.mjs`, `render.test.mjs` and `explainer.test.mjs`, each with its header's invocation. The PR records the image digest and each file's count, against a baseline the orchestrator measures at `9f727af` in an image built from that commit before review. The red run is `report-props.test.mjs` from the test-only tree in the `9f727af` image.
 
-- [ ] 4.2 Batch A:
+- [x] 4.2 Batch A:
   - theme candidates `report-light` and `report-dark`;
   - `cover` and the report `key-number`, the one body kind that makes a valid report possible;
   - the report `summary` and `end-card`;
@@ -2190,8 +2190,216 @@ This follows the explainer change's batches.
     - `report-kit.md` (6.2);
     - an image layout for `cover`.
   - **Residual risk.** Approvals bind export digests, not source. The registry import binding is the only link from a reviewed component to the rendered one, as for the explainer.
+  - **Amendment (2026-12-04, done).** OCU PR 291 merged as `1297e22`. Its reviewed head is `91767bb`; the candidate commit is `f7c0175` and the approval commit `91767bb`.
+    - **The user's review.** On the stage-1 report gallery (page `2be8cced2b458ace5bb9057a3aa9bc91defb4f54499b703c6588c25e8186a1d7`, 26 items, every `violations` empty), the user approved `report:cover`, `report:key-number`, `report:summary` and `report:end-card`, and picked `report-light`. The decisions file is committed byte-identical as `gallery/exports/2026-12-04-report-batch-a.json` (sha256 `f3aeef62c9258ddd3f71030cd889c578656c12a00065e1160309af2825936f78`).
+    - **Images.** Stage 1 `open-computer-use:wip966` `sha256:7077fd07…3dc`; stage 2 `open-computer-use:wip966b` `sha256:1332baa1…22ea`.
+    - **Evidence.**
+      - Node tests 885/885 at stage 1 and 887/887 at stage 2 (base 873).
+      - The red runs: 18 fail at `6a9c8d7`, 9 fail for the stage-2 tests on `f7c0175`.
+      - The explainer frame differential: 132 stills, all byte-equal.
+      - In-image end to end: `new r --preset report`, 18 tone stems, `timeline` 2299 frames, `check` passed, `render` published. Frame 60's ground is `#F3F5F8`, report-light's.
+    - **CI.** GitHub Actions has not triggered on OCU pull requests since 2026-11-23. A Linux replica of `template-tests` (ubuntu 24.04, Node 22.23.2, ffmpeg 6.1.1, openpyxl 3.1.5, `npm ci`) ran in its place: 887 tests, 883 pass, 0 fail, 4 skip. The skipped names were not kept.
+    - **Deviations.**
+      - The props seam applies only when `items` is passed. Callers that read only frames, images or timing leave it out.
+      - `reportPropsSchema` lives in `bin/script-schema.mjs`.
+      - `kit.mjs` keeps a `TEMPLATE_PRESET` literal.
+      - An absent `preset` means explainer.
+      - The `trackedKinds` regex in `tests/render/{check,explainer}.test.mjs` accepts the new registry form.
+      - Stage 2 adds the `picks` test seam (`themeFor`, `themeRule`, `runChecks`). Production callers pass none.
+      - Edits that `themeCandidates = [pick]` forces: the `PRESETS` literal, and the `REPORT_THEMES` assertions.
+      - "Newest export per preset" is a characterization test, because its selection rule lives in the test helper.
+    - **Review.** Round 1 had three seats (correctness; test-evidence+spec-compliance; invariant-state). It was clean with one P3, the characterization relabel above. The notes carried into task 4.3:
+      - The report row does not bind the newest report export against the real tree.
+      - No committed test shows that probe targets receive report props.
+      - `Cover.tsx` is not in `CHOREOGRAPHY`.
 
 - [ ] 4.3 Batch B: `kpi-grid`, `target-progress` and `share`. Verify that the gate tests are green with the batch's approvals, and run the render tests of the three kinds.
+
+  **Task 4.3 required evidence** (issue #967; authoritative where it is more specific than the bullet above). Line references are OCU `remotion-template` at `1297e22`.
+  - **Triage.** Feature, fixture level expanded as the group declares. One OCU PR in `remotion-template` with two commits, as in task 4.2:
+    - the candidate commit (stage 1), where no new kind is usable in a report;
+    - the approval commit (stage 2), made after the user's gallery review.
+  - **Governing invariant.**
+    - A report kind enters the kit only through its `report:<kind>` approval of a sample rendered in `report-light`. The approved-set binding (`tests/registry-approvals.test.mjs:364–392`) holds at both heads.
+    - A report figure reaches the screen exactly as the data module displays it (`items[id].display`), and a `target-progress` percent exactly as `resolveProgress` (`bin/report-data.mjs:510`) displays it. No second computation of either.
+    - Explainers stay as at `1297e22`: `explainer-baseline`, `script.schema.json`, the explainer registry entries and explainer frames.
+    - Batch A's four kinds draw exactly as at `1297e22`: `Cover.tsx`, `KeyNumber.tsx`, `Summary.tsx` and `EndCard.tsx` are not changed.
+  - **Sibling surfaces.**
+    - `bin/explainer-scenes.mjs` (`reportContent`, `:186–195`);
+    - `bin/script-schema.mjs` (`REPORT_PROPS` `:437–442`, `scene()` `:262–265`, `REPORT_KINDS` `:113`);
+    - `bin/scene-timing.mjs`;
+    - `src/kit/gallery/{catalog.ts,components.tsx}`;
+    - `src/kit/render/registry.ts`;
+    - `bin/check-rules.mjs` (the probe and contact sheet, through `explainerScenes` with items);
+    - `report.schema.json`;
+    - `examples/report/`.
+  - **Layouts.** No image layout. Each layout is sized from its tightest case: a 12-code-point `display` (`FIGURE_LIMIT`) at the kind's maximum count. The fit uses `fit(px, size) = ⌊px / size⌋ − 2` in `TEXT_BOX` (1728 × 784), with the theme sizes title 96, heading 64, body 48 and caption 36.
+    - **Images refused.** `kpi-grid`, `target-progress` and `share` refuse `image` the way `cover` does: `<where>: image is not allowed (limit unknown key)`. Three or four cards across hold at most `fit(≈410, body)` = 6 code points, and a 1024-px text box beside an image cannot hold the rows below.
+    - **`kpi-grid`.** One row per item (2–4), stacked top to bottom.
+      - Each row has a left column 480 px wide holding the item's `label` at body (fit 8, the `label` limit).
+      - The right column is 1200 px wide, after a 48-px gap. It holds the figure's `display` at heading on one line (fit 16). Below it, when `compare` is present, are two caption `Lines` on one row: the compare item's `label` in a 504-px box (fit 12) and its `display` in a 504-px box (fit 12), with a 24-px gap. That makes 1032 px, within 1200.
+      - The compare `display` is drawn verbatim. Its sign is the only direction mark: no arrow, no colour by sign, and no added text.
+      - Height, with line height 1.4: a row is 89.6 + 50.4 = 140 px. Four rows with 48-px gaps take 704 of 784.
+    - **`target-progress`.**
+      - The `label` sits at heading (fit 25), and below it the percent at title (fit 16).
+      - Next comes a track 24 px high, spanning `TEXT_BOX` from x 96 to 1824. It is `brand.surface2`, and its fill is `brand.accent`, starting at x 96 and covering `clamp(actual.value / target.value, 0, 1)` of the track. A non-finite ratio fills nothing.
+      - Below the track are two columns of 840 px: the actual on the left and the target on the right. Each column has the item's `label` and its `display` on two body lines (fit 15).
+      - Over 100%, the fill is full and the percent text is the real one, for example `106.4%`.
+      - Height: 89.6 + 134.4 + 24 + 2 × 67.2, plus three 48-px gaps, is 526.4 of 784.
+    - **`share`.**
+      - The `title` sits at heading on its own row (fit 25), and the whole's `display` at heading on the next row (fit 25). They are two `Lines`, and two 12-code-point boxes do not fit side by side at heading (2 × 14 × 64 = 1792 > 1728).
+      - Then comes one row per part (2–5):
+        - the part's item `label` (up to 12) at caption, in a 504-px column at x 96 (fit 12);
+        - a track 24 px high from x 624 to 1296, in `brand.surface2`, vertically centred on the row, whose `brand.accent` fill starts at x 624 and covers `clamp(part.value / whole.value, 0, 1)` of it, and is empty when `whole.value ≤ 0` or the ratio is not finite;
+        - the part's `display` at caption, in a 504-px column at x 1320 (fit 12).
+
+        The columns are separated by 24-px gaps.
+
+      - No part percent is computed or drawn: the spec and `figures.json` have none.
+      - Parts that exceed the whole are task 5.1's check. Until then each row is clamped and stays in bounds.
+      - Height: 2 × 89.6 + 5 × 50.4 plus six 24-px gaps is 575.2 of 784.
+
+    - **Rules for every layout.**
+      - Every marked text lies inside `TEXT_BOX`. No probe rule bounds `TEXT_BOX`, so the render tests assert it.
+      - The source notice, `Only the choreography comes from the source above, no code`, is required.
+      - Every `FORBIDDEN` and `FORBIDDEN_PATTERNS` rule holds (`tests/scenes.test.mjs:473–507`), including no `<svg` outside `Chart.tsx`.
+      - `layout.tsx` (sha256-pinned) is not changed.
+      - Colours come only from brand slots.
+      - Each new file's header records its arithmetic, as `KeyNumber.tsx` does. If the implementer finds a number above wrong, it stops and reports rather than shrinking text.
+      - Each new file's line 3 names an Onda registry component that exists at Onda `3c814051269597b31fee1603bef7ccfb93d091b6`, as `Cover.tsx` does. The PR lists the three paths.
+
+  - **Report props.** `reportContent` builds them from the script content and the resolved items, and throws, naming the scene, for an item the items lack:
+    - `kpi-grid`: `{items: [{label, display, compare?: {label, display}}]}`. Each `label` is the content's. `display` is `items[figure].display`. `compare` takes the compare item's own `label` and `display`.
+    - `target-progress`: `{label, percent, actual: {label, display, value}, target: {label, display, value}}`. `percent` is `resolveProgress(actual, target, items).display`, imported from `bin/report-data.mjs`, not recomputed.
+    - `share`: `{title, whole: {display, value}, parts: [{label, display, value}]}`, in the script's part order.
+    - `REPORT_PROPS` gains the three kinds as strict schemas:
+      - every `display` and `percent` up to `FIGURE_LIMIT` code points;
+      - the `kpi-grid` `label` up to 8;
+      - item labels up to `LIMITS.report.label` (12);
+      - the `share` `title` up to 12;
+      - the item counts of `LIMITS.report.content`;
+      - each `value` a finite number.
+  - **Timing.** The three kinds gain `MIN_SCENE_FRAMES` 60 and `ENTRANCE_FRAMES` 15, the values `cover` and the other text kinds use. Each component's entrance stagger settles within 15 frames.
+  - **Stage 1, the candidate commit.** No new kind is usable in a report, and every test is green at its head.
+    - It adds:
+      - `src/kit/scenes/{KpiGrid,TargetProgress,Share}.tsx`, added to `SCENE_FILES` (`tests/scenes.test.mjs:424`; the count at `:531` becomes 17);
+      - the three components in `components.report`;
+      - `catalogs.report` candidates in `REPORT_CANDIDATES` order;
+      - the props seam;
+      - `REPORT_PROPS`;
+      - the image refusal;
+      - the timing.
+    - `registry.ts`, `REPORT_KINDS`, `report.schema.json`, `approvals.json` and the example do not change. A registry entry or a kind for an unapproved candidate would break the approved-set binding.
+    - The registry import-binding test is `tests/registry-approvals.test.mjs:428–450`. In it, `:440` becomes the seven candidate ids, and `:441` (every candidate is in the report map) stays. Only the loop at `:443` is filtered to the kinds that the registry names: a declared update. This is sound because `registryReportKinds` (`:312–320`) and the approved-set binding fail an approved kind that has no resolving entry (`the registry lacks <kind>`) and an entry for an unapproved one (`has extra <kind>`). At stage 2 the loop again covers all seven.
+    - **Catalog samples.** All are in `report-light`, with no image samples. The edge cases are samples, so the user reviews them too: approvals bind export digests, not source, and a fix made after approval would ship unreviewed.
+      - `kpi-grid`:
+        - `max`: 4 items. Every `display` and every compare `display` is 12 code points, one compare negative (`-1234567.8万元` form). Every `label` is 8 Han and every compare label 12 Han.
+        - `min`: 2 items without `compare`.
+      - `target-progress`:
+        - `max`: `label` 12 Han, 12-code-point actual and target displays, percent `100.7%`.
+        - `min`.
+        - `over`: percent `106.4%`, actual value above target.
+        - `zero`: actual value 0, percent `0%`.
+        - `negative`: a negative actual value, and the signed percent `resolveProgress` gives for it (for example −53 of 1000 gives `-5.3%`; a tiny negative rounds to `0%` and does not count).
+      - `share`:
+        - `max`: 5 parts, item labels 12 Han, 12-code-point displays.
+        - `min`: 2 parts.
+        - `over-whole`: one part's value above the whole's.
+        - `whole-zero`: whole value 0.
+        - `whole-negative`: whole value −1.
+  - **The user's review.**
+    - In the workspace image built from the stage-1 commit, `node bin/gallery.mjs --out <dir> --preset report` renders all seven report candidates in `report-light`, and every item has empty `violations`.
+    - The page asks for a decision on each of the seven `report:<kind>`. Batch A's four are decided again, as the explainer batches did. The theme control stays at no pick and exports `theme: null`; `report:theme` is not recorded again.
+    - Before the page goes to the user, the orchestrator shows that both a `theme: null` export and a `report-light` export of the seven approvals pass `loadApprovals` and the stage-2 binding. It does this in a temporary root with the stage-2 tests applied.
+    - A dropped or redone new kind goes back to stage 1, with a new gallery run. All three new kinds must be approved, or the batch cannot merge.
+    - A batch-A kind that is not approved again stops the batch, and the orchestrator reports it, because this task does not change batch A's files.
+  - **Stage 2, the approval commit.**
+    - The export, committed byte-identical as `gallery/exports/<date>-report-batch-b.json`.
+    - The seven `report:` entries appended to `gallery/approvals.json`, linked to that export.
+    - Registry entries `'kpi-grid'`, `'target-progress'` and `'share'`: `components.report[...]`.
+    - `REPORT_KINDS` = `["cover", "kpi-grid", "target-progress", "share", "key-number", "summary", "end-card"]`, in `REPORT_CANDIDATES` order. `REPORT_APPROVED` in the binding test follows the approvals' insertion order instead: batch A's four, then the three.
+    - The regenerated `report.schema.json`.
+    - The example, using every approved image-free kind:
+      - a quoted `销售计划` item in `万元` for `target-progress`;
+      - `华南` and `华北` table items for a `share` of `sales`, whose parts sum to the whole (630 + 380 + 250 = 1260);
+      - a `kpi-grid` comparing through `sales_growth` and `collection_pp`.
+
+      Its end-to-end length stays inside `LENGTH_WINDOW`.
+
+  - **Tests, stage 1.** Each new test is red at `1297e22`, or declared a characterization test.
+    - **`explainerScenes` seam** (`tests/explainer-scenes.test.mjs`), for each kind from a fixture script and its items:
+      - the exact props above;
+      - a `target-progress` of actual 1064 and target 1000 gives `percent` `106.4%`, equal to `resolveProgress`'s `display`;
+      - an item missing from the items throws, naming the scene.
+    - **Probe targets get report props.**
+      - Setup: `runChecks` with a stub probe, on a report fixture script holding a `key-number` and one scene of each new kind.
+        - The script has no untimed kind (no `trend`), so `runChecks` reaches the probe stage.
+        - Its data items give a target item and share parts in the whole's unit.
+        - Report kinds are injected through the `reportKinds` seam, because the new kinds are unapproved at stage 1.
+      - Assertions:
+        - `reasons` is empty, and the stub was called once with one target per scene. This needs a `sheet` stub and stub files with voice stems, as `tests/check-rules.test.mjs:646–657` has.
+        - Each target's `props.content` is the report props above, not `{figure, …}` or item ids.
+    - **Image refusal.** For each of the three kinds, an `image` is refused at its scene with `image is not allowed (limit unknown key)`, tested with a test kind set as `tests/report-schema.test.mjs:563` does.
+    - **Catalog.** The report catalog with the samples above is accepted. A 13-code-point `display` and a 9-character `kpi-grid` `label` are each refused in the `kit gallery: <id>/<sample>: content: <path>: <message>` form.
+    - **In-image `tests/render/report-props.test.mjs`**, for each kind at `max`. Stage 1 does not register the new kinds, so they are rendered and probed through the gallery entry: `scene: "gallery-sample"` with `{preset: "report", candidate, sample, theme: "report-light"}`, as `tests/render/scenes.test.mjs:467–474` does. These cases need a bundle of `src/kit/gallery/entry.tsx`: either a second bundle in `report-props.test.mjs`, or the cases live in `tests/render/scenes.test.mjs`, which already bundles it.
+      - every `display`, `label` and `percent` is marked verbatim and on one line, as the 4.1 tests read lines;
+      - every marked text lies inside `TEXT_BOX`;
+      - `violations` is empty at the three probe frames.
+    - Further render cases, on the edge samples through the same entry. Pixels come from a `renderStill` at the last frame, with channel tolerance ±6 as in `tasks.md` task 4.1.
+      - **The `target-progress` track's y.** It is halfway between the bottom of the percent's marked glyph box and the top of the actual `label`'s glyph box. That point lies inside the 24-px track.
+      - **`target-progress` `over`.** `106.4%` is marked. At x 1820, the pixel is `brand.accent`.
+      - **`target-progress` `zero` and `negative`.** The percent text is marked verbatim. At x 100, the pixel is `brand.surface2`.
+      - **`share` `over-whole`, `whole-zero` and `whole-negative`.** Every marked text is inside `TEXT_BOX`, and `violations` is empty. A row's y is the centre of its part `label`'s glyph box.
+        - `over-whole`: that part's pixel at x 1292 is `brand.accent`, and at x 1300 it is not.
+        - `whole-zero` and `whole-negative`: every row's pixel at x 628 is `brand.surface2`.
+    - **Batch A is unchanged.** `git diff 1297e22 -- remotion-template/src/kit/scenes/{Cover,KeyNumber,Summary,EndCard}.tsx` is empty, and batch A's gallery items have empty `violations`.
+  - **Tests, stage 2** (committed in the approval commit; red against the stage-1 head):
+    - **The approved-set binding.** The four surfaces equal the seven approved kinds, and the drop test covers each of the seven.
+    - **The newest report export, against the real tree,** as the explainer row does at `tests/registry-approvals.test.mjs:239`. This is a characterization test. At the stage-1 head the newest report export is batch A's, whose decisions match `approvals.json`, so it is green there too.
+    - **The example.** `new --preset report` validates unchanged with its `data/`, and its kinds equal the seven approved image-free kinds (`tests/kit.test.mjs:271–286`).
+  - **Declared updates to existing tests.** No other existing assertion changes.
+    - Stage 1:
+      - `tests/scene-timing.test.mjs:83–87`, whose kinds list gains the three kinds at 60.
+      - `tests/scene-timing.test.mjs:257–279` (including the messages at `:267` and `:275`), whose untimed kinds become `trend` then `ranking`, so the test still proves "first in playback order".
+      - `tests/scenes.test.mjs:424`, `:531`, and the title at `:529`. `CHOREOGRAPHY` (`:428–436`) gains `Cover.tsx` and the three new files, so the notice test at `:619` reads them.
+      - `tests/registry-approvals.test.mjs:404–414`: the `catalogs.report` literal becomes the seven, in `REPORT_CANDIDATES` order.
+      - `tests/gallery.test.mjs:198–220`: `REPORT_SAMPLES` and the test name take the new candidates and samples.
+      - `tests/explainer-scenes.test.mjs:319`: the module specifiers of `explainer-scenes.mjs` gain `./report-data.mjs`, which imports only `./escape-line.mjs`.
+      - `tests/render/scenes.test.mjs:465`, the report catalog ids.
+      - `tests/report-schema.test.mjs:132`: `maximalReport()` drops `image` on the three kinds, so the assertions built on it keep theirs.
+      - The import-binding iteration above.
+    - Stage 2:
+      - `REPORT_APPROVED` (`tests/registry-approvals.test.mjs:307`), its comment, and the test title at `:365`;
+      - `tests/registry-approvals.test.mjs:218–227`, the registry literal, which gains the three `components.report[...]` entries after `'cover'`;
+      - `tests/kit.test.mjs:286`.
+  - **Risk packs**, each mapped to evidence:
+    - **Approval-gate integrity:** the binding, the drop test, the real-tree newest export, and the import binding.
+    - **Display fidelity:** the seam tests, the probe-target test, and the marked-text tests.
+    - **Layout bounds:** `TEXT_BOX` containment at `max`, and the over-100%, zero, negative and over-whole cases.
+    - **Explainer and batch-A regression:** `explainer-baseline`, the unchanged batch-A files, and the characterization probe.
+    - **Not selected:**
+      - Security: no new input surface.
+      - Migration: no stored data.
+  - **Verification.**
+    - `node --test "remotion-template/tests/*.test.mjs"` from the repository root, and `./tests/test-project-structure.sh`.
+    - In the workspace image of each stage's commit, `node --test --test-concurrency=1 "tests/render/*.test.mjs"`.
+    - In stage 2, the in-image end to end of task 4.2: `new r --preset report`, then tone WAVs, `voice-import`, `timeline`, `check` passed and `render` published, with no edit to `script.json`.
+    - The CI stand-in, while Actions does not trigger, is the Linux replica of `template-tests`. It writes its TAP log to the mounted directory, lists every skipped test by name, and fails when it runs 0 tests.
+    - The PR records:
+      - the image digests;
+      - each file's test count against the `1297e22` baseline;
+      - the gallery page digest;
+      - the user's decisions file.
+  - **Non-goals:**
+    - the report check rules: parts over the whole, units of `target-progress` and series (5.1);
+    - `figures.json` (5.3);
+    - batches C–E;
+    - an image layout for these kinds;
+    - a share percent.
+  - **Residual risk.**
+    - Approvals bind export digests, not source.
+    - Until task 5.1, a `share` whose parts exceed the whole and a `target-progress` with mixed units render, in bounds, without being refused.
+
 - [ ] 4.4 Batch C: `trend`, `ranking` and the report `chart`. Verify that the gate tests are green, and run render tests that include the trend-from-a-table-column scenario.
 - [ ] 4.5 Batch D: `table`. Verify that the gate tests are green, and run the render test at 5 rows by 3 columns.
 - [ ] 4.6 Batch E: the reused text kinds in the report theme (`comparison`, `concept-card`, `process-steps`, `timeline`, `image-callouts`), under the placeholder rule. Verify that the gate tests are green, and that a report holding an unapproved reused kind fails while explainers still accept it.
