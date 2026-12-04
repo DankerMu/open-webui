@@ -144,6 +144,7 @@ For the motivation, see proposal.md (Why). The source plan, `docs/plans/2026-11-
    - Series kinds (`trend`, `ranking`, `table`) reference a table range or a list of item ids. Single-figure fields reference one item id.
    - The reused explainer kinds that carry figures (`key-number`, `chart`) take item ids in the report branch, and they share their explainer components. Those components accept display text and value props: report props skip `formatCount` and count-up, and explainer props are unchanged.
    - A bar axis starting at 0 is a component invariant, proven by render tests. No script field can set the axis.
+   - `cover`, `kpi-grid`, `target-progress` and `share` have no image layout, so a report scene of these kinds holds no `image`. This narrows the explainer rule that a scene may name an image (tasks 4.2 and 4.3).
 
 8. **Per-preset approvals and themes.**
    - Report approvals use ids `report:<kind>` and `report:theme`. Existing entries, which are the explainer's, stay unchanged. A reused kind enters reports only with its own `report:<kind>` approval of a sample rendered in the report themes.
