@@ -100,7 +100,7 @@ For the motivation, see proposal.md (Why). The source plan, `docs/plans/2026-11-
    - A `value` displays exactly as its string. A table cell displays as its stored display text (Decision 6).
    - Derived `%` and `个百分点` values round half away from zero to at most one decimal, without a trailing `.0`. Other derived values round half away from zero to the largest decimal count among their operands. A negative value shows `-`.
    - A figure displays the number text followed by its unit.
-   - A report figure up to 12 code points fits every figure-bearing scene, and `kit check` refuses a longer one, telling the model to ask the user for a larger unit.
+   - A report figure up to 12 code points fits every figure-bearing scene, and `kit check` refuses a longer one, telling the model to ask the user for a larger unit. A line chart of 4 or more points narrows this per point (Decision 7).
    - Report figures appear at their final value: no count-up.
    - `formatCount` and count-up keep serving explainers unchanged.
    - Alternative rejected: reusing `formatCount`, which would show 12345 as `1.2万`.
@@ -144,7 +144,17 @@ For the motivation, see proposal.md (Why). The source plan, `docs/plans/2026-11-
    - Series kinds (`trend`, `ranking`, `table`) reference a table range or a list of item ids. Single-figure fields reference one item id.
    - The reused explainer kinds that carry figures (`key-number`, `chart`) take item ids in the report branch, and they share their explainer components. Those components accept display text and value props: report props skip `formatCount` and count-up, and explainer props are unchanged.
    - A bar axis starting at 0 is a component invariant, proven by render tests. No script field can set the axis.
-   - `cover`, `kpi-grid`, `target-progress` and `share` have no image layout, so a report scene of these kinds holds no `image`. This narrows the explainer rule that a scene may name an image (tasks 4.2 and 4.3).
+   - `cover`, `kpi-grid`, `target-progress`, `share`, `trend`, `ranking` and the report `chart` have no image layout, so a report scene of these kinds holds no `image`. This narrows the explainer rule that a scene may name an image (tasks 4.2, 4.3 and 4.4).
+   - `trend`, `ranking` and the report `chart` render through the explainer's `Chart` component (task 4.4):
+     - a trend highlights its latest point through `Chart`'s optional `highlight`;
+     - a ranking is bars sorted by value, descending and stable;
+     - the report chart highlights its largest bar, as the explainer's does.
+   - Every point a series scene shows fits on one line, which validation guarantees (task 4.4). This settles chart heights, point labels and number breaks:
+     - a point's label is at most 6 code points;
+     - a bar's display is at most the 12-code-point figure limit;
+     - in a line of n points, each column is 1728 / n px wide. A point's label must fit `min(6, fit(column, caption))` code points and its display `min(12, fit(column, caption))`. That gives displays of 12, 12, 10, 7, 6, 4 and 4 code points for n from 2 to 8.
+
+     So no figure wraps between its digits. Eight bars take 771.2 px of `TEXT_BOX`'s 784, and a line takes 678.4.
 
 8. **Per-preset approvals and themes.**
    - Report approvals use ids `report:<kind>` and `report:theme`. Existing entries, which are the explainer's, stay unchanged. A reused kind enters reports only with its own `report:<kind>` approval of a sample rendered in the report themes.
@@ -225,7 +235,7 @@ For the motivation, see proposal.md (Why). The source plan, `docs/plans/2026-11-
 ## Not yet specified
 
 - Report checklist questions beyond the three in Decision 9. Which further questions help `qwen3.8-27b` depends on the gallery and the before-run failures, so the question set is not yet clear.
-- Report chart heights, point labels and number breaks. A report line chart without an image stacks its values and labels in columns: at 7–8 points the stack overflows `TEXT_BOX` when value lines plus label lines reach 5, and no probe rule bounds `TEXT_BOX`, so `kit check` would pass it. Report point labels (item labels up to 12 code points, table row labels unbounded) have no chart limit, and they also set bar and table row heights. So Decision 4's "fits every figure-bearing scene" holds for charts only with labels of at most 6 code points and, at 7–8 line points, short figures. With 4–8 points, the wrap can also fall between a figure's digits: at 8 points `1234.5万元` becomes `1234.` / `5万元`, which a viewer can misread. Batch C (task 4.4) settles all three, by layout or by check rules, before a report `chart` or `trend` is registered, with the user's gallery review.
+- Report table row heights and labels (task 4.5). Table row labels are unbounded, and they set a `table` scene's row heights. Batch D settles them before `table` is registered. Charts were settled in Decision 7 (task 4.4).
 
 ## Sibling surfaces
 
