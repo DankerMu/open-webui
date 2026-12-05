@@ -2213,7 +2213,7 @@ This follows the explainer change's batches.
       - No committed test shows that probe targets receive report props.
       - `Cover.tsx` is not in `CHOREOGRAPHY`.
 
-- [ ] 4.3 Batch B: `kpi-grid`, `target-progress` and `share`. Verify that the gate tests are green with the batch's approvals, and run the render tests of the three kinds.
+- [x] 4.3 Batch B: `kpi-grid`, `target-progress` and `share`. Verify that the gate tests are green with the batch's approvals, and run the render tests of the three kinds.
 
   **Task 4.3 required evidence** (issue #967; authoritative where it is more specific than the bullet above). Line references are OCU `remotion-template` at `1297e22`.
   - **Triage.** Feature, fixture level expanded as the group declares. One OCU PR in `remotion-template` with two commits, as in task 4.2:
@@ -2399,8 +2399,251 @@ This follows the explainer change's batches.
   - **Residual risk.**
     - Approvals bind export digests, not source.
     - Until task 5.1, a `share` whose parts exceed the whole and a `target-progress` with mixed units render, in bounds, without being refused.
+  - **Amendment (2026-12-05, done).** OCU PR 292 merged as `f0460ca`. Its reviewed head is `3926403`; the candidate commit is `0050cf7` and the approval commit `3926403`.
+    - **The user's review.**
+      - The page was the stage-1 report gallery: page `4c47ca6e37540484f1372a5873eb1a29a8775f7d690597668c3ff5e7ba90f1a4`, 25 items, every `violations` empty.
+      - The user approved all seven `report:<kind>`.
+      - The export's `theme` is `report-light`, not the `null` this task expected. It is batch A's pick, so `report:theme` is not recorded again.
+      - The decisions file is committed byte-identical as `gallery/exports/2026-12-05-report-batch-b.json` (sha256 `9f344ee70eb4bb88fd851e1cacceccb021188c624e1fe5e85e64e2f6ad978d19`).
+    - **Images.** Stage 1 `open-computer-use:wip967` `sha256:07aef40d…fa2c`; stage 2 `open-computer-use:wip967b` `sha256:c063f8ea…b532`.
+    - **Evidence.**
+      - Node tests: 897/897 at stage 1 and 898/898 at stage 2 (base 887).
+      - Red runs: 18 fail at `1297e22`, and the batch-B render cases fail 6/6. The stage-2 tests fail 5 on `0050cf7`.
+      - In-image render tests per file are identical to `1297e22`, except `scenes` (18 → 21). The known failures are music ×5 without its mount (5/5 alone) and probe ×1 (SIGTERM).
+      - In-image end to end: `new r --preset report`, 27 tone stems, `timeline` 3371 frames, `check` passed, `render` published (112.4 s).
+    - **CI.** The Linux replica of `template-tests` ran 898 tests: 894 pass, 0 fail, 4 skip. The four skipped tests are root mode-000 cases, named in the PR.
+    - **Deviations.**
+      - Stage 1 filtered the import-binding loop to the kinds the registry names; stage 2 removed the filter.
+      - The stage-2 test "the approved set … each equal A" is green at stage 1, because it compares the surfaces with the current approvals. The red for the seven kinds comes from "approves exactly" and the drop test.
+      - The probe-target test writes its files under its temporary root, because the hash stage reads the tables again.
+      - Visual choices this task left open: a 4-px track radius, the kpi label and figure aligned on their baseline, and `brand.dim` for compare items and side labels.
+    - **Review.** Round 1 had three seats and was clean. The one P2 was the PR body, which still described stage 1; it was rewritten before merge. A note, not a defect: the `target-progress` `over` pixel test proves the fill reaches x 1820, not that it stops at the track's end, which `filled`'s clamp guarantees. The `share` `over-whole` test does prove its stop.
 
 - [ ] 4.4 Batch C: `trend`, `ranking` and the report `chart`. Verify that the gate tests are green, and run render tests that include the trend-from-a-table-column scenario.
+
+  **Task 4.4 required evidence** (issue #968; authoritative where it is more specific than the bullet above). Line references are OCU `remotion-template` at `f0460ca`.
+  - **Triage.** Feature, fixture level expanded as the group declares. One OCU PR in `remotion-template` with two commits, as in tasks 4.2 and 4.3:
+    - the candidate commit (stage 1), where no new kind is usable in a report;
+    - the approval commit (stage 2), made after the user's gallery review.
+  - **Governing invariant.**
+    - A report kind enters the kit only through its `report:<kind>` approval of a sample rendered in `report-light`. The approved-set binding holds at both heads.
+    - Every point a series scene shows is drawn exactly as `resolveSeries` (`bin/report-data.mjs:450–488`) displays it. Nothing computes a point a second time.
+    - Explainers stay as at `f0460ca`. That covers `explainer-baseline`, `script.schema.json`, the explainer registry entries and every explainer frame. `Chart.tsx` changes (below), so the explainer frame differential is required.
+    - Batches A and B draw exactly as at `f0460ca`. No scene file other than `Chart.tsx` changes.
+  - **Layout decisions** (this task settles design.md's "Report chart heights, point labels and number breaks"; recorded in Decision 7):
+    - **One component.** `trend`, `ranking` and the report `chart` all render through `Chart.tsx`. No new scene file, and no second `<svg`.
+      - `components.report` maps `trend`, `ranking` and `chart` to the same `Chart` identifier.
+      - The registry gains `'trend': components.report['trend']` and `'ranking': components.report['ranking']` at stage 2. `'chart'` stays `components.explainer['chart']`, the shared entry.
+    - **No image.** A report scene of these three kinds refuses `image`, as the cover and batch B do.
+      - `trend` and `ranking` are report-only kinds, so they join `NO_IMAGE_KINDS` (`bin/script-schema.mjs:264`).
+      - `chart` is shared. The explainer builds its scenes through the same `scene()` (`:314`), so `chart` must not join `NO_IMAGE_KINDS`. `reportScene` (`:482–483`) drops `image` for the report `chart` alone. The explainer `chart`, `script.schema.json` and `explainer-baseline` keep their image.
+      - `Chart`'s `Stacked` layout (beside an image) is therefore never used by a report.
+    - **Highlight.** `Chart`'s content gains an optional `highlight`, a point index.
+      - With it, in bars, the highlighted point's bar and value take `brand.accent`, and every other bar takes `brand.dim` with its value in `brand.text`. This holds whatever the values are.
+      - With it, in a line, the highlighted point's value takes `brand.accent` and the other values keep `brand.text`.
+      - Without it, `Chart` draws exactly as at `f0460ca`: the largest positive bar is highlighted, and a line highlights no value.
+      - Explainer props never carry `highlight`: the explainer `chart` schema stays strict and unchanged.
+    - **Props, built by `reportContent` from `resolveSeries`'s points.** Each point is `{label, display, value}`.
+      - `trend`: `{type, title, points, highlight: points.length − 1}`. The latest point is the last one in series order.
+      - `ranking`: `{type: "bar", title, points}`, with the points sorted by `value`, descending. The sort is stable, so ties keep series order. The largest is then the first point and is highlighted by default.
+      - `chart`: `{type, title, points}`.
+    - **Tables reach the seam.** `explainerScenes(script, timeline, items, tables)` passes `tables` to `reportContent`. This is the one signature change. The callers that pass `items` now pass `tables` too:
+      - `bin/check-rules.mjs:318`, through `probeRule`'s options (`:311`), and `:375`, from the check state's tables;
+      - `src/kit/render/Explainer.tsx:63`, through `ExplainerBody`'s props from `playbackProps`.
+
+      Inside `reportContent`, which runs only when items are passed, a table series with no tables throws, naming the scene and the field. Callers that pass no items keep working on report scripts: `bin/render.mjs:72`, `bin/check-rules.mjs:159`, `:192` and `:244`, `bin/project-hash.mjs:32`, and `tests/report-wiring.test.mjs:255`.
+
+    - **Fit by validation** (the arithmetic uses `fit(px, size) = ⌊px / size⌋ − 2`, with body 48, caption 36 and heading 64, in `TEXT_BOX` 1728 × 784):
+      - Every series point's label is at most 6 code points: `Chart`'s `LABEL`, one line at body in bars.
+      - A bar display is at most 12 code points (`FIGURE_LIMIT`), which `Chart`'s `REPORT_VALUE` box holds on one line.
+      - A line of n points has columns of 1728 / n px, so each point must fit its column:
+        - its label is at most `min(6, fit(1728/n, caption))` code points;
+        - its display is at most `min(12, fit(1728/n, caption))` code points.
+
+        | n       | 2   | 3   | 4   | 5   | 6   | 7   | 8   |
+        | ------- | --- | --- | --- | --- | --- | --- | --- |
+        | display | 12  | 12  | 10  | 7   | 6   | 4   | 4   |
+        | label   | 6   | 6   | 6   | 6   | 6   | 4   | 4   |
+
+        So no figure breaks between its digits, and the line keeps one value line and one label line.
+
+      - Heights:
+        - 8 bars: 89.6 + 32 + 8 × 67.2 + 7 × 16 = 771.2 of 784.
+        - A line: 89.6 + 32 + 50.4 + 16 + 408 + 16 + 16 + 50.4 = 678.4 of 784.
+      - **The rule measures what is drawn:** the expanded label (placeholders filled, as `expandedCopy`, `bin/script-schema.mjs:738–747`, fills them) and the display.
+        - It therefore runs in `validateScript` after placeholders expand, not in `series()`, whose `reads` check (`:797`) sees the raw item labels (`bin/report-data.mjs:341`).
+        - So a raw label of `{sales_ly}` (10 code points), drawn as `1068万元` (6), passes. A short raw label whose expansion passes 6 is refused.
+      - `validateScript` refuses a point that breaks these at `content.series[i]` (`content.points[i]` for `chart`), where `i` is the point's index in resolved order. That holds for a `{table, column, rows?}` series too, where the field is not a script path. The error object's `field` is exactly `content.series[i]` (or `content.points[i]`) and its `limit` exactly `<k> code points`. Existing tests compare whole error objects. One error per point: the label is checked first, then the display. The messages:
+        - `<where>: content.series[i] label <label> is too long (limit 6 code points)`, whenever the limit is 6;
+        - for a line whose label limit is under 6 (n of 7 or 8), `<where>: content.series[i] label <label> is too long for a line of <n> points (limit <k> code points)`;
+        - `<where>: content.series[i] <display> is too long for a line of <n> points (limit <k> code points)`.
+      - The same rule bounds `REPORT_PROPS` for the three kinds, so a gallery sample cannot pass with points that validation refuses.
+      - One table in `bin/script-schema.mjs` holds the limits per n. A test derives it from `TEXT_BOX`'s width, the theme's caption size and `HANG`.
+
+  - **Sibling surfaces.**
+    - `bin/explainer-scenes.mjs` (`reportContent` `:201–239`, `explainerScenes` `:253`);
+    - `bin/script-schema.mjs`:
+      - `NO_IMAGE_KINDS` `:264`;
+      - `REPORT_PROPS` `:449–471`;
+      - `reportScene` `:482–483`;
+      - `REPORT_KINDS` `:113`;
+      - `series()` `:379–382`;
+    - `bin/report-data.mjs` (`resolveSeries`, unchanged);
+    - `bin/scene-timing.mjs`;
+    - `bin/check-rules.mjs` (`:318`, `:375`);
+    - `src/kit/render/Explainer.tsx` (`:63`);
+    - `src/kit/scenes/Chart.tsx`;
+    - `src/kit/gallery/{catalog.ts,components.tsx}`;
+    - `src/kit/render/registry.ts`;
+    - `report.schema.json`;
+    - `examples/report/`.
+  - **Timing.** `MIN_SCENE_FRAMES` and `ENTRANCE_FRAMES` gain `trend` and `ranking` at `chart`'s 60 and 15. `Chart` reads `chart`'s entrance under its own `KIND`, so a test asserts that the three kinds' values are equal.
+  - **Samples.** All in `report-light`, with no image samples. Every sample's props pass `REPORT_PROPS`. Labels and displays reach their limits at `max`.
+    - `trend`:
+      - `bar-max`: 8 bars, labels of 6 code points, displays of 12. The latest point is not the largest.
+      - `line-max`: 8 line points, labels and displays of 4 code points. The latest point is not the largest.
+      - `line-6`: 6 line points, labels and displays of 6 code points.
+      - `min`: 2 line points.
+      - `bar-near`: 3 bars, values 980, 1000 and 990.
+      - `negative`: bars of mixed sign, with the latest point negative.
+    - `ranking`:
+      - `max`: 8 points, labels of 6 code points, displays of 12;
+      - `min`: 3 points;
+      - `near`: values 1000, 990 and 980;
+      - `negative`: values of mixed sign.
+    - `chart`:
+      - `bar-max`;
+      - `line-max`: 8 points, of 4 code points;
+      - `min`: 2 points;
+      - `near`: bars, values 1000, 990 and 980.
+  - **Stage 1, the candidate commit.**
+    - The props, the validation rule, the `highlight`, the image refusal, the timing and the samples above.
+    - `components.report` in `REPORT_CANDIDATES` order: cover, kpi-grid, target-progress, share, trend, ranking, key-number, chart, summary, end-card.
+    - Unchanged: the registry, `REPORT_KINDS`, `report.schema.json`, `approvals.json` and the example.
+    - `report.schema.json` stays byte-equal, because the new kinds are not approved. Its generator reads `REPORT_KINDS`, so the image refusal and the fit rule reach it only at stage 2.
+  - **The user's review.**
+    - In the workspace image built from the stage-1 commit, `node bin/gallery.mjs --out <dir> --preset report` renders all ten report candidates in `report-light`. Every item has empty `violations`.
+    - The page asks for a decision on each of the ten `report:<kind>`. Batches A and B are decided again. The theme control stays at no pick; `report:theme` is not recorded again, whatever the export's `theme`.
+    - Before the page goes to the user, the orchestrator shows that exports with `theme: null` and with `report-light`, each approving the ten, pass `loadApprovals`. It does this in a temporary root.
+    - A dropped or redone new kind goes back to stage 1, with a new gallery run. All three must be approved, or the batch cannot merge. A batch-A or batch-B kind that is not approved again stops the batch.
+  - **Stage 2, the approval commit.**
+    - The export, committed byte-identical as `gallery/exports/<date>-report-batch-c.json`.
+    - The ten `report:` entries appended to `gallery/approvals.json`, linked to it, in the export's order.
+    - Registry entries `'trend'` and `'ranking'` (`components.report[...]`), after `'share'`.
+    - `REPORT_KINDS` = `["cover", "kpi-grid", "target-progress", "share", "trend", "ranking", "key-number", "chart", "summary", "end-card"]`.
+    - `REPORT_APPROVED` in insertion order: A's four, B's three, then `trend`, `ranking`, `chart`.
+    - The regenerated `report.schema.json`.
+    - The example, using every approved image-free kind:
+      - a table `月度销售`, written by `kit data import` from a CSV the example does not ship, as `三季度销售.json` was. Its rows are `7月`, `8月` and `9月` in column `销售额`, at 400, 420 and 440, which sum to `sales` (1260).
+      - a `trend` of type `line` over `{table: "月度销售", column: "销售额"}`;
+      - a `ranking` over the items `[north, east, south]`;
+      - a `chart` of type `bar` over `{table: "三季度销售", column: "完成率"}`.
+
+      Its end-to-end length stays inside `LENGTH_WINDOW`.
+
+  - **Tests, stage 1.** Each new test is red at `f0460ca`, or declared a characterization test.
+    - **The seam** (`tests/explainer-scenes.test.mjs`):
+      - the exact props of each kind, from an item list and from a table series;
+      - the spec's "Trend from a table column": the fixture's `monthly` table gives points labelled `7月`, `8月` and `9月` with `highlight` 2;
+      - `rows` order kept;
+      - a ranking with a tie keeps series order;
+      - a table series without tables throws, naming the scene.
+    - **Validation** (`tests/report-schema.test.mjs`), each case with the exact message:
+      - a 7-code-point point label is refused;
+      - a placeholder label measured after expansion, both ways: `{sales_ly}`, drawn as `1068万元`, passes, and a short raw label that expands past 6 code points is refused;
+      - at 8 line points, a 5-code-point display and a 5-code-point label are refused;
+      - at 8 bar points, 12-code-point displays pass;
+      - each row of the fit table holds at its limit and fails one past it, with the fit rule's message. The exception is displays at n of 2 and 3: their limit of 12 is the figure limit, and a 13-code-point display is refused earlier by the data module, with its own message. The test asserts that message there;
+      - `image` is refused on all three kinds, in the no-image test at `tests/report-schema.test.mjs:617–632`;
+      - the explainer `chart` still accepts an image, and its schema still refuses `highlight`.
+    - **The fit table** is derived from `TEXT_BOX`, the theme's caption size and `HANG`.
+    - **Probe targets get report props.** `runChecks` with a stub probe, as in task 4.3, on a report fixture script holding a `trend` over the `monthly` table, a `ranking` and a `chart`, with kinds injected through `reportKinds`. Each target's `props.content` is the props above, which proves the tables reach `reportContent` through the check.
+    - **Catalog.** The report catalog with the samples above is accepted. These are refused in the `kit gallery: <id>/<sample>: content: <path>: <message>` form:
+      - a `ranking` sample out of descending order;
+      - a `trend` sample whose `highlight` is not the last index;
+      - a line sample past the fit table.
+    - **Timing.** `trend` and `ranking` equal `chart`'s 60 and 15.
+    - **In-image render**, through the gallery entry as in task 4.3 (`scene: "gallery-sample"` with `{preset: "report", candidate, sample, theme: "report-light"}`). Pixels come from a `renderStill` at the last frame, at ±6 per channel.
+      - At each kind's `max` samples, every label, display and title is marked verbatim, on one line, inside `TEXT_BOX`, and `violations` is empty at the three probe frames.
+      - **Bars start at 0.**
+        - Geometry, for the report bar layout without an image: the label box is (6 + 2) × 48 = 384, the gap 24, and the value box (12 + 2) × 48 = 672. So the track runs from x 504 to x 1128, and is 624 px long.
+        - In `ranking` `near`, `chart` `near` and `trend` `bar-near`, the 980 bar's pixel at x 1100 is `brand.dim`. Its row's y is the centre of the point label's glyph box.
+        - A bar axis starting at the smallest value would leave the track (`brand.surface2`) there.
+      - **The latest point is highlighted.**
+        - In `trend` `bar-near`, the 990 bar (latest) is `brand.accent` at x 1100, and the 1000 bar (largest) is `brand.dim` there.
+        - In `trend` `line-max`, the last point's value glyph box holds pixels within ±6 of `brand.accent`. The largest point's value glyph box holds none.
+      - **Descending order.** In `ranking` `max`, the displays' glyph boxes run top to bottom in descending value order.
+      - **No overlap.** In `trend` and `chart` `line-max`, no two value glyph boxes overlap, and no two label glyph boxes do.
+    - **The explainer frame differential.** Every explainer gallery still, and the explainer probe output, is byte-equal between images built from `f0460ca` and from the stage-1 commit. The PR records the count.
+    - **Batches A and B unchanged.** `git diff f0460ca -- remotion-template/src/kit/scenes/` touches only `Chart.tsx`, and batches A and B's gallery items have empty `violations`.
+  - **Tests, stage 2** (committed in the approval commit; red against the stage-1 head):
+    - **The approved-set binding.** The surfaces equal the ten approved kinds, and the drop test covers each of the ten.
+    - **The newest report export against the real tree** (characterization).
+    - **The example.** `new --preset report` validates unchanged with its `data/`, and its kinds equal the ten approved image-free kinds.
+    - **In-image trend from a table column, through the registry** (`tests/render/report-props.test.mjs`).
+      - A report fixture project holds a `trend` of type `line` over `{table: "monthly", column: "销售额"}`.
+      - It renders through the registry, not the gallery entry.
+      - `7月`, `8月` and `9月`, and `400`, `420` and `440`, are marked verbatim.
+      - `440`'s value glyph box holds `brand.accent` pixels.
+  - **Declared updates to existing tests.** No other existing assertion changes.
+    - Stage 1:
+      - `tests/scenes.test.mjs:468–476`: `PRESERVED_4_4`'s `Chart.tsx` digest. This is justified by the explainer frame differential, as task 4.1's was.
+      - Untimed kinds, now that `trend` and `ranking` are timed. Each test moves to another untimed kind (`table`, or a kind name no table holds) and still proves what it proved:
+        - `tests/scene-timing.test.mjs:257–279`, including `:267` and `:275` (`:278`, `toString`, stays);
+        - `tests/check-rules.test.mjs:1064–1066`;
+        - `tests/report-wiring.test.mjs:270–281`.
+      - `tests/fixtures/report/fixture.mjs`: `reportTimeline`'s untimed-kind mapping, and the default script's `trend`. The trend stays; only expectations that assumed it untimed move.
+      - `tests/scene-timing.test.mjs:83–85`, the `MIN_SCENE_FRAMES` key set, gains `trend` and `ranking`.
+      - `tests/explainer-scenes.test.mjs:~299` ("the report's other contents pass unchanged"): the three kinds leave its list. The module specifiers test changes only if `explainer-scenes.mjs` gains an import.
+      - The callers of `explainerScenes` on `REPORT_12345`, whose `monthly` trend now needs tables, pass `tables`: `tests/explainer-scenes.test.mjs:292` and `tests/render/report-props.test.mjs:181` (`seamScene`).
+      - `tests/report-schema.test.mjs`:
+        - `NO_IMAGE` (`:~133`) gains the three kinds, so `maximalReport()` drops their image, and the no-image loop's contents (`:618–622`) gain a content for each.
+        - The maximal `trend` (`:118` with the `han(12)` relabel at `:143`) is an 8-point line over 12-code-point labels with 5-code-point displays, which the fit rule refuses. The maximal report's `trend`, `ranking` and `chart` move to points at the fit rule's limits, and each keeps an item-list series of its maximum length, which `:638–662` (one over each list's limit, `:642`) relies on. That keeps "the maximal report passes" (`:268`) and the single-error loop over `REPORT_STRINGS` (`:535–548`) proving what they proved.
+        - `:744` passes each kind over `["sales","sales_ly","plan"]`, and `去年同期销售额` is 7 code points. It moves to items whose labels are at most 6.
+      - `tests/report-wiring.test.mjs:210`: its `trend` over `["sales","sales_ly"]` moves to labels of at most 6 code points.
+      - `tests/render/scenes.test.mjs:510–520`: for `trend`, `ranking` and the report `chart`, the expected marked inputs are `stringsOf(item.content)` without the `type` string, which `Chart` never draws. `stringsOf` already leaves out the numbers `value` and `highlight`. The explainer helper `fieldValues` (`:144–148`) does not apply: it expects `formatCount` text, and a report point draws its `display`.
+      - The `catalogs.report` literals: `tests/registry-approvals.test.mjs:420–428` and `ids` at `:455`, and the report ids at `tests/render/scenes.test.mjs:469`. `REPORT_SAMPLES` (`tests/gallery.test.mjs:199–207`) takes the new samples.
+      - The import-binding loop (`tests/registry-approvals.test.mjs:447–462`) is filtered to the kinds the registry names, as in task 4.3 stage 1.
+      - **The registry surface of the binding** (`registryReportKinds`, `:318–326`). It counts only entries that name `components.report`, and it is compared with the approved kinds that the explainer catalog does not hold.
+        - A kind shared with the explainer (`key-number`, `summary`, `end-card`, `chart`) keeps its registry entry for the explainer whatever the report approvals say. So the registry is no gate for it.
+        - Without this change, stage 1's `components.report.chart` makes the registry "have extra chart".
+        - The import binding still proves a shared kind's identity.
+        - The drop test expects a dropped shared kind to be extra on the other surfaces only, and a dropped report-only kind on all four.
+    - Stage 2:
+      - `REPORT_APPROVED`, its comment and the report row's titles;
+      - the registry literal (`:220–232`), which gains `'trend'` and `'ranking'` after `'share'`;
+      - the import-binding loop, back to all ten;
+      - `tests/kit.test.mjs:287`.
+  - **Risk packs**, each mapped to evidence:
+    - **Approval-gate integrity:** the binding, the drop test, the real-tree newest export and the import binding.
+    - **Display fidelity:** the seam tests, the probe-target test, and the marked-text tests.
+    - **Layout bounds:** the fit rule and table test, `TEXT_BOX` containment at `max`, and the no-overlap and axis-from-0 cases.
+    - **Explainer and batch A–B regression:** the explainer frame differential, `explainer-baseline`, and the unchanged scene files.
+    - **Not selected:**
+      - Security: no new input surface.
+      - Migration: no stored data.
+  - **Verification.**
+    - `node --test "remotion-template/tests/*.test.mjs"` from the repository root, and `./tests/test-project-structure.sh`.
+    - In the workspace image of each stage's commit, `node --test --test-concurrency=1 "tests/render/*.test.mjs"`, one container at a time.
+    - In stage 2, the in-image end to end of task 4.2: `new r --preset report`, then tone WAVs, `voice-import`, `timeline`, `check` passed and `render` published, with no edit to `script.json`.
+    - The CI stand-in, while Actions does not trigger, is the Linux replica of `template-tests`. It writes its TAP log to the mounted directory, lists every skipped test by name, and fails when it runs 0 tests.
+    - The PR records:
+      - the image digests;
+      - each file's test count against the `f0460ca` baseline;
+      - the explainer differential count;
+      - the gallery page digest;
+      - the user's decisions file.
+  - **Non-goals:**
+    - the report check rules: mixed units in a series, parts over the whole, `target-progress` units (5.1);
+    - `figures.json` (5.3);
+    - `table` (4.5);
+    - the reused text kinds (4.6);
+    - an image layout for these kinds;
+    - a line axis from 0. Only bars must start at 0.
+  - **Residual risk.**
+    - Approvals bind export digests, not source.
+    - A table column's display carries no `万元`, because a cell's unit is `""` or `%`. The title must name the unit until a later change adds one.
+
 - [ ] 4.5 Batch D: `table`. Verify that the gate tests are green, and run the render test at 5 rows by 3 columns.
 - [ ] 4.6 Batch E: the reused text kinds in the report theme (`comparison`, `concept-card`, `process-steps`, `timeline`, `image-callouts`), under the placeholder rule. Verify that the gate tests are green, and that a report holding an unapproved reused kind fails while explainers still accept it.
 

@@ -330,6 +330,8 @@ Each report kind SHALL hold these fields. A figure field is an item id, and a se
 
 Reused text kinds keep their explainer fields under the placeholder rule.
 
+Every point of a `trend`, `ranking` or `chart` series SHALL show on one line: its label at most 6 code points, its display within the figure limit, and in a line chart each label and display within its column's width. Validation SHALL refuse any other point, naming it and the limit.
+
 #### Scenario: Too many KPIs
 
 - **WHEN** a `kpi-grid` holds 5 items
@@ -339,6 +341,11 @@ Reused text kinds keep their explainer fields under the placeholder rule.
 
 - **WHEN** a `trend` has `series: {table: "monthly", column: "销售额"}` and the table has row labels `7月`, `8月` and `9月`
 - **THEN** it validates, and the chart shows three points labelled `7月`, `8月`, `9月`, with `9月` highlighted
+
+#### Scenario: Line too dense for its figures
+
+- **WHEN** a `line` `trend` has 8 points and one displays `1234.5万元`
+- **THEN** validation fails at that point, naming the limit of 4 code points
 
 ### Requirement: Report scenes keep figures honest
 
