@@ -2670,7 +2670,7 @@ This follows the explainer change's batches.
       - `report.schema.json`'s description lists the rules JSON Schema cannot express, but not the series fit. No model-facing document reads that file yet.
       - `Explainer.tsx`'s `tables` path is proven only by the in-image end to end; the registry test builds its props in the test.
 
-- [ ] 4.5 Batch D: `table`. Verify that the gate tests are green, and run the render test at 5 rows by 3 columns.
+- [x] 4.5 Batch D: `table`. Verify that the gate tests are green, and run the render test at 5 rows by 3 columns.
 
   **Task 4.5 required evidence** (issue #969; authoritative where it is more specific than the bullet above). Line references are OCU `remotion-template` at `12aed28`.
   - **Triage.** Feature, fixture level expanded as the group declares. One OCU PR in `remotion-template` with two commits, as in tasks 4.2–4.4:
@@ -2823,8 +2823,153 @@ This follows the explainer change's batches.
   - **Residual risk.**
     - Approvals bind export digests, not source.
     - A number cell's display carries only `%` as a unit. A table carries other units in its column headers (`销售额(万元)`) or the scene title. A header with a unit fits only at `c` of 1 or 2: `销售额(万元)`, 8 code points, is refused at `c` of 3.
+  - **Amendment (2026-12-06, done).** OCU PR 294 merged as `9002c7c`. Its reviewed head is `c5aa001`; the candidate commit is `f3cb5c2` and the approval commit `c5aa001`.
+    - **The user's review.**
+      - The page was the stage-1 report gallery: page `fef802b71a2626a5a4822ab781806e9c1e77880c5a827423cf15498202e826ea`, 43 items, every `violations` empty.
+      - The user approved all eleven `report:<kind>`. The export's `theme` is `report-light`, batch A's pick, so `report:theme` is not recorded again.
+      - The decisions file is committed byte-identical as `gallery/exports/2026-12-06-report-batch-d.json` (sha256 `85dc4ff583b544d72a3b0a5a579d4616bb3cd098e6743c1639905ad50d32d28a`).
+    - **Images.** `12aed28` `open-computer-use:wip968b` `sha256:be396dc8…f5d9`; stage 1 `wip969` `sha256:5f8299dd…c0f1`; stage 2 `wip969b` `sha256:4d573e19…63dc`.
+    - **Evidence.**
+      - Node tests: 927/927 at both heads (base 915).
+      - Red runs: 20 fail at `12aed28` (12 new tests, 8 declared updates). The stage-2 tests fail 5 on `f3cb5c2`, and the registry table test fails on `wip969` (`kit probe: unknown scene "table"`).
+      - In-image render tests per file are identical to `12aed28`, except `scenes` (26 → 29; with the new tests overlaid, 15 pass and 14 fail on `wip968b`) and `report-props` (14 → 15). The known failures are music ×5 without its mount (5/5 alone) and probe ×1 (SIGTERM).
+      - In-image end to end: `new r --preset report`, `timeline` 4336 frames, `check` passed, `render` published.
+    - **CI.** The Linux replica of `template-tests` ran 927 tests: 923 pass, 0 fail, 4 skip. The four skipped tests are the root mode-000 cases.
+    - **Deviations.**
+      - **`tests/registry-approvals.test.mjs:220`'s title** changed in stage 2, not stage 1: it describes the registry, which gains `table` only at stage 2. Task 4.4 did the same in `dff5e3b`.
+      - **The lost test** is as declared: `bin/timeline.mjs:224` has no test left. `check-rules.mjs:127` keeps its test through a playback copy whose kind is `donut`.
+      - **Choices this task left open:**
+        - no separators or bands;
+        - entrance beats 0 (title), ½ (header row) and 1 + i/2 (row i);
+        - a number cell is `value !== null && VALUE_TEXT.test(text)`, the same test as `notNumber`;
+        - `tableGrid` and `TABLE_FIT` are exported from `bin/script-schema.mjs`;
+        - the messages `content.table reads table <t>, but no tables were given` and, in the props schema, `rows[i].cells: <c> cells, one per column`, reported before the fit, which is then skipped;
+        - the sample order is max, min, two, one;
+        - the render-job concept-card is `{title: "下季重点", points: ["推进华南市场"]}`;
+        - the example's narration is `[["三个区域的销售额和完成率", "华东两项指标都领先"]]`.
+    - **Review.** Round 1 had three seats and was clean. Notes, not defects:
+      - **Follow-up #1012, P2, deferred.** A stored table's label header, column headers, row labels and text cells may hold a control character: `read_table.py` strips only a cell's ends, so an xlsx in-cell line break survives. Such a report validates, then fails at `kit check` or render inside `units()`, naming no field. A table series' row labels (`Chart`) had the same gap at `12aed28`.
+      - `cellDisplay` repeats `notNumber`'s number-cell test from `report-data.mjs`.
+      - In a five-row table, rows 4 and 5 start on the same frame, because of `useEntrance`'s shortest-rise limit.
 
 - [ ] 4.6 Batch E: the reused text kinds in the report theme (`comparison`, `concept-card`, `process-steps`, `timeline`, `image-callouts`), under the placeholder rule. Verify that the gate tests are green, and that a report holding an unapproved reused kind fails while explainers still accept it.
+
+  **Task 4.6 required evidence** (issue #970; authoritative where it is more specific than the bullet above). Line references are OCU `remotion-template` at `9002c7c`.
+  - **Triage.** Feature, fixture level expanded as the group declares. One OCU PR in `remotion-template` with two commits, as in tasks 4.2–4.5:
+    - the candidate commit (stage 1), where none of the five kinds is usable in a report;
+    - the approval commit (stage 2), made after the user's gallery review.
+  - **Governing invariant.**
+    - A report kind enters the kit only through its `report:<kind>` approval of a sample rendered in `report-light`, a reused kind included (spec "Reused kind without a report approval"). The approved-set binding holds at both heads.
+    - The five kinds keep their explainer fields and limits in a report. Every text field is report text, so the placeholder rule applies to it, and the components draw the expanded text unchanged.
+    - Explainers stay as at `9002c7c`: `explainer-baseline`, `script.schema.json`, the explainer registry entries and explainer frames. `git diff 9002c7c -- remotion-template/src/kit/scenes/` is empty, so every scene digest stays and no explainer frame differential is needed.
+    - Batches A–D draw exactly as at `9002c7c`.
+  - **What already holds at `9002c7c`** (this task adds no code for it, and a characterization test pins it):
+    - `REPORT_CANDIDATES` (`bin/script-schema.mjs:96–113`) lists the five between `chart` and `summary`.
+    - `REPORT_CONTENT` builds their content with the text-kind factory (`textContent`, `:189`) over `reportText`. Their limits are the explainer's (`LIMITS.report.content[kind] === LIMITS.content[kind]`, `:136`).
+    - `expandedCopy` and `textErrors` walk every report text field, so a placeholder in any of their fields expands, and a bare figure in one fails, naming the field.
+    - `reportContent` (`bin/explainer-scenes.mjs:210`) passes their content through unchanged (its `default:` branch, `:270`).
+    - Their timing is the explainer's: 60 and 15 (`bin/scene-timing.mjs`).
+    - `image` stays optional for the four text kinds, and `image-callouts` requires it (`scene()`, `:268–272`). A report `image-callouts` without an image fails with "image is missing" (`tests/report-schema.test.mjs:800–805`).
+  - **Decisions.**
+    - **No new component.** `components.report` gains `comparison`, `concept-card`, `process-steps`, `timeline` and `image-callouts`, each the same identifier as its explainer map entry, between `chart` and `summary` in `REPORT_CANDIDATES` order.
+    - **The registry keeps its entries.** A shared kind keeps one registry entry, from the explainer map (as `key-number`, `chart`, `summary` and `end-card` do). At stage 2 `registry.ts` changes at most its header comment.
+    - **Report props.** `REPORT_PROPS` gains the five, each its explainer `CONTENT` entry (as `summary` and `end-card` are). So `reportPropsSchema(kind)` holds a sample to the same shape and limits as a report scene's expanded content.
+    - **`image-callouts` is approved but not in the example.** The example uses every approved kind whose `report.schema.json` scene object does not require `image` (`tests/kit.test.mjs:283–289`). `image-callouts` requires it, and the example holds no image.
+  - **Sibling surfaces.**
+    - `bin/script-schema.mjs` (`REPORT_PROPS` `:570`, `REPORT_PROPS_KINDS` `:608`, `REPORT_KINDS` `:114`);
+    - `bin/report-data.mjs` (`expandText` `:609`, unchanged; the samples' placeholder-rule test reads it);
+    - `src/kit/gallery/{catalog.ts,components.tsx}` (`catalog-rules.ts:55` reads `REPORT_PROPS_KINDS` as the report catalog's kinds);
+    - `src/kit/render/registry.ts`, comment only;
+    - `report.schema.json`;
+    - `examples/report/script.json`.
+  - **Samples.** All in `report-light`, inserted in the report catalog after `chart`, before `summary`, in `REPORT_CANDIDATES` order.
+    - **The four text kinds:** `max`, `image` (the `max` content with `sample.png`) and `min`, as batch A's reused kinds.
+    - **`image-callouts`:** `max`, `image` and `min`, each with `sample.png`, its callouts placed as the explainer's samples place them (`src/kit/gallery/catalog.ts:297–305`). `reportCandidate` (`:310`) cannot declare it, because it gives `max` and `min` no image. How the catalog declares it is the implementer's choice.
+    - **Content.** It is report content, not the explainer's optics. `max` reaches every count and code-point limit of `LIMITS.report.content[kind]`, as the explainer's `max` does. `min` holds the fewest entries.
+    - **The placeholder rule.** A sample is a report scene's expanded content, so every string is one a valid report can give. An Arabic digit appears only in a period token (spec "Narration and on-screen text carry figures only by placeholder": `\d{4}年`, `\d{1,2}月`, `Q[1-4]`, `第[1-4]季度` and the rest). Batch-E samples hold no figure display. The timeline's `year` fields are period tokens.
+    - **Distinct strings.** Within a sample every drawn string is distinct, so each marked input is marked once.
+    - Every sample's props pass `REPORT_PROPS`.
+  - **Stage 1, the candidate commit.**
+    - The props, the `components.report` entries and the samples above.
+    - Unchanged: the registry, `REPORT_KINDS`, `report.schema.json`, `approvals.json` and the example.
+  - **The user's review.**
+    - In the workspace image built from the stage-1 commit, `node bin/gallery.mjs --out <dir> --preset report` renders all sixteen report candidates in `report-light`. Every item has empty `violations`.
+    - The page asks for a decision on each of the sixteen `report:<kind>`. Batches A–D are decided again. The theme control stays at no pick; `report:theme` is not recorded again, whatever the export's `theme`.
+    - Before the page goes to the user, the orchestrator shows that exports with `theme: null` and with `report-light`, each approving the sixteen, pass `loadApprovals` in a temporary root.
+    - A dropped or redone batch-E kind goes back to stage 1, with a new gallery run. A batch A–D kind that is not approved again stops the batch.
+  - **Stage 2, the approval commit.**
+    - The export, committed byte-identical as `gallery/exports/<date>-report-batch-e.json`.
+    - The sixteen `report:` entries appended to `gallery/approvals.json`, linked to it, in the export's order.
+    - `REPORT_KINDS` equals `REPORT_CANDIDATES`: cover, kpi-grid, target-progress, share, trend, ranking, table, key-number, chart, comparison, concept-card, process-steps, timeline, image-callouts, summary, end-card.
+    - `REPORT_APPROVED`, in insertion order: A's four, B's three, C's three, D's `table`, then `comparison`, `concept-card`, `process-steps`, `timeline` and `image-callouts`.
+    - The regenerated `report.schema.json`.
+    - **The example** gains the four image-free kinds, each scene with one narration block. The chapters stay within four scenes each:
+      - 「区域表现」 gains a `comparison` of 华东 and 华南 after its last scene. Its figures are placeholders (`{east}`, `{south}` or other items the example's `data` defines).
+      - 「回款情况」 gains a `process-steps` after its `key-number`.
+      - 「核心指标」 gains a `concept-card` and then a `timeline` after its `kpi-grid`. The timeline's years are period tokens (`7月`, `8月`, `9月`).
+      - Narration and on-screen text follow the placeholder rule and the 16-character block limit after expansion. The text the implementer writes is listed in the PR.
+      - The end-to-end length stays inside `LENGTH_WINDOW` (1800–5400 frames; the example rendered 4336 at `9002c7c`). If it does not, the implementer stops and reports rather than cutting existing scenes.
+  - **Tests, stage 1.** Each new test is red at `9002c7c`, or declared a characterization test in the PR.
+    - **Report props.** `reportPropsSchema(kind)` for each of the five accepts its samples and refuses one past a limit (a string one code point over, a list one entry over), with the zod message.
+    - **Catalog.** The report catalog with the samples above passes `validateCatalog(…, "report")`. A sample past a limit is refused in the `kit gallery: <id>/<sample>: content: <path>: <message>` form.
+    - **Samples obey the placeholder rule.** Every string in the five kinds' report samples passes `expandText(text, {}, {})` (`bin/report-data.mjs:609`) with `ok: true`, so the rule is the validation module's own, not a copy.
+    - **Distinctness.** Within each of the five kinds' samples, every drawn string is distinct.
+    - **The placeholder rule in the five kinds** (characterization, green at `9002c7c`). For each kind, a report holding it validates under `REPORT_CANDIDATES`, and its playback copy shows a placeholder expanded in one text field (a `comparison` point, a `concept-card` point, a `process-steps` label, a `timeline` label, an `image-callouts` label). A bare figure in the same field fails at that field with the exact error object.
+    - **Unapproved reused kind** (characterization). The spec scenario test (`tests/report-schema.test.mjs:1116–1126`, `comparison`) covers each of the five: a kind set without the kind refuses a report holding it, and explainers still accept it. For `image-callouts` the report scene holds `image: "a.png"` (as `:805`), and explainer acceptance is shown on `rawScript()` (`tests/render/fixtures/explainer/fixture.mjs`) with one scene replaced by an `image-callouts` with an image. The test's title follows; this is a declared update of `:1116–1126`.
+    - **In-image render** through the gallery entry. The report probe (`tests/render/scenes.test.mjs:447–470`) covers the new samples:
+      - every probe rule holds at every probe frame;
+      - text ends at or above the caption band;
+      - at the entrance end, the marked inputs are exactly each sample's text fields (an `image-callouts` marker number is not a marked text).
+    - **Batches A–D and explainers unchanged.** `git diff 9002c7c -- remotion-template/src/kit/scenes/` is empty, and the A–D gallery items have empty `violations`.
+  - **Tests, stage 2** (committed in the approval commit; red against the stage-1 head):
+    - **The approved-set binding** (characterization; it derives from the approvals). The surfaces equal the sixteen approved kinds, and the drop test covers each of the sixteen.
+    - **Production validation accepts the five.** A report holding each of the five validates with the default kind set (`REPORT_KINDS`), the `image-callouts` with an image.
+    - **The newest report export against the real tree** (characterization), now reading the batch-E export.
+    - **The example.** `new --preset report` validates unchanged with its `data/`, and its kinds equal the fifteen approved image-free kinds.
+    - **In-image, through the registry** (`tests/render/report-props.test.mjs`):
+      - A report fixture project holds the five kinds, the `image-callouts` with `sample.png` (served from `gallery/public`, `:91`, `:289`), and at least one placeholder in each kind's text.
+      - It is validated with the production kind set (no `reportKinds`), so it is red at the stage-1 head at validation. The render half is a characterization of the shared registry entries, which exist at `9002c7c` (`src/kit/render/registry.ts:25–35`).
+      - It renders through the registry, not the gallery entry.
+      - Every text field is marked with its expanded text verbatim, and no `{` reaches the screen.
+  - **Declared updates to existing tests.** No other existing assertion changes.
+    - Stage 1:
+      - `REPORT_SAMPLES` (`tests/gallery.test.mjs:199–211`) gains the five rows, and the catalog test's title (`:213`) lists them. Its image assertion (`:222`, `image` is `sample.png` exactly for the sample named `image`) gains `image-callouts`, whose three samples all carry it.
+      - The `catalogs.report` literals take the five after `chart`:
+        - `tests/registry-approvals.test.mjs:433–450` and the ids at `:476`;
+        - the report ids at `tests/render/scenes.test.mjs:468`.
+    - Stage 2:
+      - `REPORT_APPROVED` (`tests/registry-approvals.test.mjs:320`), its comment, the report row's titles, and the shared-kind list at `:408`, which gains the five in approvals order.
+      - **The drop test's example line** (`:410–417`). `examples/report/script.json has extra <kind>` is expected only for a kind whose `report.schema.json` scene object does not require `image`. The example never holds `image-callouts`, so dropping it leaves the example as it is. `reportBinding` already holds the example to the image-free approved kinds (`:350–364`).
+      - `tests/kit.test.mjs:288`: the image-free list gains the four text kinds.
+      - **`tests/render-job.test.mjs:911–920`** ("a report rendered without the candidate kind set no longer validates"). Once `concept-card` is approved, no candidate kind is outside `REPORT_KINDS`. The test then passes a kind set without `concept-card` through the render seam (`CANDIDATE_IO`'s form, `:815`). The production default equals the candidate set, so the PR reports that the refusal is now proven only through the seam. Its title becomes "a report rendered with a kind set lacking concept-card no longer validates, and the stub never runs", and both `kit(["render"], …)` and `w.go(…)` take that kind set.
+  - **Risk packs**, each mapped to evidence:
+    - **Approval-gate integrity:** the binding, the drop test, the newest export, the import binding and production validation of the five.
+    - **Display fidelity:** the placeholder-rule tests, the marked-text probe, and the registry test's expanded text.
+    - **Explainer and batch A–D regression:** the empty scene-file diff, `explainer-baseline`, and the A–D gallery items.
+    - **Not selected:**
+      - Layout bounds: the components and their limits are the explainer's, already bounded and tested.
+      - Security: no new input surface.
+      - Migration: no stored data.
+  - **Verification.**
+    - `node --test "remotion-template/tests/*.test.mjs"` from the repository root, and `./tests/test-project-structure.sh`.
+    - In the workspace image of each stage's commit, `node --test --test-concurrency=1 "tests/render/*.test.mjs"`, one container at a time.
+    - In stage 2, the in-image end to end of task 4.2: `new r --preset report`, then tone WAVs, `voice-import`, `timeline`, `check` passed and `render` published, with no edit to `script.json`.
+    - The CI stand-in, while Actions does not trigger, is the Linux replica of `template-tests`. It writes its TAP log to the mounted directory, lists every skipped test by name, and fails when it runs 0 tests.
+    - The PR records:
+      - the image digests;
+      - each file's test count against the `9002c7c` baseline;
+      - the gallery page digest;
+      - the user's decisions file;
+      - the example's new text.
+  - **Non-goals:**
+    - new components, or layout changes to the five kinds;
+    - an image in the report example;
+    - `report-kit.md` (7.x);
+    - the report check rules (5.1);
+    - the table control-character refusal (#1012).
+  - **Residual risk.**
+    - Approvals bind export digests, not source.
+    - With every candidate approved, a report kind outside the approved set exists only through the `reportKinds` seam or a drop. The gate's refusal of an unapproved kind is proven there, not through a real kind.
 
 Suggested fixture level: expanded - it adds the components the report kinds bind to, and a user approval gate.
 Minimal mergeable slice: task 4.1 alone. It changes only component props, with explainer output unchanged and no report kind registered.
