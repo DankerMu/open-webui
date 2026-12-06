@@ -144,7 +144,7 @@ For the motivation, see proposal.md (Why). The source plan, `docs/plans/2026-11-
    - Series kinds (`trend`, `ranking`, `table`) reference a table range or a list of item ids. Single-figure fields reference one item id.
    - The reused explainer kinds that carry figures (`key-number`, `chart`) take item ids in the report branch, and they share their explainer components. Those components accept display text and value props: report props skip `formatCount` and count-up, and explainer props are unchanged.
    - A bar axis starting at 0 is a component invariant, proven by render tests. No script field can set the axis.
-   - `cover`, `kpi-grid`, `target-progress`, `share`, `trend`, `ranking` and the report `chart` have no image layout, so a report scene of these kinds holds no `image`. This narrows the explainer rule that a scene may name an image (tasks 4.2, 4.3 and 4.4).
+   - `cover`, `kpi-grid`, `target-progress`, `share`, `trend`, `ranking`, `table` and the report `chart` have no image layout, so a report scene of these kinds holds no `image`. This narrows the explainer rule that a scene may name an image (tasks 4.2–4.5).
    - `trend`, `ranking` and the report `chart` render through the explainer's `Chart` component (task 4.4):
      - a trend highlights its latest point through `Chart`'s optional `highlight`;
      - a ranking is bars sorted by value, descending and stable;
@@ -155,6 +155,12 @@ For the motivation, see proposal.md (Why). The source plan, `docs/plans/2026-11-
      - in a line of n points, each column is 1728 / n px wide. A point's label must fit `min(6, fit(column, caption))` code points and its display `min(12, fit(column, caption))`. That gives displays of 12, 12, 10, 7, 6, 4 and 4 code points for n from 2 to 8.
 
      So no figure wraps between its digits. Eight bars take 771.2 px of `TEXT_BOX`'s 784, and a line takes 678.4.
+
+   - A `table` scene draws a grid of equal columns, its row-label column and then its `columns`, one line per row at body size (task 4.5). Every string it draws (the table's label header, each column header, each row label and each cell's display) fits its column, which validation guarantees:
+     - with `c` columns the grid has `c + 1` columns of `1728 / (c + 1)` px, so each string is at most `min(12, fit(column, body))` code points: 12, 10 and 7 for `c` of 1, 2 and 3;
+     - a number cell shows its stored text and its `%` unit, a text cell its text, and an empty cell `—`.
+
+     So row labels and text cells, which `kit data` leaves unbounded, are bounded per scene, and every row is one line high. The title, a header row and five rows take 604.8 px of `TEXT_BOX`'s 784.
 
 8. **Per-preset approvals and themes.**
    - Report approvals use ids `report:<kind>` and `report:theme`. Existing entries, which are the explainer's, stay unchanged. A reused kind enters reports only with its own `report:<kind>` approval of a sample rendered in the report themes.
@@ -235,7 +241,6 @@ For the motivation, see proposal.md (Why). The source plan, `docs/plans/2026-11-
 ## Not yet specified
 
 - Report checklist questions beyond the three in Decision 9. Which further questions help `qwen3.8-27b` depends on the gallery and the before-run failures, so the question set is not yet clear.
-- Report table row heights and labels (task 4.5). Table row labels are unbounded, and they set a `table` scene's row heights. Batch D settles them before `table` is registered. Charts were settled in Decision 7 (task 4.4).
 
 ## Sibling surfaces
 
