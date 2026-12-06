@@ -332,6 +332,8 @@ Reused text kinds keep their explainer fields under the placeholder rule.
 
 Every point of a `trend`, `ranking` or `chart` series SHALL show on one line: its label at most 6 code points, its display within the figure limit, and in a line chart each label and display within its column's width. Validation SHALL refuse any other point, naming it and the limit.
 
+Every string a `table` scene draws (its label header, column headers, row labels and cell displays) SHALL show on one line within its column's width. Validation SHALL refuse any other, naming it and the limit.
+
 #### Scenario: Too many KPIs
 
 - **WHEN** a `kpi-grid` holds 5 items
@@ -346,6 +348,11 @@ Every point of a `trend`, `ranking` or `chart` series SHALL show on one line: it
 
 - **WHEN** a `line` `trend` has 8 points and one displays `1234.5万元`
 - **THEN** validation fails at that point, naming the limit of 4 code points
+
+#### Scenario: Table cell too wide for its column
+
+- **WHEN** a `table` shows 3 columns and one of its text cells is `华东区重点客户回款`
+- **THEN** validation fails at that cell's row, naming the column and the limit of 7 code points
 
 ### Requirement: Report scenes keep figures honest
 
