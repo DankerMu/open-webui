@@ -3617,7 +3617,7 @@ Minimal mergeable slice: tasks 6.1 and 6.2 each merge on their own. Task 6.3 mer
 
 ## 7. Material check script (OCU `deploy/eval`)
 
-- [ ] 7.1 A material check script reads a run's figures file, the request text and the attachments. Attachment cells are read through the kit's table reader script, so there is one reader. The script:
+- [x] 7.1 A material check script reads a run's figures file, the request text and the attachments. Attachment cells are read through the kit's table reader script, so there is one reader. The script:
   - matches every figure (number text plus unit) to a request figure, an attachment cell or a listed derivation;
   - flags Chinese-numeral quantities in labels and narration for hand review;
   - reports every unmatched figure with its scene;
@@ -3827,6 +3827,34 @@ Minimal mergeable slice: tasks 6.1 and 6.2 each merge on their own. Task 6.3 mer
     - running the check on the after videos (8.2);
     - the hand review of statements, flags and key frames;
     - collecting runs from 27.
+  - **Amendment (2026-12-07, done).** OCU PR 302 merged as `a1e6ed9`. The reviewed head is `3ffbeb6`: the implementation `790e6fb` plus fix pass 1.
+    - **Evidence.**
+      - Red: all 47 first tests fail against the stub. Fix pass 1's 14 behaviour tests fail against `790e6fb`.
+      - Green: 72 tests pass under host Python 3.13 (unittest) and under Python 3.12 with openpyxl 3.1.5 (pytest). The xlsx case runs, with no skip.
+      - 40 mutations go red: the 14 pinned rows and 26 from fix pass 1. A reviewer re-ran all of them and 9 of their own.
+      - The correctness seat ran differential tests against the kit's `quoteHolds`: 0 divergences in 120k cases on the first head and 60k on the final one.
+      - A real `report-before` manifest (`report-production-h1/r1-a1`) gives exit 1 with `no figures file`: before runs are free-form.
+      - gitleaks: no leaks.
+      - The full `tests/deploy` run has 27 failures, all in `test_recovery.py`. They reproduce at `70a12a7` because the host `python3` lacks `aiohttp`. Out of scope.
+    - **Beyond the fixture (fix pass 1).**
+      - **The shape check holds the kit's invariants.** It refuses with exit 2:
+        - an item id outside `ITEM_ID`;
+        - a unit outside the `UNIT` rule;
+        - an op outside OPS;
+        - an operand count other than the kit's (2–50 for `sum`, otherwise 2);
+        - a self-reference, or a cycle among derivations.
+      - **Exit codes.** Output and refusal text are encoded with `backslashreplace`. Any failed write to stdout or stderr is exit 2.
+      - **Diagnostics.** `listed` reflects the manifest. A manifest refusal names every bad field.
+    - **Implementer choices.**
+      - The reader runs under `sys.executable -I`.
+      - The `where` strings read `item <id> in <where>; …`, `<where>, table T, row R, column C` and `<where>, progress`.
+      - `unmatched` and `review` are counts.
+      - A missing figures file is one result row with `figure: null`.
+      - A flag gives the matched span (`近两成` → `两成`).
+      - argparse usage errors exit 2 in argparse's own format.
+    - **Review.**
+      - Round 1 had three seats. Spec: clean, with two P3s. Tests: one P2, guards with no red case. Correctness: two P2s (exit codes, missing reds) and the kit-invariant note.
+      - Fix pass 1 addressed all of them. The re-review was clean in both seats.
 
 Suggested fixture level: expanded - it parses run output and is the acceptance oracle.
 Minimal mergeable slice: atomic - one script and its fixtures. A partial matcher would report false passes.
@@ -3839,6 +3867,145 @@ Minimal mergeable slice: atomic - one script and its fixtures. A partial matcher
   - each attachment attempt has task 1.5's sync and processing-status records, with its exceptions, and any difference from `report-before` is reported;
   - each judged attempt that published an MP4 has its figures file collected;
   - the deployment is logged under `snap/`.
+
+  **Task 8.1 required evidence** (issue #978; authoritative where it is more specific than the text above).
+  - **Triage.** Operations, compact. There is no code PR. The orchestrator builds on the Mac and runs on 210.77.77.27. The results land in this change through a docs PR.
+  - **The user's decisions.**
+    - 1.5's decisions apply unchanged to `report-after`:
+      - all 11 slots, each with at most three attempts (33 paid attempts at worst);
+      - no excluded hours;
+      - nobody else uses the stack, and no admin setting changes during the batch;
+      - no evaluation chat is continued or deleted until acceptance ends;
+      - neither the settings check nor the key search runs.
+    - The user authorized the deployment on 27 (「授权你部署到27服务器」). The 28 branding files are built into the image and never committed.
+    - 2026-12-07: the root partition is short for the new sandbox image. The user chose to run `docker builder prune -f` on 27, which reclaims up to 2.27 GB of inactive build cache from 2026-10-01. No image, container or volume is pruned. `prune-old-images.sh` (handbook §4) does not run, because every OCU image on 27 belongs to `report-before` and is kept until acceptance ends.
+    - **2026-12-07, the WebUI image.** The WebUI build is not byte-reproducible. Rebuilt from the same commit `71b4f18`, with the same Dockerfile, build arguments, materials and `input_manifest_sha256` as the `report-before` package, it gives `sha256:715211966e2867706a2742e996441232883c1a72085600993b7f0b1794d22b3c` instead of `a105fb38…`. The user chose the rebuilt image. This is a declared deviation from the spec's rule that both runs of a comparison use the same WebUI image digest: the source and every build input are the same, the image bytes are not. It also replaces "with the WebUI image of 1.5" in the task text above. Tasks 8.3 and 8.4 repeat it.
+    - **2026-12-07, the old images.** The new workspace image shares 2 of its 48 layers with the old one, so `/` cannot hold the new images beside the old ones. The user chose to delete `report-before`'s old WebUI, `computer-use-server` and proxy images after the stack stops: `ocu-open-webui:a105fb38…`, `ocu-computer-use-server:20933a25…` and `ocu-proxy:248a694b…`. Their archives stay in `packages/ocu-e3be359-webui-71b4f18` on `/home`, so `load.sh` and `docker load` can restore them. The old workspace image `open-computer-use:d4e1e9c1…` stays, because the `report-before` sandboxes use it. `ocu-postgres:aac5ed9e…` is unchanged and stays. This replaces "all images" in the retention rule for those three. It also amends the spec's rule that the `report-before` WebUI image stays on the host (Report runs requirement, and design Decision 11): the archive in the old package on `/home` is what keeps it, and the rule's reason, reusing the same digest for `report-after`, no longer applies after the WebUI decision above.
+    - 2026-12-03 (task 1.6): nothing in an evaluation check goes to the user. The hand reading below follows 1.6's amended two-reader method.
+  - **The release candidate.**
+    - **OCU: `426581adcf9ff0eec9bdbc0a7be1ecae627e4d1f`.**
+      - It is a local, unpushed `--no-ff` merge of the held 6.3 head `952e7ee5d529dbab143cdc6233db539ac81178a5` into `main` `a1e6ed9d02cc48c92233462511bdc143d86514a6`. Its tree is `13f94b465d95dc902780adebff2eb9d2ca4272d7`.
+      - `git diff a1e6ed9 426581a` equals `git diff 70a12a7 952e7ee`, so 8.4 can check that the merged result has the same tree.
+    - **WebUI: `71b4f18ee1402a550ea543dfb1674b09149c6172`, the `report-before` WebUI commit.**
+      - The commit existed only in a deleted build clone. It was recreated on `d24c866` from the 28 working-tree branding files. The tree is `55b8f9fe6265b520b93a82c482a9eb4af9c2b773` and the commit metadata was recovered. The SHA matches, which proves the tree and metadata.
+    - **Build.** `release.py build` and then `verify --mode delivery`, by handbook §1.
+    - **Build result** (2026-12-07, 1313 s, `release verification passed`). `release.json` names OCU `426581a…` and WebUI `71b4f18…`. Role digests:
+      - workspace `sha256:7797eff2bdac382d0dc1b3dfb336df95617a229c179cf0d8b3adaeac6e6a1700` (was `d4e1e9c1…`);
+      - `computer-use-server` `sha256:a3ac14a98a57a6651fc3fbb45f86aa73313ff17367889351846e375d7802f87f` (was `20933a25…`);
+      - open-webui `sha256:715211966e2867706a2742e996441232883c1a72085600993b7f0b1794d22b3c`, archive sha256 `3b4b855e…` (was `a105fb38…` and `4c699c3e…`);
+      - proxy `sha256:54064ec9e4039d85cdb00f860df43756ca38d6cbee32a82c3eebacafd560b375` (was `248a694b…`);
+      - postgres `sha256:aac5ed9e…`, unchanged.
+    - **Gate before transfer.** The open-webui role's `build` section equals the `report-before` package's: the same Dockerfile sha256, arguments (`BUILD_HASH` `71b4f18…`), materials and `input_manifest_sha256`. Only the output fields differ. That holds, so the rebuilt image is the user's chosen one.
+    - **Changed roles.** Each role's digest is compared with the `report-before` package and listed.
+      - `openwebui/`, `computer-use-server/` and both compose files are unchanged since `e3be359` (`git diff` is empty), so handbook §3.5 does not apply.
+      - Since the `report-before` driver commit `6a9c8d7`, the only changes under `deploy/eval` are `README.md` and the new `material_check.py`. The driver, `run.sh`, `requests.json`, the attachments and `release.py` are unchanged.
+      - The adapter runs on the `computer-use-server` image (`compose.eval.yml`), so its image changes with that role. Its bind-mounted code is unchanged.
+    - **Static checks on the built workspace image**, before transfer, with `docker run --rm --network=none` on the Mac:
+      - `/mnt/skills/public/remotion/SKILL.md` holds the report route;
+      - `/mnt/skills/public/remotion/report-kit.md` exists;
+      - `/opt/remotion-template/bin/figures.mjs` exists.
+    - **Static checks passed** on the Mac: `SKILL.md` holds the report route and `report-kit.md` exists, each with the same sha256 as in `426581a` (`a4428094…` and `e0fa3b54…`), and `figures.mjs` exists.
+    - **Package.** `packages/ocu-426581a-webui-71b4f18`, 7.0 GB, sent whole by handbook §2. Every file's sha256 on 27 equals the local `sha256sum`.
+  - **Shared-host boundaries.**
+    - **During the deployment (steps 1–8 below):**
+      - Only these are allowed: the handbook's §3.1–§3.4 commands as listed (`git fetch` from the bundle and checkout, `secrets.sh init`, `load.sh`, `docker load -i` of the proxy archive, `docker rm -f ocu-eval-proxy`, `stop.sh`, `start.sh`, `recreate-cus-browser.sh`, `start-proxy.sh`), the §3.6 checks, the one user-approved prune, and `docker rmi` without `-f` of exactly the three old references the user named.
+      - Still forbidden: `prune-old-images.sh`, `cleanup.sh`; removing any `owui-chat-*` sandbox, any other image, any volume or chat; and touching other projects' objects.
+    - **From `batch.py prepare` until the final `verify`:** 1.5's boundaries apply, plus the one read below.
+    - **One added Docker read:** the batch reads `{{.Image}}` of each attempt's `owui-chat-<chat id>`. It is an image id, with no environment or secret. Checking which image the sandboxes run is part of verifying the authorized deployment.
+  - **Deployment on 27, by handbook §3, in order.** Stop and report if a step fails. **Declared deviation from the handbook order:** the stack stops before `load.sh`, so that the old images can be deleted first.
+    1. **Preconditions.**
+       - No driver holds `eval.lock`.
+       - Every `runs/*/*/r*-a*` has a `manifest.json`.
+       - `runs/report-after` and `snap/report-after` do not exist.
+       - The `runs/report-before` fingerprint is `a6382650d6ce69735cf1f9804b7d845f057daee09a609e287d413154c910f844` over 42 files.
+       - Free space on `/` and `/home` is recorded.
+    2. **Prune.** Run `docker builder prune -f`, as the user decided, and record the free space again.
+    3. **§3.1.** Move `src` to `426581a` from the package's `source.bundle`, check it is clean, then run `secrets.sh init`. Its output is not displayed or logged beyond its exit status.
+    4. **§3.2.** Save the current `images.env` as `snap/deploy-ocu-426581a-webui-71b4f18/images.env.before`.
+    5. **Space check, then stop.**
+       - Before anything stops, read the size and `RepoTags` of the three old images. Each must have exactly its one reference, or `rmi` would only untag it and free nothing: otherwise stop and ask the user.
+       - Free space on `/` plus the three sizes must exceed 15 GiB plus three times `workspace.tar` (3.87 GB, about 25.8 GiB needed). Otherwise stop and ask the user, with the stack still running.
+       - Then `docker rm -f ocu-eval-proxy`, then `stop.sh`, which runs `compose down` without `-v`, so volumes stay. No `ocu-eval-*` container remains.
+       - From here, a failure in steps 6–8 leaves the stack down until the user decides. Restoring `report-before` means `load.sh` and `docker load` from the old package, then the handbook's rollback.
+    6. **Delete the three old images.** `docker rmi` without `-f`, by full reference, of `ocu-open-webui:a105fb38…`, `ocu-computer-use-server:20933a25…` and `ocu-proxy:248a694b…`. No container uses them any more, so a refusal means something unexpected: stop. Record the free space.
+    7. **§3.3.** Run `load.sh`. It loads the workspace, `computer-use-server` and open-webui roles and reports postgres `present`. It checks the space before each archive: free space on Docker's root must exceed 15 GiB plus three times that archive. If it refuses, stop and ask the user. Then `docker load -i` the proxy archive, by the handbook. Record the free space.
+    8. **§3.4.** `start.sh`, whose last line must be init exit 0. Then `recreate-cus-browser.sh` and `start-proxy.sh` with the new proxy reference.
+    9. **§3.6 verify.**
+       - The four containers are healthy, and their image references equal `images.env`.
+       - `ocu-eval-open-webui` runs `715211966…`, and the proxy runs `54064ec9…`.
+       - Init exited 0, and `/health` returns 200.
+       - `PUBLIC_BASE_URL` is checked only by the handbook's `grep ^PUBLIC_BASE_URL=` line.
+       - The browser check is replaced by the batch's first slot, whose sandbox image and attachment are checked.
+    10. **Records.** A dated line goes in `snap/deploy-…/`. The `report-before` fingerprint is checked again and must be unchanged. `UPGRADE.md`'s "当前部署" section is updated to the new package. The `report-before` package stays listed as the previous one, with a note that its WebUI, `computer-use-server` and proxy images were deleted and how to load them again.
+  - **Preparation**, after deployment step 10, because the restart changes every container id:
+    - 1.5's preparation steps 1–3 apply, with `report-before` read as `report-after` and `src` clean at `426581adcf9ff0eec9bdbc0a7be1ecae627e4d1f`. Step 1 uses this task's script hashes.
+    - 1.5's steps 4–6 do not apply: there is no driver bundle, no `src` switch and no `NOTE` exception, because `src` already matches the package.
+    - After `DONE`, `python3 -I $B/batch.py verify` exits 0 once. There is no switch back. If the batch stopped early, nothing more is deployed until the user decides.
+  - **Batch.** The script is `snap/report-after/batch.py`, the 1.5 script with only these changes:
+    - its docstring;
+    - `B` = `snap/report-after`, `P` = `packages/ocu-426581a-webui-71b4f18`, `PHASE` = `runs/report-after`, and `--phase report-after`;
+    - **an identity check after every slot.** Each finished attempt's manifest must have:
+      - `release.ocu_source_sha` equal to `426581a…` and `release.webui_source_sha` equal to `71b4f18…`;
+      - `webui_image_id` equal to `sha256:715211966…`;
+      - `release.images.workspace.image_id` equal to `sha256:7797eff2…`;
+      - `models` equal to the `report-before` value, which is the same in all 11 manifests: chat `qwen3.8-27b`, image and image edit `doubao-seedream-5-0-flash-260915`, speech `mimo-v2.5-tts`.
+
+      A manifest with `release` null fails the check. The driver's preflight sets `release` before every attempt, and only recovery writes null, which the batch's guard rules out. Any mismatch stops the batch;
+
+    - **the sandbox image after every slot.** When `owui-chat-<chat id>` exists, its `{{.Image}}` must equal `sha256:7797eff2…`. Otherwise the batch stops. A missing sandbox is recorded and does not stop. The first slot is an attachment slot, whose Success needs a sandbox, and the unchanged container record keeps the orchestrator's image setting for the rest of the batch;
+    - **per-attempt records, which never stop the batch:**
+      - `preset_calls`: the number of OCU `function_call` items whose `arguments` match `kit\.mjs\s+new\s+\S+\s+--preset\s+report(?![\w-])`. Text in a tool result never counts, so reading `report-kit.md` does not. The kit refuses `--preset=report`, so only the spaced form counts. `null` when the transcript cannot be read;
+      - the number of valid MP4s and of figures files in the manifest;
+      - the sandbox image, or `null`.
+
+    `test_batch.py` is adapted the same way:
+    - the fake manifests carry the identity fields, and the fake docker answers `{{.Image}}`;
+    - new cases: a wrong OCU SHA, WebUI SHA, WebUI image, workspace image or models stops; a null `release` stops; a sandbox on another image stops after the first slot; a missing sandbox is recorded and does not stop; the records hold `preset_calls`, valid MP4s, figures and the sandbox image without stopping; a `--preset report` that appears only in a tool result, `--preset=report`, `--preset report-like` and a `kit.mjs new` without a preset each count 0; and an unreadable transcript gives `null`;
+    - `prepare` refuses a `WORKSPACE_IMAGE_ID` that is not `sha256:` and 64 lowercase hex digits, and writes nothing;
+    - every 1.5 case still passes: 53 tests in all.
+
+    Red evidence: all ten new `run_slot` cases fail against the script without the new `run_slot` lines; the missing-sandbox case also fails when the `image is not None` guard is dropped; the `prepare` case fails without its guard; and the facts case fails when the preset search reads the whole transcript.
+
+    The digests are set in the reviewed script, so it does not change after review. Its sha256 is `cc7c82c72d0fb640de6c669272ea9c3196b8f2c2641e245771acd4007f0a203e`, and `test_batch.py`'s is `fe9b04ae0daca09ca238c6cc1f3ac458dd11714c66dbb36fc570c5c5baca04c4`, checked on both machines. The diff of both files against their 1.5 versions (sha256 `fa9b2334…` and `816b6073…`) is reviewed before the start. The tests pass with the host's Python, run from `$B/test` as in 1.5. Order, start, watching, stops and attachment checks are 1.5's, with `report-before` read as `report-after`.
+
+  - **Report project, for every judged attempt**, with or without an MP4: when `preset_calls` is 0 or `null`, the transcript is read by hand for a call that created a report project in another form. If there is none, the attempt is a `kit` failure for the acceptance count. The reading uses the two-reader method below.
+  - **Figures files**, for each judged attempt with a valid MP4 that made a report project:
+    - the manifest has no figures file: the attempt's `outputs` directory is listed read-only, by name and size.
+      - If a `*.figures.json` is there, the driver missed it. That is a collection defect: the file is copied by hand, as task 1.3's residual risk requires, and the defect is reported and filed as an issue.
+      - If none is there, the model published the MP4 without its figures file. That is recorded for 8.2, whose material check reports `no figures file`.
+    - Every figures file collected under `runs/report-after` has the sha256 that its manifest names, as 1.5 checked for the MP4s.
+  - **`report-unclear`.**
+    - `asked_user` from the manifest.
+    - Its `outputs` directory on the host is listed read-only, by name and size, hidden files included, as in 1.6. No file in it is opened.
+    - The hand reading uses 1.6's method as amended on 2026-12-03: two fresh model readers each read the manifest, `transcript.json`, the request and the `outputs` listing, and decide independently whether the model really asked for the missing material. Where they agree, that answer is final. Where they differ, the record keeps both answers as `readers-differ`. Nothing goes to the user. The transcript is not quoted.
+    - The result is recorded beside `report-before`'s 1.6 record.
+  - **Record in this change.** The same per-attempt, per-slot, identity, host and fingerprint records as 1.5 (fingerprint of `runs/report-after`), plus:
+    - per judged attempt: `preset_calls`, the hand reading where it applies, and whether the attempt counts as a `kit` failure;
+    - the figures files collected per attempt that published an MP4, with their sha256 values, and any collection defect;
+    - each attachment check, compared with `report-before`'s four;
+    - each attempt's sandbox image;
+    - the `report-unclear` record above;
+    - the deployment's steps, the role digests, the free space after each space-changing step, and the candidate's SHAs.
+  - **Retained until acceptance ends:**
+    - both packages;
+    - every image except the three old ones the user chose to delete;
+    - `runs/report-before` and `runs/report-after`;
+    - `data/`;
+    - `snap/report-before` and `snap/report-after`.
+  - **Risk packs.**
+    - Shared host: the boundaries above.
+    - Cost: as 1.5.
+    - **Comparability: the same WebUI source and build inputs, the same driver, request set and attachments, and the same models.** The WebUI image digest differs, by the user's decision above. The OCU images differ, including the adapter's image.
+    - Secrets: as 1.5. `secrets.sh init` output is not shown.
+  - **Non-goals:** the material check and hand review of the videos (8.2), judging (8.3), and fixing what the run finds.
+  - **Residual risk:**
+    - 1.5's residual risks;
+    - the eval stack restarts, which discards in-memory state. Data volumes and `data/` stay;
+    - the workspace image is new, so the sandboxes that the after runs create use it, while the before sandboxes keep the old image;
+    - `preset_calls` counts calls, not their success. A refused call shows up only in the hand reading of an attempt without a figures file;
+    - the WebUI image bytes differ from `report-before`'s. A behaviour difference caused by non-reproducible build output cannot be ruled out, only made unlikely by the identical source and inputs;
+    - a rollback to `report-before` needs `load.sh` and `docker load` from the old package first.
+
 - [ ] 8.2 Run the material check (task 7.1) on every judged after video, and review statements and key frames by hand. Verify that the results are written into this change, run by run.
 - [ ] 8.3 Generate the blind judging page with a sealed key. Have the user vote on the ten pairs, then open the key. Compute acceptance:
   - wins, with void pairs counted as losses;
