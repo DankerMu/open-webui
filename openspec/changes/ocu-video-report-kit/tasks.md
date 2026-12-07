@@ -3555,7 +3555,7 @@ Minimal mergeable slice: task 5.1 alone. The rules fail only report scripts, and
       - Round 1 had two seats, both clean. The content seat noted one P3, the dates and ordinals, which fix pass 1 addressed. The re-review was clean.
       - Not a defect: `free-form.md`'s heading still reads "course, promo, report and others". Task 6.3 changes only `SKILL.md`.
 
-- [ ] 6.3 `SKILL.md` routes work reports to `report-kit.md`, updates its frontmatter description, and stays at most 80 lines. Open the PR and hold it until task 8.3 accepts. Verify with the static skill test for the routes and line count.
+- [x] 6.3 `SKILL.md` routes work reports to `report-kit.md`, updates its frontmatter description, and stays at most 80 lines. Open the PR and hold it until task 8.3 accepts. Verify with the static skill test for the routes and line count.
 
   **Task 6.3 required evidence** (issue #976). Line references are OCU at `70a12a7`.
   - **Fixture level: compact.** The only selected risk pack is **Skill text / static tests**.
@@ -3599,6 +3599,18 @@ Minimal mergeable slice: task 5.1 alone. The rules fail only report scripts, and
       - The static test reruns in a clean clone, and `git range-diff` shows the content is unchanged.
       - The new full SHA is recorded on #976 and in this amendment. #981's `make pr-merge PR_HEAD=…` uses it.
   - **Non-goals:** `free-form.md`'s heading, which still names reports; any other skill file.
+  - **Amendment (2026-12-07, done: the held PR is open).** OCU PR 301, branch `claude/ocu-976-report-route`, base `70a12a7`. The reviewed head is `952e7ee5d529dbab143cdc6233db539ac81178a5`: the implementation `41d3ced` plus fix pass 1.
+    - **Status.** The PR is open and held. #976 was closed by hand with this SHA recorded. The PR merges only in #981 (`PR_HEAD=952e7ee5d529dbab143cdc6233db539ac81178a5`), after 8.3 accepts. Task 8.1 builds from OCU `main` plus this head.
+    - **Evidence.**
+      - Red, with the test changes alone on `70a12a7`: 2 failed / 25 passed.
+      - Green in a clean clone: 27 passed.
+      - All six mutations went red on `test_router_routes_reports_to_the_report_kit`. Removing the bullet also fails the needle test.
+      - node tests: 965/965. `test-project-structure.sh`: OK. gitleaks: no leaks. pre-commit hooks pass.
+    - **Deviation (fix pass 1).** The report bullet reads "a video that reports work results, figures or progress, also when the user has not given the material yet". The fixture wording, "…from the user's material", could send a bare report request with nothing attached to free-form, where it would skip the material checklist's one question.
+    - **Review.**
+      - Round 1 was clean, with that residual risk, which fix pass 1 adopted. The re-review was clean.
+      - Residual risk, not tested by 8.1: a figures video about public data, with no material, might now take the report route and be asked for material.
+      - The runtime prompt description, `NATIVE_PROMPT_DESCRIPTIONS["remotion"]`, is generic and unchanged. Only `SKILL.md` steers the route.
 
 Suggested fixture level: compact - a new image test and skill text pinned by static tests. The runtime behavior is covered by groups 2–5.
 Minimal mergeable slice: tasks 6.1 and 6.2 each merge on their own. Task 6.3 merges only after task 8.3 passes.
@@ -3612,6 +3624,209 @@ Minimal mergeable slice: tasks 6.1 and 6.2 each merge on their own. Task 6.3 mer
   - refuses a figures file whose `sha256` differs from the run manifest's sha256 for its MP4 (task 5.3).
 
   Verify with `python -m pytest` on fixtures: a passing run; `1068万` with no source; `1260亿元` against a request saying `1260万元`; `近两成` flagged; and a figures file whose `sha256` differs from its MP4's, refused.
+
+  **Task 7.1 required evidence** (issue #977). Line references are OCU at `70a12a7`.
+  - **Fixture level: expanded.** The script parses run output and is the acceptance oracle. Selected risk packs:
+    - **Acceptance oracle.** A false match would pass a video that shows an invented figure, and a false miss would fail a correct video. Every rule below has a red case.
+    - **Run output parsing.** It covers the manifest, the figures file, the request entry and the attachments. A fault in any input is a refusal (exit 2), never a pass.
+    - Not selected: deployment, the driver and the kit. Nothing outside `deploy/eval/` and `tests/deploy/` changes.
+  - **Spec change (this PR, before the code).** The "Figures" part of "Report acceptance by blind pairs and a material check" (`specs/ocu-video-evaluation/spec.md`) gains the unit rule for attachment cells, from the #954 review note on #977.
+    - An attachment cell is its number text followed by its own unit. When the cell has none, the unit is the one in parentheses at the end of its column header, as in 「产量（吨）」.
+    - A cell a scene shows directly is compared as the kit displays it: its number text and its own unit only.
+    - A figure whose number text equals a cell for which neither the cell nor its header states a unit is reviewed by hand.
+
+    The orchestrator chose this rule on 2026-12-07: the #954 review's suggestion, plus hand review for the no-unit case. The user asked not to be routed evaluation adjudication. The rule is recorded on #977 and pinned by the new scenario "Unit from the column header".
+
+  - **Changed files.**
+    - New `deploy/eval/material_check.py` (Python 3.10+). It uses the standard library only; attachment cells come from the kit's reader, run as a subprocess, which needs `openpyxl` for an `.xlsx`.
+    - New `tests/deploy/test_material_check.py` (unittest, runnable by `python -m pytest` and `python -m unittest`).
+    - `deploy/eval/README.md` gains a "Material check" section.
+    - Nothing else changes. `remotion-template/`, `driver.py`, `requests.json` and `fixtures/` stay byte-identical.
+  - **Where it runs.** Task 8.2 runs it on the orchestrator's Mac, on run dirs copied read-only from 27, with `python3` that has `openpyxl` 3.1.5, the version the image pins.
+  - **Command.** `python3 deploy/eval/material_check.py <run dir> [--requests <path>] [--fixtures <dir>]`.
+    - The defaults are the checkout's `deploy/eval/requests.json` and `deploy/eval/fixtures/`.
+    - The reader is `remotion-template/bin/read_table.py` of the same checkout, located the way `driver.py` locates `SOURCE`.
+  - **Refusals.** A refusal prints one line, `material check: <reason>`, on stderr, writes nothing on stdout, and exits 2.
+    - An unexpected exception is also exit 2, with `internal error: <class>: <message>`, so exit 1 always means an unmatched figure.
+    - The checks, in order:
+      1. **Manifest.** `<run dir>/manifest.json` must parse, with a string `request_id`, a list `mp4`, a list `figures` and a list `attachments`. Each missing or wrong field is named.
+      2. **Valid MP4s.** The videos to check are the `mp4` entries with `valid` true. When there is none, the check refuses with `no valid MP4 in <run dir>`.
+      3. **Figures file per video.** For each video `<stem>.mp4`, the figures file is `<run dir>/<stem>.figures.json`.
+         - A video without one is reported with `"figures": null` and status `no figures file`. It counts as unmatched, so the exit code is 1.
+         - When the manifest's `figures` lists the file, its bytes must hash to the listed `sha256`: `<name> does not match the manifest`.
+         - A file the manifest does not list is accepted and reported with `"listed": false`. It was copied by hand under task 1.1's rule (tasks.md:173); the MP4 binding below still guards it.
+      4. **Shape.** The file must parse as JSON. It must have `version` 1, a string `video` equal to `<stem>.mp4`, a string `sha256`, and lists `items` and `scenes`.
+         - Each item has a string `id` (unique), `label`, `text` (a decimal: optional `-`, digits, optional `.` and digits), `unit` and `display`, with `display` equal to `text` + `unit`. Its `source` is exactly one of:
+           - `{quote}`;
+           - `{table, row, column}`;
+           - `{op, of, operands}`, where every id in `of` is an item and `operands[i]` equals that item's `display`.
+         - Each scene has:
+           - a string `where` and a string `kind`;
+           - `narration`, a list of lists of strings;
+           - `items`, ids of items;
+           - `cells`, entries of `{table, row, column, display}`, all strings;
+           - `progress`, either null or `{actual, target, display}` with `actual` and `target` naming items.
+         - The first fault is named, with its path.
+      5. **The MP4 binding (task 5.3).** The file's `sha256` must equal the `sha256` of the video's `mp4` entry: `<figures name>: sha256 differs from <video> in the manifest`.
+      6. **Request.** The `requests` entry whose `id` equals `request_id` must exist and have a string `prompt`.
+      7. **Attachments.** For each name in the request's `attachments`:
+         - the manifest's `attachments` must hold an entry with that name and a string `sha256`;
+         - `<fixtures>/<name>` must exist, and its sha256 must equal that entry's: `<name> differs from the uploaded file`.
+      8. **Reading.** Each attachment is read once, with `python3 -I <reader> <path>`. An `.xlsx` is read without a sheet argument, so its first sheet is used; both real attachments have one sheet. The reader's exit 1 refuses, quoting its `refusal:` line. Any other failure is `the table reader failed: <reason>`.
+  - **Figures checked, per video.**
+    - Every `items` entry, as `text` plus `unit`. It is labelled by its `id` and by the `where` of every scene whose `items` list holds it.
+    - Every scene's `cells` entry, as `display`. It is labelled by its scene's `where`, `table`, `row` and `column`.
+    - Every non-null `progress`, as `display`. It is labelled by its scene's `where`.
+  - **Matching.** A figure is `matched`, `review` or `unmatched`. The report names the first rule that holds, in this order:
+    1. **`derivation`.** An item whose `source` holds `op`, or a scene's `progress`. The kit computed it, the shape check bound it to its operands, and each operand is checked as its own item. The arithmetic is not recomputed.
+    2. **`request`.** The item's number text `t` and unit `u` occur in the request's `prompt` by this rule. It mirrors the kit's quote rule (`bin/report-data.mjs`:37–95) but is written independently.
+       - The prompt is first cleaned:
+         - characters of category `Cf` are deleted (`unicodedata.category`);
+         - so are the characters of the module constant `DEFAULT_IGNORABLE`, a list of explicit ranges taken from Unicode's DerivedCoreProperties;
+         - thousands separators are then removed: a `,` or `，` between a digit and exactly three digits that are not followed by a digit.
+       - An occurrence of `t` counts when the text before it is neither of these:
+         - a digit, `.`, `．`, a dash (category `Pd`), `−`, `⁻`, `₋`, `±` or `负`;
+         - a digit followed by one or more grouping characters (space-separator category `Zs`, tab, `'`, `’`, `,`, `，`).
+       - After it may come spaces (category `Zs` or tab).
+       - When `u` is not empty, `u` follows, and after `u` and any spaces there is no magnitude character (`十百千万亿兆`).
+       - When `u` is empty, what follows must not be any of these:
+         - a digit;
+         - `.` or `．` and a digit;
+         - spaces and a digit;
+         - spaces and a magnitude or percent sign (`%％‰`).
+       - `一半` in the cleaned prompt matches a `%` figure whose text is `50`.
+       - So `1260万` matches a prompt's `1260万元`. This is a unit prefix the kit's quote rule also accepts, and the cell rule below treats it the same way.
+    3. **`cell`.** Attachment cells.
+       - **An item** matches when some attachment cell's `text` equals `t`, and `u` agrees with the cell's unit.
+         - The cell's unit is its own `unit` when that is not empty. Otherwise it is the text inside a final `（…）` or `(…)` of its column header (`产量（吨）` → `吨`), and otherwise empty.
+         - `u` agrees when it equals the cell's unit. It also agrees when it is a non-empty prefix of that unit whose remainder does not start with a magnitude character: `866万` matches `销售额（万元）`.
+         - An empty `u` agrees only with an empty cell unit, so `36` against `门店数（家）` is unmatched.
+       - **A scene cell** matches when some attachment has a row labelled `row` and a column headed `column`, and that cell's `text` plus its own `unit` equals `display`.
+         - The scene's `table` name is not compared. The model may import an attachment under a copied name, for example after `recalc.py`.
+         - The report example's `三季度销售` cells have rows and columns that no attachment has, so they are unmatched.
+
+    A figure that no rule matches is `review` when it is an item whose `t` equals the `text` of an attachment cell with no own unit and no header unit, and whose `u` is not empty: the material states no unit to compare. Any other figure is `unmatched`.
+
+  - **Chinese-numeral flags, for hand review.**
+    - **Scope.** The scan covers each item's `label` and each scene's narration. A sentence's blocks are joined with no separator, and sentences are joined with a newline.
+    - A numeral is one of `零〇一二两三四五六七八九十百千万亿`. A run of numerals directly after an ASCII digit, `.` or `第` is never flagged, so `1260万元` and `第一` are not flagged.
+    - **Flagged**:
+      - a run followed directly, or after `多` or `余`, by one of `成 倍 个 家 项 名 位 人 次 台 吨 元 座 条 款 批 轮 年 天 周 小时 点`;
+      - a run of two or more numerals that holds `万` or `亿`;
+      - `百分之` or `千分之` followed by a run;
+      - a run, `分之` and a run;
+      - `翻` and a run followed by `番`;
+      - `一半`, `过半`, `大半`, `近半`, `半数` and `减半`.
+    - Each flag gives the matched text and the item id or scene `where`. Flags never change the exit code.
+    - The content text a scene shows (titles, labels in content) is not in the figures file. Task 8.2 checks its Chinese numerals by hand from key frames.
+  - **Output.**
+    - **stdout.** One JSON object, with keys sorted and an indent of 2:
+
+      ```
+      {"run", "request_id", "videos": [{"video", "figures", "listed",
+        "results": [{"figure", "where", "match", "status"}],
+        "unmatched", "review", "flags": [{"text", "where"}]}]}
+      ```
+
+      `match` is `derivation`, `request`, `cell` or null. `status` is `matched`, `review`, `unmatched` or `no figures file`.
+
+    - **stderr.** One summary line per video: `<video>: <m> matched, <r> review, <u> unmatched, <f> flagged`.
+    - **Exit code.** 0 when no video has an unmatched figure or a missing figures file, and 1 otherwise. Review items and flags do not affect it; task 8.2 decides them by hand.
+
+  - **Tests** (`tests/deploy/test_material_check.py`).
+    - Each case builds a run dir in a temporary directory: a manifest, a figures file, a requests file, and fixture attachments as needed. It runs the script as a subprocess.
+    - The MP4 entries hold only names and hashes; no MP4 bytes are needed.
+    - **The issue's cases:**
+      - **passing run.**
+        - It uses the real `report-production-h1` entry of `deploy/eval/requests.json` and the real `production-h1.csv`. Their bytes are read, not copied into the test.
+        - Its figures file has:
+          - quote items from the prompt, such as `5000吨`;
+          - `from` items `820吨` (header unit) and `97.2%` (cell unit);
+          - a `growth` item and a `pp-diff` item;
+          - a table scene whose cells show `820` and `97.2%`;
+          - a target-progress scene.
+        - Expected: exit 0, every figure matched, and the stated rule for each.
+      - **`1068万` with no source.** Exit 1, naming `1068万` and the scene's `where`.
+      - **`1260亿元` against a prompt saying `1260万元`.** Exit 1, unmatched.
+      - **`近两成`** in a scene's narration is flagged with that scene's `where`. The exit code is 0.
+      - **MP4 binding.** A figures file whose `sha256` differs from its MP4's is refused with exit 2 and the stated reason.
+    - **Refusals**, each with its exit code and reason:
+      - the manifest unparsable, or missing `mp4`;
+      - no valid MP4;
+      - a listed figures file whose bytes differ from the manifest;
+      - figures JSON that does not parse, a wrong `version`, an item with `display` ≠ `text`+`unit`;
+      - a derivation whose `of` names no item;
+      - a derivation whose `operands[i]` differs from its operand's `display`;
+      - a `progress` whose `actual` or `target` names no item;
+      - `request_id` with no request;
+      - an attachment missing from the fixtures dir;
+      - an attachment with no manifest entry;
+      - an attachment whose hash differs from the uploaded one;
+      - a reader refusal (a CSV that is not UTF-8);
+      - a reader failure other than a refusal (a reader path that does not exist, by a test-only environment override `MATERIAL_CHECK_READER`).
+    - **Coverage:**
+      - a valid MP4 without a figures file gives exit 1 and `no figures file`, while the other video is checked;
+      - an unlisted figures file gives `"listed": false`;
+      - two figures files are reported separately.
+    - **The request rule:**
+      - `1,260万元` in the prompt matches `1260万元`;
+      - `1260万元` with U+200B (zero-width space) between `12` and `60` matches `1260万元`;
+      - `260万元` does not match inside `1260万元`;
+      - `1260万` does not match `1260万亿元`;
+      - an item `1260` with an empty unit does not match `1260万元`;
+      - `一半` matches a `50%` item;
+      - `1260万` matches a prompt's `1260万元`.
+    - **The cell rule:**
+      - `820吨` matches through the header;
+      - `820万吨` is unmatched;
+      - `866万` matches `销售额（万元）`, on a fixture CSV with that header;
+      - `36` with an empty unit against `门店数（家）` is unmatched;
+      - a no-unit header with a non-empty `u` gives `review`;
+      - a scene cell whose display equals a real cell's, but at a row or column no attachment has, is unmatched. That example table carries row `华东` and column `销售额`.
+    - **xlsx.** One case reads `q3-regions.xlsx` for the real `report-stores-q3` request and matches a `销售额（万元）` cell. It is skipped with that reason only when `openpyxl` cannot be imported; the orchestrator's run must not skip it.
+    - **Flags:**
+      - flagged: `近两成`, `三倍`, `一半`, `二十多家`, `百分之十二`, `三分之一`, `两千万`, `翻一番`;
+      - not flagged: `第一名`, `九月十五日`, `一起`, `1260万元`.
+  - **Red first.** The test file runs first against a stub `material_check.py` that exits 0 and prints `{}`. Record each failing case. The real script then turns all of them green.
+  - **Mutations.** Each runs once on a scratch copy of the script and is then reverted:
+
+    | Mutation                                   | Expected red                           |
+    | ------------------------------------------ | -------------------------------------- |
+    | the separator removal dropped              | request rule `1,260万元`               |
+    | the `Cf`/ignorable deletion dropped        | request rule zero-width space          |
+    | the before-boundary check dropped          | request rule `260万元`                 |
+    | the magnitude check after the unit dropped | request rule `1260万亿元`              |
+    | the empty-unit after-check dropped         | request rule `1260` with an empty unit |
+    | the header-unit rule dropped               | passing run (`820吨`)                  |
+    | the empty-`u` rule relaxed to always agree | cell rule `36`                         |
+    | scene cells matched by display alone       | cell rule example-table case           |
+    | the MP4 sha256 comparison dropped          | MP4-binding case                       |
+    | the attachment hash comparison dropped     | attachment-hash case                   |
+    | a missing figures file treated as matched  | coverage case                          |
+    | the `第` exclusion dropped                 | flags `第一名`                         |
+    | the after-digit exclusion dropped          | flags `1260万元`                       |
+    | `review` folded into `matched`             | no-unit-header case                    |
+
+  - **Other checks.**
+    - The full `tests/deploy` suite passes with `python3 -m unittest discover -s tests/deploy` and with pytest.
+    - gitleaks is clean.
+    - On the orchestrator's Mac, the script is run on one real `report-before` run dir copied read-only from 27 over `ssh -o BatchMode=yes`. A before run has no figures file, so this records the result on a real manifest: `no figures file` for its valid MP4, or `no valid MP4`. The run dir is read and not changed.
+  - **Must preserve.**
+    - No change outside the three files and the spec text.
+    - The script never writes a file.
+    - It parses no table itself: every attachment cell comes from `read_table.py`.
+  - **Residual risks:**
+    - Arithmetic is trusted to the kit.
+    - A cell the model builds as a table from prompt figures, with no attachment, is unmatched by the spec's rule.
+    - Content text on screen is checked by hand.
+    - Flag false positives, such as `统一点检` (`一点`), `千万不要` and `万一`, only add hand review.
+    - The exit code covers every valid MP4 of a run. When a run has several, 8.2 judges by the result of the video it was told to judge (tasks.md:301), not by the exit code.
+    - CI's `tests/deploy` job has no `openpyxl`, so the xlsx case skips there. The orchestrator's run, recorded in the PR, is its only proof.
+    - The request rule accepts a unit prefix, as the kit does.
+  - **Non-goals:**
+    - running the check on the after videos (8.2);
+    - the hand review of statements, flags and key frames;
+    - collecting runs from 27.
 
 Suggested fixture level: expanded - it parses run output and is the acceptance oracle.
 Minimal mergeable slice: atomic - one script and its fixtures. A partial matcher would report false passes.
