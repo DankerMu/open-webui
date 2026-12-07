@@ -3392,7 +3392,7 @@ Minimal mergeable slice: task 5.1 alone. The rules fail only report scripts, and
       - The spec-compliance seat was clean.
       - The test-evidence seat found one P2: the 0.919 s refusal had no saved log. Fix pass 1 was evidence only and added that log. The re-review was clean.
 
-- [ ] 6.2 `skills/public/remotion/report-kit.md` covers:
+- [x] 6.2 `skills/public/remotion/report-kit.md` covers:
   - step 0, the material checklist with one question when it is incomplete;
   - `--preset report`;
   - `kit data`;
@@ -3537,8 +3537,68 @@ Minimal mergeable slice: task 5.1 alone. The rules fail only report scripts, and
     - routing in `SKILL.md` (6.3);
     - image or runtime tests;
     - the material check script (7.1).
+  - **Amendment (2026-12-07, done).** OCU PR 300 merged as `70a12a7`. The reviewed head is `386bb6b`: the implementation `334836c` plus fix pass 1.
+    - **Evidence.**
+      - Red, with the test changes alone on `22771ca`: 9 failed / 17 passed. These were the four new tests, the command test and the four licence tests.
+      - Green in a clean clone: 26 passed.
+      - All 11 mutations went red on their stated tests.
+      - node tests: 965/965. `test-project-structure.sh`: OK.
+      - gitleaks 8.30.1: no leaks; its reports are kept.
+      - The failure dating from #966, in `test_skill_names_every_kit_command_and_no_other`, is fixed.
+    - **Choices and deviations.**
+      - Step 3 covers any scene with an `image`, not only `image-callouts`. `image` is optional on every kind outside the `No image:` line.
+      - The text adds a JSON skeleton, an op table and a `## Shared mechanics` section. The kind table's fields and limits were checked by hand against `REPORT_CONTENT`, `LIMITS` and `report.schema.json`.
+      - The `No image:` test requires the line's kinds to equal `NO_IMAGE_KINDS` plus `chart`, not merely include them.
+      - **From the #959 review note on #975.** The formula refusal has two fixes: the user saves the file again in Excel or WPS, or the model runs `python3 /mnt/skills/public/xlsx/recalc.py` on a copy, since the script overwrites in place. Never `soffice --convert-to xlsx`.
+      - **Fix pass 1.** Write a year as `2026年`, and a day or an ordinal in Chinese numerals (`九月十五日`, `第一步`); add no data item for them; never write a quantity in Chinese numerals. A bare `15` or `1` fails `kit check`. Its reason asks for a data item, and following it would need an invented quote. `validateScript` accepts the three forms above.
+    - **Review.**
+      - Round 1 had two seats, both clean. The content seat noted one P3, the dates and ordinals, which fix pass 1 addressed. The re-review was clean.
+      - Not a defect: `free-form.md`'s heading still reads "course, promo, report and others". Task 6.3 changes only `SKILL.md`.
 
 - [ ] 6.3 `SKILL.md` routes work reports to `report-kit.md`, updates its frontmatter description, and stays at most 80 lines. Open the PR and hold it until task 8.3 accepts. Verify with the static skill test for the routes and line count.
+
+  **Task 6.3 required evidence** (issue #976). Line references are OCU at `70a12a7`.
+  - **Fixture level: compact.** The only selected risk pack is **Skill text / static tests**.
+  - **Changed files:** `skills/public/remotion/SKILL.md` and `tests/test_remotion_image.py`. Nothing else changes.
+  - **`SKILL.md`.**
+    - **Frontmatter `description`.** Science explainers use the explainer kit, work reports use the report kit, and course, promo and other videos use the free-form template. The offline and render clause stays.
+    - **"Choose the workflow"** gains a third bullet, between the two existing ones, on one line:
+      - `**Work report (工作汇报)**`: a video that reports work results, figures or progress from the user's material.
+      - It tells the model to read `/mnt/skills/public/remotion/report-kit.md` and follow its steps, starting with its material checklist.
+    - **The "Every other video" bullet** drops `report`: `(course, promo and anything else)`.
+    - The "Science explainers" section and its steps stay byte-identical. The file stays at most 80 lines.
+  - **Static tests.**
+    - `test_router_routes_reports_to_the_report_kit` asserts:
+      - exactly one line of the body holds `report-kit.md`;
+      - that line holds `/mnt/skills/public/remotion/report-kit.md`, `工作汇报` and `material checklist`;
+      - exactly one body line holds `free-form.md`; it holds `course` and `promo`, and not `report` in any case or form (`"report" not in line.lower()`);
+      - the frontmatter `description` holds `report kit`.
+    - `test_router_names_the_workflows_and_ties_the_vendored_guidance_to_custom` adds `report-kit.md` to its needles.
+    - The existing router step and line-count tests are unchanged.
+  - **Red first.** The test changes alone on `70a12a7` fail the new test and the extended needle test. With `SKILL.md` changed, all of `tests/test_remotion_image.py` passes in a clean clone.
+  - **Mutations.** Each runs once on a scratch copy and is then reverted:
+
+    | Mutation                                     | Expected red                                   |
+    | -------------------------------------------- | ---------------------------------------------- |
+    | the report bullet removed                    | `test_router_routes_reports_to_the_report_kit` |
+    | `report` restored to the free-form bullet    | `test_router_routes_reports_to_the_report_kit` |
+    | the description left as on `70a12a7`         | `test_router_routes_reports_to_the_report_kit` |
+    | `material checklist` removed from the bullet | `test_router_routes_reports_to_the_report_kit` |
+    | `course` removed from the free-form bullet   | `test_router_routes_reports_to_the_report_kit` |
+    | `reports` added to the free-form bullet      | `test_router_routes_reports_to_the_report_kit` |
+
+  - **Other checks.**
+    - `node --test "remotion-template/tests/*.test.mjs"` from the repo root;
+    - `./tests/test-project-structure.sh`;
+    - gitleaks.
+  - **Hold.**
+    - The PR is opened, reviewed and kept open with a do-not-merge note.
+    - Its reviewed head SHA is recorded on #976 and in this amendment for task 8.1's release candidate.
+    - #976 is closed by hand once that is done. The PR merges only in #981, after task 8.3 accepts.
+    - If `SKILL.md` or `tests/test_remotion_image.py` changes on main before 8.1, the branch is rebased onto the main SHA the release candidate uses.
+      - The static test reruns in a clean clone, and `git range-diff` shows the content is unchanged.
+      - The new full SHA is recorded on #976 and in this amendment. #981's `make pr-merge PR_HEAD=…` uses it.
+  - **Non-goals:** `free-form.md`'s heading, which still names reports; any other skill file.
 
 Suggested fixture level: compact - a new image test and skill text pinned by static tests. The runtime behavior is covered by groups 2–5.
 Minimal mergeable slice: tasks 6.1 and 6.2 each merge on their own. Task 6.3 merges only after task 8.3 passes.
