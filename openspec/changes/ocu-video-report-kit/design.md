@@ -189,7 +189,7 @@ For the motivation, see proposal.md (Why). The source plan, `docs/plans/2026-11-
     - The file doubles as a figure-source list the user can audit.
     - The driver collects it with the MP4. This replaces reading the transcript, which does not hold the script (Context).
     - The material check script reads the figures list and the request and attachment text. It does the following:
-      - matches each figure (number text plus unit) to a request figure, an attachment cell's display text or a listed derivation;
+      - matches each figure (number text plus unit) to a request figure, an attachment cell or a listed derivation. A cell's unit is its own, or else the unit in parentheses at the end of its column header (「产量（吨）」); a cell with neither goes to hand review. A figure's unit may be a non-empty prefix of the material's unit when the rest starts with no magnitude character (`866万` for `866万元`), as the kit's quote rule allows;
       - flags Chinese-numeral quantities found in the figures list's labels and in the expanded narration, for hand review;
       - reports every unmatched figure.
 

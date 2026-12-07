@@ -204,8 +204,12 @@ A material check SHALL run on every `report-after` video, in two parts.
 **Figures.** Each figure in the video's figures file SHALL equal, as number text plus unit, one of:
 
 - a figure in the request text;
-- an attachment cell's display text;
+- an attachment cell: its number text followed by the cell's own unit, or, when the cell has none, by the unit in parentheses at the end of its column header, as in 「产量（吨）」.
 - one of the derivations listed in that figures file.
+
+A figure's unit also equals a request or cell unit of which it is a non-empty prefix, when the rest does not start with a magnitude character (十, 百, 千, 万, 亿, 兆), as the kit's quote rule allows: `866万` equals `866万元`, and `866万` does not equal `866万亿元`. A figure with no unit equals only a figure with no unit.
+
+A cell that a scene shows directly is compared as the kit displays it: its number text and its own unit only, at the same row label and column header of an attachment. A figure whose number text equals a cell for which neither the cell nor its header states a unit is reviewed by hand.
 
 The check also treats as figures, and reviews by hand:
 
@@ -233,6 +237,16 @@ Until then, the report routing SHALL NOT merge.
 
 - **WHEN** a figures file lists `1260亿元` for a request that says 1260万元
 - **THEN** the material check reports it as unmatched
+
+#### Scenario: Unit from the column header
+
+- **WHEN** a figures file lists `820吨` taken from the cell `820` in the column 「产量（吨）」 of the request's attachment
+- **THEN** the material check matches it to that cell, and `820万吨` from the same cell is reported as unmatched
+
+#### Scenario: Unit prefix
+
+- **WHEN** a figures file lists `866万` and the attachment's column 「销售额（万元）」 holds `866`
+- **THEN** the material check matches it, and a figure `866` with no unit is reported as unmatched
 
 #### Scenario: Slogan is not a finding
 
