@@ -2852,7 +2852,7 @@ This follows the explainer change's batches.
       - `cellDisplay` repeats `notNumber`'s number-cell test from `report-data.mjs`.
       - In a five-row table, rows 4 and 5 start on the same frame, because of `useEntrance`'s shortest-rise limit.
 
-- [ ] 4.6 Batch E: the reused text kinds in the report theme (`comparison`, `concept-card`, `process-steps`, `timeline`, `image-callouts`), under the placeholder rule. Verify that the gate tests are green, and that a report holding an unapproved reused kind fails while explainers still accept it.
+- [x] 4.6 Batch E: the reused text kinds in the report theme (`comparison`, `concept-card`, `process-steps`, `timeline`, `image-callouts`), under the placeholder rule. Verify that the gate tests are green, and that a report holding an unapproved reused kind fails while explainers still accept it.
 
   **Task 4.6 required evidence** (issue #970; authoritative where it is more specific than the bullet above). Line references are OCU `remotion-template` at `9002c7c`.
   - **Triage.** Feature, fixture level expanded as the group declares. One OCU PR in `remotion-template` with two commits, as in tasks 4.2–4.5:
@@ -2970,6 +2970,34 @@ This follows the explainer change's batches.
   - **Residual risk.**
     - Approvals bind export digests, not source.
     - With every candidate approved, a report kind outside the approved set exists only through the `reportKinds` seam or a drop. The gate's refusal of an unapproved kind is proven there, not through a real kind.
+  - **Amendment (2026-12-07, done).** OCU PR 295 merged as `b0d4db8`. Its reviewed head is `cddd4b1`; the candidate commit is `c7a3e27` and the approval commit `cddd4b1`.
+    - **The user's review.**
+      - The page was the stage-1 report gallery: page `2ce90eceff25ae15f1e2aa59da12725c22fdb43cd3055915b9090c78c87fc56e`, 58 items, every `violations` empty.
+      - The user approved all sixteen `report:<kind>`. The export's `theme` is `report-light`, batch A's pick, so `report:theme` is not recorded again.
+      - The decisions file is committed byte-identical as `gallery/exports/2026-12-07-report-batch-e.json` (sha256 `140acb692a66cb8db83f0d22a07ac1e176c9b05929a6564c805defb0d0ed60d5`).
+    - **Images.** `9002c7c` `open-computer-use:wip969b` `sha256:4d573e19…63dc`; stage 1 `wip970` `sha256:7aa7c759…0b33`; stage 2 `wip970b` `sha256:88a1d559…34a3`.
+    - **Evidence.**
+      - Node tests: 932/932 at the candidate commit and 933/933 at the approval commit (base 927).
+      - Red runs: 7 fail at `9002c7c` (4 new tests, 3 declared updates). The stage-2 tests fail 4 on `c7a3e27`. The registry batch E test fails at validation on `wip970`.
+      - In-image render tests per file are identical to `9002c7c`, except `scenes` (29 → 30; with the new tests overlaid, 15 pass and 15 fail on `wip969b`) and `report-props` (15 → 16). The known failures are music ×5 without its mount (5/5 alone) and probe ×1 (SIGTERM).
+      - In-image end to end: `new r --preset report`, `timeline` (39 blocks, 19 scenes) 4844 frames, `check` passed, `render` published.
+      - The explainer catalog's output is byte-identical at `9002c7c` and `cddd4b1`.
+    - **CI.** The Linux replica of `template-tests` ran 933 tests: 929 pass, 0 fail, 4 skip. The four skipped tests are the root mode-000 cases. An earlier replica copy lacked `@rspack/binding-linux-x64-gnu` after `npm ci` exited 0, failing 12 bundler tests; the cause is not established.
+    - **The example's new scenes**, one narration block each; the chapters hold 4/4/3/2/3 scenes:
+      - 「区域表现」 `comparison`: 华东 `销售额{east}`, `计划完成率{east_rate}`, `大客户贡献突出`; 华南 `销售额{south}`, `新客户增长较快`.
+      - 「回款情况」 `process-steps`: 合同签订, 开票确认, 账款跟进, 到账核销, each with a detail.
+      - 「核心指标」 `concept-card` (`销售额同比增长{sales_growth}`, with `{east}` and `{collection_pp}` among its points), then `timeline` (7月, 8月, 9月).
+    - **Deviations.**
+      - The drop test gained one assertion: the image-requiring approved set is `["image-callouts"]`. Its title gained "the example only for an image-free kind", under the declared title update.
+      - **Choices this task left open:**
+        - "max reaches every limit" is asserted inside the props test;
+        - the in-image "batch E probe" counts each `image-callouts` marker number once inside `IMAGE_BOX.panel`, unmarked, because the list badge draws the same digit outside the panel;
+        - `calloutsCandidate(labels, min)` builds `image-callouts` for both catalogs;
+        - the timeline max years are `2026年<n>月份`.
+    - **Review.** Round 1 had three seats and was clean. Notes, not defects:
+      - The render-job seam test has no positive control under the candidate kind set.
+      - Two stale comments: the batch E comment in `tests/render/scenes.test.mjs` ("unapproved at stage 1") and the render-job comment ("checked under the candidate kind set").
+      - `tests/check-rules.test.mjs:1076` still calls the batch-B kinds unapproved.
 
 Suggested fixture level: expanded - it adds the components the report kinds bind to, and a user approval gate.
 Minimal mergeable slice: task 4.1 alone. It changes only component props, with explainer output unchanged and no report kind registered.
@@ -2983,6 +3011,65 @@ Minimal mergeable slice: task 4.1 alone. It changes only component props, with e
   - (a figure longer than 12 code points is refused by the data module of task 2.3, not here).
 
   A rule applies only to approved kinds. Verify with check tests in which each rule fails a fixture and names the scene.
+
+  **Task 5.1 required evidence** (issue #971; authoritative where it is more specific than the bullet above). Line references are OCU `remotion-template` at `b0d4db8`.
+  - **Triage.** Feature, fixture level expanded as the group declares. One OCU PR in `remotion-template/bin` and its tests. No gallery review: no component, sample or approval changes.
+  - **Where the rules live.** In script validation, which `kit check` runs as its stage 1 (`schemaRule`, `bin/check-rules.mjs:72`).
+    - Each rule is a stage-3 data check on the field that reads data, as the share parts' unit rule already is (`bin/script-schema.mjs:403–411`).
+    - A failure is therefore a validation error naming the scene (`chapter <c> <title>, scene <s> (<kind>): content.<field> …`). It also refuses the script wherever the kit validates it (`timeline`, `render`), as every validation rule does.
+    - No new check stage.
+  - **The rules.** The message tails are pinned; the scene prefix is validation's. Every item id, target and series name in a message is written through `escapeLine`, and every named unit through `unitText` (`unitName` in `report-data.mjs`, the same text; `no unit` for `""`). A display is not a named unit: the share rule's `<sum><unit>` is the sum's number text followed by the unit as written (nothing for `""`), and `<whole display>` is the whole item's `display`.
+    - **Share parts exceed the whole.**
+      - The check runs only after the existing part checks pass: unknown item, repeat, and the whole's unit.
+      - When the parts' exact sum is greater than the whole's value, the error is at `content.parts`: `parts sum to <sum><unit>, more than the whole <whole id> (<whole display>)`.
+      - The sum is exact. It uses `report-data.mjs`'s rational arithmetic (`rational`, `add`, `decimalText` at the parts' largest decimal places), never a float. The data module exports one function for it, `partsOverWhole(points, whole)`, with `whole` the resolved item object, returning the message tail or `undefined`; `shareParts` calls it. `rational`, `add` and `decimalText` stay private.
+      - A sum equal to the whole passes, and so does a smaller one.
+    - **A series mixes units.** This applies to every series field: `trend.series`, `ranking.series` and the report `chart.points`. They share `series()` (`bin/script-schema.mjs:398`).
+      - The check runs after `resolveSeries` resolves the points.
+      - When the points carry more than one unit, the error is at the field: `mixes units: ` followed by one `<name> (<unit>)` entry per unit, joined by `, `, with nothing after the last. Each unit is listed once, named by its first point in series order, and units appear in the order first seen.
+      - A point's name is its item id, or the row label for a table series.
+      - A unit is written as `unitText` writes it (`no unit` for `""`).
+      - Share parts are not a series field: their unit rule stays the whole's unit.
+    - **`target-progress` units differ.**
+      - The check runs in `resolveProgress` (`bin/report-data.mjs:510`), after both items are known and before the zero target and the figure limit.
+      - When the actual's unit differs from the target's, the refusal is at `target`: `names <target> in <unit>, not the actual's unit <unit>`.
+    - The figure-length rule is task 2.3's and is unchanged; `tests/report-schema.test.mjs:700–716` already shows it naming the scene, which covers the issue's fourth rule.
+  - **Only approved kinds.** A scene whose kind is outside the report kind set is refused as an unapproved kind before any data check runs, so none of these rules reports on it.
+  - **Spec delta.** "Report scenes keep figures honest" names the report `chart` beside `trend` and `ranking`, because the rule lives on the shared series field.
+  - **Tests** (red before the change, unless marked characterization; a characterization is green at `b0d4db8` and is not counted in the red run):
+    - **`tests/report-schema.test.mjs`, through `sceneMessages`/`inFirst`:**
+      - **Share:**
+        - parts summing to 120 of a whole of 100 fail with the pinned tail (the spec scenario);
+        - decimal parts `0.1` and `0.21` of a whole `0.3` fail stating `0.31`;
+        - unitless parts `70` and `50` of a unitless whole `100` fail with `parts sum to 120, more than the whole <id> (100)`;
+        - characterization: parts summing exactly to the whole pass, with `0.1` and `0.2` of `0.3`, a case a float sum would refuse;
+        - characterization: a part in another unit reports the unit error only, with no sum error.
+      - **Series**, for each of `trend`, `ranking` and `chart`:
+        - an item list in `万元` and `家` fails naming both units (the spec scenario);
+        - a table column whose cells carry `%` and no unit (a stored cell's unit is `""` or `%`) fails, naming the row labels;
+        - a single-unit series passes (characterization).
+      - **`target-progress`:**
+        - an actual in `万元` against a target in `家` fails at `content.target`;
+        - characterization: unknown items still report first (`:694–696`).
+    - **`tests/check-rules.test.mjs`, through `schemaRule`:** one report per rule fails stage 1 with that rule's full message, naming the scene. Use the existing report fixture helpers.
+    - **The approved-kinds seam** (characterization; validation stops at the shape stage, as `:1163–1169` shows): a report with a share whose parts exceed its whole, validated with a kind set lacking `share` (`messagesOf(raw, TABLES, { reportKinds })`). It reports the unapproved kind and no sum error.
+    - **`tests/report-data.test.mjs`:** `resolveProgress` refuses differing units at `["target"]`, ahead of a zero target.
+    - **Characterization:** `new --preset report`'s example still validates unchanged (`tests/kit.test.mjs`).
+  - **Declared updates.** `tests/report-schema.test.mjs:730`, `passes(withScene("share", share(["a", "sales_ly"])))`: its parts sum to more than `sales`. The passing case gets parts within the whole. No other existing assertion changes; any further one is a deviation the PR names.
+  - **Evidence.**
+    - The Node tests run green against the `b0d4db8` baseline of 933.
+    - A red run of the new tests on a `b0d4db8` tree.
+    - `./tests/test-project-structure.sh`.
+    - The Linux replica of `template-tests`.
+    - gitleaks.
+    - No workspace image and no in-image run: the change is in `bin/` validation, which the Node tests run in full, and no rendered output changes.
+  - **Non-goals:**
+    - `kit status` (5.2);
+    - the figures file (5.3);
+    - props-level checks in the gallery schema (`reportPropsSchema`), which renders approved samples, not scripts;
+    - rules for negative parts or for `kpi-grid`;
+    - the table control-character refusal (#1012).
+  - **Residual risk.** The rules see figures as the data declares them. A wrong whole or a mislabelled unit in the source passes.
 
 - [ ] 5.2 `kit status` after a passing report check prints the three report questions and the derived-item listing. Verify with a `status` output test on a passing report fixture.
 - [ ] 5.3 `kit render` publishes `<name>.figures.json` (design Decision 10) for reports only, and only when the MP4 is published. Verify with render-job tests: a report publishes both files, and the figures file lists every data item's source, each `target-progress` percent with its actual and target, the table cells shown by `table` and series scenes, and the expanded narration; a failed render publishes neither; an explainer publishes no figures file.

@@ -359,7 +359,7 @@ Every string a `table` scene draws (its label header, column headers, row labels
 `kit check` SHALL fail, naming the scene, when:
 
 - a `share` scene's parts exceed its whole;
-- a `trend` or `ranking` series mixes units;
+- a `trend`, `ranking` or report `chart` series mixes units;
 - a `target-progress` actual and target differ in unit.
 
 Bar charts in reports SHALL start their axis at 0. No script field can change that, and render tests SHALL prove it.
