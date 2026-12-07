@@ -3004,7 +3004,7 @@ Minimal mergeable slice: task 4.1 alone. It changes only component props, with e
 
 ## 5. Report check and figure sources (OCU `remotion-template`)
 
-- [ ] 5.1 `kit check` report rules:
+- [x] 5.1 `kit check` report rules:
   - share parts exceed the whole;
   - a series mixes units;
   - `target-progress` units differ;
@@ -3070,8 +3070,80 @@ Minimal mergeable slice: task 4.1 alone. It changes only component props, with e
     - rules for negative parts or for `kpi-grid`;
     - the table control-character refusal (#1012).
   - **Residual risk.** The rules see figures as the data declares them. A wrong whole or a mislabelled unit in the source passes.
+  - **Amendment (2026-12-07, done).** OCU PR 296 merged as `47e5065`, with reviewed head `13bab1f`.
+    - **Evidence.**
+      - Node tests: 944/944 (base 933, +11: report-schema +7, check-rules +3, report-data +1).
+      - Red run on a `b0d4db8` tree: 7 fail, and the four characterizations are green.
+      - The new `bin/` code with the old tests fails only the declared `:730`.
+    - **CI.** The Linux replica of `template-tests` ran 944 tests: 940 pass, 0 fail, 4 skip (the root mode-000 cases). `@rspack/binding-linux-x64-gnu` was present after `npm ci`.
+    - **Messages**, one per rule:
+      - `content.parts parts sum to 1060万元, more than the whole q3_plan (1000万元)`
+      - `content.series mixes units: north (万元), sales_growth (%)`
+      - `content.target names q3_plan in 家, not the actual's unit 万元`
+    - **Deviations.**
+      - `partsOverWhole` also writes `<sum><unit>` and `<whole display>` through `escapeLine`. This follows `overFigureLimit` and keeps every message on one line; it differs only for a unit holding U+2028 or U+2029.
+      - The declared update at `:730` keeps the parts and changes the whole to `total` (1568 ≤ 2328).
+      - The series helper is named `seriesUnits`, apart from `report-data.mjs`'s `mixedUnits`, which works on derived-item operands.
+    - **Review.** Round 1 had two seats and was clean. Notes, not defects:
+      - **Rounded percent parts.** The share sum adds the parts' displayed texts, so percent parts rounded from `ratio` items can sum just over their whole and are refused (16.7 + 16.7 + 66.7 = 100.1 of 100%). Absolute parts avoid this, as the example does. Task 6.2 must say so.
+      - `src/kit/scenes/Share.tsx:16–17`'s comment ("refusing it is kit check's, task 5.1") is now true, and its wording can be updated later.
 
 - [ ] 5.2 `kit status` after a passing report check prints the three report questions and the derived-item listing. Verify with a `status` output test on a passing report fixture.
+
+  **Task 5.2 required evidence** (issue #972; authoritative where it is more specific than the bullet above). Line references are OCU `remotion-template` at `47e5065`.
+  - **Triage.** This is a feature, and the fixture level is expanded, as the group declares. It is one OCU PR in `remotion-template/bin` and its tests. No gallery review is needed: no component, sample or approval changes.
+  - **Scope against the design.** Design Decision 10 says the figures file's list also prints from `kit status`. This task follows the spec (`spec.md:110`, "every derived item with its operation and its operands' display text") and the proposal ("every derivation") instead: status lists derived items only. Quoted and table items appear in the figures file (5.3).
+  - **Where the listing comes from.** The check that passed computes it, and `kit status` only prints it. Status never validates `script.json` again, so what it prints is what the check validated.
+    - In `hashRule` (`bin/check-rules.mjs:399–421`), the pass of a report, meaning a run whose stage 1 returned `items`, gains `report: { derived: derivedLines(state.items) }`. The function is `bin/report-data.mjs:423`, and its lines keep data order.
+    - An explainer's pass is unchanged and has no `report` key (`tests/check-rules.test.mjs:852`).
+    - The worker writes the pass into `result.json` unchanged (`bin/check.mjs:45`).
+    - The doc comments that describe the pass as `{hash, sheet, tiles}` name `report` too: `bin/check-rules.mjs:491`, `bin/check.mjs:23–24` and `bin/job.mjs:247–249`.
+  - **The questions.** `bin/checklist.mjs` gains `REPORT_CHECKLIST`, frozen, with the spec's three questions verbatim:
+    1. `Does every figure carry its unit?`
+    2. `Do compared figures share their scope?`
+    3. `Is every statement backed by the material?`
+  - **Status output** (`bin/status.mjs:40–52`, the passed case). The pinned lines are below.
+    - **Report present.** The image output is unchanged. After the ten questions come:
+      - `answer each report question yes or no against the user's message and attachments; on any no, fix the project and run node bin/kit.mjs check again:`
+      - the three questions as `  1. …` to `  3. …`;
+      - the derived listing:
+        - with derived items, `derived items (id = operation(operands' display) = display):`, then one `  <line>` per derived item;
+        - with none, `derived items: none`.
+      - There are no blank lines anywhere in the output, as today.
+      - The exit code stays 0.
+    - **Report key absent.** The output is exactly today's, as for an explainer.
+    - **Malformed report.** A `report` that is present but not exactly `{derived: [string, …]}` (an extra key, a non-array, or a non-string entry) gives:
+      - right after `kit status: check passed`, the line `no report listing from this run; run node bin/kit.mjs check again`;
+      - nothing else, and exit 1.
+      - This is checked after the sheet check and before anything else is printed.
+  - **Tests.** Each is red before the change unless marked as a characterization, which is green at `47e5065` and not counted in the red run.
+    - **`tests/kit.test.mjs` status, for a hand-written passed `result.json`:**
+      - A report with two derived lines prints the full stdout: the image output from `passedOutput`, then the report block. Assert the exact text and exit 0.
+      - A report with `derived: []` prints `derived items: none`.
+      - A malformed `report` prints the pinned refusal and exits 1. Cover five cases: `{}`, `{derived: "x"}`, `{derived: [1]}`, `{derived: [], x: 1}` and `null`.
+      - Characterization: `:914`, the explainer passed output, is unchanged.
+    - **`tests/check-rules.test.mjs` `runChecks`.** A report project runs to a pass with the stub probe and stub sheet, as `:840–852` does for an explainer. Build the project from the report fixture helpers (`tests/fixtures/report/`).
+      - The script is `reportScript(edit)`, pushing a second derived item, `sales_diff = diff(sales, sales_ly)`. No rule refuses an unused data item. Build it with `customRoot`, `reportFiles` and `writeFiles`, as `:1080–1093` does.
+      - The pass equals `{hash, sheet, tiles, report: {derived}}`, with `derived` exactly `["sales_growth = growth(1260万元, 1068万元) = 18%", "sales_diff = diff(1260万元, 1068万元) = 192万元"]`.
+    - **A `REPORT_CHECKLIST` test** in `tests/kit.test.mjs`: the three strings, frozen. It imports `bin/checklist.mjs` dynamically inside the test, as `tests/check-rules.test.mjs:11–12` describes, so the file still loads on the `47e5065` tree. The status tests keep literal strings, as `passedOutput` does.
+  - **Declared updates.** None. An explainer's pass, its status output and `CHECKLIST` are unchanged. Any change to an existing assertion is a deviation, and the PR names it.
+  - **Evidence.**
+    - The Node tests run green against the `47e5065` baseline.
+    - A red run of the new tests on a `47e5065` tree.
+    - `./tests/test-project-structure.sh`.
+    - The Linux replica of `template-tests`.
+    - gitleaks.
+    - **In-image check and status.** In a workspace image of the head, built from a clean snapshot, run `new r --preset report`, then tone WAVs, `voice-import`, `timeline`, `check` (wait for a pass), then `status`.
+      - The PR records the status output.
+      - It must hold the ten image questions, the three report questions, and one line per derived item of the example. These are `sales_growth`, `east_share` and `collection_pp`, each in the form `<id> = <op>(<operand displays>) = <display>`.
+      - No render is needed.
+  - **Non-goals:**
+    - recording the model's answers (the checklist stays advisory);
+    - the figures file (5.3);
+    - further report questions (design: "Not yet specified");
+    - a status listing of quoted or table items.
+  - **Residual risk.** A report check result written before this change has no `report` key, so status prints only the image questions until the check is run again.
+
 - [ ] 5.3 `kit render` publishes `<name>.figures.json` (design Decision 10) for reports only, and only when the MP4 is published. Verify with render-job tests: a report publishes both files, and the figures file lists every data item's source, each `target-progress` percent with its actual and target, the table cells shown by `table` and series scenes, and the expanded narration; a failed render publishes neither; an explainer publishes no figures file.
 
 Suggested fixture level: expanded - it adds a check gate and a published file format that the evaluation reads.
@@ -3094,6 +3166,7 @@ Minimal mergeable slice: task 5.1 alone. The rules fail only report scripts, and
   - `--preset report`;
   - `kit data`;
   - data items, the percent convention and placeholders;
+  - a share's parts as absolute figures, not percents rounded from `ratio` items, whose displayed sum can exceed the whole (task 5.1's sum rule);
   - the approved report kinds;
   - the remaining steps.
 
