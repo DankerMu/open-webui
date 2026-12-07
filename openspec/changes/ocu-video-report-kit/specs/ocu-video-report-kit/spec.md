@@ -380,7 +380,9 @@ After a report renders, `kit render` SHALL publish `/mnt/user-data/files/<name>.
 
 - every data item with its label, display text and source (the quote, the table and cell, or the operation and its operands' display text);
 - every table cell a `table` scene or a table series shows, with its table, row, column and display text;
-- the expanded narration of every scene.
+- each `target-progress` percent with its actual and target;
+- the expanded narration of every scene;
+- the published MP4's name and sha256.
 
 An explainer render SHALL publish no such file.
 

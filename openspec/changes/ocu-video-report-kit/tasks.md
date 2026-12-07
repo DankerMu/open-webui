@@ -3088,7 +3088,7 @@ Minimal mergeable slice: task 4.1 alone. It changes only component props, with e
       - **Rounded percent parts.** The share sum adds the parts' displayed texts, so percent parts rounded from `ratio` items can sum just over their whole and are refused (16.7 + 16.7 + 66.7 = 100.1 of 100%). Absolute parts avoid this, as the example does. Task 6.2 must say so.
       - `src/kit/scenes/Share.tsx:16–17`'s comment ("refusing it is kit check's, task 5.1") is now true, and its wording can be updated later.
 
-- [ ] 5.2 `kit status` after a passing report check prints the three report questions and the derived-item listing. Verify with a `status` output test on a passing report fixture.
+- [x] 5.2 `kit status` after a passing report check prints the three report questions and the derived-item listing. Verify with a `status` output test on a passing report fixture.
 
   **Task 5.2 required evidence** (issue #972; authoritative where it is more specific than the bullet above). Line references are OCU `remotion-template` at `47e5065`.
   - **Triage.** This is a feature, and the fixture level is expanded, as the group declares. It is one OCU PR in `remotion-template/bin` and its tests. No gallery review is needed: no component, sample or approval changes.
@@ -3143,8 +3143,133 @@ Minimal mergeable slice: task 4.1 alone. It changes only component props, with e
     - further report questions (design: "Not yet specified");
     - a status listing of quoted or table items.
   - **Residual risk.** A report check result written before this change has no `report` key, so status prints only the image questions until the check is run again.
+  - **Amendment (2026-12-07, done).** OCU PR 297 merged as `fb91ac0` (reviewed head `7372c22`).
+    - **Evidence.**
+      - Node tests: 949/949 (base 944, +5: kit +4, check-rules +1).
+      - Red run on a `47e5065` tree: the 5 new tests fail, and the explainer characterizations stay green.
+      - The diff only adds tests.
+    - **CI.** The Linux replica of `template-tests` ran 949 tests: 945 pass, 0 fail, 4 skip (the root mode-000 cases).
+    - **Image.** `open-computer-use:wip972` `sha256:a203199b…892b`.
+      - In-image run: `new r --preset report`, `timeline` (4844 frames), `check` passed, then `status` exited 0.
+      - The output was 25 lines with no blank lines: the ten image questions, the three report questions and the example's three derived lines:
+        - `sales_growth = growth(1260万元, 1068万元) = 18%`
+        - `east_share = ratio(630万元, 1260万元) = 50%`
+        - `collection_pp = pp-diff(93%, 88%) = 5个百分点`
+    - **Choices this task left open.**
+      - `sales_diff` has the label `销售额同比增加`.
+      - The `runChecks` test's tiles are constants derived from the fixture's scene ends.
+      - "Exactly `{derived}`" is checked as one own key named `derived`.
+    - **Review.** Round 1 had two seats and was clean. The PR body was amended to carry the full in-image status output.
 
 - [ ] 5.3 `kit render` publishes `<name>.figures.json` (design Decision 10) for reports only, and only when the MP4 is published. Verify with render-job tests: a report publishes both files, and the figures file lists every data item's source, each `target-progress` percent with its actual and target, the table cells shown by `table` and series scenes, and the expanded narration; a failed render publishes neither; an explainer publishes no figures file.
+
+  **Task 5.3 required evidence** (issue #973; authoritative where it is more specific than the bullet above). Line references are OCU `remotion-template` at `fb91ac0`.
+  - **Triage.** Feature, fixture level expanded, as the group declares. One OCU PR in `remotion-template/bin` and its tests. No gallery review: no component, sample or approval changes.
+  - **Consumers.**
+    - **The eval driver (task 1.3).** It collects `<name>.figures.json` beside a valid MP4 as a regular file of at most 4 MiB (`MAX_FIGURES_BYTES`) and does not parse it.
+    - **The material check (task 7.1).** It matches every figure, as number text plus unit, to the request, an attachment cell or a listed derivation, and reports each unmatched figure with its scene.
+    - The format below is the contract between this task and 7.1.
+  - **The file.** `/mnt/user-data/files/<name>.figures.json`, UTF-8, written as `JSON.stringify(file, null, 2) + "\n"` with keys in the order below.
+    - **`version`:** `1`.
+    - **`video`:** `<name>.mp4`.
+    - **`sha256`:** the hex sha256 of the published MP4's bytes, taken from the rendered video before it is copied. It binds the pair: a figures file beside another render's MP4 no longer matches the sha256 that the driver's manifest records.
+    - **`items`:** every data item, in data order, each `{id, label, text, unit, display, source}`. `label` is the expanded label (`expandedCopy`). `source` is `resolveData`'s source as it is:
+      - `{quote}`;
+      - `{table, row, column}`;
+      - or `{op, of, operands}`, where `operands` holds the operands' display texts.
+    - **`scenes`:** every scene, in playback order, each `{where, kind, narration, items, cells, progress}`.
+      - `where` is `playbackWhere`'s text: `hook`, `chapter <c> <name>, scene <s> (<kind>)`, `summary` or `end-card`.
+      - `narration` is the playback copy's expanded narration, sentences of blocks as in the script. It is `[]` for a scene with none.
+      - `items` lists the ids of the data items the scene shows, each once, in order of first appearance:
+        - first the content's figure fields, in the order the scene's schema declares them:
+          - `key-number.figure`;
+          - each `kpi-grid` item's `figure`, then its `compare`;
+          - `target-progress.actual`, then `target`;
+          - `share.whole`, then `parts`;
+          - an item-list `series` or `points`;
+        - then every `{<id>}` placeholder in the raw labels of the items those figure fields name, in the same order;
+        - then every placeholder in the raw script's content text fields, in the order the kind's content schema declares its keys, depth first;
+        - then every placeholder in its narration.
+      - `cells` lists every table cell the scene shows, each `{table, row, column, display}`, display being the cell's text and unit as drawn:
+        - a `table` scene's non-empty cells, row by row in the content's row order, then column order. Text cells are included and empty cells are not.
+        - a table series' points, in series order, unsorted for a ranking.
+        - Otherwise `[]`.
+      - `progress` is `{actual, target, display}` for a `target-progress` scene: the two item ids and `resolveProgress`'s display. It is `null` for every other scene.
+    - These are the only figures the kit draws that are not an item display or a table cell. The target-progress percent is listed, a share draws no part percent (`Share.tsx:13`), and charts draw no axis ticks.
+  - **The builder.** A new Remotion-free module, `bin/figures.mjs`, with its paired test file `tests/figures.test.mjs`.
+    - It exports `figuresText(validated, tables, video, sha256)`, the file's text from `validateScript`'s report result (`script`, `items` and `playback`).
+    - It reuses `resolveSeries` and `tableGrid`/`resolveTable`, so the cells are what the scene draws, and `resolveProgress` for the percent.
+    - Placeholder ids come from a new `placeholderIds(text)` in `bin/report-data.mjs` over the same `PLACEHOLDER` pattern `expandText` uses.
+    - `render.mjs`'s `readProject` keeps the validated result, which it drops today (`bin/render.mjs:61–83`).
+  - **Size.** The PR states the worst-case file size for real inputs from the script limits (`DATA_LIMIT` 200 items, `OF_LIMIT` 50 operands, quote 200 code points, the scene and narration limits), with table headers and row labels as `kit data` reads them from an ordinary sheet. It must be under 4 MiB. A pathological table header (no limit caps it, and each series cell repeats its column) can exceed that. The driver then skips the file as `too large`, and this is a residual risk.
+  - **Publish** (`bin/render.mjs` `publish`, :206–228), for a report only. An explainer's publish is unchanged.
+    1. Remove the stale partials of both files. The new partial is `.<name>.figures.json.<token>.partial`. `startPrecondition` sweeps it too, for every preset.
+    2. Refuse before writing anything when either target (`<name>.mp4` or `<name>.figures.json`) is a symlink (`<path> is a symlink; not replaced`) or is not a regular file (`<path> is not a regular file; not replaced`).
+    3. Write the figures partial, created exclusively (`wx`, as `COPYFILE_EXCL` for the MP4), and fsync it. Copy the MP4 partial and check its size, as today. A failure removes both partials and is the reason `publish: <message>`.
+    4. When a stop has arrived, remove both partials. Nothing is published.
+    5. Rename the MP4 partial over its target, then the figures partial over its target.
+       - If the first rename fails, both partials are removed, nothing is published, and the reason is `publish: <message>`.
+       - If the second rename fails, the figures partial is removed and the result is failed with `publish: <message>`. The MP4 is already published, and the sha256 shows the mismatch.
+  - **Unchanged.** The render result keys and `kit status`'s render lines. An explainer render leaves any existing `<name>.figures.json` untouched.
+  - **Spec delta.** "Report figures are published with their sources" also lists each `target-progress` percent with its actual and target, and the video's name and sha256.
+  - **Tests** (red before the change unless marked characterization).
+    - **`tests/figures.test.mjs`:**
+      - **`reportScript()` with `video` `r.mp4` and a fixed sha256.** The text equals `JSON.stringify(expected, null, 2) + "\n"`, where `expected` is exactly:
+        - `items`, in this order:
+          - `sales`: `{label: "三季度销售额", text: "1260", unit: "万元", display: "1260万元", source: {quote: "三季度销售额1260万元"}}`
+          - `sales_ly`: `{… "1068" … source: {quote: "去年同期1068万元"}}`
+          - `sales_growth`: `{label: "销售额同比增长", text: "18", unit: "%", display: "18%", source: {op: "growth", of: ["sales", "sales_ly"], operands: ["1260万元", "1068万元"]}}` (the spec scenario)
+          - `east`: `{label: "华东销售额", text: "630", unit: "万元", display: "630万元", source: {table: "q3-销售", row: "华东", column: "销售额"}}`
+        - `scenes`, in this order:
+          - `hook`, kind `cover`: narration `[["三季度销售汇报"]]`, `items: []`;
+          - `chapter 1 业绩, scene 1 (key-number)`, kind `key-number`: narration `[["销售额1260万元", "同比增长18%"]]`, `items: ["sales", "sales_growth"]`;
+          - `chapter 1 业绩, scene 2 (trend)`, kind `trend`: narration `[["月度走势"]]`, `cells` the `monthly` 销售额 cells 7月 `400`, 8月 `420` and 9月 `440`;
+          - `chapter 2 区域, scene 1 (key-number)`, kind `key-number`: narration `[["华东630万元", "去年1068万元"]]`, `items: ["east", "sales_ly"]`;
+          - `summary`, kind `summary`: narration `[["销售额1260万元"]]`, `items: ["sales"]`;
+          - `end-card`, kind `end-card`: `narration: []`.
+        - In every scene, an `items` or `cells` not listed above is `[]`, and `progress` is `null`.
+      - **`batchBScript()`:**
+        - the kpi-grid's `items` are `["sales", "sales_growth", "east"]`;
+        - the target-progress's `items` are `["q3_done", "q3_plan"]`, with `progress` `{actual: "q3_done", target: "q3_plan", display: "106.4%"}`;
+        - the share's `items` are `["sales", "east", "south", "north"]`.
+      - **`batchCScript()`:**
+        - the ranking's `items` are `["north", "east", "south"]`, in series order;
+        - the chart's `cells` are 华东 `93%`, 华南 `87.5%` and 华北 `78.0%`.
+      - **`batchDScript()`:** the table's `cells` are the ten non-empty cells row by row: 华北 `180`, `78.0%`, `新增门店`; 西南 `80`, `101%`; 华东 `630`, `93%`, `重点区域`; 华南 `250`, `87.5%`.
+      - **`placeholderIds`:** the ids in order, with repeats, and `[]` for text without placeholders.
+      - **A placeholder in a named item's raw label:** in `batchBScript`, `q3_plan`'s label is edited to `计划{sales}`. The target-progress scene's `items` become `["q3_done", "q3_plan", "sales"]`.
+    - **`tests/render-job.test.mjs`, with the stub renderer:**
+      - a report render publishes both files, and the figures file equals `figuresText` for the project with the sha256 of the stub video;
+      - a failed render (the renderer throws, and separately the verify fails) publishes neither file;
+      - an explainer render publishes no figures file and leaves an existing one untouched;
+      - a stop after the copy publishes neither and leaves no partial;
+      - a symlinked figures target is refused with its message, and neither file is published;
+      - over a planted previous MP4 and figures file with another sha256, a report render replaces both;
+      - a stale figures partial is removed at start (also for an explainer) and in publish;
+      - a report whose MP4 copy fails leaves no figures partial, and a previous figures file stays byte-identical;
+      - when the second rename fails, the result is `publish: <message>` (the `copy` seam creates a directory at `<name>.figures.json` after step 2's check), the MP4 is replaced, and no partial is left.
+    - **`tests/job.test.mjs:584`:** the import rule holds for `figures.mjs`.
+  - **Declared updates.** `tests/job.test.mjs:603–617`, the exact static import list of `bin/render.mjs`, gains `./figures.mjs`, and `node:crypto` if the sha256 is taken in `render.mjs`. No render-job assertion changes: none lists the files directory beyond `.partial` names. Any other change is a deviation the PR names.
+  - **Evidence.**
+    - The Node tests, green against the `fb91ac0` baseline.
+    - A red run of the new tests on a `fb91ac0` tree, and the conflict check.
+    - `./tests/test-project-structure.sh`.
+    - The Linux replica of `template-tests`.
+    - gitleaks.
+    - **In-image end to end** in a workspace image of the head: `new r --preset report`, tone WAVs, `voice-import`, `timeline`, `check` passed, then `render` published. The PR records:
+      - both published files' names and sizes;
+      - that the figures file's `sha256` equals the MP4's;
+      - its `sales_growth` item (`growth` of `1260万元` and `1068万元`, displaying `18%`);
+      - its scene count;
+      - the whole file.
+  - **Non-goals:**
+    - the scenes' expanded on-screen text, which the material check reviews from key frames (eval spec);
+    - naming the figures file in the render result or `kit status`;
+    - removing a figures file when an explainer renders under a report's name;
+    - collection (#953, done) and matching (#977).
+  - **Residual risk.**
+    - If the second rename fails, the new MP4 sits beside the previous figures file. The `sha256` exposes it.
+    - The file lists what the data declares, so a wrong source passes here and is the material check's to catch.
 
 Suggested fixture level: expanded - it adds a check gate and a published file format that the evaluation reads.
 Minimal mergeable slice: task 5.1 alone. The rules fail only report scripts, and none run in production.
@@ -3182,9 +3307,10 @@ Minimal mergeable slice: tasks 6.1 and 6.2 each merge on their own. Task 6.3 mer
 - [ ] 7.1 A material check script reads a run's figures file, the request text and the attachments. Attachment cells are read through the kit's table reader script, so there is one reader. The script:
   - matches every figure (number text plus unit) to a request figure, an attachment cell or a listed derivation;
   - flags Chinese-numeral quantities in labels and narration for hand review;
-  - reports every unmatched figure with its scene.
+  - reports every unmatched figure with its scene;
+  - refuses a figures file whose `sha256` differs from the run manifest's sha256 for its MP4 (task 5.3).
 
-  Verify with `python -m pytest` on fixtures: a passing run; `1068万` with no source; `1260亿元` against a request saying `1260万元`; and `近两成` flagged.
+  Verify with `python -m pytest` on fixtures: a passing run; `1068万` with no source; `1260亿元` against a request saying `1260万元`; `近两成` flagged; and a figures file whose `sha256` differs from its MP4's, refused.
 
 Suggested fixture level: expanded - it parses run output and is the acceptance oracle.
 Minimal mergeable slice: atomic - one script and its fixtures. A partial matcher would report false passes.
