@@ -3301,7 +3301,7 @@ Minimal mergeable slice: task 5.1 alone. The rules fail only report scripts, and
 
 ## 6. Image test and skill text (OCU)
 
-- [ ] 6.1 `tests/test-docker-image.sh` runs an offline report fixture in the built image:
+- [x] 6.1 `tests/test-docker-image.sh` runs an offline report fixture in the built image:
   1. `new --preset report`;
   2. `data` on a fixture `.xlsx`;
   3. `voice-import` with fixture audio;
@@ -3375,6 +3375,22 @@ Minimal mergeable slice: task 5.1 alone. The rules fail only report scripts, and
     - real speech (8.1);
     - a committed `.xlsx` fixture.
   - **PR record.** The issue's acceptance box ("passes on the release build host for the PR's commit") is met by the run above. The PR names the image, its build and the full script's result.
+  - **Amendment (2026-12-07, done).** OCU PR 299 merged as `22771ca`, reviewed head `3afc982`.
+    - **Choices left open.**
+      - `REPORT_TONE_SECONDS` is 0.920. In the image, 0.920 s gives 1802 frames; 0.919 s gives 1788 frames and is refused with `outside 60–180 s`.
+      - The timeout is 600 s, against a measured 164 s.
+      - The percent cells are the fractions 0.96, 0.91 and 0.85 in the built-in `0%` format, and the sheet is named `三季度销售`.
+    - **Evidence.**
+      - Image `open-computer-use:wip974` `sha256:fd9ec596…27c3`, built from a clean clone at `c5e8c79`. It equals an image of the head because `.dockerignore` excludes `tests/`.
+      - The full `tests/test-docker-image.sh` passed with 122/0, run twice: section 19 took 164 s and then 161 s.
+      - All seven mutations went red at the stated `reportN`.
+      - shellcheck: 58 notes on both base and head.
+    - **Deviations.**
+      - The mutations ran on a copy cut down to the helpers, section 19 and the summary, byte-identical to the head's.
+      - `tests/test_remotion_image.py` has one failure, which predates this task: `test_skill_names_every_kit_command_and_no_other` fails identically at `c5e8c79`. Since #966, the `new` usage reads `new <name> [--preset report]`, and no skill file teaches it. Task 6.2 fixes this.
+    - **Review.**
+      - The spec-compliance seat was clean.
+      - The test-evidence seat found one P2: the 0.919 s refusal had no saved log. Fix pass 1 was evidence only and added that log. The re-review was clean.
 
 - [ ] 6.2 `skills/public/remotion/report-kit.md` covers:
   - step 0, the material checklist with one question when it is incomplete;
@@ -3386,6 +3402,141 @@ Minimal mergeable slice: task 5.1 alone. The rules fail only report scripts, and
   - the remaining steps.
 
   `SKILL.md` is not changed. Verify with the static skill test: the kind list equals the approved report kinds, the material step comes first, and `custom` is not offered.
+
+  **Task 6.2 required evidence** (issue #975). Line references are OCU at `22771ca`.
+  - **Fixture level: compact.** The only selected risk pack is **Skill text / static tests**. No runtime file changes, so no other pack is selected.
+  - **Changed files.**
+    - `skills/public/remotion/report-kit.md`, new.
+    - `tests/test_remotion_image.py`.
+    - Four records list every MIT skill file. Precedents `6cb738f` and `5b369ad` made the same edits for `explainer-kit.md`:
+      - `CLAUDE.md` :26;
+      - `NOTICE` :22;
+      - `skills/README.md` :14;
+      - `tests/test-project-structure.sh` :190–197.
+    - `SKILL.md`, `explainer-kit.md`, `free-form.md` and every `remotion-template/` file stay unchanged.
+  - **`report-kit.md`.** It is in English, like `explainer-kit.md`, and opens with the same two-line MIT SPDX and copyright header. The rest of this list pins its content.
+    - **`## Steps`** is a numbered list from `0.`, one line per step. Steps 1–8 are numbered as `SKILL.md`'s steps 1–8. That is the numbering the shared `explainer-kit.md` sections use when they say "run step 4 again" or "go on to step 8". Its lines, in order:
+      - `0.` Material checklist: see "Material checklist"; do this before writing `script.json`.
+      - `1.` `node /opt/remotion-template/bin/kit.mjs new <name> --preset report`, then `cd /home/assistant/videos/<name>`, then `node bin/kit.mjs data "<path>"` for each table attachment.
+      - `2.` Write `script.json`.
+      - `3.` Images, for `image-callouts`: `node bin/kit.mjs image "<path>"`.
+      - `4.` Voice: `node bin/kit.mjs voice`, `generate_speech`, `node bin/kit.mjs voice-import`.
+      - `5.` `node bin/kit.mjs timeline`.
+      - `6.` `node bin/kit.mjs check`, then `node bin/kit.mjs status`.
+      - `7.` `view` the contact sheet. Answer the image questions and the report questions that `status` prints, and check each derived item it lists; on any "no", fix the script and check again.
+      - `8.` `node bin/kit.mjs render`, then `node bin/kit.mjs status`. Tell the user the MP4 path and the `<name>.figures.json` beside it.
+
+      A sentence under the list states that steps 1–8 are numbered as in `SKILL.md`, so the step numbers in `explainer-kit.md` apply. Another says that when a failure sends the model back to step 1, it reruns only `kit data`, not `new`.
+
+    - **`## Material checklist`** holds the five items of "Content follows the user's material", in the spec's order:
+      - period;
+      - department or subject;
+      - each figure's unit and scope;
+      - the table columns to use;
+      - any causes the user asks to explain.
+
+      It states three rules:
+      - When an item is missing or ambiguous, ask the user once, in one message, and wait. When nothing is missing, do not ask.
+      - Every qualitative statement must restate or summarize the material.
+      - An opening or closing slogan with no figure and no claim is allowed.
+
+    - **`## The project`** gives:
+      - the usage `node /opt/remotion-template/bin/kit.mjs new <name> [--preset report]` verbatim;
+      - the `kit data` usage `node bin/kit.mjs data "<path>" [--sheet <name>]`;
+      - `kit data`'s facts:
+        - the file must be under `/mnt/user-data/files/`, as `.csv` or `.xlsx`;
+        - without `--sheet`, the first sheet is read;
+        - the table name always comes from the file name, so importing a second sheet of the same workbook replaces the first;
+        - a re-import needs a new check.
+    - **`## The script`** covers the following.
+      - **Start from the example.** `new --preset report` writes an example `script.json`. Replace every data item and every scene in it.
+      - **Example tables.** The tables in `data/` that `new` copies are the example's, not the user's. Refer only to tables imported with `kit data`.
+      - **Authority.** `report.schema.json` is the authority for the format, not `script.schema.json`.
+      - **What carries over from the explainer.** "The script" in `explainer-kit.md` still gives the narration, caption-block and length rules. Its skeleton and scene kinds do not apply.
+      - **The report skeleton:**
+        - a `cover` in `hook`;
+        - 2–5 `chapters`, each with a name of at most 6 characters and 1–4 scenes;
+        - one `summary`;
+        - one `end-card` last.
+      - **`data` items.** Each has an `id`, a `label`, a `unit`, and exactly one source: `value` with `quote`, `from: {table, row, column}`, or `derive: {op, of}`.
+      - **Every `op`**, with what it computes.
+      - **The percent convention:**
+        - values are in the units shown, so a `%` value of `"93"` means 93%;
+        - `个百分点` counts points;
+        - `pp-diff` gives the difference of two `%` items;
+        - `一半` is the one word form.
+      - **Placeholders.** Narration and on-screen text carry figures as `{<id>}`. The only digits allowed bare are the period tokens and table labels.
+      - **A share's parts.** Give them as absolute figures. Percents rounded from `ratio` items can display a sum above the whole.
+    - **`## Scene kinds`.** This section is a table in `explainer-kit.md`'s form, one row per kind: ``| `<kind>` | <use and content fields with their limits> |``.
+      - Its kinds are exactly `REPORT_KINDS` (`remotion-template/bin/script-schema.mjs`:115), in that order.
+      - Their fields and limits are as the report schema gives them.
+      - Under the table, one line starting `No image:` names the kinds that take no `image` in a report: every `NO_IMAGE_KINDS` entry (:285) and `chart`.
+    - **Shared mechanics.** The sections "Images", "Music", "Voice", "Check and status", "Render" and "Failures" of `explainer-kit.md` apply. `report-kit.md` names them instead of copying them. The `No image:` line overrides "Images" for reports.
+    - **Forbidden words.** The text never contains the whole word `custom`, in any case (`(?i)\bcustom\b`), and never contains `remotion-best-practices`.
+
+  - **Static tests** in `tests/test_remotion_image.py`.
+    - **`SKILL_FILES`.** `REPORT_REFERENCE = SKILL_DIR / "report-kit.md"` joins it, so the SPDX, `CLAUDE.md`, `NOTICE` and `skills/README.md` tests cover the new file.
+    - **`REPORT_STEPS`** holds needles for steps 0–8, matched as `ROUTER_STEPS` is matched, with `_bounded` on the step's line. Matching is case-sensitive.
+      - step 0: `Material checklist`, `script.json`;
+      - step 1: `node /opt/remotion-template/bin/kit.mjs new <name> --preset report`, `cd /home/assistant/videos/<name>`, `node bin/kit.mjs data "<path>"`;
+      - step 2: `script.json`;
+      - step 3: `node bin/kit.mjs image "<path>"`;
+      - step 4: `node bin/kit.mjs voice`, `generate_speech`, `node bin/kit.mjs voice-import`;
+      - step 5: `node bin/kit.mjs timeline`;
+      - step 6: `node bin/kit.mjs check`, `node bin/kit.mjs status`;
+      - step 7: `` `view` ``, `report questions`, `on any "no"`, `check again`;
+      - step 8: `node bin/kit.mjs render`, `node bin/kit.mjs status`, `.figures.json`.
+    - **`test_report_kit_lists_the_steps_material_first`** asserts:
+      - the numbered lines under `## Steps` are exactly `0.` to `8.`;
+      - each step's line holds its needles;
+      - no line before `## Steps` is numbered;
+      - the section holds `numbered as in \`SKILL.md\``.
+    - **`test_report_kit_material_checklist`** asserts that `## Material checklist` holds `period`, `department or subject`, `unit and scope`, `table columns`, `causes`, `once, in one message`, `When nothing is missing, do not ask`, `restate` and `slogan`.
+    - **`test_report_kit_lists_exactly_the_approved_report_kinds`** asserts:
+      - the first-column kinds of the `## Scene kinds` table equal `REPORT_KINDS` as a list;
+      - the `No image:` line names every `NO_IMAGE_KINDS` entry and `chart`, each as a code span;
+      - `(?i)\bcustom\b` and `remotion-best-practices` are absent.
+
+      `REPORT_KINDS` and `NO_IMAGE_KINDS` are parsed from the text of `script-schema.mjs`, anchored on `^export const REPORT_KINDS = \[` and `^const NO_IMAGE_KINDS = \[`. `REPORT_CANDIDATES` holds an identical literal just above. Parsing leaves no second copy of either list.
+
+    - **`test_report_kit_states_the_script_rules`** asserts:
+      - each `OPS` entry as a code span, with `OPS` parsed from `bin/report-data.mjs`:23;
+      - `` `quote` ``, `` `from` ``, `` `derive` ``;
+      - `{<id>}`, `个百分点`, `一半`, `absolute`;
+      - `report.schema.json`, `Replace every` (all needles in this test are case-sensitive plain substrings);
+      - `/mnt/user-data/files/`, `first sheet`;
+      - and that `## The script` names `explainer-kit.md`'s "The script".
+    - **`test_skill_names_every_kit_command_and_no_other`** reads `report-kit.md` too, and `UNDOCUMENTED_KIT_COMMANDS` and its comment are deleted. Every kit usage is then found, including `new <name> [--preset report]` and `data`.
+
+  - **Red first.**
+    - The test changes alone, on `22771ca` with no `report-kit.md`, fail the four new tests, the command test and the licence tests over `SKILL_FILES`. Record their names.
+    - With the file and the records added, all of `tests/test_remotion_image.py` passes in a clean clone. A local `remotion-template/node_modules` would fail `test_template_sources_present_and_cache_disabled`.
+    - **Mutations.** Each runs once on a scratch copy of `report-kit.md` and is then reverted:
+
+      | Mutation                                                                       | Expected red                                      |
+      | ------------------------------------------------------------------------------ | ------------------------------------------------- |
+      | the `ranking` row removed                                                      | `..._approved_report_kinds`                       |
+      | the word `custom` added to a prose line                                        | `..._approved_report_kinds`                       |
+      | `remotion-best-practices` added to a prose line                                | `..._approved_report_kinds`                       |
+      | `table` removed from the `No image:` line                                      | `..._approved_report_kinds`                       |
+      | steps 0 and 1 swapped                                                          | `..._steps_material_first`                        |
+      | the `kit data` command moved from step 1 to a new step 2, renumbering the rest | `..._steps_material_first`                        |
+      | `When nothing is missing, do not ask` removed                                  | `..._material_checklist`                          |
+      | every `pp-diff` code span removed                                              | `..._script_rules`                                |
+      | `report.schema.json` removed                                                   | `..._script_rules`                                |
+      | the `[--preset report]` usage removed                                          | `test_skill_names_every_kit_command_and_no_other` |
+      | a code span `kit publish` added                                                | `test_skill_names_every_kit_command_and_no_other` |
+
+  - **Other checks.**
+    - `node --test "remotion-template/tests/*.test.mjs"` from the repo root still passes. `registry-approvals.test.mjs` reads `explainer-kit.md` by a fixed path, and that file is unchanged.
+    - `./tests/test-project-structure.sh` passes, with `report-kit.md` in its list.
+    - gitleaks is clean.
+  - **Must preserve.** `SKILL.md` and every other existing skill file stay byte-identical. The router tests keep passing unchanged.
+  - **Residual.** No test pins the kind table's fields and limits. Review checks them against `REPORT_CONTENT` and the reused kinds' schemas.
+  - **Non-goals:**
+    - routing in `SKILL.md` (6.3);
+    - image or runtime tests;
+    - the material check script (7.1).
 
 - [ ] 6.3 `SKILL.md` routes work reports to `report-kit.md`, updates its frontmatter description, and stays at most 80 lines. Open the PR and hold it until task 8.3 accepts. Verify with the static skill test for the routes and line count.
 
