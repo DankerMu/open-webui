@@ -3161,7 +3161,7 @@ Minimal mergeable slice: task 4.1 alone. It changes only component props, with e
       - "Exactly `{derived}`" is checked as one own key named `derived`.
     - **Review.** Round 1 had two seats and was clean. The PR body was amended to carry the full in-image status output.
 
-- [ ] 5.3 `kit render` publishes `<name>.figures.json` (design Decision 10) for reports only, and only when the MP4 is published. Verify with render-job tests: a report publishes both files, and the figures file lists every data item's source, each `target-progress` percent with its actual and target, the table cells shown by `table` and series scenes, and the expanded narration; a failed render publishes neither; an explainer publishes no figures file.
+- [x] 5.3 `kit render` publishes `<name>.figures.json` (design Decision 10) for reports only, and only when the MP4 is published. Verify with render-job tests: a report publishes both files, and the figures file lists every data item's source, each `target-progress` percent with its actual and target, the table cells shown by `table` and series scenes, and the expanded narration; a failed render publishes neither; an explainer publishes no figures file.
 
   **Task 5.3 required evidence** (issue #973; authoritative where it is more specific than the bullet above). Line references are OCU `remotion-template` at `fb91ac0`.
   - **Triage.** Feature, fixture level expanded, as the group declares. One OCU PR in `remotion-template/bin` and its tests. No gallery review: no component, sample or approval changes.
@@ -3270,6 +3270,31 @@ Minimal mergeable slice: task 4.1 alone. It changes only component props, with e
   - **Residual risk.**
     - If the second rename fails, the new MP4 sits beside the previous figures file. The `sha256` exposes it.
     - The file lists what the data declares, so a wrong source passes here and is the material check's to catch.
+  - **Amendment (2026-12-07, done).** OCU PR 298 merged as `c5e8c79`. The reviewed head is `cfb9881`: the implementation `e234dbc` plus fix pass 1.
+    - **Evidence.**
+      - Node tests: 965/965 (base 949; `figures.test.mjs` +7, render-job +9).
+      - Red run on a `fb91ac0` tree: 14 fail. The two render-job characterizations are green there: a failed render publishes neither file, and an explainer render publishes no figures file.
+      - The conflict check (new `bin/`, old tests) fails only the declared import list.
+      - Worst-case size for real inputs: 1.50 MiB, counted in UTF-8 bytes.
+    - **CI.** The Linux replica of `template-tests` at `cfb9881` ran 965 tests: 961 pass, 0 fail, 4 skip (the root mode-000 cases).
+    - **Image.** `open-computer-use:wip973` `sha256:93234e7c…4d74`.
+      - In-image end to end: `new r --preset report`, `timeline` (19 scenes, 4844 frames), `check` passed, `render` published.
+      - `r.mp4` is 8,943,526 bytes. `r.figures.json` is 11,402 bytes, with 12 items and 19 scenes.
+      - The file's `sha256` equals the MP4's `shasum` (`7d62eb76…1b29`).
+      - `sales_growth` is the spec scenario: `growth` of `1260万元` and `1068万元`, displaying `18%`.
+      - The full file is in the PR body.
+    - **Deviations.**
+      - `bin/script-schema.mjs` gains `contentTexts(kind, content)`, a fourth `bin/` change. It walks the content schema's own text fields, so table references (`table`, `columns`, `rows`) are never read as text.
+      - A sha256 or builder failure is the reason `publish: <message>`.
+      - `job.test.mjs:584` gains the `figures.mjs` import assertion and a title naming it.
+    - **Review.**
+      - Round 1 had three seats. Test-evidence found two P2 problems:
+        - no test could go red on the expanded `items[].label` or on content-text placeholders;
+        - the PR lacked the full in-image file.
+      - Fix pass 1 added tests only. Each new assertion was shown red under a scratch mutation of `bin/figures.mjs`. The re-review was clean.
+      - Notes, not defects:
+        - The ordering step "item-label placeholders before content text" has no test of its own.
+        - Task 7.1 must compare the file's `sha256` with the manifest's MP4 entry before it trusts the file. It refuses a mismatch, as above.
 
 Suggested fixture level: expanded - it adds a check gate and a published file format that the evaluation reads.
 Minimal mergeable slice: task 5.1 alone. The rules fail only report scripts, and none run in production.
@@ -3285,6 +3310,71 @@ Minimal mergeable slice: task 5.1 alone. The rules fail only report scripts, and
   6. `render`.
 
   It asserts that the MP4 and the figures file exist. Verify by running it on the release build host for the PR's commit, and record the output in the PR.
+
+  **Task 6.1 required evidence** (issue #974). Line references are OCU at `c5e8c79`.
+  - **Fixture level: compact.** The only selected risk pack is **Tests / CI**: one section is added to `tests/test-docker-image.sh`. No other pack is selected, because no product file changes.
+  - **The run.** OCU `build.yml`, which holds the image smoke step, is disabled on the fork. The orchestrator's Mac is the release build host here, as for the explainer kit's task 7.1, and stands in for that step:
+    - `./tests/test-docker-image.sh <image>`, where `<image>` is built with `docker build --platform linux/amd64` from a clean `--no-local` clone at the reviewed head;
+    - under amd64 emulation, not on the shared evaluation host, because other sections start containers with network access;
+    - every section must pass, the new one included. A section that also fails on an image of `c5e8c79` under the same emulation is listed with both outputs, and it must not be the new section.
+  - **Shape.**
+    - A new section, `[19/19] Offline report path`, goes after section 18 (`[18/18] Offline free-form render`, :1372) and before `test_browser_cli_config`. The `[N/18]` labels become `[N/19]`. Nothing else in sections 1–18 changes.
+    - **Container.** One container through `run_in_container_verbose` (:45) with section 17's empty `/etc/hosts` and `/etc/resolv.conf` mounts (:1352–1358).
+      - The timeout is the smallest multiple of 300 s that is at least twice the measured wall time of a green run. The PR records both numbers.
+    - **Protocol.** The container prints one `reportN=OK: <detail>` or `reportN=FAIL: <reason>` line per step, each detail ending with the step's wall time. The host parses them as section 17 parses `kitN=`:
+      - a missing line is `no checker output`;
+      - after the first failed step the container prints nothing more;
+      - the container's exit status is one more pass or fail.
+  - **Steps.** Every command after `new` runs as `node bin/kit.mjs <cmd>` in the project. 0. **Offline.** As section 17's step 0: both files are 0 bytes, and `getent hosts localhost` fails.
+    1. **`new`.** `node /opt/remotion-template/bin/kit.mjs new report-smoke --preset report` exits 0. Its stdout and stderr together are `/home/assistant/videos/report-smoke`.
+    2. **`data` on a fixture `.xlsx`.**
+       - Python writes `/mnt/user-data/files/三季度销售.xlsx` in the container, with the image's `openpyxl` and no committed binary. It holds one sheet of literal cells (no formula) with the example's `三季度销售` table: label header `地区`, columns `销售额` and `完成率`, and rows 华东 630/96%, 华南 380/91% and 华北 250/85%.
+       - `node bin/kit.mjs data 三季度销售.xlsx` exits 0 with `replaced data/三季度销售.json`.
+       - The written table equals `/opt/remotion-template/examples/report/data/三季度销售.json` in `version`, `label_header`, `columns` and `rows`. The project's copy is overwritten, so the comparison reads the image's example.
+       - Its `source` is `{file: "三季度销售.xlsx", sheet: <the sheet's name>, sha256: <the file's sha256>}`.
+       - The implementer picks how the percent cells are stored (for example a `0%` number format), so that `kit data` reads `96%` as text `96` and unit `%`. The PR records the choice.
+    3. **Fixture audio.** For every JSON line `kit voice` prints, write `/mnt/user-data/files/<filename>` as section 17's sine tone, at `REPORT_TONE_SECONDS`. The detail is the block count.
+    4. **`voice-import`** exits 0 with `imported N of N`.
+    5. **`timeline`** exits 0. `timeline.json`'s `totalFrames` is in [1800, 5400], and the detail prints it.
+    6. **`check`** exits 0 with `started`. `status` is polled every 2 s while it exits 3. It must then exit 0 with `kit status: check passed`, four `tile` lines, the line `  1. Does every figure carry its unit?`, and the line `  sales_growth = growth(1260万元, 1068万元) = 18%`.
+    7. **`render`** exits 0 with `started`. `status`, polled the same way, must exit 0 with `kit status: render succeeded: /mnt/user-data/files/report-smoke.mp4`.
+    8. **Published files.**
+       - `ffprobe` shows one h264 yuv420p video stream with `nb_frames` equal to `totalFrames`, and one aac audio stream.
+       - `report-smoke.figures.json` exists and parses.
+         - Its `video` is `report-smoke.mp4`.
+         - Its `sha256` equals `sha256sum` of the MP4.
+         - Its `sales_growth` item has `display` `18%` and source `{op: "growth", of: ["sales", "sales_ly"], operands: ["1260万元", "1068万元"]}`.
+         - Its scene count equals `timeline.json`'s.
+       - `find /mnt/user-data/files -name '*.partial'` prints nothing.
+  - **`REPORT_TONE_SECONDS`** is a constant in the new section: the shortest whole millisecond for which `kit timeline` accepts the example (`totalFrames` ≥ 1800). The implementer finds it in the image, and records it with the frames at that value and at 1 ms less, which is refused.
+  - **This is the first run of the report path under `test-docker-image.sh`.** If a step fails because of the kit, the example or a component, stop and report. Do not edit them.
+  - **Red first.** The section is new, so the red cases are mutations. Each runs once on a copy of the script against the same image, then is reverted:
+
+    | Mutation                                                                                       | Expected red                          |
+    | ---------------------------------------------------------------------------------------------- | ------------------------------------- |
+    | the fixture `.xlsx` gives 华东 销售额 `631`                                                    | `report2` FAIL naming the table       |
+    | step 4 skipped                                                                                 | `report5` FAIL naming a missing block |
+    | step 6 skipped                                                                                 | `report7` FAIL (no passing check)     |
+    | the expected `sales_growth` line in step 6 changed to `= 19%`                                  | `report6` FAIL                        |
+    | the expected frame count off by one in step 8                                                  | `report8` FAIL                        |
+    | `report-smoke.figures.json` removed before step 8                                              | `report8` FAIL naming it              |
+    | a `.report-smoke.figures.json.<32 hex>.partial` planted in `/mnt/user-data/files` after step 7 | `report8` FAIL naming it              |
+
+  - **Green.** The full `./tests/test-docker-image.sh <image>` passes on the clean-clone image at the head. Record the new section's nine detail lines and its total time.
+  - **Static checks.**
+    - `bash -n tests/test-docker-image.sh`.
+    - `shellcheck` on it, if installed, with no new warnings against `origin/main`.
+    - `tests/test_remotion_image.py` and `tests/test-project-structure.sh` pass.
+  - **Must preserve.**
+    - Only `tests/test-docker-image.sh` changes.
+    - Sections 1–18 keep their commands and their pass and fail lines, apart from the `[N/19]` labels.
+    - `run_in_container_verbose`'s callers keep their timeouts.
+  - **Non-goals:**
+    - skill text (6.2);
+    - re-enabling `build.yml`;
+    - real speech (8.1);
+    - a committed `.xlsx` fixture.
+  - **PR record.** The issue's acceptance box ("passes on the release build host for the PR's commit") is met by the run above. The PR names the image, its build and the full script's result.
 
 - [ ] 6.2 `skills/public/remotion/report-kit.md` covers:
   - step 0, the material checklist with one question when it is incomplete;
