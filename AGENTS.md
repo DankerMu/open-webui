@@ -180,7 +180,7 @@ Max 10 entries, dated, pruned at milestones. An undated note is unverifiable —
 - A PR is merged only through `make pr-merge PR_REPO=<owner/repo> PR_NUMBER=<n> PR_HEAD=<full reviewed head SHA>` (OCU PRs run the same target from the central checkout with the `-C <central-checkout>` option),
   which repeats `pr-merge-check` and refuses on a closing-reference mismatch or a head whose checks are not green; delete the remote and local branch afterwards.
   A head no CI ran on merges only with a stated `PR_NO_CHECKS_REASON=…`. Decisions: `2026-10-19-pr-closing-reference-guard.md`, `2026-12-08-pr-merge-check-gate.md` in `docs/decisions/implemented/process/`.
-- Diff ≤ 400 lines excluding lockfiles/snapshots/i18n, or justified — review-only until the fork has CI.
+- Diff ≤ 400 lines excluding lockfiles/snapshots/i18n and `openspec/changes/`, or justified — review-only until the fork has CI.
 - Docs change with code in the same PR: AGENTS.md, `docs/plans/`, decision record (`docs/decisions/`, note-required rule). Prose quality: `.omp/skills/prose-contract/SKILL.md`.
 - Branch model: trunk-based on `main`; feature branches `<tool>/<short-slug>`; one task = one branch. `main` on the fork (`DankerMu/open-webui`) is protected: PR required, required check `All checks passed`, no force-push, no deletion, enforced for admins.
   Rewrite pushed feature-branch history only with `--force-with-lease`; no stacked-PR chains with manual retargeting.

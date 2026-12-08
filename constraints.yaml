@@ -25,6 +25,10 @@ strictness_profile:
       profile_default: "block (CI diff-size guard)"
       chosen: "review-only"
       reason: "ci.yml layer6-diff-size-guard runs on pull_request and is part of the required check; label diff-limit-exempt bypasses it (review-only by label, not by absence)"
+    - control: pr_diff_scope
+      profile_default: "every line outside lockfiles, snapshots and i18n catalogs counts"
+      chosen: "openspec/changes/** (fixtures and archives) is also outside the count; openspec/specs/** still counts"
+      reason: "user-confirmed 2026-12-08: of 30 PRs labelled diff-limit-exempt since 2026-11-01, 10 fit 400 lines once OpenSpec change prose is left out, 4 of them pure prose; the label was absorbing documentation, not code"
     - control: coverage_gate_scope
       profile_default: "80% per-file, block, every file"
       chosen: "80% per-file block on fork-ADDED files; fork-MODIFIED upstream files advisory"
@@ -129,7 +133,7 @@ size_limits:
     enforced_by: "review — no lint rule wired (Python has no ruff rule; eslint max-lines-per-function not enabled to keep upstream diff minimal)"
   max_pr_diff_lines:
     value: 400
-    description: "PRs exceeding this require justification or splitting"
+    description: "PRs exceeding this require justification or splitting; lockfiles, snapshots, i18n catalogs and openspec/changes/** are not counted"
     severity: "review-only"
     enforced_by: "ci.yml layer6-diff-size-guard on pull_request (label diff-limit-exempt bypasses); .github/PULL_REQUEST_TEMPLATE.md checklist"
 
