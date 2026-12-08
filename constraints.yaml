@@ -233,7 +233,7 @@ verification:
   enforced_by: "Stage 4 matrix-to-target check + PR Runtime evidence section"
 
 ocu_checkout:
-  sha: "32b2704eb716dcf00620459a3532fff3901f8e07"
+  sha: "a857dfccd2fefaa1ac4dc0f6ed67f8a1437ae4ae"
   repository: "DankerMu/open-computer-use"
   path: ".run/open-computer-use"
 
