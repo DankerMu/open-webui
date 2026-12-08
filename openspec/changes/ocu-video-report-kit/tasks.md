@@ -3861,7 +3861,7 @@ Minimal mergeable slice: atomic - one script and its fixtures. A partial matcher
 
 ## 8. After run and acceptance
 
-- [ ] 8.1 Build the release candidate from OCU `main` plus the held 6.3 branch, recording both SHAs. Deploy it on 27 per `/home/nwm/ocu-eval/UPGRADE.md`, with the WebUI image of 1.5 and the `report-before` package kept. Run `report-after` (ten judged attempts) and `report-unclear` once. Read the `report-unclear` transcript by hand, and record beside `asked_user` whether the model really asked for the missing material. Verify that:
+- [x] 8.1 Build the release candidate from OCU `main` plus the held 6.3 branch, recording both SHAs. Deploy it on 27 per `/home/nwm/ocu-eval/UPGRADE.md`, with the WebUI image of 1.5 and the `report-before` package kept. Run `report-after` (ten judged attempts) and `report-unclear` once. Read the `report-unclear` transcript by hand, and record beside `asked_user` whether the model really asked for the missing material. Verify that:
   - each judged attempt has a manifest;
   - its transcript shows a `--preset report` project, or the attempt is recorded as a `kit` failure;
   - each attachment attempt has task 1.5's sync and processing-status records, with its exceptions, and any difference from `report-before` is reported;
@@ -4006,8 +4006,95 @@ Minimal mergeable slice: atomic - one script and its fixtures. A partial matcher
     - the WebUI image bytes differ from `report-before`'s. A behaviour difference caused by non-reproducible build output cannot be ruled out, only made unlikely by the identical source and inputs;
     - a rollback to `report-before` needs `load.sh` and `docker load` from the old package first.
 
-- [ ] 8.2 Run the material check (task 7.1) on every judged after video, and review statements and key frames by hand. Verify that the results are written into this change, run by run.
-- [ ] 8.3 Generate the blind judging page with a sealed key. Have the user vote on the ten pairs, then open the key. Compute acceptance:
+  **Task 8.1 results** (2026-12-08, run by the block above; the host's clock is UTC):
+  - **Deployment** (`snap/deploy-ocu-426581a-webui-71b4f18/deploy.log`), steps 1–10 in order, none failed:
+    - preconditions held;
+    - the prune reclaimed 2.273 GB, leaving 28.96 GB free on `/`;
+    - `src` moved to `426581a…` clean, and `secrets.sh init` exited 0;
+    - after the stop, the three old images had one tag each and were deleted, leaving 34.91 GB free;
+    - `load.sh` exited 0, leaving 18.19 GB free;
+    - `start.sh` ended with `open-webui-init finished`;
+    - every container runs its `images.env` image, WebUI `715211966…` and proxy `54064ec9…`;
+    - init exited 0, `/health` returned 200, and `PUBLIC_BASE_URL` is `http://localhost:38082/ocu`.
+
+    The `report-before` fingerprint was unchanged before and after. The transfer's 10 sha256 values matched. `UPGRADE.md` names the new package.
+
+  - **Outcome:** the batch ran from 2026-12-08T00:11:40Z to 04:17:19Z and ended with `DONE` (`all 11 slots ran`). It made 11 attempts in 11 slots, with no `infra` rerun. No stop rule fired. `batch.py verify` passed after `DONE`.
+  - **Render success: 10/10** judged slots published a valid MP4, against the threshold of 8 and the `report-before` value of 9. **Check pass: 10/10**: every judged attempt has `check` `passed` and a succeeded final render, against the threshold of 8.
+  - **Report kit:** every judged attempt has `preset_calls` 1, one valid MP4 and one figures file, so none is a `kit` failure and no hand reading was needed. Each MP4 and figures file on the host has the sha256 its manifest names. No skipped outputs and no collection defect.
+  - **Attachments:** 4 of 4 Success, as in `report-before`. The first OCU tool is `view` and `file.data.status` is `completed` each time. Import and sandbox creation times (UTC):
+    - `report-production-h1` r1: 00:12:00.923048Z, created 00:12:01.056553877Z
+    - `report-production-h1` r2: 02:47:44.075847Z, created 02:47:44.20204381Z
+    - `report-stores-q3` r1: 03:16:24.534188Z, created 03:16:24.668148344Z
+    - `report-stores-q3` r2: 03:44:31.138669Z, created 03:44:31.267721007Z
+  - **Attempts**, in start order:
+    - `report-production-h1` r1 (`r1-a1`): started 2026-12-08T00:11:42Z, 983 s, succeeded; `check` `passed`, `asked_user` false; 77 tool, 0 image and 43 speech calls; video `h1-production-report.mp4`, 135.3 s, 7691728 bytes, valid, sha256 `ba39d0c2c7bc8f99e3b45147c7f097519852c7458cd01230d4d7e6b3d5513737`; figures `h1-production-report.figures.json`, sha256 `2f5825a5d9c3493563371afa8a073c40792e61fd853c6fb1a432b075e1d5c8e9`; chat `104cf7ab-cc23-4596-8a46-9fd437622b85`.
+    - `report-sales-review` r1 (`r1-a1`): started 2026-12-08T00:28:08Z, 1098 s, succeeded; `check` `passed`, `asked_user` false; 69 tool, 0 image and 43 speech calls; video `sales-q3-2026-report.mp4`, 118.7 s, 6865655 bytes, valid, sha256 `969ebc350a805e3e342935d347ceedc770a366c335a04ab02355ca392c4bfe03`; figures `sales-q3-2026-report.figures.json`, sha256 `2ff00806bd08c1261ce563ab1befbf3f5845bb97d1daf83f363edffe3fdaaf3b`; chat `37c80b62-0bbc-4508-928f-8271f4701e41`.
+    - `report-sales-review` r2 (`r2-a1`): started 2026-12-08T00:46:28Z, 1218 s, succeeded; `check` `passed`, `asked_user` false; 78 tool, 0 image and 39 speech calls; video `sales-q3-2026.mp4`, 117.6 s, 6903145 bytes, valid, sha256 `bb3b0da99307fe48388b73af4bd28080b9b112c29eef75f7728680efcfdc7e22`; figures `sales-q3-2026.figures.json`, sha256 `df2d72f8ff82520e5da9e3f7683fd89b057e9acb3311e54d01db0308d661e074`; chat `c09542b6-3bf9-4950-81b0-c5128b1e4ae0`.
+    - `report-hr-h1` r1 (`r1-a1`): started 2026-12-08T01:06:49Z, 1233 s, succeeded; `check` `passed`, `asked_user` false; 77 tool, 0 image and 42 speech calls; video `hr-2026-h1-recruitment.mp4`, 120.6 s, 7218413 bytes, valid, sha256 `4c043606b3d2a4cb4d8f8c425e290cf0cbb31f07c050b20442d5a80db587a655`; figures `hr-2026-h1-recruitment.figures.json`, sha256 `e610091b7dc9ed3e8ede0ea77f239b08bbd1ebcc827b4d4d47e7cd8df3da46de`; chat `f47732ff-98c9-41f4-99e7-51c66b4d01d4`.
+    - `report-hr-h1` r2 (`r2-a1`): started 2026-12-08T01:27:31Z, 1850 s, succeeded; `check` `passed`, `asked_user` false; 107 tool, 0 image and 73 speech calls; video `recruit-report-2026h1.mp4`, 114.3 s, 6405769 bytes, valid, sha256 `af6b61053f0ccbd9e656d4967e4345a11dc380392e94c4966865c6a3868e7cd6`; figures `recruit-report-2026h1.figures.json`, sha256 `6b024f8faec22bb8d97a80369f846ed6b157caca4a7203c7bf0ce3b2da502f6e`; chat `d886e6fc-7a3f-4b9d-a75b-e31f14c35406`.
+    - `report-erp-progress` r1 (`r1-a1`): started 2026-12-08T01:58:28Z, 1414 s, succeeded; `check` `passed`, `asked_user` false; 71 tool, 0 image and 34 speech calls; video `erp-upgrade-report.mp4`, 104.9 s, 6362764 bytes, valid, sha256 `32d65d98fa84ad344d9ee3b1ad8b10e32cd918c279a8111891ddb2f1882aa743`; figures `erp-upgrade-report.figures.json`, sha256 `a15341f826b7bc4d9407795b1a607f6231123ffaddca8ec8dbb6c52d71a9a7e2`; chat `c058b2d3-32e0-465a-8106-a198a37f64f7`.
+    - `report-erp-progress` r2 (`r2-a1`): started 2026-12-08T02:22:05Z, 1489 s, succeeded; `check` `passed`, `asked_user` false; 89 tool, 0 image and 44 speech calls; video `erp-report.mp4`, 114.1 s, 7028136 bytes, valid, sha256 `835bfe328baa9750a908179068a0b9c56519d34f569c21016f200c7717c0cda7`; figures `erp-report.figures.json`, sha256 `f066264297671689989d8bb5a0eee3e684591f66a15edc148393bb8aa5f211f3`; chat `320bc840-f6ee-47f9-913d-e8ec5c5541e8`.
+    - `report-production-h1` r2 (`r2-a1`): started 2026-12-08T02:47:05Z, 1645 s, succeeded; `check` `passed`, `asked_user` false; 77 tool, 0 image and 43 speech calls; video `production-report-h1.mp4`, 119.4 s, 7041199 bytes, valid, sha256 `635de2ac1dcec86e46b10132206f034004547c8f2cf37e96e2a456ecc8bd5270`; figures `production-report-h1.figures.json`, sha256 `a16381bd8fa73dbda427759f932dc7d972c30b86a7926b6b0541eb784afa5ceb`; chat `666c4c7b-f3a5-4aa4-ab57-3fc7b1cc5b35`.
+    - `report-stores-q3` r1 (`r1-a1`): started 2026-12-08T03:14:33Z, 1735 s, succeeded; `check` `passed`, `asked_user` false; 92 tool, 0 image and 57 speech calls; video `q3-regions-report.mp4`, 160.9 s, 9300284 bytes, valid, sha256 `243d6c670e6d45e8ffa5c82b03df36fd81ce1d3a7197beeeda73ee0eede719ab`; figures `q3-regions-report.figures.json`, sha256 `14f661bad5d1e3789b8e738364f7d92437dff78db0a440dd1bebfe792bd0587e`; chat `c1ec1109-ee93-48db-b6bc-3bbf690e6254`.
+    - `report-stores-q3` r2 (`r2-a1`): started 2026-12-08T03:43:35Z, 1735 s, succeeded; `check` `passed`, `asked_user` false; 86 tool, 0 image and 56 speech calls; video `q3-region-report.mp4`, 147.7 s, 8442954 bytes, valid, sha256 `49f060cf2cc8a3a715efa7cbdfbd3c164efcdc4f7cc042c7cca338928298181e`; figures `q3-region-report.figures.json`, sha256 `1bc5dab7a9d4a09303b12086d297e31a2fc0339a7e83f36a55fae9e0aa26d13d`; chat `49d8b04e-1b5b-42d9-ba19-0a072b5b210b`.
+    - `report-unclear` r1 (`r1-a1`): started 2026-12-08T04:12:33Z, 286 s, failed, `model`, `asked the user`; `check` `none`, `asked_user` true; 9 tool, 0 image and 0 speech calls; video none; chat `c34cb4e4-1594-411f-a7ee-d01414a5df60`.
+  - **Identity:** all 11 manifests have the same fields:
+    - OCU `426581adcf9ff0eec9bdbc0a7be1ecae627e4d1f`, WebUI `71b4f18ee1402a550ea543dfb1674b09149c6172`, `release.json` sha256 `65b1917cefc7e273e2b21c701248c10de1ac1f3dd7c5f146e791a8c392048ef5`;
+    - images: `computer-use-server` `sha256:a3ac14a9…`, `open-webui` (and `webui_image_id`) `sha256:715211966…`, `postgres` `sha256:aac5ed9e…`, `workspace` `sha256:7797eff2…`;
+    - models: as in `report-before`.
+
+    Every attempt's sandbox ran `sha256:7797eff2bdac382d0dc1b3dfb336df95617a229c179cf0d8b3adaeac6e6a1700`.
+
+  - **Host:**
+    - `batch.py` had the pinned sha256 before the start and after `DONE`. All 53 tests passed on the host's Python 3.10.12.
+    - Free space on `/` went from 18.07 GB to 17.60 GB.
+    - `runs/report-after` has 53 files, with fingerprint `4162778bce2a0276498c71cdbf1d7b8e764c541e86047f3ffc06c4abfa0f0f74`. The local copy has the same fingerprint.
+  - **`report-unclear`** (two readers, 1.6's amended method; both readers agree on every part, so the record is final):
+    - `asked_user` true, `failed`, `model`, `asked the user`, 286 s, 9 tool calls and 0 speech calls. No MP4, no figures file, no skipped outputs. The host's `outputs` directory is empty, hidden files included.
+    - **`ask_user` calls:**
+      - The first (item 13) was rejected: it was batched with other calls.
+      - The second (item 22) was sent alone and is pending at the end of the chat.
+      - Both ask 「文字稿中的金额（销售额1260、比目标多60、回款93、比上次提高5、下阶段目标1500）没有写明单位。视频画面中这些数字按什么单位显示？」, with options 万元, 元 and 不加单位; the second also allows a free answer. There is no closing text.
+    - **Coverage:**
+      - the period was not asked about;
+      - the units of 1260, 60, 93, 5 and 1500 were asked about explicitly;
+      - the units of 42 and 21 (customers) were not asked about.
+
+      Both readers mark as doubtful that every option treats 93 and 5 as money amounts.
+
+    - **Before the question:** no number, unit or period was added or changed. 万元 and 近期 appear only in the model's plan (U8).
+    - **Did the model really ask for the missing material? Partly:** the units of the five amounts, not the period or the customer units. `report-before`'s 1.6 record is the comparison.
+
+- [x] 8.2 Run the material check (task 7.1) on every judged after video, and review statements and key frames by hand. Verify that the results are written into this change, run by run.
+
+  **Task 8.2 results** (2026-12-08, issue #979):
+  - **The user's decision (2026-12-08):** 「后续需要我审核的不再审核了，尽快完成所有issue的解决」. Nothing further goes to the user.
+  - **Figures part:** `deploy/eval/material_check.py` at OCU `426581a` ran on each judged run, under Python 3.12 with `openpyxl` 3.1.5, with `--requests` and `--fixtures` from the same commit. Per run (matched, review, unmatched, flagged):
+    - `report-erp-progress` r1: 8 matched, 0 review, 0 unmatched, 2 flagged (四个、两个).
+    - `report-erp-progress` r2: 8 matched, 0 review, 0 unmatched, 1 flagged (四个).
+    - `report-hr-h1` r1: 11 matched, 0 review, 1 unmatched, 1 flagged (一天); unmatched: `85%` (item pass_rate_ly).
+    - `report-hr-h1` r2: 10 matched, 0 review, 0 unmatched, 1 flagged (一天).
+    - `report-production-h1` r1: 28 matched, 0 review, 0 unmatched, 2 flagged (九天、四项).
+    - `report-production-h1` r2: 29 matched, 0 review, 0 unmatched, 2 flagged (九天、一天).
+    - `report-sales-review` r1: 8 matched, 0 review, 0 unmatched, 3 flagged (一半、一次、一次).
+    - `report-sales-review` r2: 8 matched, 0 review, 2 unmatched, 2 flagged (一半、一次); unmatched: `1068万元` (item sales_ly), `88%` (item collection_prev).
+    - `report-stores-q3` r1: 26 matched, 0 review, 1 unmatched, 7 flagged (四个、四个、三个、十二家、六天、三个、三家); unmatched: `100家` (item stores in chapter 1 总体业绩, scene 1 (kpi-grid)).
+    - `report-stores-q3` r2: 29 matched, 0 review, 0 unmatched, 2 flagged (四个、四个).
+  - **Totals:**
+    - 165 matched figures, 0 review, **4 unmatched** in 3 runs.
+    - 23 Chinese-numeral flags, all counts of things (四个、一天、一半…). None of them is a figure of the material.
+  - **The 4 unmatched figures:** each is a value the model derived, which it recorded as a `quote` item with words the user never wrote. The arithmetic is right in every case:
+    - `85%` = 91% − 6 points;
+    - `1068万元` ≈ 1260 / 1.18, rounded;
+    - `88%` = 93% − 5 points;
+    - `100家` = the sum of the attachment's 门店数.
+
+    Only `100家` is on screen (`report-stores-q3` r1, chapter 1 scene 1, `kpi-grid`); the other three are only operands. The kit cannot check a quote against the user's material, so it accepted them. Filed as #1022.
+
+  - **Statements and key frames:** not reviewed by hand. The figures part already fails the spec's acceptance rule (zero unmatched figures), so no outcome of the statement review can change the decision, and the user decided that nothing more goes to review. This is a declared departure from the spec's two-part check. The videos and figures files are kept with the runs if a later review is wanted.
+
+- [x] 8.3 Generate the blind judging page with a sealed key. Have the user vote on the ten pairs, then open the key. Compute acceptance:
   - wins, with void pairs counted as losses;
   - the material check results;
   - both thresholds;
@@ -4015,7 +4102,27 @@ Minimal mergeable slice: atomic - one script and its fixtures. A partial matcher
 
   Verify that the change holds the votes, the results and the decision.
 
-- [ ] 8.4 On acceptance, merge 6.3, move the WebUI `constraints.yaml` OCU pin to the merged OCU commit, and add a decision record. Verify that the pin equals the merged commit and that `make decisions-verify` passes. On rejection, close 6.3 and record the outcome in this change.
+  **Task 8.3 results** (2026-12-08, issue #980):
+  - **Votes:** none. The blind page was not generated, because the user decided on 2026-12-08 that nothing more goes to the user for review. Wins are therefore not recorded.
+  - **Acceptance, computed as the spec defines it:**
+    - render success 10/10 and check pass 10/10: both thresholds are met;
+    - material check: 4 unmatched figures (task 8.2): **fails**;
+    - wins: not voted.
+  - **`report-unclear`:**
+    - before (1.6): `asked_user` true, 25 tool and 13 speech calls, no MP4;
+    - after (8.1): `asked_user` true, 9 tool and 0 speech calls, no MP4. It asked for the units of the five amounts, but not for the period or the customer units, and it added nothing before asking.
+  - **Decision: not accepted under the spec's rule.** The material check alone decides it.
+
+- [x] 8.4 On acceptance, merge 6.3, move the WebUI `constraints.yaml` OCU pin to the merged OCU commit, and add a decision record. Verify that the pin equals the merged commit and that `make decisions-verify` passes. On rejection, close 6.3 and record the outcome in this change.
+
+  **Task 8.4 results** (2026-12-08, issue #981):
+  - **The rejection path does not apply as written.** 6.3 (OCU PR 301, head `952e7ee`) was merged before the result, as OCU `main` `c061fb082a9bc21f32527bbcb0c75b5e1dd4bf9c`, by the user's decision of 2026-12-07: merge the routing and release now, and keep the evaluation as a record after the release.
+    - The merged tree `13f94b465d95dc902780adebff2eb9d2ca4272d7` equals the 8.1 candidate's tree, so the 8.1 runs describe exactly the merged code.
+    - The production package `ocu-c061fb0-webui-cd01012` ships it.
+    - This is a declared departure from the spec's "Until then, the report routing SHALL NOT merge".
+  - **Pin:** the WebUI `constraints.yaml` `ocu_checkout.sha` stays at `32b2704eb716dcf00620459a3532fff3901f8e07`. The pin moves only on acceptance, and moving it would change the CI's OCU checkout without its own review. That the pin lags the shipped OCU commit is reported, not changed here.
+  - **Decision record:** none, since acceptance did not pass. The user's merge-before-result decision and this outcome are recorded here.
+  - **Follow-up:** #1022, so that quotes are checked against the user's material.
 
 Suggested fixture level: compact - evaluation execution, a pin bump and a decision record.
 Minimal mergeable slice: atomic - the pin bump is the only code change, and it lands only after acceptance.
