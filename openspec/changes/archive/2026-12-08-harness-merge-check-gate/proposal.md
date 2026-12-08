@@ -5,7 +5,7 @@
 ## What Changes
 
 - `scripts/pr-merge.py` reads the check rollup of the reviewed head in the same query that reads the closing references. Both modes refuse unless the rollup is `SUCCESS`.
-- A head with no checks at all can still merge when the operator states why: `--no-checks-reason "<one line>"`, `PR_NO_CHECKS_REASON` through make. The command prints the reason. The option admits nothing else: pending, expected, failed or errored checks refuse with or without it, and it refuses on a head that has checks.
+- A head with no checks at all can still merge when the operator states why: `--no-checks-reason "<one line>"`, `PR_NO_CHECKS_REASON` through make. The command prints the reason and writes it into the merge commit. The option admits nothing else: pending, expected, failed or errored checks refuse with or without it, and it refuses on a head that has checks.
 - AGENTS.md, the PR template and a decision record describe the rule.
 
 ## Triage

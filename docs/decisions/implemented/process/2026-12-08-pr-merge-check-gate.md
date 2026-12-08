@@ -24,7 +24,7 @@ A head with no check at all is a separate case, because it also describes a repo
 make pr-merge PR_REPO=DankerMu/open-computer-use PR_NUMBER=456 PR_HEAD=<full sha> PR_NO_CHECKS_REASON="OCU Actions down since 2026-11-23; tests run locally"
 ```
 
-The command prints the reason, so the merge log records it. The reason admits nothing else. Pending, expected, failed or errored checks refuse with or without it, and it refuses on a head that has checks, so it cannot stay in a script after CI returns.
+The command prints the reason and writes it into the merge commit message, which is the durable record. The reason reaches the guard as typed, from the make command line or the environment; make does not expand a `$` in it. The reason admits nothing else. Pending, expected, failed or errored checks refuse with or without it, and it refuses on a head that has checks, so it cannot stay in a script after CI returns.
 
 The check is the same in both modes. `pr-merge-check` therefore refuses while CI is still running; it still prints the closing-reference sets first.
 
@@ -32,7 +32,7 @@ The check is the same in both modes. `pr-merge-check` therefore refuses while CI
 
 - **Required status checks on OCU `main`.** This is the right server-side control and should follow once OCU's Actions run again. Today it would block every OCU merge with no stated-reason path, and OCU has no single aggregate job to require: three of its five PR workflows run only for some paths.
 - **Check only in merge mode.** Then `pr-merge-check` could pass on a head that `pr-merge` refuses. One verdict for both modes is simpler to reason about.
-- **A boolean override.** A flag with no text records nothing. A stated reason costs one line and leaves evidence in the merge log.
+- **A boolean override.** A flag with no text records nothing. A stated reason costs one line and leaves evidence in the merge commit.
 - **Fix OCU's Actions instead.** That is still needed. It does not remove the hole: the guard would again merge unchecked heads the next time CI stops.
 
 ## Consequences
@@ -41,4 +41,4 @@ Merging a WebUI PR before CI finishes now fails in the guard rather than in GitH
 
 The rollup is GitHub's summary of check runs and commit statuses on the head. Skipped and neutral runs count as success there, so a rollup of `SUCCESS` proves that nothing failed, not that every expected job ran. On WebUI the aggregate job `All checks passed` covers that; OCU has no such job yet.
 
-As before, the guard covers only merges made through the maintained command, and the acquisition and the merge are separate remote operations. [`scripts/test_pr_merge.py`](../../../../scripts/test_pr_merge.py), run with `make test-pr-merge-guard`, covers every verdict against a synthetic `gh`.
+As before, the guard covers only merges made through the maintained command, and the acquisition and the merge are separate remote operations. [`scripts/test_pr_merge.py`](../../../../scripts/test_pr_merge.py), run with `make test-pr-merge-guard`, covers every verdict against a synthetic `gh`, and the make recipe that hands the reason to the guard.

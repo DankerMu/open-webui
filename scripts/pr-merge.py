@@ -241,9 +241,11 @@ def main():
         sys.stdout.flush()
         if args.merge:
             try:
-                response = gh(
-                    ['pr', 'merge', str(number), '--repo', repo, '--merge', '--match-head-commit', head], capture=False
-                )
+                merge = ['pr', 'merge', str(number), '--repo', repo, '--merge', '--match-head-commit', head]
+                if reason is not None:
+                    # The merge commit is the durable record of an unchecked merge.
+                    merge += ['--body', f'Merged with no checks on the head. Operator reason: {reason}']
+                response = gh(merge, capture=False)
             except Fail as error:
                 # GitHub may have merged before the launch error or timeout surfaced.
                 raise Fail(

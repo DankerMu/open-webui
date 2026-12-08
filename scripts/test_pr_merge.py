@@ -486,7 +486,45 @@ def test_stated_reason_admits_a_head_without_checks_and_is_reported(tmp_path):
 
     assert result.returncode == 0, result.stderr
     assert f'checks: none, admitted by operator: {REASON[1]}' in result.stdout
-    assert calls[1] == ['pr', 'merge', '389', '--repo', 'dankermu/open-webui', '--merge', '--match-head-commit', HEAD]
+    assert calls[1] == [
+        *('pr', 'merge', '389', '--repo', 'dankermu/open-webui', '--merge', '--match-head-commit', HEAD),
+        *('--body', f'Merged with no checks on the head. Operator reason: {REASON[1]}'),
+    ]
+
+
+def test_check_only_reports_an_admitted_head_without_mutating(tmp_path):
+    result, calls = run_guard(tmp_path, [{'json': page(checks=None)}], *REASON)
+
+    assert result.returncode == 0, result.stderr
+    assert f'checks: none, admitted by operator: {REASON[1]}' in result.stdout
+    assert_read_only(calls)
+
+
+@pytest.mark.parametrize('source', ['command line', 'environment'])
+def test_make_passes_the_reason_to_the_guard_literally(tmp_path, source):
+    # A fake uv records what the recipe hands the guard; "$" in the reason must survive make.
+    reason = 'cost $5 $(shell echo X) "quoted"'
+    log = tmp_path / 'argv.json'
+    uv = tmp_path / 'uv'
+    uv.write_text(f'#!{sys.executable}\nimport json, sys\nopen({str(log)!r}, "w").write(json.dumps(sys.argv[1:]))\n')
+    uv.chmod(0o700)
+    env = dict(os.environ, PATH=f'{tmp_path}{os.pathsep}{os.environ["PATH"]}')
+    arguments = ['PR_REPO=a/b', 'PR_NUMBER=1', f'PR_HEAD={HEAD}']
+    if source == 'environment':
+        env['PR_NO_CHECKS_REASON'] = reason
+    else:
+        arguments.append(f'PR_NO_CHECKS_REASON={reason}')
+    result = subprocess.run(
+        ['make', '-C', str(SCRIPT.parent.parent), 'pr-merge', *arguments],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+
+    assert result.returncode == 0, result.stderr
+    argv = json.loads(log.read_text())
+    assert argv[-3:] == ['--no-checks-reason', reason, '--merge']
 
 
 @pytest.mark.parametrize('state', ['PENDING', 'EXPECTED', 'FAILURE', 'ERROR'])

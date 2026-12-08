@@ -112,7 +112,9 @@ export PR_REPO ?=
 export PR_NUMBER ?=
 export PR_HEAD ?=
 # Set only for a head no CI ran on: the one-line reason the merge may go ahead without checks.
-export PR_NO_CHECKS_REASON ?=
+# $(value …) keeps a command-line reason literal: make would otherwise expand its "$".
+override PR_NO_CHECKS_REASON := $(value PR_NO_CHECKS_REASON)
+export PR_NO_CHECKS_REASON
 PR_MERGE_GUARD = uv run --no-sync python scripts/pr-merge.py --repo "$$PR_REPO" --pr "$$PR_NUMBER" --head "$$PR_HEAD" \
 	$(if $(PR_NO_CHECKS_REASON),--no-checks-reason "$$PR_NO_CHECKS_REASON",)
 
