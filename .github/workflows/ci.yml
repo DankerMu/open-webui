@@ -149,6 +149,8 @@ jobs:
       - run: make db-verify
       - run: make dev-bg
       - run: make smoke
+      # Starts its own stub on a free port; independent of the dev server above.
+      - run: make smoke-stub
       - name: Native proxy smoke
         env:
           OCU_CHECKOUT: ${{ github.workspace }}/.run/open-computer-use
