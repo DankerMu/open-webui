@@ -13,7 +13,7 @@ BODY_107 = '<!-- intended-closing-issues: ["DankerMu/open-webui#107"] -->'
 BODY_107_389 = '<!-- intended-closing-issues: ["DankerMu/open-webui#107", "DankerMu/open-webui#389"] -->'
 
 
-def page(body='<!-- intended-closing-issues: [] -->', issues=(), *, cursor=None, more=False):
+def page(body='<!-- intended-closing-issues: [] -->', issues=(), *, cursor=None, more=False, checks='SUCCESS'):
     return {
         'data': {
             'repository': {
@@ -28,6 +28,16 @@ def page(body='<!-- intended-closing-issues: [] -->', issues=(), *, cursor=None,
                     'closingIssuesReferences': {
                         'nodes': [{'number': number, 'repository': {'nameWithOwner': repo}} for repo, number in issues],
                         'pageInfo': {'hasNextPage': more, 'endCursor': cursor},
+                    },
+                    'commits': {
+                        'nodes': [
+                            {
+                                'commit': {
+                                    'oid': HEAD,
+                                    'statusCheckRollup': None if checks is None else {'state': checks},
+                                }
+                            }
+                        ]
                     },
                 },
             }
@@ -400,6 +410,7 @@ def test_guarded_merge_checks_fresh_then_targets_only_reviewed_pr_and_propagates
     assert len(calls) == 2
     assert calls[0][:2] == ['api', 'graphql']
     assert calls[1] == ['pr', 'merge', '389', '--repo', 'dankermu/open-webui', '--merge', '--match-head-commit', HEAD]
+    assert 'checks: SUCCESS' in result.stdout
     if merge_exit:
         assert 'merge failed' in result.stderr
 
@@ -451,6 +462,81 @@ def test_central_cli_checks_explicit_ocu_target_without_a_copied_guard(tmp_path)
 @pytest.mark.parametrize('flag', ['--admin', '--auto', '--retry', '--squash'])
 def test_arbitrary_merge_or_bypass_flags_are_not_accepted(tmp_path, flag):
     result, calls = run_guard(tmp_path, [], '--merge', flag)
+
+    assert result.returncode != 0
+    assert calls == []
+
+
+REASON = ('--no-checks-reason', 'OCU Actions have not run since 2026-11-23')
+
+
+@pytest.mark.parametrize('flags', [(), ('--merge',)])
+def test_head_without_checks_refuses_in_both_modes(tmp_path, flags):
+    result, calls = run_guard(tmp_path, [{'json': page(checks=None)}], *flags)
+
+    assert result.returncode != 0
+    assert 'no checks' in result.stderr
+    assert '--no-checks-reason' in result.stderr
+    assert 'actual: []' in result.stdout
+    assert_read_only(calls)
+
+
+def test_stated_reason_admits_a_head_without_checks_and_is_reported(tmp_path):
+    result, calls = run_guard(tmp_path, [{'json': page(checks=None)}, {'exit': 0, 'stdout': ''}], '--merge', *REASON)
+
+    assert result.returncode == 0, result.stderr
+    assert f'checks: none, admitted by operator: {REASON[1]}' in result.stdout
+    assert calls[1] == ['pr', 'merge', '389', '--repo', 'dankermu/open-webui', '--merge', '--match-head-commit', HEAD]
+
+
+@pytest.mark.parametrize('state', ['PENDING', 'EXPECTED', 'FAILURE', 'ERROR'])
+@pytest.mark.parametrize('reason', [(), REASON])
+def test_unfinished_or_failed_checks_never_merge_even_with_a_reason(tmp_path, state, reason):
+    result, calls = run_guard(tmp_path, [{'json': page(checks=state)}], '--merge', *reason)
+
+    assert result.returncode != 0
+    assert f'checks are {state}' in result.stderr
+    assert_read_only(calls)
+
+
+def test_reason_on_a_head_with_green_checks_refuses(tmp_path):
+    result, calls = run_guard(tmp_path, [{'json': page()}], '--merge', *REASON)
+
+    assert result.returncode != 0
+    assert 'the head has checks' in result.stderr
+    assert_read_only(calls)
+
+
+@pytest.mark.parametrize(
+    'commits',
+    [
+        'absent',
+        None,
+        {'nodes': []},
+        {'nodes': [{'commit': {'oid': HEAD, 'statusCheckRollup': None}}] * 2},
+        {'nodes': [{'commit': {'oid': 'b' * 40, 'statusCheckRollup': {'state': 'SUCCESS'}}}]},
+        {'nodes': [{'commit': {'oid': HEAD, 'statusCheckRollup': {'state': 'GREEN'}}}]},
+        {'nodes': [{'commit': {'oid': HEAD, 'statusCheckRollup': {}}}]},
+        {'nodes': [{'commit': {'oid': HEAD}}]},
+    ],
+)
+def test_malformed_check_status_is_not_a_green_head(tmp_path, commits):
+    response = page()
+    pull = response['data']['repository']['pullRequest']
+    if commits == 'absent':
+        del pull['commits']
+    else:
+        pull['commits'] = commits
+    result, calls = run_guard(tmp_path, [{'json': response}], '--merge', *REASON)
+
+    assert result.returncode != 0
+    assert 'check status' in result.stderr
+    assert_read_only(calls)
+
+
+@pytest.mark.parametrize('reason', ['', '   ', 'two\nlines'])
+def test_blank_or_multiline_reason_refuses_before_contacting_github(tmp_path, reason):
+    result, calls = run_guard(tmp_path, [], '--merge', '--no-checks-reason', reason)
 
     assert result.returncode != 0
     assert calls == []

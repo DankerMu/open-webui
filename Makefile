@@ -111,12 +111,16 @@ test-pr-merge-guard:
 export PR_REPO ?=
 export PR_NUMBER ?=
 export PR_HEAD ?=
+# Set only for a head no CI ran on: the one-line reason the merge may go ahead without checks.
+export PR_NO_CHECKS_REASON ?=
+PR_MERGE_GUARD = uv run --no-sync python scripts/pr-merge.py --repo "$$PR_REPO" --pr "$$PR_NUMBER" --head "$$PR_HEAD" \
+	$(if $(PR_NO_CHECKS_REASON),--no-checks-reason "$$PR_NO_CHECKS_REASON",)
 
 pr-merge-check:
-	uv run --no-sync python scripts/pr-merge.py --repo "$$PR_REPO" --pr "$$PR_NUMBER" --head "$$PR_HEAD"
+	$(PR_MERGE_GUARD)
 
 pr-merge:
-	uv run --no-sync python scripts/pr-merge.py --repo "$$PR_REPO" --pr "$$PR_NUMBER" --head "$$PR_HEAD" --merge
+	$(PR_MERGE_GUARD) --merge
 
 test-smoke-stub-cleanup:
 	uv run --no-sync pytest -q -p no:cacheprovider scripts/test_smoke_stub_office.py

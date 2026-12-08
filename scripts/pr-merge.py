@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare explicit closure intent with complete GitHub references before merging."""
+"""Compare explicit closure intent with complete GitHub references, and require green checks, before merging."""
 
 import argparse
 import json
@@ -13,6 +13,7 @@ MARKER = re.compile(r'<!--\s*intended-closing-issues:\s*(.*?)\s*-->', re.DOTALL)
 MAX_PAGES = 100
 PAGE_SIZE = 100
 COMMAND_TIMEOUT = 30
+CHECK_STATES = {'SUCCESS', 'PENDING', 'EXPECTED', 'FAILURE', 'ERROR'}
 QUERY = """query($owner:String!,$name:String!,$number:Int!,$cursor:String){
   repository(owner:$owner,name:$name){
     nameWithOwner
@@ -22,6 +23,7 @@ QUERY = """query($owner:String!,$name:String!,$number:Int!,$cursor:String){
         nodes{number repository{nameWithOwner}}
         pageInfo{hasNextPage endCursor}
       }
+      commits(last:1){nodes{commit{oid statusCheckRollup{state}}}}
     }
   }
 }"""
@@ -152,9 +154,40 @@ def reference_page(pull, cursor, seen_cursors):
     return identities, more, end
 
 
+def check_state(pull, head):
+    """Return the check rollup state of the reviewed head, or None when nothing reported on it."""
+    try:
+        (node,) = pull['commits']['nodes']
+        commit = node['commit']
+        oid, rollup = commit['oid'], commit['statusCheckRollup']
+        state = None if rollup is None else rollup['state']
+    except (KeyError, TypeError, ValueError) as error:
+        raise Fail('GitHub returned null, partial or malformed check status') from error
+    if oid != head or (state is not None and state not in CHECK_STATES):
+        raise Fail('GitHub returned malformed check status')
+    return state
+
+
+def checks_verdict(state, reason):
+    """Only a green head passes. A stated reason admits a head with no checks at all, and nothing else."""
+    if state == 'SUCCESS':
+        if reason is not None:
+            raise Fail('--no-checks-reason was given but the head has checks; drop it')
+        return 'checks: SUCCESS'
+    if state is not None:
+        raise Fail(f'head commit checks are {state}, not SUCCESS; no merge attempted')
+    if reason is None:
+        raise Fail(
+            'the head commit has no checks: no CI ran on it; no merge attempted. '
+            'To merge it anyway, state why with --no-checks-reason (make: PR_NO_CHECKS_REASON)'
+        )
+    return f'checks: none, admitted by operator: {reason}'
+
+
 def closing_sets(repo, number, head):
     first_snapshot = None
     expected, actual = set(), set()
+    state = None
     cursor = None
     seen_cursors = set()
     for _ in range(MAX_PAGES):
@@ -162,6 +195,7 @@ def closing_sets(repo, number, head):
         if first_snapshot is None:
             first_snapshot = current
             expected = intended_issues(pull['body'])
+            state = check_state(pull, head)
         elif current != first_snapshot:
             raise Fail('PR identity/body/head/state changed during pagination')
         identities, more, end = reference_page(pull, cursor, seen_cursors)
@@ -169,7 +203,7 @@ def closing_sets(repo, number, head):
             raise Fail('GitHub returned overlapping closing-reference pages')
         actual.update(identities)
         if not more:
-            return expected, actual
+            return expected, actual, state
         seen_cursors.add(end)
         cursor = end
     raise Fail(f'closing references incomplete after {MAX_PAGES} pages; refusing partial comparison')
@@ -181,6 +215,7 @@ def main():
     parser.add_argument('--pr', required=True, type=int, help='positive target PR number')
     parser.add_argument('--head', required=True, help='full reviewed 40-character commit SHA')
     parser.add_argument('--merge', action='store_true', help='merge only after a fresh successful check')
+    parser.add_argument('--no-checks-reason', help='why a head that no CI ran on may merge; one non-blank line')
     args = parser.parse_args()
     try:
         repo = repository_identity(args.repo)
@@ -188,7 +223,10 @@ def main():
         if not re.fullmatch(r'[0-9a-fA-F]{40}', args.head):
             raise Fail('--head must be a full 40-character commit SHA')
         head = args.head.lower()
-        expected, actual = closing_sets(repo, number, head)
+        reason = args.no_checks_reason
+        if reason is not None and (not reason.strip() or len(reason.splitlines()) != 1):
+            raise Fail('--no-checks-reason must be one non-blank line')
+        expected, actual, state = closing_sets(repo, number, head)
         for label, values in (
             ('expected', expected),
             ('actual', actual),
@@ -199,6 +237,7 @@ def main():
         if expected != actual:
             raise Fail('closing-reference sets differ; no merge attempted')
         sys.stdout.write(f'closing-reference check passed for {repo}#{number} at {head}\n')
+        sys.stdout.write(checks_verdict(state, reason) + '\n')
         sys.stdout.flush()
         if args.merge:
             try:
