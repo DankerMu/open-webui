@@ -2,7 +2,7 @@
 
 ## 1. Initializer refresh (OCU `openwebui/init.sh`)
 
-- [ ] 1.1 Restructure `init.sh` as design Decisions 1–5 describe, and update its header comment. `run-init.sh` stays unchanged, and its two anchors still occur exactly once.
+- [x] 1.1 Restructure `init.sh` as design Decisions 1–5 describe, and update its header comment. `run-init.sh` stays unchanged, and its two anchors still occur exactly once.
 
   **Required evidence** (issue #945):
   - **Risk packs:**
@@ -55,7 +55,7 @@
 
 ## 2. Docs (OCU)
 
-- [ ] 2.1 Update every text that describes the marker as gating code delivery, or that states the old `org_prompt_filter` rule:
+- [x] 2.1 Update every text that describes the marker as gating code delivery, or that states the old `org_prompt_filter` rule:
   - the `init.sh` header and `:44-47`;
   - `docs/INSTALL.md:40`;
   - `README.md:314`;

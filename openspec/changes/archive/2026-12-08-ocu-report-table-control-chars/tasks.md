@@ -2,7 +2,7 @@
 
 ## 1. Validation (OCU `remotion-template`)
 
-- [ ] 1.1 Add the control-character refusal to the report fit pass and to `REPORT_PROPS`, as `proposal.md` says. Add one line to `skills/public/remotion/report-kit.md`.
+- [x] 1.1 Add the control-character refusal to the report fit pass and to `REPORT_PROPS`, as `proposal.md` says. Add one line to `skills/public/remotion/report-kit.md`.
 
   **Required evidence** (issue #1012):
   - **Risk packs:**

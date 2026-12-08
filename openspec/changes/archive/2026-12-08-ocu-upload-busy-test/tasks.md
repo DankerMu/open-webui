@@ -2,7 +2,7 @@
 
 ## 1. Test (OCU `tests/test_upload_claim.py`)
 
-- [ ] 1.1 Relax the assertion at `:468` as `proposal.md` says. Add the deterministic forced-busy test. The new comparison must be strict enough to reject a body that differs outside `discovery`.
+- [x] 1.1 Relax the assertion at `:468` as `proposal.md` says. Add the deterministic forced-busy test. The new comparison must be strict enough to reject a body that differs outside `discovery`.
 
   **Required evidence** (issue #943):
   - **Risk packs:** test evidence only. Must preserve: no change under `computer-use-server/`, which `git diff --stat` shows.
