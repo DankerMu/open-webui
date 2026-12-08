@@ -21,14 +21,7 @@ Same logic must have exactly one implementation in the repo. Version evolution b
 
 ### Enforcement
 
-- Forbidden suffixes: `.git-hooks/check-naming.sh` (pre-commit hook) + `.claude/hooks/pre-write-naming/pre-write-naming.sh` (Claude Code write time)
-- Duplicate code: `jscpd` (`jscpd.json`) via `make anti-drift` — scoped to the fork's change list; fails above 3%
-- Dead code: `vulture` (Python) + `knip` (`knip.json`) via `make anti-drift`, scoped
-- Commented-out code: review-only — no lint rule wired (ruff ERA not enabled to keep the upstream diff minimal)
-- Scratchpad dirs: `.git-hooks/check-naming.sh` (pre-commit hook)
-- Conventional commits: `.git-hooks/commit-msg` (pre-commit `commit-msg` stage)
-
-Every entry above points at a tool that actually runs. If a tool is not wired, the entry says `review-only`.
+Every rule above has a gate or says `review-only` (commented-out code is the one with no lint rule): [docs/agents/enforcement-notes.md](docs/agents/enforcement-notes.md#code-canonicality-enforcement) and `## Enforcement Index`.
 
 ## Project Identity
 
@@ -100,22 +93,23 @@ All commands route through `Makefile`. Do not invent ad-hoc commands; if a workf
 
 ## Verification Matrix
 
-| Surface (detail per surface in the linked doc)                           | Command                                          |
-| ------------------------------------------------------------------------ | ------------------------------------------------ |
-| Liveness / health                                                        | `make dev-status`                                |
-| API endpoint; GET /api/v1/ocu/auth; GET /api/v1/ocu/workspaces/{chat_id} | `make smoke`                                     |
-| Uploaded-skill upload/delete round trip                                  | `make smoke`                                     |
-| Uploaded-skill internal registry (user-config, download)                 | `make smoke`                                     |
-| Web page / UI; Wallpaper skins                                           | `make verify-ui` (`ROUTE="/auth"` for one route) |
-| DB migration                                                             | `make db-verify`                                 |
-| Guardrails                                                               | `make test-guardrails`                           |
-| Docs                                                                     | `make doc-gate`                                  |
-| OCU reverse-proxy gateway; Office routes through the gateway             | `make smoke-proxy`                               |
-| Uploaded-skill internal path through the gateway                         | `make smoke-proxy`                               |
-| Workspace sidebar and saved-chat transitions; Office sidebar editor      | `make verify-ui-ocu`                             |
-| Video switch → OCU feature header; Image generation placeholder          | `make verify-ui-ocu`                             |
-| Office stub contract                                                     | `make smoke-stub`                                |
-| Local real-editor Office round trip (not PR CI)                          | `make verify-office`                             |
+<!-- prettier-ignore -->
+| Surface (detail per surface in the linked doc) | Command |
+| --- | --- |
+| Liveness / health | `make dev-status` |
+| API endpoint; GET /api/v1/ocu/auth; GET /api/v1/ocu/workspaces/{chat_id} | `make smoke` |
+| Uploaded-skill upload/delete round trip | `make smoke` |
+| Uploaded-skill internal registry (user-config, download) | `make smoke` |
+| Web page / UI; Wallpaper skins | `make verify-ui` (`ROUTE="/auth"` for one route) |
+| DB migration | `make db-verify` |
+| Guardrails | `make test-guardrails` |
+| Docs | `make doc-gate` |
+| OCU reverse-proxy gateway; Office routes through the gateway | `make smoke-proxy` |
+| Uploaded-skill internal path through the gateway | `make smoke-proxy` |
+| Workspace sidebar and saved-chat transitions; Office sidebar editor | `make verify-ui-ocu` |
+| Video switch → OCU feature header; Image generation placeholder | `make verify-ui-ocu` |
+| Office stub contract | `make smoke-stub` |
+| Local real-editor Office round trip (not PR CI) | `make verify-office` |
 
 - The local real-editor Office round trip is proven together with its paired controls: `make test-verify-office`.
 - What each surface exercises and the evidence it requires (including what a pass does _not_ prove): [docs/agents/verification-matrix.md](docs/agents/verification-matrix.md). Read the row before claiming a surface verified.
@@ -180,7 +174,7 @@ Max 10 entries, dated, pruned at milestones. An undated note is unverifiable —
 - A PR is merged only through `make pr-merge PR_REPO=<owner/repo> PR_NUMBER=<n> PR_HEAD=<full reviewed head SHA>` (OCU PRs run the same target from the central checkout with the `-C <central-checkout>` option),
   which repeats `pr-merge-check` and refuses on a closing-reference mismatch or a head whose checks are not green; delete the remote and local branch afterwards.
   A head no CI ran on merges only with a stated `PR_NO_CHECKS_REASON=…`. Decisions: `2026-10-19-pr-closing-reference-guard.md`, `2026-12-08-pr-merge-check-gate.md` in `docs/decisions/implemented/process/`.
-- Diff ≤ 400 lines excluding lockfiles/snapshots/i18n, or justified — review-only until the fork has CI.
+- Diff ≤ 400 lines excluding lockfiles/snapshots/i18n and `openspec/changes/`, or justified — review-only until the fork has CI.
 - Docs change with code in the same PR: AGENTS.md, `docs/plans/`, decision record (`docs/decisions/`, note-required rule). Prose quality: `.omp/skills/prose-contract/SKILL.md`.
 - Branch model: trunk-based on `main`; feature branches `<tool>/<short-slug>`; one task = one branch. `main` on the fork (`DankerMu/open-webui`) is protected: PR required, required check `All checks passed`, no force-push, no deletion, enforced for admins.
   Rewrite pushed feature-branch history only with `--force-with-lease`; no stacked-PR chains with manual retargeting.
@@ -273,26 +267,27 @@ Select the narrowest check that covers the changed behavior; report only command
 
 Strictness profile: **L3** (see `constraints.yaml`). Levels: `advice` < `review-only` < `warn` < `block` < `gate`. Anything below `warn` is a human promise, not a machine check.
 
-| Rule / Convention                                                  | Where it lives                                                                       | Where it's checked                                                               | Level       |
-| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------- | ----------- |
-| Lint (upstream strength, repo-wide ruff F)                         | `pyproject.toml [tool.ruff]`                                                         | `make lint` + pre-commit (ruff) + CI layer1                                      | block       |
-| Lint / size / complexity at L3, change scope, per-file ratchet     | `constraints.yaml size_limits`, `.eslintrc.cjs` → `scripts/lint-scoped.sh`           | `make lint-scoped` + CI layer1 (repo-wide eslint crashes on upstream — baseline) | block       |
-| Formatter                                                          | `pyproject.toml [tool.ruff.format]`, `.prettierrc`                                   | `make fmt-check` + pre-commit (ruff-format) + CI layer1                          | block       |
-| Type strictness (frontend): svelte-check error count may only fall | `constraints.yaml baseline.counts.typecheck_errors` → `scripts/typecheck-ratchet.sh` | `make typecheck` + CI layer1 (a ceiling over upstream errors, not pass/fail)     | block       |
-| Test coverage gate (fork-added files, per-file 80%)                | `constraints.yaml testing` → `scripts/coverage-gate.sh`                              | `make coverage-gate` + CI layer2                                                 | block       |
-| Duplicate code (scoped, 3%)                                        | `jscpd.json` → `scripts/anti-drift.sh`                                               | `make anti-drift` + CI layer4                                                    | block       |
-| Dead code (scoped)                                                 | `knip.json`, vulture → `scripts/anti-drift.sh`                                       | `make anti-drift` + CI layer4                                                    | block       |
-| PR diff size (400 lines)                                           | `constraints.yaml size_limits.max_pr_diff_lines`                                     | CI layer6 on pull_request (label `diff-limit-exempt` bypasses) + PR template     | block       |
-| Forbidden naming / scratchpad dirs                                 | `constraints.yaml code_canonicality` → `.git-hooks/check-naming.sh`                  | pre-commit hook (also a Claude Code write-time hook, machine-local)              | block       |
-| Conventional commits                                               | `.git-hooks/commit-msg`                                                              | pre-commit `commit-msg` stage                                                    | block       |
-| Secrets in commits                                                 | gitleaks (`.pre-commit-config.yaml`)                                                 | pre-commit + CI layer5                                                           | block       |
-| Large files (>500 KB) / private keys / merge markers               | `.pre-commit-config.yaml` (pre-commit-hooks)                                         | pre-commit                                                                       | block       |
-| Docs drift (AGENTS.md ↔ Makefile ↔ scripts ↔ links)                | `scripts/doc-gate.sh`                                                                | `make doc-gate` + CI layer4 + weekly liveness                                    | block       |
-| Decision records (zones, kinds, frontmatter, archive freeze)       | `scripts/decisions-verify.py`, `docs/decisions/archived/MANIFEST.txt`                | `make decisions-verify` + CI layer4                                              | block       |
-| Guardrails prove they reject                                       | `scripts/test-guardrails.sh`                                                         | `make test-guardrails` + weekly liveness                                         | block       |
-| Backend mypy · SAST · module boundaries                            | `constraints.yaml downgrades` / `module_boundaries`                                  | review (ledger downgrades: untyped upstream, no semgrep/CodeQL)                  | review-only |
-| Forbidden operations (list: § Agent Operating Rules → May not)     | `CONTEXT.md § Forbidden Logic`                                                       | review; Claude Code deny rules are machine-local, not a repo gate                | review-only |
-| DB reset confined to the harness DB                                | `scripts/db-reset.sh`                                                                | `make db-reset` refuses any `DATA_DIR` outside the harness directory             | block       |
+<!-- prettier-ignore -->
+| Rule / Convention | Where it lives | Where it's checked | Level |
+| --- | --- | --- | --- |
+| Lint (upstream strength, repo-wide ruff F) | `pyproject.toml [tool.ruff]` | `make lint` + pre-commit (ruff) + CI layer1 | block |
+| Lint / size / complexity at L3, change scope, per-file ratchet | `constraints.yaml size_limits`, `.eslintrc.cjs` → `scripts/lint-scoped.sh` | `make lint-scoped` + CI layer1 (repo-wide eslint crashes on upstream — baseline) | block |
+| Formatter | `pyproject.toml [tool.ruff.format]`, `.prettierrc` | `make fmt-check` + pre-commit (ruff-format) + CI layer1 | block |
+| Type strictness (frontend): svelte-check error count may only fall | `constraints.yaml baseline.counts.typecheck_errors` → `scripts/typecheck-ratchet.sh` | `make typecheck` + CI layer1 (a ceiling over upstream errors, not pass/fail) | block |
+| Test coverage gate (fork-added files, per-file 80%) | `constraints.yaml testing` → `scripts/coverage-gate.sh` | `make coverage-gate` + CI layer2 | block |
+| Duplicate code (scoped, 3%) | `jscpd.json` → `scripts/anti-drift.sh` | `make anti-drift` + CI layer4 | block |
+| Dead code (scoped) | `knip.json`, vulture → `scripts/anti-drift.sh` | `make anti-drift` + CI layer4 | block |
+| PR diff size (400 lines) | `constraints.yaml size_limits.max_pr_diff_lines` | CI layer6 on pull_request (label `diff-limit-exempt` bypasses) + PR template | block |
+| Forbidden naming / scratchpad dirs | `constraints.yaml code_canonicality` → `.git-hooks/check-naming.sh` | pre-commit hook (also a Claude Code write-time hook, machine-local) | block |
+| Conventional commits | `.git-hooks/commit-msg` | pre-commit `commit-msg` stage | block |
+| Secrets in commits | gitleaks (`.pre-commit-config.yaml`) | pre-commit + CI layer5 | block |
+| Large files (>500 KB) / private keys / merge markers | `.pre-commit-config.yaml` (pre-commit-hooks) | pre-commit | block |
+| Docs drift (AGENTS.md ↔ Makefile ↔ scripts ↔ links) | `scripts/doc-gate.sh` | `make doc-gate` + CI layer4 + weekly liveness | block |
+| Decision records (zones, kinds, frontmatter, archive freeze) | `scripts/decisions-verify.py`, `docs/decisions/archived/MANIFEST.txt` | `make decisions-verify` + CI layer4 | block |
+| Guardrails prove they reject | `scripts/test-guardrails.sh` | `make test-guardrails` + weekly liveness | block |
+| Backend mypy · SAST · module boundaries | `constraints.yaml downgrades` / `module_boundaries` | review (ledger downgrades: untyped upstream, no semgrep/CodeQL) | review-only |
+| Forbidden operations (list: § Agent Operating Rules → May not) | `CONTEXT.md § Forbidden Logic` | review; Claude Code deny rules are machine-local, not a repo gate | review-only |
+| DB reset confined to the harness DB | `scripts/db-reset.sh` | `make db-reset` refuses any `DATA_DIR` outside the harness directory | block |
 
 `constraints.yaml` is the machine-readable source of truth for every threshold and regex above. Change it first; scripts read it at runtime. The L3 lint row runs the full ruff config plus eslint per file.
 
@@ -304,6 +299,4 @@ This freeze is valid only under its precondition: new and changed code is held t
 
 ### Known blind spots (handed to review)
 
-- Coverage gate proves lines ran, not that assertions are meaningful; per-file ratchet on modified upstream files accepts pre-existing violations — "no worse" is not "clean".
-- Scoped jscpd compares fork-changed files with each other only; duplication between new code and untouched upstream code is invisible — reviewer greps before accepting a new helper.
-- doc-gate checks target and file existence, not that a documented command does what the prose says. CI and the local `make check` overlap but are not identical: only CI runs the runtime layer on a clean Ubuntu runner.
+What the gates above cannot see, and review therefore owns: [docs/agents/enforcement-notes.md](docs/agents/enforcement-notes.md#known-blind-spots-handed-to-review).
