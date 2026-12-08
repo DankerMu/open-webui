@@ -1,0 +1,20 @@
+# Enforcement notes
+
+Detail for [AGENTS.md § Code Canonicality](../../AGENTS.md#code-canonicality) and [AGENTS.md § Enforcement Index](../../AGENTS.md#enforcement-index). The rules stay in `AGENTS.md`; this page holds the per-rule tool list and the limits of the gates.
+
+## Code Canonicality enforcement
+
+- Forbidden suffixes: `.git-hooks/check-naming.sh` (pre-commit hook) + `.claude/hooks/pre-write-naming/pre-write-naming.sh` (Claude Code write time)
+- Duplicate code: `jscpd` (`jscpd.json`) via `make anti-drift` — scoped to the fork's change list; fails above 3%
+- Dead code: `vulture` (Python) + `knip` (`knip.json`) via `make anti-drift`, scoped
+- Commented-out code: review-only — no lint rule wired (ruff ERA not enabled to keep the upstream diff minimal)
+- Scratchpad dirs: `.git-hooks/check-naming.sh` (pre-commit hook)
+- Conventional commits: `.git-hooks/commit-msg` (pre-commit `commit-msg` stage)
+
+Every entry above points at a tool that actually runs. If a tool is not wired, the entry says `review-only`.
+
+## Known blind spots (handed to review)
+
+- Coverage gate proves lines ran, not that assertions are meaningful; per-file ratchet on modified upstream files accepts pre-existing violations — "no worse" is not "clean".
+- Scoped jscpd compares fork-changed files with each other only; duplication between new code and untouched upstream code is invisible — reviewer greps before accepting a new helper.
+- doc-gate checks target and file existence, not that a documented command does what the prose says. CI and the local `make check` overlap but are not identical: only CI runs the runtime layer on a clean Ubuntu runner.

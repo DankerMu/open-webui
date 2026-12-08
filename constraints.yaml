@@ -241,7 +241,7 @@ verification:
     office_stub:
       command: "make smoke-stub"
       evidence: "exit 0 (fixture level, not a real save)"
-      required_at: "L3+ (local; no CI job runs it)"
+      required_at: "L3+"
     office_real_editor:
       command: "make verify-office"
       evidence: "three-format round trip record under .run/"
