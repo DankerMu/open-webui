@@ -2,7 +2,7 @@
 
 ## 1. Kit (OCU `remotion-template`)
 
-- [ ] 1.1 Implement design Decisions 1–5 and 7.
+- [x] 1.1 Implement design Decisions 1–5 and 7.
 
   **Required evidence** (issue #1022):
   - **Risk packs:**
@@ -46,7 +46,7 @@
 
 ## 2. Docs (OCU `skills/public/remotion/report-kit.md`)
 
-- [ ] 2.1 Make the three doc changes of design Decision 6. In `tests/test_remotion_image.py`, add new pins:
+- [x] 2.1 Make the three doc changes of design Decision 6. In `tests/test_remotion_image.py`, add new pins:
   - step 1 names `request.txt`;
   - "The script" states the copied-quote rule, the never-quote-a-computed-figure rule, and the stated-change rule.
 

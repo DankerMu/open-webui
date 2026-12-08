@@ -22,14 +22,15 @@
 
      Digits are not folded: a full-width digit in the quote must be full-width in the request.
 
-   - **A match.** `norm(quote)` occurs in `norm(request)` at an offset `a` where:
-     - if the quote starts with a `\p{Nd}`, the character before `a` is not `\p{Nd}`, `.`, `．`, a `\p{Pd}`, `−`, `⁻`, `₋`, `±` or `负`, which is `CLEAR_BEFORE`'s class, and no grouped-number tail before it either: `\p{Nd}` followed by `'` or `’`;
-     - if the quote ends with a `\p{Nd}`, the character after the match is not `\p{Nd}`, and not `.` or `．` followed by `\p{Nd}`.
+   - **A match.** `norm(quote)` occurs in `norm(request)`, and its boundaries are judged on the request's _intact_ form: `INVISIBLE` and `SEPARATOR` are applied, but whitespace and line breaks are kept. The normalized offsets map back to that form. Boundaries on the intact form are what `quoteHolds` judges inside a quote, so a bullet `- `, a list number `1. ` or a line break never joins a number.
+     - **Before**, when the quote starts with a `\p{Nd}`, or with a sign (`-`, `−`, `±`, `+`) followed by a `\p{Nd}`: `CLEAR_BEFORE` holds at the match start. It forbids a digit, point, dash or sign right before, and a grouped-number tail (`\p{Nd}` followed by a run of whitespace, `,`, `，`, `'` or `’`). So 「1, 260万元」 does not yield 「260万元」, and 「3-5%」 does not yield 「-5%」.
+     - **After**, when the quote ends with a `\p{Nd}`: `CLEAR_AFTER_BARE` holds at the match end, so no digit, `.`+digit, whitespace+digit, magnitude or percent sign may follow. When the quote ends with a magnitude character: `CLEAR_AFTER_UNIT` holds, so no further magnitude may follow. So 「同比增长18」 does not match 「同比增长18%」, and 「市场规模5万」 does not match 「市场规模5万亿元」.
    - **Examples.**
      - 「8人」 does not match inside 「实际到岗48人」;
      - 「60万元」 does not match inside 「1260万元」;
      - 「2家」 does not match inside 「12家」;
-     - 「销售额1260万元」 matches 「销售额 1,260 万元」.
+     - 「销售额1260万元」 matches 「销售额 1,260 万元」;
+     - 「2024年销售额1260万元」 matches 「- 2024年销售额1260万元」, and 「销售额：1260」 matches 「销售额：1260\n2024年目标1500」.
    - **Accepted gap.** A real coincidental match, such as `12人` against 「销售岗12人」, still passes. The eval material check stays the independent oracle.
 
 3. **Reading `request.txt`.** The CLI reads it only when the script parses as a report, the same condition under which it reads tables. It follows `readTables`' rules:
@@ -69,6 +70,9 @@
 - The model can still write an invented sentence into `request.txt`. The check stops misattribution, not forgery. The eval oracle catches the rest.
 - Existing report projects without `request.txt` fail until it is added. They are sandbox-local and short-lived.
 - A model that omits part of a long request can make real quotes fail. The error tells it to copy the text exactly.
+- A list written with `，` between three-digit numbers, such as 「630，250，180万元」, normalizes as one grouped number, as the quote rule already reads it. A quote of one member, 「180万元」, then fails. The model can quote the list whole. Chinese lists usually use 「、」, which is not affected.
+- A number written right after another number and a space, as in 「Q3 1260万元」, has a grouping tail before it, as the quote rule reads it. So 「1260万元」 fails there, and so does 「1 260万元」 → 「260万元」. The model quotes the surrounding words instead.
+- A match may span a line break inside the request: 「目标12\n60万元」 yields 「1260万元」. This is coincidental, and it is left to the eval oracle.
 
 ## Migration Plan
 
