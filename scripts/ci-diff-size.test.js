@@ -121,6 +121,24 @@ describe('PR diff size guard', () => {
 			status: 0
 		},
 		{
+			name: 'excludes OpenSpec change prose, active and archived, at the included boundary',
+			before: {
+				'included.txt': lines(400),
+				'openspec/changes/fixture/proposal.md': lines(401),
+				'openspec/changes/archive/2026-01-01-fixture/tasks.md': lines(401)
+			},
+			after: {},
+			count: 400,
+			status: 0
+		},
+		{
+			name: 'still counts living specs under openspec/specs',
+			before: { 'openspec/specs/fixture/spec.md': lines(401) },
+			after: {},
+			count: 401,
+			status: 1
+		},
+		{
 			name: 'ignores whitespace-only edits alongside a boundary deletion',
 			before: { 'deleted.txt': lines(400), 'kept.txt': 'kept line\n' },
 			after: { 'kept.txt': '  kept   line  \n' },
