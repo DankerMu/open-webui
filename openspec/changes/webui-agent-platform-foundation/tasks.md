@@ -1,123 +1,106 @@
 # Tasks
 
-Every task group is one module with one verification path. Groups name the task groups they depend on.
+Every task group is one module. A group that changes what the user sees carries its browser check, because `AGENTS.md` requires `make verify-ui` evidence in the same change as a UI change. Groups name the task groups they depend on.
 
 ## 1. Glossary
 
 Depends on: none.
 
-- [ ] 1.1 Add the nine entries to `openspec/glossary.md` (智能体, 主智能体, 大模型, 智能体团队, 团队领导, 成员, 任务列表, 调用方, 工作空间), each with its English name and `_Avoid_` line as `specs/agent-platform-vocabulary` requires; add 工作空间 to the `_Avoid_` line of 工作区; replace the generic "Agent" in existing entries with 智能体; leave the 上传 skill entry untouched. Verify with `make doc-gate` and a search that leaves "Agent" only inside identifiers, product names and parenthesised English names.
+- [ ] 1.1 Add the nine entries to `openspec/glossary.md` (智能体, 主智能体, 大模型, 智能体团队, 团队领导, 成员, 任务列表, 调用方, 工作空间), each with its English name and `_Avoid_` line as `specs/agent-platform-vocabulary` requires. The 智能体 and 智能体团队 entries carry the two structural definitions; the 任务列表 and 调用方 entries say that a later Plan 3 work package builds them. Add 工作空间 to the `_Avoid_` line of 工作区. Replace the generic "Agent" in the definition text of existing entries with 智能体. Leave the 上传 skill entry untouched. Verify with explicit checks, shown in the PR: one heading per new term; a case-sensitive search for the standalone word "Agent" over the definition text of the pre-existing entries, without `_Avoid_` lines, has no hit; `git diff` shows no changed line in the 上传 skill entry. `make doc-gate` stays green.
 
 Suggested fixture level: none - one documentation file, no runtime behaviour.
 Minimal mergeable slice: atomic - one file whose entries reference each other (工作空间 and 工作区, 智能体团队 and 团队领导); a partial glossary would define a term by an undefined one.
 
-## 2. Kind classification
+## 2. Kind badge
 
 Depends on: none.
 
-- [ ] 2.1 Add `src/lib/utils/agent-kind.ts` with `modelKind(model)` and its Vitest file, test first: preset without `meta.team`, preset with one member, preset with an empty list, preset with a non-object `meta.team`, non-preset with `meta.team.members`, missing `info`. Verify with `make test-frontend`.
+- [ ] 2.1 Add `src/lib/utils/agent-kind.ts` with `modelKind(model)` and its Vitest file, test first. Cases: preset without `info.meta.team`; preset with one member; `team` not an object; `team` without `members`; `members` an empty array; `members` a non-empty string; non-preset with members; `team.members` beside `info` instead of under `info.meta`; missing `info`. `members` counts only when it is an array.
+- [ ] 2.2 Show the kind badge in `ModelSelector/ModelItem.svelte` after the entry name, component test first: an agent shows `Agent`, a team shows `Team`, an LLM shows neither, no badge in `selectionOnly` mode, and a click calls the click callback once on the entry whose value attribute is the entry's id. Run `npm run i18n:parse` and set the zh-CN values of `Agent` and `Team` to 智能体 and 团队. This task owns those two keys.
+- [ ] 2.3 Add the OCU-run spec `e2e/ocu-selector-kinds.e2e.ts` and register it in the spec list of `playwright.ocu.config.ts` and in `REQUIRED_SPECS` of `scripts/verify-ui-ocu.py`. As the run's owner (`admin(page)`), call `enableStubProvider`, create one custom model without members and one with `info.meta.team.members` through the API, open the chat selector in the zh-CN locale, and assert: the badges 智能体 and 团队; no badge on the stub LLM; selecting the badged agent makes it the chat's selected model; the base-model picker of the agent editor shows no badge. In `finally`, delete both models and restore the provider configuration. Save a screenshot under `.run/ui-evidence/`. Add "Selector kinds" to the `make verify-ui-ocu` row of the `AGENTS.md` Verification Matrix that begins "Video switch", and the matching entry to `docs/agents/verification-matrix.md` with what a pass does not prove; show `LC_ALL=C wc -c AGENTS.md` and the longest line in bytes, within 32768 and 307.
 
-Suggested fixture level: compact - an isolated pure function with no caller yet.
-Minimal mergeable slice: atomic - one function and its test; nothing smaller compiles.
+Verify with `make test-frontend`, `make typecheck`, `make lint-scoped`, `make coverage-gate PART=frontend`, `make verify-ui-ocu`, `make doc-gate`.
 
-## 3. Selector filter
+Suggested fixture level: compact - one pure function and markup in one component; no shared state, no entry-point logic.
+Minimal mergeable slice: atomic - `modelKind` may not merge without a caller (`AGENTS.md` § Code Canonicality), the badge is its first caller, and the badge may not merge without its browser evidence.
 
-Depends on: 2.
-
-- [ ] 3.1 Extract the existing filter logic of `ModelSelector/Selector.svelte` into `ModelSelector/model-filter.ts` without changing behaviour: building the connection and tag options, and matching an entry against the active tag or connection. Write the Vitest file first as a characterisation of today's behaviour (local, external, direct, tag match ignoring case, no filter), then replace the two duplicated filter chains and the option block in the selector with calls. Add the module to the `input` list of `i18next-parser.config.ts` and run `npm run i18n:parse`; the locale files must show no change. `Selector.svelte` ends below 1363 lines. Verify with `make test-frontend`, `make typecheck`, `make lint-scoped`.
-- [ ] 3.2 Add the kind filter to `model-filter.ts` and the selector, test first: one option per kind present, placed before the connection and tag options, with the keys `LLM`, `Agent`, `Team`; a `kind:` value selects by `modelKind`; choosing a kind clears tag and connection and the reverse; the search combines with it. Run `npm run i18n:parse` and set the zh-CN values 大模型, 智能体, 团队. `Selector.svelte` stays below 1363 lines. Verify with `make test-frontend`, `make typecheck`, `make lint-scoped`.
-
-Suggested fixture level: expanded - the selector is the shared entry point of every chat, and 3.1 moves working code out of an oversized file.
-Minimal mergeable slice: task 3.1 - the extraction changes no behaviour, its characterisation tests pass on their own, and the selector works as before without the kind filter.
-
-## 4. Kind badge
-
-Depends on: 2.
-
-- [ ] 4.1 Show the kind badge in `ModelSelector/ModelItem.svelte` after the entry name, component test first: an agent shows `Agent`, a team shows `Team`, an LLM shows neither, and the click still reports the entry's id. Run `npm run i18n:parse` and set the zh-CN values of `Agent` and `Team` if task 3.2 has not. Verify with `make test-frontend`, `make typecheck`, `make lint-scoped`.
-
-Suggested fixture level: compact - markup in one component, no shared state.
-Minimal mergeable slice: atomic - one conditional element and its test.
-
-## 5. Selector browser check
-
-Depends on: 3, 4.
-
-- [ ] 5.1 Add a Playwright spec to the OCU run of `make verify-ui`: create one custom model without members and one with `meta.team.members` through the API as the seeded administrator, open the selector in the zh-CN locale, and assert the badges 智能体 and 团队, no badge on the stub LLM, the three kind options, and that choosing 大模型 lists only the LLM. Delete the two models afterwards. Save a screenshot under `.run/ui-evidence/`. Verify with `make verify-ui-ocu`.
-
-Suggested fixture level: compact - a test-only file that uses the existing OCU fixtures.
-Minimal mergeable slice: atomic - one spec with one setup; the badge and filter assertions share the same two models.
-
-## 6. Workspace tabs
+## 3. Selector filter extraction
 
 Depends on: none.
 
-- [ ] 6.1 Add `src/lib/utils/workspace-tabs.ts` and its Vitest file, test first: the order agents, skills, knowledge, prompts, tools with the five addresses; `visibleWorkspaceTabs` for an administrator, for each single permission, for tools with plugins off, and for no permission; `workspaceLanding` for the same cases, including skills before knowledge and `/` for none.
-- [ ] 6.2 Render the tab bar of `src/routes/(app)/workspace/+layout.svelte` from that list with the first label `Agents`, and make `+page.svelte` use `workspaceLanding`. Run `npm run i18n:parse` and set the zh-CN value of `Agents` to 智能体. The address guard and the count badges behave as before. Verify with `make test-frontend`, `make typecheck`, `make lint-scoped`.
+- [ ] 3.1 Extract the existing filter logic of `ModelSelector/Selector.svelte` into `ModelSelector/model-filter.ts` without changing behaviour: building the connection and tag options, matching an entry against the active tag or connection, and the transition from a chosen filter value to the next tag and connection state, including the empty value that clears both. Write the Vitest file first as a characterisation of today's behaviour: local, external, direct; tag match without regard to case; no filter; switching between a tag and a connection; clearing. Then replace the two duplicated filter chains, the option block and the transition in the selector with calls. The module takes the translate function as a parameter named `t`; add the module to the `input` list of `i18next-parser.config.ts` and run `npm run i18n:parse`: the locale files must show no change. `Selector.svelte` ends below 1363 lines. Verify with `make test-frontend`, `make typecheck`, `make lint-scoped`, `make coverage-gate PART=frontend`, and `make verify-ui-ocu` to show the existing selector flows still pass.
 
-Suggested fixture level: compact - one route layout and one helper; permissions are read, not changed.
-Minimal mergeable slice: task 6.1 - the helper and its tests merge without a caller and change nothing on screen.
+Suggested fixture level: expanded - the selector is the shared entry point of every chat, and the task moves working code out of an oversized file.
+Minimal mergeable slice: atomic - the two filter chains, the option block and the transition share the two state variables; extracting one alone would leave the same rule written in two places.
 
-## 7. Workspace tabs browser check
+## 4. Kind filter
 
-Depends on: 6.
+Depends on: 2, 3.
 
-- [ ] 7.1 Add a Playwright spec to the baseline walk of `make verify-ui`: as the seeded administrator in the zh-CN locale, open `/workspace`, assert the five labels in order and that no tab reads 模型, click each tab and assert its address, and open `/workspace/skills` directly and assert the active tab. Save a screenshot under `.run/ui-evidence/`. Verify with `make verify-ui`.
+- [ ] 4.1 Add the kind filter to `model-filter.ts`, test first: the options `LLM` and `Agent` always, `Team` only when the model list without hidden entries holds a team, in that order and before the connection and tag options; no kind option in `selectionOnly` mode; the search term and the active filter do not change the options; a `kind:` value selects by `modelKind`; choosing a kind clears tag and connection, choosing a tag or connection clears the kind, and the empty value clears all three; a hidden agent is not matched when hidden entries are not included. Run `npm run i18n:parse` and set the zh-CN value of `LLM` to 大模型. This task owns that key only.
+- [ ] 4.2 Wire the kind into `Selector.svelte`: one more state variable, passed to the module's calls, and joined to the condition that resets the highlight and the scroll position. `Selector.svelte` stays below 1363 lines.
+- [ ] 4.3 Extend `e2e/ocu-selector-kinds.e2e.ts`: the filter row offers 大模型, 智能体 and 团队 first; choosing 大模型 lists only the stub LLM; with 智能体 active, a search term lists only the matching agent; choosing "all" lists every kind again; after choosing a kind the highlight is on the first listed entry; the base-model picker of the agent editor has no kind option. Save a screenshot under `.run/ui-evidence/`.
 
-Suggested fixture level: compact - a test-only file on an existing route.
-Minimal mergeable slice: atomic - one spec on one page.
+Verify with `make test-frontend`, `make typecheck`, `make lint-scoped`, `make coverage-gate PART=frontend`, `make verify-ui-ocu`.
 
-## 8. Router registry
+Suggested fixture level: expanded - the selector is the shared entry point of every chat.
+Minimal mergeable slice: atomic - the module change has no effect until the selector passes the kind, and the selector change may not merge without its browser evidence.
 
-Depends on: none.
-
-- [ ] 8.1 Add a backend test that lists `(path, sorted methods, name, tags)` for every route of the application in registration order and compares it with a committed snapshot generated from the current code. Show that removing one `include_router` line makes it fail. Verify with the test module, `make lint-scoped`, `make coverage-gate`.
-- [ ] 8.2 Move the registration block `main.py:822-865` into `backend/open_webui/routers/registry.py` as `register_routers(app)`, call it from the same place, and move the imports only the block used. Add tests that call `register_routers` on a fresh app with the SCIM flag and the admin-analytics flag each on and off. The snapshot of 8.1 shows no change; `main.py` ends at least 30 lines below 3043. Verify with the test modules, `make lint-scoped`, `make coverage-gate`, `make smoke`.
-
-Suggested fixture level: expanded - `main.py` is a Critical Path and the shared entry point of every request.
-Minimal mergeable slice: task 8.1 - the snapshot test passes on the unmoved code and merges alone.
-
-## 9. Harness permissions
+## 5. Workspace tabs
 
 Depends on: none.
 
-- [ ] 9.1 Export the six variables as `true` in `scripts/dev-env.sh`, each with a comment naming the failure it prevents, and list them in `.env.example`. Add a `smoke/*.hurl` file that creates a user with role `user` as the administrator, signs in as that user, reads `GET /api/v1/users/permissions` and asserts the six on and `workspace.tools` off, without saving default permissions. Run the full `make verify-ui` and fix any check that assumed an ordinary user has no Workspace. Verify with `make smoke`.
+- [ ] 5.1 Add `src/lib/utils/workspace-tabs.ts` and its Vitest file, test first: the order agents, skills, knowledge, prompts, tools with ids equal to the URL segments (`models`, `skills`, `knowledge`, `prompts`, `tools`) and the five addresses; `visibleWorkspaceTabs` for an administrator with plugins on and off, for each single permission, for `workspace.tools` with plugins off, and for no permission; `workspaceLanding` for the same cases, including an administrator, skills before knowledge, only tools with plugins off, and `/` for none.
+- [ ] 5.2 Render the tab bar of `src/routes/(app)/workspace/+layout.svelte` from that list with the first label `Agents`, keeping each tab's count and active marker keyed by its id, and make `+page.svelte` use `workspaceLanding`. Run `npm run i18n:parse` and set the zh-CN value of `Agents` to 智能体. The address guard is not edited.
+- [ ] 5.3 Add `e2e/workspace-tabs.e2e.ts` to the baseline walk. It sets the zh-CN locale itself (`localStorage` `locale`, then reload) and does not import the OCU fixtures. As the seeded administrator: create two custom models through the API; open `/workspace`; assert the five labels in order and that no tab reads 模型; the 智能体 tab is active and shows the count 2; click each tab and assert its address; open `/workspace/skills` directly and assert the active tab; delete the two models. As a user with role `user` created through the API and deleted afterwards: open `/workspace/prompts` and assert the browser ends at `/`. Save a screenshot under `.run/ui-evidence/`. Add "Workspace tabs" to the `make verify-ui` row of the `AGENTS.md` Verification Matrix and the matching entry to `docs/agents/verification-matrix.md`; show the byte counts as in 2.3.
+
+Verify with `make test-frontend`, `make typecheck`, `make lint-scoped`, `make coverage-gate PART=frontend`, `make verify-ui`, `make doc-gate`. When a locale file conflicts with another branch, rebase and run `npm run i18n:parse` again; do not merge locale files by hand.
+
+Suggested fixture level: compact - one route layout, one landing page and one helper; permissions are read, not changed.
+Minimal mergeable slice: atomic - the order lives in the helper and both pages read it; landing alone would send users to a tab order the bar does not show yet, and neither page may change without its browser evidence.
+
+## 6. Router registry
+
+Depends on: none.
+
+- [ ] 6.1 Add `backend/open_webui/test/routers/test_route_table.py` and the snapshot `backend/open_webui/test/routers/__snapshots__/routes.json`. The test takes the application from the directory's session `client`, asserts the configuration the snapshot holds for (`ENV` is `dev`, SCIM off, admin analytics on, OCU workspace on), lists `(path, sorted methods, name, tags)` for every API route in registration order, leaving mounts out, and compares the list with the snapshot generated from the current code. Show in the PR that removing one `include_router` line makes it fail. Verify with the test module alone and inside `make test-backend`, and `make lint-scoped`.
+- [ ] 6.2 Move the registration block `main.py:822-865` into `backend/open_webui/routers/registry.py` as `register_routers(app)`, call it once at the same place, and move the imports only the block used. Add tests that call `register_routers` on a fresh app with the SCIM flag and the admin-analytics flag each on and off and assert the presence or absence of routes under `/api/v1/scim/v2` and `/api/v1/analytics`. The snapshot of 6.1 shows no changed line. `main.py` holds no `include_router` call and ends at least 30 lines below 3043; show the output of the unused-import rule run on `main.py` alone. Add the decision record `docs/decisions/implemented/architecture/<date>-router-registry.md` with the alternatives from `design.md`. Verify with the test modules, `make lint-scoped`, `make coverage-gate PART=backend`, `make dev-stop` then `make smoke`, `make decisions-verify`.
+
+Suggested fixture level: expanded - every request is routed through the moved block.
+Minimal mergeable slice: task 6.1 - the snapshot test passes on the unmoved code, changes no production file and merges alone.
+
+## 7. Harness permissions
+
+Depends on: none.
+
+- [ ] 7.1 Export the nine variables as `true` in `scripts/dev-env.sh` with a comment naming the failure they prevent, and list them in `.env.example`. Add `smoke/agent-platform-permissions.hurl`: as the administrator create a user with role `user` under a generated address (`{{newUuid}}`), sign in as that user, read `GET /api/v1/users/permissions`, assert the nine on, `workspace.tools` and `workspace.prompts` off and `access_grants.allow_users` and `allow_groups` on, then delete the user as the administrator. The file saves no default permissions. Add the decision record `docs/decisions/implemented/feature/<date>-agent-platform-default-permissions.md`: the nine permissions, why the code defaults stay off, the rejected alternatives. Add an "Employee workspace permissions" row with `make smoke` to the `AGENTS.md` Verification Matrix and the matching entry to `docs/agents/verification-matrix.md`; show the byte counts as in 2.3. Verify with `make dev-stop` then `make smoke`, run twice; `make verify-ui` and `make smoke-proxy` stay green; `make doc-gate`, `make decisions-verify`.
 
 Suggested fixture level: expanded - permissions and harness configuration that every later check runs under.
 Minimal mergeable slice: atomic - the variables without the smoke assertion are unproven, and the assertion without the variables fails.
 
-## 10. Permission precedence guard
+## 8. Permission precedence guard
 
 Depends on: none.
 
-- [ ] 10.1 Add a backend test, with no production change: without a stored row `Config.get('user.permissions')` returns the default; after an upsert it returns the stored row, including a row that turns `workspace.models` off; and the six code defaults in `config.py` are off when the variables are unset. Verify with the test module and `make lint-scoped`.
+- [ ] 8.1 Add `backend/open_webui/test/test_default_permission_precedence.py`, with no production change. A fixture saves the stored `user.permissions` row, or its absence, and restores or deletes it afterwards. Cases: `Config.PERSISTENT_ENABLED` is true; with the defaults replaced by a copy that has the nine on and no stored row, `Config.get('user.permissions')` returns that copy; after storing a row with `workspace.models` off it returns the row with `workspace.models` off; the nine variables are absent from the test process environment and the nine code defaults in `config.py` are off. Verify with the test module, `make lint-scoped`, and `make smoke` after `make test-backend` to show no row was left behind.
 
 Suggested fixture level: compact - a test-only file that pins existing behaviour.
-Minimal mergeable slice: atomic - three assertions on one function in one file.
+Minimal mergeable slice: atomic - the cases share one fixture and one function under test.
 
-## 11. Deployment overlay `[ocu]`
+## 9. Deployment overlay `[ocu]`
 
 Depends on: none.
 
-- [ ] 11.1 In the OCU repository, add the six variables with the value `"true"` to the Open WebUI service of `deploy/production-like-test/compose.webui.override.yml`, with a comment naming Plan 3, and extend the overlay structure test to assert the six and the absence of `USER_PERMISSIONS_WORKSPACE_TOOLS_ACCESS`. Verify with the OCU overlay tests.
+- [ ] 9.1 In the OCU repository, add the nine variables with the value `"true"` to the Open WebUI service of `deploy/production-like-test/compose.webui.override.yml`, with a comment naming Plan 3, and extend `tests/deploy/test_overlay_structure.py` to assert the nine, the absence of `USER_PERMISSIONS_WORKSPACE_TOOLS_ACCESS` and the absence of every `USER_PERMISSIONS_ACCESS_GRANTS_*` variable. Verify with `python -m unittest discover -s tests/deploy -v`, the command the OCU CI runs.
 
 Suggested fixture level: expanded - production configuration.
-Minimal mergeable slice: atomic - six lines of one mapping and the assertion on them.
+Minimal mergeable slice: atomic - nine lines of one mapping and the assertion on them.
 
-## 12. Operator document
+## 10. Operator document
 
-Depends on: 9, 10.
+Depends on: 8, 9.
 
-- [ ] 12.1 Write `docs/agent-platform-permissions.md` in Chinese with the content `specs/webui-employee-workspace-permissions` lists: the six permissions, the six variables, the precedence rule, the check after a restart and the admin-UI fallback. Link it from the Plan 3 line of `AGENTS.md` § Project Identity. Verify with `make doc-gate`.
+- [ ] 10.1 Write `docs/agent-platform-permissions.md` in Chinese with the content `specs/webui-employee-workspace-permissions` lists: the nine permissions and variables; the precedence rule and the three origins of a stored record; the check after a restart with a user in no group, including Public in the visibility dialog of a new knowledge base; the note on group permissions; the fallback with sharing before public sharing. Name the overlay file of task 9.1. Link the document from the Plan 3 line of `AGENTS.md` § Project Identity and show the byte counts as in 2.3. Verify with `make doc-gate`.
 
 Suggested fixture level: none - documentation only.
 Minimal mergeable slice: atomic - one page whose check and fallback only make sense together.
-
-## 13. Verification matrix
-
-Depends on: 5, 7, 9.
-
-- [ ] 13.1 Name the new surfaces in the `AGENTS.md` Verification Matrix: Workspace tabs on the `make verify-ui` row, selector kinds on the `make verify-ui-ocu` row, employee workspace permissions on a `make smoke` row. Add the matching entries to `docs/agents/verification-matrix.md`, each stating what a pass does not prove. Keep `AGENTS.md` within its size limits. Verify with `make doc-gate`.
-
-Suggested fixture level: none - documentation only.
-Minimal mergeable slice: atomic - the table row and its detail entry must agree, and `make doc-gate` checks them together.

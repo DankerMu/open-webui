@@ -15,6 +15,16 @@ Fix the words the project uses for agents, agent teams and their parts, so that 
 - **WHEN** a reader searches the glossary for any of the eight terms
 - **THEN** exactly one entry defines it, with its English name and the words to avoid
 
+#### Scenario: The two structural definitions are stated
+
+- **WHEN** a reader reads the entries for 智能体 and 智能体团队
+- **THEN** the first says an agent is a workspace custom model, and the second says a team is an agent with a member list and is its own team leader
+
+#### Scenario: Terms for later work say so
+
+- **WHEN** a reader reads the entries for 任务列表 and 调用方
+- **THEN** each says that a later Plan 3 work package builds the thing it names
+
 #### Scenario: Withdrawn names are listed as words to avoid
 
 - **WHEN** a reader looks at the entries for 智能体, 团队领导 and 大模型
@@ -31,12 +41,12 @@ The glossary SHALL define 工作空间 as the Open WebUI section that holds the 
 
 ### Requirement: Existing entries use 智能体 for the acting model
 
-Glossary entries that existed before this change SHALL NOT use "Agent" as a generic word for the model acting in a chat; they SHALL use 智能体. Identifiers and product names that contain the word, such as `sub_agent`, are unchanged.
+The definition text of glossary entries that existed before this change SHALL NOT use the capitalised word "Agent" as a generic word for the model acting in a chat; it SHALL use 智能体. Identifiers and product names that contain the word, such as `sub_agent`, are unchanged, and so are `_Avoid_` lines.
 
 #### Scenario: Generic uses are replaced
 
-- **WHEN** the glossary is searched for the standalone word "Agent"
-- **THEN** every hit is inside an identifier, a product name or an English name in parentheses
+- **WHEN** the definition text of the entries that existed before this change is searched, case-sensitively and without their `_Avoid_` lines, for the standalone word "Agent"
+- **THEN** there is no hit outside an identifier or a product name
 
 ### Requirement: The uploaded-skill entry is left for the Skill work package
 

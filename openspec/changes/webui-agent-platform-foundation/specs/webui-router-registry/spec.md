@@ -8,11 +8,11 @@ Give later work packages one place to register a router without adding a line to
 
 ### Requirement: The served routes are preserved
 
-After the router registration moves, the application SHALL serve the same set of routes as before: for every route, the same path, the same HTTP methods, the same route name and the same tags, in the same registration order.
+After the router registration moves, the application SHALL serve the same set of API routes as before: for every route, the same path, the same HTTP methods, the same route name and the same tags, in the same registration order.
 
 #### Scenario: Route table is identical
 
-- **WHEN** the route table of the application is listed before and after the change, under the same configuration
+- **WHEN** the API route table of the application is listed before and after the change, under the same configuration
 - **THEN** the two listings are equal, entry by entry and in order
 
 #### Scenario: A health and an API route still answer
@@ -26,22 +26,32 @@ A router that was registered only under a configuration flag SHALL still be regi
 
 #### Scenario: SCIM is off
 
-- **WHEN** the application starts with SCIM disabled
+- **WHEN** the routers are registered with SCIM disabled
 - **THEN** no route under `/api/v1/scim/v2` is served
 
 #### Scenario: SCIM is on
 
-- **WHEN** the application starts with SCIM enabled
+- **WHEN** the routers are registered with SCIM enabled
 - **THEN** the routes under `/api/v1/scim/v2` are served
+
+#### Scenario: Admin analytics is off
+
+- **WHEN** the routers are registered with admin analytics disabled
+- **THEN** no route under `/api/v1/analytics` is served
+
+#### Scenario: Admin analytics is on
+
+- **WHEN** the routers are registered with admin analytics enabled
+- **THEN** the routes under `/api/v1/analytics` are served
 
 ### Requirement: Routers are registered in one module
 
-Every router that `main.py` registered in its registration block SHALL be registered by one module under `backend/open_webui/routers/`, which `main.py` calls once. `main.py` SHALL hold no `include_router` call of its own for those routers.
+Every router that `main.py` registered in its registration block SHALL be registered by one module under `backend/open_webui/routers/`, which `main.py` calls exactly once, at the place of the old block. `main.py` SHALL hold no `include_router` call of its own.
 
-#### Scenario: A later change adds a router
+#### Scenario: `main.py` after the move
 
-- **WHEN** a later change registers a new router
-- **THEN** it adds the registration to that module and changes no line of `main.py`
+- **WHEN** `main.py` is searched after the change
+- **THEN** it holds no `include_router` call and exactly one call of the registering function, placed after the `/ws` mount and before the first route `main.py` defines itself
 
 ### Requirement: The move frees lines in `main.py`
 
@@ -51,3 +61,8 @@ After the change `backend/open_webui/main.py` SHALL have at least 30 fewer lines
 
 - **WHEN** the line count of `main.py` is compared with its count at the baseline revision
 - **THEN** it is lower by 30 lines or more, and `make lint-scoped` passes
+
+#### Scenario: No unused import is left
+
+- **WHEN** the lint rule for unused imports is run on `main.py` alone
+- **THEN** it reports no finding the baseline revision did not have
