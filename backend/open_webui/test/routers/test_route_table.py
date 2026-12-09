@@ -58,13 +58,13 @@ def _update_requested() -> bool:
 
 def test_route_table_matches_snapshot(client):
     from open_webui import main
-    from open_webui.routers import ocu_workspaces
+    from open_webui.routers import ocu_workspaces, registry
 
     # The configuration the snapshot holds for, read from the names the registration reads.
     assert client.app is main.app
     assert main.ENV == 'dev'
-    assert main.ENABLE_SCIM is False
-    assert main.ENABLE_ADMIN_ANALYTICS is True
+    assert registry.ENABLE_SCIM is False
+    assert registry.ENABLE_ADMIN_ANALYTICS is True
     assert ocu_workspaces.ENABLE_OCU_WORKSPACE is True
 
     actual = _route_entries(client.app)
