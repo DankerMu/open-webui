@@ -1,0 +1,3278 @@
+[
+	{
+		"path": "/openapi.json",
+		"methods": ["GET", "HEAD"],
+		"name": "openapi",
+		"tags": []
+	},
+	{
+		"path": "/docs",
+		"methods": ["GET", "HEAD"],
+		"name": "swagger_ui_html",
+		"tags": []
+	},
+	{
+		"path": "/docs/oauth2-redirect",
+		"methods": ["GET", "HEAD"],
+		"name": "swagger_ui_redirect",
+		"tags": []
+	},
+	{
+		"path": "/ollama/",
+		"methods": ["GET"],
+		"name": "get_status",
+		"tags": ["ollama"]
+	},
+	{
+		"path": "/ollama/",
+		"methods": ["HEAD"],
+		"name": "get_status",
+		"tags": ["ollama"]
+	},
+	{
+		"path": "/ollama/verify",
+		"methods": ["POST"],
+		"name": "verify_connection",
+		"tags": ["ollama"]
+	},
+	{
+		"path": "/ollama/config",
+		"methods": ["GET"],
+		"name": "get_config",
+		"tags": ["ollama"]
+	},
+	{
+		"path": "/ollama/config/update",
+		"methods": ["POST"],
+		"name": "update_config",
+		"tags": ["ollama"]
+	},
+	{
+		"path": "/ollama/api/tags/{url_idx}",
+		"methods": ["GET"],
+		"name": "get_ollama_tags",
+		"tags": ["ollama"]
+	},
+	{
+		"path": "/ollama/api/tags",
+		"methods": ["GET"],
+		"name": "get_ollama_tags",
+		"tags": ["ollama"]
+	},
+	{
+		"path": "/ollama/api/ps",
+		"methods": ["GET"],
+		"name": "get_ollama_loaded_models",
+		"tags": ["ollama"]
+	},
+	{
+		"path": "/ollama/api/version/{url_idx}",
+		"methods": ["GET"],
+		"name": "get_ollama_versions",
+		"tags": ["ollama"]
+	},
+	{
+		"path": "/ollama/api/version",
+		"methods": ["GET"],
+		"name": "get_ollama_versions",
+		"tags": ["ollama"]
+	},
+	{
+		"path": "/ollama/api/unload",
+		"methods": ["POST"],
+		"name": "unload_model",
+		"tags": ["ollama"]
+	},
+	{
+		"path": "/ollama/api/pull/{url_idx}",
+		"methods": ["POST"],
+		"name": "pull_model",
+		"tags": ["ollama"]
+	},
+	{
+		"path": "/ollama/api/pull",
+		"methods": ["POST"],
+		"name": "pull_model",
+		"tags": ["ollama"]
+	},
+	{
+		"path": "/ollama/api/push/{url_idx}",
+		"methods": ["DELETE"],
+		"name": "push_model",
+		"tags": ["ollama"]
+	},
+	{
+		"path": "/ollama/api/push",
+		"methods": ["DELETE"],
+		"name": "push_model",
+		"tags": ["ollama"]
+	},
+	{
+		"path": "/ollama/api/create/{url_idx}",
+		"methods": ["POST"],
+		"name": "create_model",
+		"tags": ["ollama"]
+	},
+	{
+		"path": "/ollama/api/create",
+		"methods": ["POST"],
+		"name": "create_model",
+		"tags": ["ollama"]
+	},
+	{
+		"path": "/ollama/api/copy/{url_idx}",
+		"methods": ["POST"],
+		"name": "copy_model",
+		"tags": ["ollama"]
+	},
+	{
+		"path": "/ollama/api/copy",
+		"methods": ["POST"],
+		"name": "copy_model",
+		"tags": ["ollama"]
+	},
+	{
+		"path": "/ollama/api/delete/{url_idx}",
+		"methods": ["DELETE"],
+		"name": "delete_model",
+		"tags": ["ollama"]
+	},
+	{
+		"path": "/ollama/api/delete",
+		"methods": ["DELETE"],
+		"name": "delete_model",
+		"tags": ["ollama"]
+	},
+	{
+		"path": "/ollama/api/show",
+		"methods": ["POST"],
+		"name": "show_model_info",
+		"tags": ["ollama"]
+	},
+	{
+		"path": "/ollama/api/embed/{url_idx}",
+		"methods": ["POST"],
+		"name": "embed",
+		"tags": ["ollama"]
+	},
+	{
+		"path": "/ollama/api/embed",
+		"methods": ["POST"],
+		"name": "embed",
+		"tags": ["ollama"]
+	},
+	{
+		"path": "/ollama/api/embeddings/{url_idx}",
+		"methods": ["POST"],
+		"name": "embeddings",
+		"tags": ["ollama"]
+	},
+	{
+		"path": "/ollama/api/embeddings",
+		"methods": ["POST"],
+		"name": "embeddings",
+		"tags": ["ollama"]
+	},
+	{
+		"path": "/ollama/api/generate/{url_idx}",
+		"methods": ["POST"],
+		"name": "generate_completion",
+		"tags": ["ollama"]
+	},
+	{
+		"path": "/ollama/api/generate",
+		"methods": ["POST"],
+		"name": "generate_completion",
+		"tags": ["ollama"]
+	},
+	{
+		"path": "/ollama/api/chat/{url_idx}",
+		"methods": ["POST"],
+		"name": "generate_chat_completion",
+		"tags": ["ollama"]
+	},
+	{
+		"path": "/ollama/api/chat",
+		"methods": ["POST"],
+		"name": "generate_chat_completion",
+		"tags": ["ollama"]
+	},
+	{
+		"path": "/ollama/v1/completions/{url_idx}",
+		"methods": ["POST"],
+		"name": "generate_openai_completion",
+		"tags": ["ollama"]
+	},
+	{
+		"path": "/ollama/v1/completions",
+		"methods": ["POST"],
+		"name": "generate_openai_completion",
+		"tags": ["ollama"]
+	},
+	{
+		"path": "/ollama/v1/embeddings/{url_idx}",
+		"methods": ["POST"],
+		"name": "generate_openai_embeddings",
+		"tags": ["ollama"]
+	},
+	{
+		"path": "/ollama/v1/embeddings",
+		"methods": ["POST"],
+		"name": "generate_openai_embeddings",
+		"tags": ["ollama"]
+	},
+	{
+		"path": "/ollama/v1/chat/completions/{url_idx}",
+		"methods": ["POST"],
+		"name": "generate_openai_chat_completion",
+		"tags": ["ollama"]
+	},
+	{
+		"path": "/ollama/v1/chat/completions",
+		"methods": ["POST"],
+		"name": "generate_openai_chat_completion",
+		"tags": ["ollama"]
+	},
+	{
+		"path": "/ollama/v1/messages/{url_idx}",
+		"methods": ["POST"],
+		"name": "generate_anthropic_messages",
+		"tags": ["ollama"]
+	},
+	{
+		"path": "/ollama/v1/messages",
+		"methods": ["POST"],
+		"name": "generate_anthropic_messages",
+		"tags": ["ollama"]
+	},
+	{
+		"path": "/ollama/v1/responses/{url_idx}",
+		"methods": ["POST"],
+		"name": "generate_responses",
+		"tags": ["ollama"]
+	},
+	{
+		"path": "/ollama/v1/responses",
+		"methods": ["POST"],
+		"name": "generate_responses",
+		"tags": ["ollama"]
+	},
+	{
+		"path": "/ollama/v1/models/{url_idx}",
+		"methods": ["GET"],
+		"name": "get_openai_models",
+		"tags": ["ollama"]
+	},
+	{
+		"path": "/ollama/v1/models",
+		"methods": ["GET"],
+		"name": "get_openai_models",
+		"tags": ["ollama"]
+	},
+	{
+		"path": "/ollama/models/download/{url_idx}",
+		"methods": ["POST"],
+		"name": "download_model",
+		"tags": ["ollama"]
+	},
+	{
+		"path": "/ollama/models/download",
+		"methods": ["POST"],
+		"name": "download_model",
+		"tags": ["ollama"]
+	},
+	{
+		"path": "/ollama/models/upload/{url_idx}",
+		"methods": ["POST"],
+		"name": "upload_model",
+		"tags": ["ollama"]
+	},
+	{
+		"path": "/ollama/models/upload",
+		"methods": ["POST"],
+		"name": "upload_model",
+		"tags": ["ollama"]
+	},
+	{
+		"path": "/openai/config",
+		"methods": ["GET"],
+		"name": "get_config",
+		"tags": ["openai"]
+	},
+	{
+		"path": "/openai/config/update",
+		"methods": ["POST"],
+		"name": "update_config",
+		"tags": ["openai"]
+	},
+	{
+		"path": "/openai/audio/speech",
+		"methods": ["POST"],
+		"name": "speech",
+		"tags": ["openai"]
+	},
+	{
+		"path": "/openai/models/{url_idx}",
+		"methods": ["GET"],
+		"name": "get_models",
+		"tags": ["openai"]
+	},
+	{
+		"path": "/openai/models",
+		"methods": ["GET"],
+		"name": "get_models",
+		"tags": ["openai"]
+	},
+	{
+		"path": "/openai/models/{url_idx}/catalog",
+		"methods": ["GET"],
+		"name": "get_provider_model_catalog",
+		"tags": ["openai"]
+	},
+	{
+		"path": "/openai/models/{url_idx}/download",
+		"methods": ["POST"],
+		"name": "download_provider_model",
+		"tags": ["openai"]
+	},
+	{
+		"path": "/openai/models/{url_idx}/download/status/{job_id}",
+		"methods": ["GET"],
+		"name": "get_provider_model_download_status",
+		"tags": ["openai"]
+	},
+	{
+		"path": "/openai/models/{url_idx}/load",
+		"methods": ["POST"],
+		"name": "load_provider_model",
+		"tags": ["openai"]
+	},
+	{
+		"path": "/openai/models/{url_idx}/unload",
+		"methods": ["POST"],
+		"name": "unload_provider_model",
+		"tags": ["openai"]
+	},
+	{
+		"path": "/openai/models/{url_idx}/sse",
+		"methods": ["GET"],
+		"name": "stream_provider_model_events",
+		"tags": ["openai"]
+	},
+	{
+		"path": "/openai/models/{url_idx}",
+		"methods": ["DELETE"],
+		"name": "delete_provider_model",
+		"tags": ["openai"]
+	},
+	{
+		"path": "/openai/verify",
+		"methods": ["POST"],
+		"name": "verify_connection",
+		"tags": ["openai"]
+	},
+	{
+		"path": "/openai/chat/completions",
+		"methods": ["POST"],
+		"name": "generate_chat_completion",
+		"tags": ["openai"]
+	},
+	{
+		"path": "/openai/responses",
+		"methods": ["POST"],
+		"name": "responses",
+		"tags": ["openai"]
+	},
+	{
+		"path": "/openai/{path:path}",
+		"methods": ["DELETE", "GET", "POST", "PUT"],
+		"name": "proxy",
+		"tags": ["openai"]
+	},
+	{
+		"path": "/api/v1/pipelines/list",
+		"methods": ["GET"],
+		"name": "get_pipelines_list",
+		"tags": ["pipelines"]
+	},
+	{
+		"path": "/api/v1/pipelines/upload",
+		"methods": ["POST"],
+		"name": "upload_pipeline",
+		"tags": ["pipelines"]
+	},
+	{
+		"path": "/api/v1/pipelines/add",
+		"methods": ["POST"],
+		"name": "add_pipeline",
+		"tags": ["pipelines"]
+	},
+	{
+		"path": "/api/v1/pipelines/delete",
+		"methods": ["DELETE"],
+		"name": "delete_pipeline",
+		"tags": ["pipelines"]
+	},
+	{
+		"path": "/api/v1/pipelines/",
+		"methods": ["GET"],
+		"name": "get_pipelines",
+		"tags": ["pipelines"]
+	},
+	{
+		"path": "/api/v1/pipelines/{pipeline_id}/valves",
+		"methods": ["GET"],
+		"name": "get_pipeline_valves",
+		"tags": ["pipelines"]
+	},
+	{
+		"path": "/api/v1/pipelines/{pipeline_id}/valves/spec",
+		"methods": ["GET"],
+		"name": "get_pipeline_valves_spec",
+		"tags": ["pipelines"]
+	},
+	{
+		"path": "/api/v1/pipelines/{pipeline_id}/valves/update",
+		"methods": ["POST"],
+		"name": "update_pipeline_valves",
+		"tags": ["pipelines"]
+	},
+	{
+		"path": "/api/v1/tasks/config",
+		"methods": ["GET"],
+		"name": "get_task_config",
+		"tags": ["tasks"]
+	},
+	{
+		"path": "/api/v1/tasks/config/update",
+		"methods": ["POST"],
+		"name": "update_task_config",
+		"tags": ["tasks"]
+	},
+	{
+		"path": "/api/v1/tasks/title/completions",
+		"methods": ["POST"],
+		"name": "generate_title",
+		"tags": ["tasks"]
+	},
+	{
+		"path": "/api/v1/tasks/follow_up/completions",
+		"methods": ["POST"],
+		"name": "generate_follow_ups",
+		"tags": ["tasks"]
+	},
+	{
+		"path": "/api/v1/tasks/tags/completions",
+		"methods": ["POST"],
+		"name": "generate_chat_tags",
+		"tags": ["tasks"]
+	},
+	{
+		"path": "/api/v1/tasks/image_prompt/completions",
+		"methods": ["POST"],
+		"name": "generate_image_prompt",
+		"tags": ["tasks"]
+	},
+	{
+		"path": "/api/v1/tasks/queries/completions",
+		"methods": ["POST"],
+		"name": "generate_queries",
+		"tags": ["tasks"]
+	},
+	{
+		"path": "/api/v1/tasks/auto/completions",
+		"methods": ["POST"],
+		"name": "generate_autocompletion",
+		"tags": ["tasks"]
+	},
+	{
+		"path": "/api/v1/tasks/emoji/completions",
+		"methods": ["POST"],
+		"name": "generate_emoji",
+		"tags": ["tasks"]
+	},
+	{
+		"path": "/api/v1/tasks/moa/completions",
+		"methods": ["POST"],
+		"name": "generate_moa_response",
+		"tags": ["tasks"]
+	},
+	{
+		"path": "/api/v1/images/config",
+		"methods": ["GET"],
+		"name": "get_config",
+		"tags": ["images"]
+	},
+	{
+		"path": "/api/v1/images/config/update",
+		"methods": ["POST"],
+		"name": "update_config",
+		"tags": ["images"]
+	},
+	{
+		"path": "/api/v1/images/config/url/verify",
+		"methods": ["GET"],
+		"name": "verify_url",
+		"tags": ["images"]
+	},
+	{
+		"path": "/api/v1/images/models",
+		"methods": ["GET"],
+		"name": "get_models",
+		"tags": ["images"]
+	},
+	{
+		"path": "/api/v1/images/generations",
+		"methods": ["POST"],
+		"name": "generate_images",
+		"tags": ["images"]
+	},
+	{
+		"path": "/api/v1/images/edit",
+		"methods": ["POST"],
+		"name": "edit_images",
+		"tags": ["images"]
+	},
+	{
+		"path": "/api/v1/audio/config",
+		"methods": ["GET"],
+		"name": "get_audio_config",
+		"tags": ["audio"]
+	},
+	{
+		"path": "/api/v1/audio/config/update",
+		"methods": ["POST"],
+		"name": "update_audio_config",
+		"tags": ["audio"]
+	},
+	{
+		"path": "/api/v1/audio/speech",
+		"methods": ["POST"],
+		"name": "speech",
+		"tags": ["audio"]
+	},
+	{
+		"path": "/api/v1/audio/transcriptions",
+		"methods": ["POST"],
+		"name": "transcription",
+		"tags": ["audio"]
+	},
+	{
+		"path": "/api/v1/audio/models",
+		"methods": ["GET"],
+		"name": "get_models",
+		"tags": ["audio"]
+	},
+	{
+		"path": "/api/v1/audio/voices",
+		"methods": ["GET"],
+		"name": "get_voices",
+		"tags": ["audio"]
+	},
+	{
+		"path": "/api/v1/retrieval/embedding",
+		"methods": ["GET"],
+		"name": "get_embedding_config",
+		"tags": ["retrieval"]
+	},
+	{
+		"path": "/api/v1/retrieval/embedding/update",
+		"methods": ["POST"],
+		"name": "update_embedding_config",
+		"tags": ["retrieval"]
+	},
+	{
+		"path": "/api/v1/retrieval/config",
+		"methods": ["GET"],
+		"name": "get_rag_config",
+		"tags": ["retrieval"]
+	},
+	{
+		"path": "/api/v1/retrieval/config/update",
+		"methods": ["POST"],
+		"name": "update_rag_config",
+		"tags": ["retrieval"]
+	},
+	{
+		"path": "/api/v1/retrieval/process/file",
+		"methods": ["POST"],
+		"name": "process_file",
+		"tags": ["retrieval"]
+	},
+	{
+		"path": "/api/v1/retrieval/process/text",
+		"methods": ["POST"],
+		"name": "process_text",
+		"tags": ["retrieval"]
+	},
+	{
+		"path": "/api/v1/retrieval/process/url",
+		"methods": ["POST"],
+		"name": "process_url",
+		"tags": ["retrieval"]
+	},
+	{
+		"path": "/api/v1/retrieval/process/web",
+		"methods": ["POST"],
+		"name": "process_web",
+		"tags": ["retrieval"]
+	},
+	{
+		"path": "/api/v1/retrieval/process/youtube",
+		"methods": ["POST"],
+		"name": "process_web",
+		"tags": ["retrieval"]
+	},
+	{
+		"path": "/api/v1/retrieval/process/web/search",
+		"methods": ["POST"],
+		"name": "process_web_search",
+		"tags": ["retrieval"]
+	},
+	{
+		"path": "/api/v1/retrieval/query/doc",
+		"methods": ["POST"],
+		"name": "query_doc_handler",
+		"tags": ["retrieval"]
+	},
+	{
+		"path": "/api/v1/retrieval/query/collection",
+		"methods": ["POST"],
+		"name": "query_collection_handler",
+		"tags": ["retrieval"]
+	},
+	{
+		"path": "/api/v1/retrieval/delete",
+		"methods": ["POST"],
+		"name": "delete_entries_from_collection",
+		"tags": ["retrieval"]
+	},
+	{
+		"path": "/api/v1/retrieval/reset/db",
+		"methods": ["POST"],
+		"name": "reset_vector_db",
+		"tags": ["retrieval"]
+	},
+	{
+		"path": "/api/v1/retrieval/reset/uploads",
+		"methods": ["POST"],
+		"name": "reset_upload_dir",
+		"tags": ["retrieval"]
+	},
+	{
+		"path": "/api/v1/retrieval/ef/{text}",
+		"methods": ["GET"],
+		"name": "get_embeddings",
+		"tags": ["retrieval"]
+	},
+	{
+		"path": "/api/v1/retrieval/process/files/batch",
+		"methods": ["POST"],
+		"name": "process_files_batch",
+		"tags": ["retrieval"]
+	},
+	{
+		"path": "/api/v1/configs/import",
+		"methods": ["POST"],
+		"name": "import_config",
+		"tags": ["configs"]
+	},
+	{
+		"path": "/api/v1/configs/export",
+		"methods": ["GET"],
+		"name": "export_config",
+		"tags": ["configs"]
+	},
+	{
+		"path": "/api/v1/configs/namespace/{namespace}",
+		"methods": ["GET"],
+		"name": "get_config_namespace",
+		"tags": ["configs"]
+	},
+	{
+		"path": "/api/v1/configs/connections",
+		"methods": ["GET"],
+		"name": "get_connections_config",
+		"tags": ["configs"]
+	},
+	{
+		"path": "/api/v1/configs/connections",
+		"methods": ["POST"],
+		"name": "set_connections_config",
+		"tags": ["configs"]
+	},
+	{
+		"path": "/api/v1/configs/oauth/clients/register",
+		"methods": ["POST"],
+		"name": "register_oauth_client",
+		"tags": ["configs"]
+	},
+	{
+		"path": "/api/v1/configs/tool_servers",
+		"methods": ["GET"],
+		"name": "get_tool_servers_config",
+		"tags": ["configs"]
+	},
+	{
+		"path": "/api/v1/configs/tool_servers",
+		"methods": ["POST"],
+		"name": "set_tool_servers_config",
+		"tags": ["configs"]
+	},
+	{
+		"path": "/api/v1/configs/terminal_servers",
+		"methods": ["GET"],
+		"name": "get_terminal_servers_config",
+		"tags": ["configs"]
+	},
+	{
+		"path": "/api/v1/configs/terminal_servers",
+		"methods": ["POST"],
+		"name": "set_terminal_servers_config",
+		"tags": ["configs"]
+	},
+	{
+		"path": "/api/v1/configs/terminal_servers/verify",
+		"methods": ["POST"],
+		"name": "verify_terminal_server_connection",
+		"tags": ["configs"]
+	},
+	{
+		"path": "/api/v1/configs/terminal_servers/policy",
+		"methods": ["POST"],
+		"name": "put_terminal_server_policy",
+		"tags": ["configs"]
+	},
+	{
+		"path": "/api/v1/configs/terminal_servers/lifecycle",
+		"methods": ["POST"],
+		"name": "put_terminal_server_lifecycle",
+		"tags": ["configs"]
+	},
+	{
+		"path": "/api/v1/configs/terminal_servers/refresh",
+		"methods": ["POST"],
+		"name": "refresh_terminal_server_terminals",
+		"tags": ["configs"]
+	},
+	{
+		"path": "/api/v1/configs/tool_servers/verify",
+		"methods": ["POST"],
+		"name": "verify_tool_servers_config",
+		"tags": ["configs"]
+	},
+	{
+		"path": "/api/v1/configs/code_execution",
+		"methods": ["GET"],
+		"name": "get_code_execution_config",
+		"tags": ["configs"]
+	},
+	{
+		"path": "/api/v1/configs/code_execution",
+		"methods": ["POST"],
+		"name": "set_code_execution_config",
+		"tags": ["configs"]
+	},
+	{
+		"path": "/api/v1/configs/models/defaults",
+		"methods": ["GET"],
+		"name": "get_models_defaults",
+		"tags": ["configs"]
+	},
+	{
+		"path": "/api/v1/configs/models",
+		"methods": ["GET"],
+		"name": "get_models_config",
+		"tags": ["configs"]
+	},
+	{
+		"path": "/api/v1/configs/models",
+		"methods": ["POST"],
+		"name": "set_models_config",
+		"tags": ["configs"]
+	},
+	{
+		"path": "/api/v1/configs/subagents",
+		"methods": ["GET"],
+		"name": "get_subagents_config",
+		"tags": ["configs"]
+	},
+	{
+		"path": "/api/v1/configs/subagents",
+		"methods": ["POST"],
+		"name": "set_subagents_config",
+		"tags": ["configs"]
+	},
+	{
+		"path": "/api/v1/configs/suggestions",
+		"methods": ["POST"],
+		"name": "set_default_suggestions",
+		"tags": ["configs"]
+	},
+	{
+		"path": "/api/v1/configs/banners",
+		"methods": ["POST"],
+		"name": "set_banners",
+		"tags": ["configs"]
+	},
+	{
+		"path": "/api/v1/configs/banners",
+		"methods": ["GET"],
+		"name": "get_banners",
+		"tags": ["configs"]
+	},
+	{
+		"path": "/api/v1/auths/",
+		"methods": ["GET"],
+		"name": "get_session_user",
+		"tags": ["auths"]
+	},
+	{
+		"path": "/api/v1/auths/update/profile",
+		"methods": ["POST"],
+		"name": "update_profile",
+		"tags": ["auths"]
+	},
+	{
+		"path": "/api/v1/auths/update/timezone",
+		"methods": ["POST"],
+		"name": "update_timezone",
+		"tags": ["auths"]
+	},
+	{
+		"path": "/api/v1/auths/update/password",
+		"methods": ["POST"],
+		"name": "update_password",
+		"tags": ["auths"]
+	},
+	{
+		"path": "/api/v1/auths/ldap",
+		"methods": ["POST"],
+		"name": "ldap_auth",
+		"tags": ["auths"]
+	},
+	{
+		"path": "/api/v1/auths/signin",
+		"methods": ["POST"],
+		"name": "signin",
+		"tags": ["auths"]
+	},
+	{
+		"path": "/api/v1/auths/signup",
+		"methods": ["POST"],
+		"name": "signup",
+		"tags": ["auths"]
+	},
+	{
+		"path": "/api/v1/auths/signout",
+		"methods": ["POST"],
+		"name": "signout",
+		"tags": ["auths"]
+	},
+	{
+		"path": "/api/v1/auths/oauth/sessions/{provider:path}",
+		"methods": ["DELETE"],
+		"name": "delete_oauth_session_by_provider",
+		"tags": ["auths"]
+	},
+	{
+		"path": "/api/v1/auths/add",
+		"methods": ["POST"],
+		"name": "add_user",
+		"tags": ["auths"]
+	},
+	{
+		"path": "/api/v1/auths/admin/details",
+		"methods": ["GET"],
+		"name": "get_admin_details",
+		"tags": ["auths"]
+	},
+	{
+		"path": "/api/v1/auths/admin/config",
+		"methods": ["GET"],
+		"name": "get_admin_config",
+		"tags": ["auths"]
+	},
+	{
+		"path": "/api/v1/auths/admin/config",
+		"methods": ["POST"],
+		"name": "update_admin_config",
+		"tags": ["auths"]
+	},
+	{
+		"path": "/api/v1/auths/admin/config/ldap/server",
+		"methods": ["GET"],
+		"name": "get_ldap_server",
+		"tags": ["auths"]
+	},
+	{
+		"path": "/api/v1/auths/admin/config/ldap/server",
+		"methods": ["POST"],
+		"name": "update_ldap_server",
+		"tags": ["auths"]
+	},
+	{
+		"path": "/api/v1/auths/admin/config/ldap",
+		"methods": ["GET"],
+		"name": "get_ldap_config",
+		"tags": ["auths"]
+	},
+	{
+		"path": "/api/v1/auths/admin/config/ldap",
+		"methods": ["POST"],
+		"name": "update_ldap_config",
+		"tags": ["auths"]
+	},
+	{
+		"path": "/api/v1/auths/admin/config/oauth",
+		"methods": ["GET"],
+		"name": "get_oauth_config",
+		"tags": ["auths"]
+	},
+	{
+		"path": "/api/v1/auths/admin/config/oauth",
+		"methods": ["POST"],
+		"name": "update_oauth_config",
+		"tags": ["auths"]
+	},
+	{
+		"path": "/api/v1/auths/api_key",
+		"methods": ["POST"],
+		"name": "generate_api_key",
+		"tags": ["auths"]
+	},
+	{
+		"path": "/api/v1/auths/api_key",
+		"methods": ["DELETE"],
+		"name": "delete_api_key",
+		"tags": ["auths"]
+	},
+	{
+		"path": "/api/v1/auths/api_key",
+		"methods": ["GET"],
+		"name": "get_api_key",
+		"tags": ["auths"]
+	},
+	{
+		"path": "/api/v1/auths/oauth/{provider}/token/exchange",
+		"methods": ["POST"],
+		"name": "token_exchange",
+		"tags": ["auths"]
+	},
+	{
+		"path": "/api/v1/users/",
+		"methods": ["GET"],
+		"name": "get_users",
+		"tags": ["users"]
+	},
+	{
+		"path": "/api/v1/users/all",
+		"methods": ["GET"],
+		"name": "get_all_users",
+		"tags": ["users"]
+	},
+	{
+		"path": "/api/v1/users/search",
+		"methods": ["GET"],
+		"name": "search_users",
+		"tags": ["users"]
+	},
+	{
+		"path": "/api/v1/users/groups",
+		"methods": ["GET"],
+		"name": "get_user_groups",
+		"tags": ["users"]
+	},
+	{
+		"path": "/api/v1/users/permissions",
+		"methods": ["GET"],
+		"name": "get_user_permissisions",
+		"tags": ["users"]
+	},
+	{
+		"path": "/api/v1/users/default/permissions",
+		"methods": ["GET"],
+		"name": "get_default_user_permissions",
+		"tags": ["users"]
+	},
+	{
+		"path": "/api/v1/users/default/permissions",
+		"methods": ["POST"],
+		"name": "update_default_user_permissions",
+		"tags": ["users"]
+	},
+	{
+		"path": "/api/v1/users/default/permissions/defaults",
+		"methods": ["GET"],
+		"name": "get_default_user_permissions_defaults",
+		"tags": ["users"]
+	},
+	{
+		"path": "/api/v1/users/user/settings",
+		"methods": ["GET"],
+		"name": "get_user_settings_by_session_user",
+		"tags": ["users"]
+	},
+	{
+		"path": "/api/v1/users/user/settings/update",
+		"methods": ["POST"],
+		"name": "update_user_settings_by_session_user",
+		"tags": ["users"]
+	},
+	{
+		"path": "/api/v1/users/user/status",
+		"methods": ["GET"],
+		"name": "get_user_status_by_session_user",
+		"tags": ["users"]
+	},
+	{
+		"path": "/api/v1/users/user/status/update",
+		"methods": ["POST"],
+		"name": "update_user_status_by_session_user",
+		"tags": ["users"]
+	},
+	{
+		"path": "/api/v1/users/user/info",
+		"methods": ["GET"],
+		"name": "get_user_info_by_session_user",
+		"tags": ["users"]
+	},
+	{
+		"path": "/api/v1/users/user/variables",
+		"methods": ["GET"],
+		"name": "get_user_variables_by_session_user",
+		"tags": ["users"]
+	},
+	{
+		"path": "/api/v1/users/user/variables/update",
+		"methods": ["POST"],
+		"name": "update_user_variables_by_session_user",
+		"tags": ["users"]
+	},
+	{
+		"path": "/api/v1/users/user/info/update",
+		"methods": ["POST"],
+		"name": "update_user_info_by_session_user",
+		"tags": ["users"]
+	},
+	{
+		"path": "/api/v1/users/usage",
+		"methods": ["GET"],
+		"name": "get_user_usage_by_session_user",
+		"tags": ["users"]
+	},
+	{
+		"path": "/api/v1/users/{user_id}",
+		"methods": ["GET"],
+		"name": "get_user_by_id",
+		"tags": ["users"]
+	},
+	{
+		"path": "/api/v1/users/{user_id}/info",
+		"methods": ["GET"],
+		"name": "get_user_info_by_id",
+		"tags": ["users"]
+	},
+	{
+		"path": "/api/v1/users/{user_id}/oauth/sessions",
+		"methods": ["GET"],
+		"name": "get_user_oauth_sessions_by_id",
+		"tags": ["users"]
+	},
+	{
+		"path": "/api/v1/users/{user_id}/profile/image",
+		"methods": ["GET"],
+		"name": "get_user_profile_image_by_id",
+		"tags": ["users"]
+	},
+	{
+		"path": "/api/v1/users/{user_id}/active",
+		"methods": ["GET"],
+		"name": "get_user_active_status_by_id",
+		"tags": ["users"]
+	},
+	{
+		"path": "/api/v1/users/{user_id}/update",
+		"methods": ["POST"],
+		"name": "update_user_by_id",
+		"tags": ["users"]
+	},
+	{
+		"path": "/api/v1/users/{user_id}",
+		"methods": ["DELETE"],
+		"name": "delete_user_by_id",
+		"tags": ["users"]
+	},
+	{
+		"path": "/api/v1/users/{user_id}/groups",
+		"methods": ["GET"],
+		"name": "get_user_groups_by_id",
+		"tags": ["users"]
+	},
+	{
+		"path": "/api/v1/users/{user_id}/preview",
+		"methods": ["GET"],
+		"name": "get_user_preview",
+		"tags": ["users"]
+	},
+	{
+		"path": "/api/v1/channels/",
+		"methods": ["GET"],
+		"name": "get_channels",
+		"tags": ["channels"]
+	},
+	{
+		"path": "/api/v1/channels/list",
+		"methods": ["GET"],
+		"name": "get_all_channels",
+		"tags": ["channels"]
+	},
+	{
+		"path": "/api/v1/channels/users/{user_id}",
+		"methods": ["GET"],
+		"name": "get_dm_channel_by_user_id",
+		"tags": ["channels"]
+	},
+	{
+		"path": "/api/v1/channels/create",
+		"methods": ["POST"],
+		"name": "create_new_channel",
+		"tags": ["channels"]
+	},
+	{
+		"path": "/api/v1/channels/{id}",
+		"methods": ["GET"],
+		"name": "get_channel_by_id",
+		"tags": ["channels"]
+	},
+	{
+		"path": "/api/v1/channels/{id}/members",
+		"methods": ["GET"],
+		"name": "get_channel_members_by_id",
+		"tags": ["channels"]
+	},
+	{
+		"path": "/api/v1/channels/{id}/members/active",
+		"methods": ["POST"],
+		"name": "update_is_active_member_by_id_and_user_id",
+		"tags": ["channels"]
+	},
+	{
+		"path": "/api/v1/channels/{id}/update/members/add",
+		"methods": ["POST"],
+		"name": "add_members_by_id",
+		"tags": ["channels"]
+	},
+	{
+		"path": "/api/v1/channels/{id}/update/members/remove",
+		"methods": ["POST"],
+		"name": "remove_members_by_id",
+		"tags": ["channels"]
+	},
+	{
+		"path": "/api/v1/channels/{id}/update",
+		"methods": ["POST"],
+		"name": "update_channel_by_id",
+		"tags": ["channels"]
+	},
+	{
+		"path": "/api/v1/channels/{id}/delete",
+		"methods": ["DELETE"],
+		"name": "delete_channel_by_id",
+		"tags": ["channels"]
+	},
+	{
+		"path": "/api/v1/channels/{id}/messages",
+		"methods": ["GET"],
+		"name": "get_channel_messages",
+		"tags": ["channels"]
+	},
+	{
+		"path": "/api/v1/channels/{id}/messages/pinned",
+		"methods": ["GET"],
+		"name": "get_pinned_channel_messages",
+		"tags": ["channels"]
+	},
+	{
+		"path": "/api/v1/channels/{id}/messages/post",
+		"methods": ["POST"],
+		"name": "post_new_message",
+		"tags": ["channels"]
+	},
+	{
+		"path": "/api/v1/channels/{id}/messages/{message_id}",
+		"methods": ["GET"],
+		"name": "get_channel_message",
+		"tags": ["channels"]
+	},
+	{
+		"path": "/api/v1/channels/{id}/messages/{message_id}/data",
+		"methods": ["GET"],
+		"name": "get_channel_message_data",
+		"tags": ["channels"]
+	},
+	{
+		"path": "/api/v1/channels/{id}/messages/{message_id}/pin",
+		"methods": ["POST"],
+		"name": "pin_channel_message",
+		"tags": ["channels"]
+	},
+	{
+		"path": "/api/v1/channels/{id}/messages/{message_id}/thread",
+		"methods": ["GET"],
+		"name": "get_channel_thread_messages",
+		"tags": ["channels"]
+	},
+	{
+		"path": "/api/v1/channels/{id}/messages/{message_id}/update",
+		"methods": ["POST"],
+		"name": "update_message_by_id",
+		"tags": ["channels"]
+	},
+	{
+		"path": "/api/v1/channels/{id}/messages/{message_id}/reactions/add",
+		"methods": ["POST"],
+		"name": "add_reaction_to_message",
+		"tags": ["channels"]
+	},
+	{
+		"path": "/api/v1/channels/{id}/messages/{message_id}/reactions/remove",
+		"methods": ["POST"],
+		"name": "remove_reaction_by_id_and_user_id_and_name",
+		"tags": ["channels"]
+	},
+	{
+		"path": "/api/v1/channels/{id}/messages/{message_id}/delete",
+		"methods": ["DELETE"],
+		"name": "delete_message_by_id",
+		"tags": ["channels"]
+	},
+	{
+		"path": "/api/v1/channels/webhooks/{webhook_id}/profile/image",
+		"methods": ["GET"],
+		"name": "get_webhook_profile_image",
+		"tags": ["channels"]
+	},
+	{
+		"path": "/api/v1/channels/{id}/webhooks",
+		"methods": ["GET"],
+		"name": "get_channel_webhooks",
+		"tags": ["channels"]
+	},
+	{
+		"path": "/api/v1/channels/{id}/webhooks/create",
+		"methods": ["POST"],
+		"name": "create_channel_webhook",
+		"tags": ["channels"]
+	},
+	{
+		"path": "/api/v1/channels/{id}/webhooks/{webhook_id}/update",
+		"methods": ["POST"],
+		"name": "update_channel_webhook",
+		"tags": ["channels"]
+	},
+	{
+		"path": "/api/v1/channels/{id}/webhooks/{webhook_id}/delete",
+		"methods": ["DELETE"],
+		"name": "delete_channel_webhook",
+		"tags": ["channels"]
+	},
+	{
+		"path": "/api/v1/channels/webhooks/{webhook_id}/{token}",
+		"methods": ["POST"],
+		"name": "post_webhook_message",
+		"tags": ["channels"]
+	},
+	{
+		"path": "/api/v1/chats/list",
+		"methods": ["GET"],
+		"name": "get_session_user_chat_list",
+		"tags": ["chats"]
+	},
+	{
+		"path": "/api/v1/chats/",
+		"methods": ["GET"],
+		"name": "get_session_user_chat_list",
+		"tags": ["chats"]
+	},
+	{
+		"path": "/api/v1/chats/read",
+		"methods": ["POST"],
+		"name": "mark_chats_read_by_user_id",
+		"tags": ["chats"]
+	},
+	{
+		"path": "/api/v1/chats/stats/usage",
+		"methods": ["GET"],
+		"name": "get_session_user_chat_usage_stats",
+		"tags": ["chats"]
+	},
+	{
+		"path": "/api/v1/chats/stats/export",
+		"methods": ["GET"],
+		"name": "export_chat_stats",
+		"tags": ["chats"]
+	},
+	{
+		"path": "/api/v1/chats/stats/export/{chat_id}",
+		"methods": ["GET"],
+		"name": "export_single_chat_stats",
+		"tags": ["chats"]
+	},
+	{
+		"path": "/api/v1/chats/",
+		"methods": ["DELETE"],
+		"name": "delete_all_user_chats",
+		"tags": ["chats"]
+	},
+	{
+		"path": "/api/v1/chats/list/user/{user_id}",
+		"methods": ["GET"],
+		"name": "get_user_chat_list_by_user_id",
+		"tags": ["chats"]
+	},
+	{
+		"path": "/api/v1/chats/new",
+		"methods": ["POST"],
+		"name": "create_new_chat",
+		"tags": ["chats"]
+	},
+	{
+		"path": "/api/v1/chats/import",
+		"methods": ["POST"],
+		"name": "import_chats",
+		"tags": ["chats"]
+	},
+	{
+		"path": "/api/v1/chats/config",
+		"methods": ["GET"],
+		"name": "get_chat_config",
+		"tags": ["chats"]
+	},
+	{
+		"path": "/api/v1/chats/config",
+		"methods": ["POST"],
+		"name": "set_chat_config",
+		"tags": ["chats"]
+	},
+	{
+		"path": "/api/v1/chats/search",
+		"methods": ["GET"],
+		"name": "search_user_chats",
+		"tags": ["chats"]
+	},
+	{
+		"path": "/api/v1/chats/folder/{folder_id}",
+		"methods": ["GET"],
+		"name": "get_chats_by_folder_id",
+		"tags": ["chats"]
+	},
+	{
+		"path": "/api/v1/chats/folder/{folder_id}/list",
+		"methods": ["GET"],
+		"name": "get_chat_list_by_folder_id",
+		"tags": ["chats"]
+	},
+	{
+		"path": "/api/v1/chats/pinned",
+		"methods": ["GET"],
+		"name": "get_user_pinned_chats",
+		"tags": ["chats"]
+	},
+	{
+		"path": "/api/v1/chats/all",
+		"methods": ["GET"],
+		"name": "get_user_chats",
+		"tags": ["chats"]
+	},
+	{
+		"path": "/api/v1/chats/all/archived",
+		"methods": ["GET"],
+		"name": "get_user_archived_chats",
+		"tags": ["chats"]
+	},
+	{
+		"path": "/api/v1/chats/all/tags",
+		"methods": ["GET"],
+		"name": "get_all_user_tags",
+		"tags": ["chats"]
+	},
+	{
+		"path": "/api/v1/chats/all/db",
+		"methods": ["GET"],
+		"name": "get_all_user_chats_in_db",
+		"tags": ["chats"]
+	},
+	{
+		"path": "/api/v1/chats/archived",
+		"methods": ["GET"],
+		"name": "get_archived_session_user_chat_list",
+		"tags": ["chats"]
+	},
+	{
+		"path": "/api/v1/chats/archived/count",
+		"methods": ["GET"],
+		"name": "get_archived_session_user_chat_count",
+		"tags": ["chats"]
+	},
+	{
+		"path": "/api/v1/chats/archive/all",
+		"methods": ["POST"],
+		"name": "archive_all_chats",
+		"tags": ["chats"]
+	},
+	{
+		"path": "/api/v1/chats/unarchive/all",
+		"methods": ["POST"],
+		"name": "unarchive_all_chats",
+		"tags": ["chats"]
+	},
+	{
+		"path": "/api/v1/chats/share/all",
+		"methods": ["DELETE"],
+		"name": "unshare_all_chats",
+		"tags": ["chats"]
+	},
+	{
+		"path": "/api/v1/chats/shared",
+		"methods": ["GET"],
+		"name": "get_shared_session_user_chat_list",
+		"tags": ["chats"]
+	},
+	{
+		"path": "/api/v1/chats/share/{share_id}",
+		"methods": ["GET"],
+		"name": "get_shared_chat_by_id",
+		"tags": ["chats"]
+	},
+	{
+		"path": "/api/v1/chats/tags",
+		"methods": ["POST"],
+		"name": "get_user_chat_list_by_tag_name",
+		"tags": ["chats"]
+	},
+	{
+		"path": "/api/v1/chats/{id}/compact",
+		"methods": ["POST"],
+		"name": "compact_chat_by_id",
+		"tags": ["chats"]
+	},
+	{
+		"path": "/api/v1/chats/{id}",
+		"methods": ["GET"],
+		"name": "get_chat_by_id",
+		"tags": ["chats"]
+	},
+	{
+		"path": "/api/v1/chats/{id}",
+		"methods": ["POST"],
+		"name": "update_chat_by_id",
+		"tags": ["chats"]
+	},
+	{
+		"path": "/api/v1/chats/{id}/messages/{message_id}",
+		"methods": ["POST"],
+		"name": "update_chat_message_by_id",
+		"tags": ["chats"]
+	},
+	{
+		"path": "/api/v1/chats/{id}/messages/{message_id}",
+		"methods": ["DELETE"],
+		"name": "delete_chat_message_by_id",
+		"tags": ["chats"]
+	},
+	{
+		"path": "/api/v1/chats/{id}/messages/{message_id}/event",
+		"methods": ["POST"],
+		"name": "send_chat_message_event_by_id",
+		"tags": ["chats"]
+	},
+	{
+		"path": "/api/v1/chats/{id}",
+		"methods": ["DELETE"],
+		"name": "delete_chat_by_id",
+		"tags": ["chats"]
+	},
+	{
+		"path": "/api/v1/chats/{id}/pinned",
+		"methods": ["GET"],
+		"name": "get_pinned_status_by_id",
+		"tags": ["chats"]
+	},
+	{
+		"path": "/api/v1/chats/{id}/pin",
+		"methods": ["POST"],
+		"name": "pin_chat_by_id",
+		"tags": ["chats"]
+	},
+	{
+		"path": "/api/v1/chats/{id}/fork",
+		"methods": ["POST"],
+		"name": "fork_chat_by_id",
+		"tags": ["chats"]
+	},
+	{
+		"path": "/api/v1/chats/{id}/clone",
+		"methods": ["POST"],
+		"name": "clone_chat_by_id",
+		"tags": ["chats"]
+	},
+	{
+		"path": "/api/v1/chats/{id}/clone/shared",
+		"methods": ["POST"],
+		"name": "clone_shared_chat_by_id",
+		"tags": ["chats"]
+	},
+	{
+		"path": "/api/v1/chats/{id}/archive",
+		"methods": ["POST"],
+		"name": "archive_chat_by_id",
+		"tags": ["chats"]
+	},
+	{
+		"path": "/api/v1/chats/{id}/share",
+		"methods": ["POST"],
+		"name": "share_chat_by_id",
+		"tags": ["chats"]
+	},
+	{
+		"path": "/api/v1/chats/{id}/share",
+		"methods": ["DELETE"],
+		"name": "delete_shared_chat_by_id",
+		"tags": ["chats"]
+	},
+	{
+		"path": "/api/v1/chats/shared/{id}/access/update",
+		"methods": ["POST"],
+		"name": "update_shared_chat_access_by_id",
+		"tags": ["chats"]
+	},
+	{
+		"path": "/api/v1/chats/shared/{id}/access",
+		"methods": ["GET"],
+		"name": "get_shared_chat_access_by_id",
+		"tags": ["chats"]
+	},
+	{
+		"path": "/api/v1/chats/{id}/unread",
+		"methods": ["POST"],
+		"name": "mark_chat_unread_by_id",
+		"tags": ["chats"]
+	},
+	{
+		"path": "/api/v1/chats/{id}/folder",
+		"methods": ["POST"],
+		"name": "update_chat_folder_id_by_id",
+		"tags": ["chats"]
+	},
+	{
+		"path": "/api/v1/chats/{id}/tags",
+		"methods": ["GET"],
+		"name": "get_chat_tags_by_id",
+		"tags": ["chats"]
+	},
+	{
+		"path": "/api/v1/chats/{id}/tags",
+		"methods": ["POST"],
+		"name": "add_tag_by_id_and_tag_name",
+		"tags": ["chats"]
+	},
+	{
+		"path": "/api/v1/chats/{id}/tags",
+		"methods": ["DELETE"],
+		"name": "delete_tag_by_id_and_tag_name",
+		"tags": ["chats"]
+	},
+	{
+		"path": "/api/v1/notes/",
+		"methods": ["GET"],
+		"name": "get_notes",
+		"tags": ["notes"]
+	},
+	{
+		"path": "/api/v1/notes/pinned",
+		"methods": ["GET"],
+		"name": "get_pinned_notes",
+		"tags": ["notes"]
+	},
+	{
+		"path": "/api/v1/notes/search",
+		"methods": ["GET"],
+		"name": "search_notes",
+		"tags": ["notes"]
+	},
+	{
+		"path": "/api/v1/notes/create",
+		"methods": ["POST"],
+		"name": "create_new_note",
+		"tags": ["notes"]
+	},
+	{
+		"path": "/api/v1/notes/{id}",
+		"methods": ["GET"],
+		"name": "get_note_by_id",
+		"tags": ["notes"]
+	},
+	{
+		"path": "/api/v1/notes/{id}/chat",
+		"methods": ["GET"],
+		"name": "get_note_chat_by_id",
+		"tags": ["notes"]
+	},
+	{
+		"path": "/api/v1/notes/{id}/chats",
+		"methods": ["GET"],
+		"name": "get_note_chats_by_id",
+		"tags": ["notes"]
+	},
+	{
+		"path": "/api/v1/notes/{id}/chat",
+		"methods": ["POST"],
+		"name": "create_note_chat_by_id",
+		"tags": ["notes"]
+	},
+	{
+		"path": "/api/v1/notes/{id}/update",
+		"methods": ["POST"],
+		"name": "update_note_by_id",
+		"tags": ["notes"]
+	},
+	{
+		"path": "/api/v1/notes/{id}/access/update",
+		"methods": ["POST"],
+		"name": "update_note_access_by_id",
+		"tags": ["notes"]
+	},
+	{
+		"path": "/api/v1/notes/{id}/pin",
+		"methods": ["POST"],
+		"name": "pin_note_by_id",
+		"tags": ["notes"]
+	},
+	{
+		"path": "/api/v1/notes/{id}/delete",
+		"methods": ["DELETE"],
+		"name": "delete_note_by_id",
+		"tags": ["notes"]
+	},
+	{
+		"path": "/api/v1/models/list",
+		"methods": ["GET"],
+		"name": "get_models",
+		"tags": ["models"]
+	},
+	{
+		"path": "/api/v1/models/base/tags",
+		"methods": ["GET"],
+		"name": "get_base_model_tags",
+		"tags": ["models"]
+	},
+	{
+		"path": "/api/v1/models/base",
+		"methods": ["GET"],
+		"name": "get_base_models",
+		"tags": ["models"]
+	},
+	{
+		"path": "/api/v1/models/tags",
+		"methods": ["GET"],
+		"name": "get_model_tags",
+		"tags": ["models"]
+	},
+	{
+		"path": "/api/v1/models/create",
+		"methods": ["POST"],
+		"name": "create_new_model",
+		"tags": ["models"]
+	},
+	{
+		"path": "/api/v1/models/export",
+		"methods": ["GET"],
+		"name": "export_models",
+		"tags": ["models"]
+	},
+	{
+		"path": "/api/v1/models/import",
+		"methods": ["POST"],
+		"name": "import_models",
+		"tags": ["models"]
+	},
+	{
+		"path": "/api/v1/models/sync",
+		"methods": ["POST"],
+		"name": "sync_models",
+		"tags": ["models"]
+	},
+	{
+		"path": "/api/v1/models/model",
+		"methods": ["GET"],
+		"name": "get_model_by_id",
+		"tags": ["models"]
+	},
+	{
+		"path": "/api/v1/models/model/profile/image",
+		"methods": ["GET"],
+		"name": "get_model_profile_image",
+		"tags": ["models"]
+	},
+	{
+		"path": "/api/v1/models/model/toggle",
+		"methods": ["POST"],
+		"name": "toggle_model_by_id",
+		"tags": ["models"]
+	},
+	{
+		"path": "/api/v1/models/model/update",
+		"methods": ["POST"],
+		"name": "update_model_by_id",
+		"tags": ["models"]
+	},
+	{
+		"path": "/api/v1/models/model/access/update",
+		"methods": ["POST"],
+		"name": "update_model_access_by_id",
+		"tags": ["models"]
+	},
+	{
+		"path": "/api/v1/models/model/delete",
+		"methods": ["POST"],
+		"name": "delete_model_by_id",
+		"tags": ["models"]
+	},
+	{
+		"path": "/api/v1/models/delete/all",
+		"methods": ["DELETE"],
+		"name": "delete_all_models",
+		"tags": ["models"]
+	},
+	{
+		"path": "/api/v1/notifications/events",
+		"methods": ["GET"],
+		"name": "get_notification_events",
+		"tags": ["notifications"]
+	},
+	{
+		"path": "/api/v1/notifications/targets",
+		"methods": ["GET"],
+		"name": "get_notification_targets",
+		"tags": ["notifications"]
+	},
+	{
+		"path": "/api/v1/notifications/targets",
+		"methods": ["POST"],
+		"name": "create_notification_target",
+		"tags": ["notifications"]
+	},
+	{
+		"path": "/api/v1/notifications/targets/{target_id}",
+		"methods": ["PUT"],
+		"name": "update_notification_target",
+		"tags": ["notifications"]
+	},
+	{
+		"path": "/api/v1/notifications/targets/{target_id}",
+		"methods": ["DELETE"],
+		"name": "delete_notification_target",
+		"tags": ["notifications"]
+	},
+	{
+		"path": "/api/v1/notifications/targets/{target_id}/default",
+		"methods": ["PUT"],
+		"name": "set_default_notification_target",
+		"tags": ["notifications"]
+	},
+	{
+		"path": "/api/v1/notifications/targets/{target_id}/test",
+		"methods": ["POST"],
+		"name": "test_notification_target",
+		"tags": ["notifications"]
+	},
+	{
+		"path": "/api/v1/knowledge/",
+		"methods": ["GET"],
+		"name": "get_knowledge_bases",
+		"tags": ["knowledge"]
+	},
+	{
+		"path": "/api/v1/knowledge/search",
+		"methods": ["GET"],
+		"name": "search_knowledge_bases",
+		"tags": ["knowledge"]
+	},
+	{
+		"path": "/api/v1/knowledge/search/files",
+		"methods": ["GET"],
+		"name": "search_knowledge_files",
+		"tags": ["knowledge"]
+	},
+	{
+		"path": "/api/v1/knowledge/create",
+		"methods": ["POST"],
+		"name": "create_new_knowledge",
+		"tags": ["knowledge"]
+	},
+	{
+		"path": "/api/v1/knowledge/reindex",
+		"methods": ["POST"],
+		"name": "reindex_knowledge_files",
+		"tags": ["knowledge"]
+	},
+	{
+		"path": "/api/v1/knowledge/metadata/reindex",
+		"methods": ["POST"],
+		"name": "reindex_knowledge_base_metadata_embeddings",
+		"tags": ["knowledge"]
+	},
+	{
+		"path": "/api/v1/knowledge/external/connections",
+		"methods": ["GET"],
+		"name": "get_external_knowledge_connections",
+		"tags": ["knowledge"]
+	},
+	{
+		"path": "/api/v1/knowledge/external/connections",
+		"methods": ["POST"],
+		"name": "create_external_knowledge_connection",
+		"tags": ["knowledge"]
+	},
+	{
+		"path": "/api/v1/knowledge/external/connections/{id}",
+		"methods": ["GET"],
+		"name": "get_external_knowledge_connection",
+		"tags": ["knowledge"]
+	},
+	{
+		"path": "/api/v1/knowledge/external/connections/{id}",
+		"methods": ["PATCH"],
+		"name": "update_external_knowledge_connection",
+		"tags": ["knowledge"]
+	},
+	{
+		"path": "/api/v1/knowledge/external/connections/{id}",
+		"methods": ["DELETE"],
+		"name": "delete_external_knowledge_connection",
+		"tags": ["knowledge"]
+	},
+	{
+		"path": "/api/v1/knowledge/external/connections/{id}/test",
+		"methods": ["POST"],
+		"name": "test_external_knowledge_connection",
+		"tags": ["knowledge"]
+	},
+	{
+		"path": "/api/v1/knowledge/external/source/test",
+		"methods": ["POST"],
+		"name": "test_external_knowledge_source",
+		"tags": ["knowledge"]
+	},
+	{
+		"path": "/api/v1/knowledge/external/connections/{id}/retrieve-test",
+		"methods": ["POST"],
+		"name": "test_external_knowledge_retrieval",
+		"tags": ["knowledge"]
+	},
+	{
+		"path": "/api/v1/knowledge/external/knowledge/create",
+		"methods": ["POST"],
+		"name": "create_external_knowledge",
+		"tags": ["knowledge"]
+	},
+	{
+		"path": "/api/v1/knowledge/external/source/create",
+		"methods": ["POST"],
+		"name": "create_external_knowledge_source",
+		"tags": ["knowledge"]
+	},
+	{
+		"path": "/api/v1/knowledge/external/source/{id}",
+		"methods": ["PATCH"],
+		"name": "update_external_knowledge_source",
+		"tags": ["knowledge"]
+	},
+	{
+		"path": "/api/v1/knowledge/{id}",
+		"methods": ["GET"],
+		"name": "get_knowledge_by_id",
+		"tags": ["knowledge"]
+	},
+	{
+		"path": "/api/v1/knowledge/{id}/update",
+		"methods": ["POST"],
+		"name": "update_knowledge_by_id",
+		"tags": ["knowledge"]
+	},
+	{
+		"path": "/api/v1/knowledge/{id}/access/update",
+		"methods": ["POST"],
+		"name": "update_knowledge_access_by_id",
+		"tags": ["knowledge"]
+	},
+	{
+		"path": "/api/v1/knowledge/{id}/files/pending",
+		"methods": ["GET"],
+		"name": "get_pending_knowledge_files",
+		"tags": ["knowledge"]
+	},
+	{
+		"path": "/api/v1/knowledge/{id}/files",
+		"methods": ["GET"],
+		"name": "get_knowledge_files_by_id",
+		"tags": ["knowledge"]
+	},
+	{
+		"path": "/api/v1/knowledge/{id}/file/add",
+		"methods": ["POST"],
+		"name": "add_file_to_knowledge_by_id",
+		"tags": ["knowledge"]
+	},
+	{
+		"path": "/api/v1/knowledge/{id}/file/update",
+		"methods": ["POST"],
+		"name": "update_file_from_knowledge_by_id",
+		"tags": ["knowledge"]
+	},
+	{
+		"path": "/api/v1/knowledge/{id}/file/remove",
+		"methods": ["POST"],
+		"name": "remove_file_from_knowledge_by_id",
+		"tags": ["knowledge"]
+	},
+	{
+		"path": "/api/v1/knowledge/{id}/delete",
+		"methods": ["DELETE"],
+		"name": "delete_knowledge_by_id",
+		"tags": ["knowledge"]
+	},
+	{
+		"path": "/api/v1/knowledge/{id}/reset",
+		"methods": ["POST"],
+		"name": "reset_knowledge_by_id",
+		"tags": ["knowledge"]
+	},
+	{
+		"path": "/api/v1/knowledge/{id}/sync/diff",
+		"methods": ["POST"],
+		"name": "sync_knowledge_diff",
+		"tags": ["knowledge"]
+	},
+	{
+		"path": "/api/v1/knowledge/{id}/sync/cleanup",
+		"methods": ["POST"],
+		"name": "sync_knowledge_cleanup",
+		"tags": ["knowledge"]
+	},
+	{
+		"path": "/api/v1/knowledge/{id}/files/batch/add",
+		"methods": ["POST"],
+		"name": "add_files_to_knowledge_batch",
+		"tags": ["knowledge"]
+	},
+	{
+		"path": "/api/v1/knowledge/{id}/export",
+		"methods": ["GET"],
+		"name": "export_knowledge_by_id",
+		"tags": ["knowledge"]
+	},
+	{
+		"path": "/api/v1/knowledge/{id}/dirs/create",
+		"methods": ["POST"],
+		"name": "create_knowledge_directory",
+		"tags": ["knowledge"]
+	},
+	{
+		"path": "/api/v1/knowledge/{id}/dirs/{dir_id}/update",
+		"methods": ["POST"],
+		"name": "update_knowledge_directory",
+		"tags": ["knowledge"]
+	},
+	{
+		"path": "/api/v1/knowledge/{id}/dirs/{dir_id}/delete",
+		"methods": ["DELETE"],
+		"name": "delete_knowledge_directory",
+		"tags": ["knowledge"]
+	},
+	{
+		"path": "/api/v1/knowledge/{id}/file/move",
+		"methods": ["POST"],
+		"name": "move_file_in_knowledge",
+		"tags": ["knowledge"]
+	},
+	{
+		"path": "/api/v1/prompts/",
+		"methods": ["GET"],
+		"name": "get_prompts",
+		"tags": ["prompts"]
+	},
+	{
+		"path": "/api/v1/prompts/tags",
+		"methods": ["GET"],
+		"name": "get_prompt_tags",
+		"tags": ["prompts"]
+	},
+	{
+		"path": "/api/v1/prompts/list",
+		"methods": ["GET"],
+		"name": "get_prompt_list",
+		"tags": ["prompts"]
+	},
+	{
+		"path": "/api/v1/prompts/create",
+		"methods": ["POST"],
+		"name": "create_new_prompt",
+		"tags": ["prompts"]
+	},
+	{
+		"path": "/api/v1/prompts/id/{prompt_id}",
+		"methods": ["GET"],
+		"name": "get_prompt_by_id",
+		"tags": ["prompts"]
+	},
+	{
+		"path": "/api/v1/prompts/id/{prompt_id}/update",
+		"methods": ["POST"],
+		"name": "update_prompt_by_id",
+		"tags": ["prompts"]
+	},
+	{
+		"path": "/api/v1/prompts/id/{prompt_id}/update/meta",
+		"methods": ["POST"],
+		"name": "update_prompt_metadata",
+		"tags": ["prompts"]
+	},
+	{
+		"path": "/api/v1/prompts/id/{prompt_id}/update/version",
+		"methods": ["POST"],
+		"name": "set_prompt_version",
+		"tags": ["prompts"]
+	},
+	{
+		"path": "/api/v1/prompts/id/{prompt_id}/access/update",
+		"methods": ["POST"],
+		"name": "update_prompt_access_by_id",
+		"tags": ["prompts"]
+	},
+	{
+		"path": "/api/v1/prompts/id/{prompt_id}/toggle",
+		"methods": ["POST"],
+		"name": "toggle_prompt_active",
+		"tags": ["prompts"]
+	},
+	{
+		"path": "/api/v1/prompts/id/{prompt_id}/delete",
+		"methods": ["DELETE"],
+		"name": "delete_prompt_by_id",
+		"tags": ["prompts"]
+	},
+	{
+		"path": "/api/v1/prompts/id/{prompt_id}/history",
+		"methods": ["GET"],
+		"name": "get_prompt_history",
+		"tags": ["prompts"]
+	},
+	{
+		"path": "/api/v1/prompts/id/{prompt_id}/history/{history_id}",
+		"methods": ["GET"],
+		"name": "get_prompt_history_entry",
+		"tags": ["prompts"]
+	},
+	{
+		"path": "/api/v1/prompts/id/{prompt_id}/history/{history_id}",
+		"methods": ["DELETE"],
+		"name": "delete_prompt_history_entry",
+		"tags": ["prompts"]
+	},
+	{
+		"path": "/api/v1/prompts/id/{prompt_id}/history/diff",
+		"methods": ["GET"],
+		"name": "get_prompt_diff",
+		"tags": ["prompts"]
+	},
+	{
+		"path": "/api/v1/tools/",
+		"methods": ["GET"],
+		"name": "get_tools",
+		"tags": ["tools"]
+	},
+	{
+		"path": "/api/v1/tools/list",
+		"methods": ["GET"],
+		"name": "get_tool_list",
+		"tags": ["tools"]
+	},
+	{
+		"path": "/api/v1/tools/load/url",
+		"methods": ["POST"],
+		"name": "load_tool_from_url",
+		"tags": ["tools"]
+	},
+	{
+		"path": "/api/v1/tools/export",
+		"methods": ["GET"],
+		"name": "export_tools",
+		"tags": ["tools"]
+	},
+	{
+		"path": "/api/v1/tools/create",
+		"methods": ["POST"],
+		"name": "create_new_tools",
+		"tags": ["tools"]
+	},
+	{
+		"path": "/api/v1/tools/id/{id}",
+		"methods": ["GET"],
+		"name": "get_tools_by_id",
+		"tags": ["tools"]
+	},
+	{
+		"path": "/api/v1/tools/id/{id}/update",
+		"methods": ["POST"],
+		"name": "update_tools_by_id",
+		"tags": ["tools"]
+	},
+	{
+		"path": "/api/v1/tools/id/{id}/access/update",
+		"methods": ["POST"],
+		"name": "update_tool_access_by_id",
+		"tags": ["tools"]
+	},
+	{
+		"path": "/api/v1/tools/id/{id}/delete",
+		"methods": ["DELETE"],
+		"name": "delete_tools_by_id",
+		"tags": ["tools"]
+	},
+	{
+		"path": "/api/v1/tools/id/{id}/valves",
+		"methods": ["GET"],
+		"name": "get_tools_valves_by_id",
+		"tags": ["tools"]
+	},
+	{
+		"path": "/api/v1/tools/id/{id}/valves/spec",
+		"methods": ["GET"],
+		"name": "get_tools_valves_spec_by_id",
+		"tags": ["tools"]
+	},
+	{
+		"path": "/api/v1/tools/id/{id}/valves/update",
+		"methods": ["POST"],
+		"name": "update_tools_valves_by_id",
+		"tags": ["tools"]
+	},
+	{
+		"path": "/api/v1/tools/id/{id}/valves/user",
+		"methods": ["GET"],
+		"name": "get_tools_user_valves_by_id",
+		"tags": ["tools"]
+	},
+	{
+		"path": "/api/v1/tools/id/{id}/valves/user/spec",
+		"methods": ["GET"],
+		"name": "get_tools_user_valves_spec_by_id",
+		"tags": ["tools"]
+	},
+	{
+		"path": "/api/v1/tools/id/{id}/valves/user/update",
+		"methods": ["POST"],
+		"name": "update_tools_user_valves_by_id",
+		"tags": ["tools"]
+	},
+	{
+		"path": "/api/v1/skills/",
+		"methods": ["GET"],
+		"name": "get_skills",
+		"tags": ["skills"]
+	},
+	{
+		"path": "/api/v1/skills/list",
+		"methods": ["GET"],
+		"name": "get_skill_list",
+		"tags": ["skills"]
+	},
+	{
+		"path": "/api/v1/skills/export",
+		"methods": ["GET"],
+		"name": "export_skills",
+		"tags": ["skills"]
+	},
+	{
+		"path": "/api/v1/skills/create",
+		"methods": ["POST"],
+		"name": "create_new_skill",
+		"tags": ["skills"]
+	},
+	{
+		"path": "/api/v1/skills/id/{id}",
+		"methods": ["GET"],
+		"name": "get_skill_by_id",
+		"tags": ["skills"]
+	},
+	{
+		"path": "/api/v1/skills/id/{id}/update",
+		"methods": ["POST"],
+		"name": "update_skill_by_id",
+		"tags": ["skills"]
+	},
+	{
+		"path": "/api/v1/skills/id/{id}/access/update",
+		"methods": ["POST"],
+		"name": "update_skill_access_by_id",
+		"tags": ["skills"]
+	},
+	{
+		"path": "/api/v1/skills/id/{id}/toggle",
+		"methods": ["POST"],
+		"name": "toggle_skill_by_id",
+		"tags": ["skills"]
+	},
+	{
+		"path": "/api/v1/skills/id/{id}/delete",
+		"methods": ["DELETE"],
+		"name": "delete_skill_by_id",
+		"tags": ["skills"]
+	},
+	{
+		"path": "/api/v1/memories/",
+		"methods": ["GET"],
+		"name": "get_memories",
+		"tags": ["memories"]
+	},
+	{
+		"path": "/api/v1/memories/add",
+		"methods": ["POST"],
+		"name": "add_memory",
+		"tags": ["memories"]
+	},
+	{
+		"path": "/api/v1/memories/update",
+		"methods": ["POST"],
+		"name": "update_memories",
+		"tags": ["memories"]
+	},
+	{
+		"path": "/api/v1/memories/query",
+		"methods": ["POST"],
+		"name": "query_memory",
+		"tags": ["memories"]
+	},
+	{
+		"path": "/api/v1/memories/search",
+		"methods": ["POST"],
+		"name": "search_memories",
+		"tags": ["memories"]
+	},
+	{
+		"path": "/api/v1/memories/paths",
+		"methods": ["POST"],
+		"name": "list_memory_paths",
+		"tags": ["memories"]
+	},
+	{
+		"path": "/api/v1/memories/path",
+		"methods": ["POST"],
+		"name": "read_memory_path",
+		"tags": ["memories"]
+	},
+	{
+		"path": "/api/v1/memories/reindex",
+		"methods": ["POST"],
+		"name": "reindex_memories_from_vector_db",
+		"tags": ["memories"]
+	},
+	{
+		"path": "/api/v1/memories/reset",
+		"methods": ["POST"],
+		"name": "reset_memory_from_vector_db",
+		"tags": ["memories"]
+	},
+	{
+		"path": "/api/v1/memories/delete/user",
+		"methods": ["DELETE"],
+		"name": "delete_memory_by_user_id",
+		"tags": ["memories"]
+	},
+	{
+		"path": "/api/v1/memories/{memory_id}/update",
+		"methods": ["POST"],
+		"name": "update_memory_by_id",
+		"tags": ["memories"]
+	},
+	{
+		"path": "/api/v1/memories/{memory_id}",
+		"methods": ["DELETE"],
+		"name": "delete_memory_by_id",
+		"tags": ["memories"]
+	},
+	{
+		"path": "/api/v1/folders/",
+		"methods": ["GET"],
+		"name": "get_folders",
+		"tags": ["folders"]
+	},
+	{
+		"path": "/api/v1/folders/",
+		"methods": ["POST"],
+		"name": "create_folder",
+		"tags": ["folders"]
+	},
+	{
+		"path": "/api/v1/folders/shared",
+		"methods": ["GET"],
+		"name": "get_shared_folders",
+		"tags": ["folders"]
+	},
+	{
+		"path": "/api/v1/folders/{id}",
+		"methods": ["GET"],
+		"name": "get_folder_by_id",
+		"tags": ["folders"]
+	},
+	{
+		"path": "/api/v1/folders/{id}/update",
+		"methods": ["POST"],
+		"name": "update_folder_name_by_id",
+		"tags": ["folders"]
+	},
+	{
+		"path": "/api/v1/folders/{id}/update/parent",
+		"methods": ["POST"],
+		"name": "update_folder_parent_id_by_id",
+		"tags": ["folders"]
+	},
+	{
+		"path": "/api/v1/folders/{id}/update/expanded",
+		"methods": ["POST"],
+		"name": "update_folder_is_expanded_by_id",
+		"tags": ["folders"]
+	},
+	{
+		"path": "/api/v1/folders/{id}/access/update",
+		"methods": ["POST"],
+		"name": "update_folder_access_by_id",
+		"tags": ["folders"]
+	},
+	{
+		"path": "/api/v1/folders/{id}/shared/chats",
+		"methods": ["GET"],
+		"name": "get_shared_folder_chats",
+		"tags": ["folders"]
+	},
+	{
+		"path": "/api/v1/folders/{id}/read",
+		"methods": ["POST"],
+		"name": "mark_folder_chats_read_by_id",
+		"tags": ["folders"]
+	},
+	{
+		"path": "/api/v1/folders/{id}",
+		"methods": ["DELETE"],
+		"name": "delete_folder_by_id",
+		"tags": ["folders"]
+	},
+	{
+		"path": "/api/v1/groups/",
+		"methods": ["GET"],
+		"name": "get_groups",
+		"tags": ["groups"]
+	},
+	{
+		"path": "/api/v1/groups/create",
+		"methods": ["POST"],
+		"name": "create_new_group",
+		"tags": ["groups"]
+	},
+	{
+		"path": "/api/v1/groups/id/{id}",
+		"methods": ["GET"],
+		"name": "get_group_by_id",
+		"tags": ["groups"]
+	},
+	{
+		"path": "/api/v1/groups/id/{id}/info",
+		"methods": ["GET"],
+		"name": "get_group_info_by_id",
+		"tags": ["groups"]
+	},
+	{
+		"path": "/api/v1/groups/id/{id}/export",
+		"methods": ["GET"],
+		"name": "export_group_by_id",
+		"tags": ["groups"]
+	},
+	{
+		"path": "/api/v1/groups/id/{id}/users",
+		"methods": ["POST"],
+		"name": "get_users_in_group",
+		"tags": ["groups"]
+	},
+	{
+		"path": "/api/v1/groups/id/{id}/update",
+		"methods": ["POST"],
+		"name": "update_group_by_id",
+		"tags": ["groups"]
+	},
+	{
+		"path": "/api/v1/groups/id/{id}/users/add",
+		"methods": ["POST"],
+		"name": "add_user_to_group",
+		"tags": ["groups"]
+	},
+	{
+		"path": "/api/v1/groups/id/{id}/users/remove",
+		"methods": ["POST"],
+		"name": "remove_users_from_group",
+		"tags": ["groups"]
+	},
+	{
+		"path": "/api/v1/groups/id/{id}/delete",
+		"methods": ["DELETE"],
+		"name": "delete_group_by_id",
+		"tags": ["groups"]
+	},
+	{
+		"path": "/api/v1/groups/id/{id}/preview",
+		"methods": ["GET"],
+		"name": "preview_group_access",
+		"tags": ["groups"]
+	},
+	{
+		"path": "/api/v1/files/",
+		"methods": ["POST"],
+		"name": "upload_file",
+		"tags": ["files"]
+	},
+	{
+		"path": "/api/v1/files/",
+		"methods": ["GET"],
+		"name": "list_files",
+		"tags": ["files"]
+	},
+	{
+		"path": "/api/v1/files/search",
+		"methods": ["GET"],
+		"name": "search_files",
+		"tags": ["files"]
+	},
+	{
+		"path": "/api/v1/files/count",
+		"methods": ["GET"],
+		"name": "count_files",
+		"tags": ["files"]
+	},
+	{
+		"path": "/api/v1/files/all",
+		"methods": ["DELETE"],
+		"name": "delete_all_files",
+		"tags": ["files"]
+	},
+	{
+		"path": "/api/v1/files/{id}",
+		"methods": ["GET"],
+		"name": "get_file_by_id",
+		"tags": ["files"]
+	},
+	{
+		"path": "/api/v1/files/{id}/process/status",
+		"methods": ["GET"],
+		"name": "get_file_process_status",
+		"tags": ["files"]
+	},
+	{
+		"path": "/api/v1/files/{id}/data/content",
+		"methods": ["GET"],
+		"name": "get_file_data_content_by_id",
+		"tags": ["files"]
+	},
+	{
+		"path": "/api/v1/files/{id}/data/content/update",
+		"methods": ["POST"],
+		"name": "update_file_data_content_by_id",
+		"tags": ["files"]
+	},
+	{
+		"path": "/api/v1/files/{id}/content",
+		"methods": ["GET"],
+		"name": "get_file_content_by_id",
+		"tags": ["files"]
+	},
+	{
+		"path": "/api/v1/files/{id}/content/html",
+		"methods": ["GET"],
+		"name": "get_html_file_content_by_id",
+		"tags": ["files"]
+	},
+	{
+		"path": "/api/v1/files/{id}/content/{file_name}",
+		"methods": ["GET"],
+		"name": "get_file_content_by_id",
+		"tags": ["files"]
+	},
+	{
+		"path": "/api/v1/files/{id}/rename",
+		"methods": ["POST"],
+		"name": "rename_file_by_id",
+		"tags": ["files"]
+	},
+	{
+		"path": "/api/v1/files/{id}",
+		"methods": ["DELETE"],
+		"name": "delete_file_by_id",
+		"tags": ["files"]
+	},
+	{
+		"path": "/api/v1/functions/",
+		"methods": ["GET"],
+		"name": "get_functions",
+		"tags": ["functions"]
+	},
+	{
+		"path": "/api/v1/functions/list",
+		"methods": ["GET"],
+		"name": "get_function_list",
+		"tags": ["functions"]
+	},
+	{
+		"path": "/api/v1/functions/export",
+		"methods": ["GET"],
+		"name": "get_functions",
+		"tags": ["functions"]
+	},
+	{
+		"path": "/api/v1/functions/load/url",
+		"methods": ["POST"],
+		"name": "load_function_from_url",
+		"tags": ["functions"]
+	},
+	{
+		"path": "/api/v1/functions/sync",
+		"methods": ["POST"],
+		"name": "sync_functions",
+		"tags": ["functions"]
+	},
+	{
+		"path": "/api/v1/functions/create",
+		"methods": ["POST"],
+		"name": "create_new_function",
+		"tags": ["functions"]
+	},
+	{
+		"path": "/api/v1/functions/id/{id}",
+		"methods": ["GET"],
+		"name": "get_function_by_id",
+		"tags": ["functions"]
+	},
+	{
+		"path": "/api/v1/functions/id/{id}/toggle",
+		"methods": ["POST"],
+		"name": "toggle_function_by_id",
+		"tags": ["functions"]
+	},
+	{
+		"path": "/api/v1/functions/id/{id}/toggle/global",
+		"methods": ["POST"],
+		"name": "toggle_global_by_id",
+		"tags": ["functions"]
+	},
+	{
+		"path": "/api/v1/functions/id/{id}/update",
+		"methods": ["POST"],
+		"name": "update_function_by_id",
+		"tags": ["functions"]
+	},
+	{
+		"path": "/api/v1/functions/id/{id}/delete",
+		"methods": ["DELETE"],
+		"name": "delete_function_by_id",
+		"tags": ["functions"]
+	},
+	{
+		"path": "/api/v1/functions/id/{id}/valves",
+		"methods": ["GET"],
+		"name": "get_function_valves_by_id",
+		"tags": ["functions"]
+	},
+	{
+		"path": "/api/v1/functions/id/{id}/valves/spec",
+		"methods": ["GET"],
+		"name": "get_function_valves_spec_by_id",
+		"tags": ["functions"]
+	},
+	{
+		"path": "/api/v1/functions/id/{id}/valves/update",
+		"methods": ["POST"],
+		"name": "update_function_valves_by_id",
+		"tags": ["functions"]
+	},
+	{
+		"path": "/api/v1/functions/id/{id}/valves/user",
+		"methods": ["GET"],
+		"name": "get_function_user_valves_by_id",
+		"tags": ["functions"]
+	},
+	{
+		"path": "/api/v1/functions/id/{id}/valves/user/spec",
+		"methods": ["GET"],
+		"name": "get_function_user_valves_spec_by_id",
+		"tags": ["functions"]
+	},
+	{
+		"path": "/api/v1/functions/id/{id}/valves/user/update",
+		"methods": ["POST"],
+		"name": "update_function_user_valves_by_id",
+		"tags": ["functions"]
+	},
+	{
+		"path": "/api/v1/evaluations/leaderboard",
+		"methods": ["GET"],
+		"name": "get_leaderboard",
+		"tags": ["evaluations"]
+	},
+	{
+		"path": "/api/v1/evaluations/leaderboard/{model_id}/history",
+		"methods": ["GET"],
+		"name": "get_model_history",
+		"tags": ["evaluations"]
+	},
+	{
+		"path": "/api/v1/evaluations/config",
+		"methods": ["GET"],
+		"name": "get_config",
+		"tags": ["evaluations"]
+	},
+	{
+		"path": "/api/v1/evaluations/config",
+		"methods": ["POST"],
+		"name": "update_config",
+		"tags": ["evaluations"]
+	},
+	{
+		"path": "/api/v1/evaluations/feedbacks/models",
+		"methods": ["GET"],
+		"name": "get_feedback_model_ids",
+		"tags": ["evaluations"]
+	},
+	{
+		"path": "/api/v1/evaluations/feedbacks/all/ids",
+		"methods": ["GET"],
+		"name": "get_all_feedback_ids",
+		"tags": ["evaluations"]
+	},
+	{
+		"path": "/api/v1/evaluations/feedbacks/all",
+		"methods": ["DELETE"],
+		"name": "delete_all_feedbacks",
+		"tags": ["evaluations"]
+	},
+	{
+		"path": "/api/v1/evaluations/feedbacks/all/export",
+		"methods": ["GET"],
+		"name": "export_all_feedbacks",
+		"tags": ["evaluations"]
+	},
+	{
+		"path": "/api/v1/evaluations/feedbacks/user",
+		"methods": ["GET"],
+		"name": "get_user_feedbacks",
+		"tags": ["evaluations"]
+	},
+	{
+		"path": "/api/v1/evaluations/feedbacks",
+		"methods": ["DELETE"],
+		"name": "delete_feedbacks",
+		"tags": ["evaluations"]
+	},
+	{
+		"path": "/api/v1/evaluations/feedbacks/list",
+		"methods": ["GET"],
+		"name": "get_feedbacks",
+		"tags": ["evaluations"]
+	},
+	{
+		"path": "/api/v1/evaluations/feedback",
+		"methods": ["POST"],
+		"name": "create_feedback",
+		"tags": ["evaluations"]
+	},
+	{
+		"path": "/api/v1/evaluations/feedback/{id}",
+		"methods": ["GET"],
+		"name": "get_feedback_by_id",
+		"tags": ["evaluations"]
+	},
+	{
+		"path": "/api/v1/evaluations/feedback/{id}",
+		"methods": ["POST"],
+		"name": "update_feedback_by_id",
+		"tags": ["evaluations"]
+	},
+	{
+		"path": "/api/v1/evaluations/feedback/{id}",
+		"methods": ["DELETE"],
+		"name": "delete_feedback_by_id",
+		"tags": ["evaluations"]
+	},
+	{
+		"path": "/api/v1/analytics/models",
+		"methods": ["GET"],
+		"name": "get_model_analytics",
+		"tags": ["analytics"]
+	},
+	{
+		"path": "/api/v1/analytics/users",
+		"methods": ["GET"],
+		"name": "get_user_analytics",
+		"tags": ["analytics"]
+	},
+	{
+		"path": "/api/v1/analytics/messages",
+		"methods": ["GET"],
+		"name": "get_messages",
+		"tags": ["analytics"]
+	},
+	{
+		"path": "/api/v1/analytics/summary",
+		"methods": ["GET"],
+		"name": "get_summary",
+		"tags": ["analytics"]
+	},
+	{
+		"path": "/api/v1/analytics/daily",
+		"methods": ["GET"],
+		"name": "get_daily_stats",
+		"tags": ["analytics"]
+	},
+	{
+		"path": "/api/v1/analytics/tokens",
+		"methods": ["GET"],
+		"name": "get_token_usage",
+		"tags": ["analytics"]
+	},
+	{
+		"path": "/api/v1/analytics/models/{model_id:path}/chats",
+		"methods": ["GET"],
+		"name": "get_model_chats",
+		"tags": ["analytics"]
+	},
+	{
+		"path": "/api/v1/analytics/models/{model_id:path}/overview",
+		"methods": ["GET"],
+		"name": "get_model_overview",
+		"tags": ["analytics"]
+	},
+	{
+		"path": "/api/v1/utils/gravatar",
+		"methods": ["GET"],
+		"name": "get_gravatar",
+		"tags": ["utils"]
+	},
+	{
+		"path": "/api/v1/utils/code/format",
+		"methods": ["POST"],
+		"name": "format_code",
+		"tags": ["utils"]
+	},
+	{
+		"path": "/api/v1/utils/code/execute",
+		"methods": ["POST"],
+		"name": "execute_code",
+		"tags": ["utils"]
+	},
+	{
+		"path": "/api/v1/utils/pdf",
+		"methods": ["POST"],
+		"name": "download_chat_as_pdf",
+		"tags": ["utils"]
+	},
+	{
+		"path": "/api/v1/utils/db/download",
+		"methods": ["GET"],
+		"name": "download_db",
+		"tags": ["utils"]
+	},
+	{
+		"path": "/api/v1/terminals/",
+		"methods": ["GET"],
+		"name": "list_terminal_servers",
+		"tags": ["terminals"]
+	},
+	{
+		"path": "/api/v1/terminals/{server_id}/{path:path}",
+		"methods": ["DELETE", "GET", "HEAD", "OPTIONS", "PATCH", "POST", "PUT"],
+		"name": "proxy_terminal",
+		"tags": ["terminals"]
+	},
+	{
+		"path": "/api/v1/terminals/{server_id}/api/terminals/{session_id}",
+		"methods": [],
+		"name": "ws_terminal",
+		"tags": []
+	},
+	{
+		"path": "/api/v1/automations/list",
+		"methods": ["GET"],
+		"name": "get_automation_items",
+		"tags": ["automations"]
+	},
+	{
+		"path": "/api/v1/automations/create",
+		"methods": ["POST"],
+		"name": "create_new_automation",
+		"tags": ["automations"]
+	},
+	{
+		"path": "/api/v1/automations/{id}",
+		"methods": ["GET"],
+		"name": "get_automation_by_id",
+		"tags": ["automations"]
+	},
+	{
+		"path": "/api/v1/automations/{id}/update",
+		"methods": ["POST"],
+		"name": "update_automation_by_id",
+		"tags": ["automations"]
+	},
+	{
+		"path": "/api/v1/automations/{id}/toggle",
+		"methods": ["POST"],
+		"name": "toggle_automation_by_id",
+		"tags": ["automations"]
+	},
+	{
+		"path": "/api/v1/automations/{id}/run",
+		"methods": ["POST"],
+		"name": "run_automation_by_id",
+		"tags": ["automations"]
+	},
+	{
+		"path": "/api/v1/automations/{id}/delete",
+		"methods": ["DELETE"],
+		"name": "delete_automation_by_id",
+		"tags": ["automations"]
+	},
+	{
+		"path": "/api/v1/automations/{id}/runs",
+		"methods": ["GET"],
+		"name": "get_automation_runs",
+		"tags": ["automations"]
+	},
+	{
+		"path": "/api/v1/calendars/",
+		"methods": ["GET"],
+		"name": "get_calendars",
+		"tags": ["calendars"]
+	},
+	{
+		"path": "/api/v1/calendars/create",
+		"methods": ["POST"],
+		"name": "create_calendar",
+		"tags": ["calendars"]
+	},
+	{
+		"path": "/api/v1/calendars/events",
+		"methods": ["GET"],
+		"name": "get_events",
+		"tags": ["calendars"]
+	},
+	{
+		"path": "/api/v1/calendars/events/create",
+		"methods": ["POST"],
+		"name": "create_event",
+		"tags": ["calendars"]
+	},
+	{
+		"path": "/api/v1/calendars/events/search",
+		"methods": ["GET"],
+		"name": "search_events",
+		"tags": ["calendars"]
+	},
+	{
+		"path": "/api/v1/calendars/events/{event_id}",
+		"methods": ["GET"],
+		"name": "get_event",
+		"tags": ["calendars"]
+	},
+	{
+		"path": "/api/v1/calendars/events/{event_id}/update",
+		"methods": ["POST"],
+		"name": "update_event",
+		"tags": ["calendars"]
+	},
+	{
+		"path": "/api/v1/calendars/events/{event_id}/delete",
+		"methods": ["DELETE"],
+		"name": "delete_event",
+		"tags": ["calendars"]
+	},
+	{
+		"path": "/api/v1/calendars/events/{event_id}/rsvp",
+		"methods": ["POST"],
+		"name": "rsvp_event",
+		"tags": ["calendars"]
+	},
+	{
+		"path": "/api/v1/calendars/{calendar_id}",
+		"methods": ["GET"],
+		"name": "get_calendar_by_id",
+		"tags": ["calendars"]
+	},
+	{
+		"path": "/api/v1/calendars/{calendar_id}/update",
+		"methods": ["POST"],
+		"name": "update_calendar",
+		"tags": ["calendars"]
+	},
+	{
+		"path": "/api/v1/calendars/{calendar_id}/delete",
+		"methods": ["DELETE"],
+		"name": "delete_calendar",
+		"tags": ["calendars"]
+	},
+	{
+		"path": "/api/v1/calendars/{calendar_id}/default",
+		"methods": ["POST"],
+		"name": "set_default_calendar",
+		"tags": ["calendars"]
+	},
+	{
+		"path": "/api/v1/ocu/auth",
+		"methods": ["GET"],
+		"name": "ocu_auth",
+		"tags": ["ocu"]
+	},
+	{
+		"path": "/api/v1/ocu/workspaces/{chat_id}",
+		"methods": ["GET"],
+		"name": "describe_workspace",
+		"tags": ["ocu"]
+	},
+	{
+		"path": "/api/v1/ocu/workspaces/{chat_id}/launch",
+		"methods": ["POST"],
+		"name": "launch_workspace",
+		"tags": ["ocu"]
+	},
+	{
+		"path": "/api/v1/ocu/workspaces/{chat_id}/refresh",
+		"methods": ["POST"],
+		"name": "refresh_workspace",
+		"tags": ["ocu"]
+	},
+	{
+		"path": "/api/v1/ocu/workspaces/{chat_id}/prefs",
+		"methods": ["PUT"],
+		"name": "put_prefs",
+		"tags": ["ocu"]
+	},
+	{
+		"path": "/api/v1/ocu/skills/",
+		"methods": ["GET"],
+		"name": "list_skills",
+		"tags": ["ocu"]
+	},
+	{
+		"path": "/api/v1/ocu/skills/{name}/toggle",
+		"methods": ["POST"],
+		"name": "toggle_skill",
+		"tags": ["ocu"]
+	},
+	{
+		"path": "/api/v1/ocu/skills/api/internal/user-config/{email}",
+		"methods": ["GET"],
+		"name": "internal_user_config",
+		"tags": ["ocu"]
+	},
+	{
+		"path": "/api/v1/ocu/skills/api/internal/skills/{name}/download",
+		"methods": ["GET"],
+		"name": "internal_download_skill",
+		"tags": ["ocu"]
+	},
+	{
+		"path": "/api/v1/ocu/skills/admin",
+		"methods": ["GET"],
+		"name": "list_admin_skills",
+		"tags": ["ocu"]
+	},
+	{
+		"path": "/api/v1/ocu/skills/{name}/access",
+		"methods": ["POST"],
+		"name": "update_skill_access",
+		"tags": ["ocu"]
+	},
+	{
+		"path": "/api/v1/ocu/skills/{name}/display-name",
+		"methods": ["POST"],
+		"name": "update_skill_display_name",
+		"tags": ["ocu"]
+	},
+	{
+		"path": "/api/v1/ocu/skills/{name}",
+		"methods": ["DELETE"],
+		"name": "delete_skill",
+		"tags": ["ocu"]
+	},
+	{
+		"path": "/api/v1/ocu/skills/upload",
+		"methods": ["POST"],
+		"name": "upload_skill",
+		"tags": ["ocu"]
+	},
+	{
+		"path": "/api/v1/ocu/resource-grants/issue",
+		"methods": ["GET", "HEAD"],
+		"name": "issue_resource_grant",
+		"tags": ["ocu"]
+	},
+	{
+		"path": "/api/v1/ocu/resource-grants/auth",
+		"methods": ["GET"],
+		"name": "authorize_resource_grant",
+		"tags": ["ocu"]
+	},
+	{
+		"path": "/api/v1/models",
+		"methods": ["GET"],
+		"name": "get_models",
+		"tags": []
+	},
+	{
+		"path": "/api/models",
+		"methods": ["GET"],
+		"name": "get_models",
+		"tags": []
+	},
+	{
+		"path": "/api/models/base",
+		"methods": ["GET"],
+		"name": "get_base_models",
+		"tags": []
+	},
+	{
+		"path": "/api/models/unload",
+		"methods": ["POST"],
+		"name": "unload_model",
+		"tags": []
+	},
+	{
+		"path": "/api/v1/embeddings",
+		"methods": ["POST"],
+		"name": "embeddings",
+		"tags": []
+	},
+	{
+		"path": "/api/embeddings",
+		"methods": ["POST"],
+		"name": "embeddings",
+		"tags": []
+	},
+	{
+		"path": "/api/v1/chat/completions",
+		"methods": ["POST"],
+		"name": "chat_completion",
+		"tags": []
+	},
+	{
+		"path": "/api/chat/completions",
+		"methods": ["POST"],
+		"name": "chat_completion",
+		"tags": []
+	},
+	{
+		"path": "/api/v1/chats/{id}/messages/{message_id}/resolve",
+		"methods": ["POST"],
+		"name": "resolve_chat_message_tool_call",
+		"tags": []
+	},
+	{
+		"path": "/api/v1/messages/count_tokens",
+		"methods": ["POST"],
+		"name": "count_message_tokens",
+		"tags": []
+	},
+	{
+		"path": "/api/message/count_tokens",
+		"methods": ["POST"],
+		"name": "count_message_tokens",
+		"tags": []
+	},
+	{
+		"path": "/api/v1/messages",
+		"methods": ["POST"],
+		"name": "generate_messages",
+		"tags": []
+	},
+	{
+		"path": "/api/message",
+		"methods": ["POST"],
+		"name": "generate_messages",
+		"tags": []
+	},
+	{
+		"path": "/api/chat/completed",
+		"methods": ["POST"],
+		"name": "chat_completed",
+		"tags": []
+	},
+	{
+		"path": "/api/chat/actions/{action_id}",
+		"methods": ["POST"],
+		"name": "chat_action",
+		"tags": []
+	},
+	{
+		"path": "/api/tasks/stop/{task_id}",
+		"methods": ["POST"],
+		"name": "stop_task_endpoint",
+		"tags": []
+	},
+	{
+		"path": "/api/tasks",
+		"methods": ["GET"],
+		"name": "list_tasks_endpoint",
+		"tags": []
+	},
+	{
+		"path": "/api/tasks/chat/{chat_id:path}",
+		"methods": ["GET"],
+		"name": "list_tasks_by_chat_id_endpoint",
+		"tags": []
+	},
+	{
+		"path": "/api/tasks/chat/{chat_id:path}/stop",
+		"methods": ["POST"],
+		"name": "stop_tasks_by_chat_id_endpoint",
+		"tags": []
+	},
+	{
+		"path": "/api/config",
+		"methods": ["GET"],
+		"name": "get_app_config",
+		"tags": []
+	},
+	{
+		"path": "/api/events",
+		"methods": ["GET"],
+		"name": "get_event_catalog",
+		"tags": []
+	},
+	{
+		"path": "/api/events/webhooks",
+		"methods": ["GET"],
+		"name": "get_event_webhooks_api",
+		"tags": []
+	},
+	{
+		"path": "/api/events/webhooks",
+		"methods": ["POST"],
+		"name": "create_event_webhook",
+		"tags": []
+	},
+	{
+		"path": "/api/events/webhooks/{webhook_id}",
+		"methods": ["PUT"],
+		"name": "update_event_webhook",
+		"tags": []
+	},
+	{
+		"path": "/api/events/webhooks/{webhook_id}",
+		"methods": ["DELETE"],
+		"name": "delete_event_webhook_api",
+		"tags": []
+	},
+	{
+		"path": "/api/version",
+		"methods": ["GET"],
+		"name": "get_app_version",
+		"tags": []
+	},
+	{
+		"path": "/api/version/updates",
+		"methods": ["GET"],
+		"name": "get_app_latest_release_version",
+		"tags": []
+	},
+	{
+		"path": "/api/changelog",
+		"methods": ["GET"],
+		"name": "get_app_changelog",
+		"tags": []
+	},
+	{
+		"path": "/api/usage",
+		"methods": ["GET"],
+		"name": "get_current_usage",
+		"tags": []
+	},
+	{
+		"path": "/oauth/clients/{client_id}/authorize",
+		"methods": ["GET"],
+		"name": "oauth_client_authorize",
+		"tags": []
+	},
+	{
+		"path": "/oauth/clients/{client_id}/callback",
+		"methods": ["GET"],
+		"name": "oauth_client_callback",
+		"tags": []
+	},
+	{
+		"path": "/oauth/{provider}/login",
+		"methods": ["GET"],
+		"name": "oauth_login",
+		"tags": []
+	},
+	{
+		"path": "/oauth/{provider}/callback",
+		"methods": ["GET"],
+		"name": "oauth_login_callback",
+		"tags": []
+	},
+	{
+		"path": "/oauth/{provider}/login/callback",
+		"methods": ["GET"],
+		"name": "oauth_login_callback",
+		"tags": []
+	},
+	{
+		"path": "/oauth/backchannel-logout",
+		"methods": ["POST"],
+		"name": "oauth_backchannel_logout",
+		"tags": []
+	},
+	{
+		"path": "/manifest.json",
+		"methods": ["GET"],
+		"name": "get_manifest_json",
+		"tags": []
+	},
+	{
+		"path": "/opensearch.xml",
+		"methods": ["GET"],
+		"name": "get_opensearch_xml",
+		"tags": []
+	},
+	{
+		"path": "/health",
+		"methods": ["GET"],
+		"name": "healthcheck",
+		"tags": []
+	},
+	{
+		"path": "/ready",
+		"methods": ["GET"],
+		"name": "readiness_check",
+		"tags": []
+	},
+	{
+		"path": "/health/db",
+		"methods": ["GET"],
+		"name": "check_db_health",
+		"tags": []
+	},
+	{
+		"path": "/cache/{path:path}",
+		"methods": ["GET"],
+		"name": "serve_cache_file",
+		"tags": []
+	}
+]
