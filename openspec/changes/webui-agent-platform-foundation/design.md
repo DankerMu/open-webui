@@ -128,7 +128,7 @@ Alternative rejected: mount the new routers under an existing router, as `ocu_sk
 
 ## Open Questions
 
-- Is `deploy/production-like-test/compose.webui.override.yml` the overlay the LAN instance is started from? The owner was told this assumption on 2026-12-09 and asked to correct it if wrong. If it is another file, the overlay task moves there; nothing else changes.
+- None open. The overlay question is closed: the owner stated on 2026-12-09 that the LAN instance is deployed from images. `[ocu]` `deploy/up.sh` starts the Open WebUI service from the imported image with `docker-compose.webui.yml` plus `deploy/production-like-test/compose.webui.override.yml`, without building or pulling, and that file declares the service's `environment` with `!override`. A variable therefore reaches the container only when this file lists it; the image does not carry it.
 
 None of the five items Plan 3 § Assumptions leaves for the fixture stage concerns WP1: they belong to WP2 (author data in the model list), WP4 (knowledge resolution), WP6 (stub model) and WP8 (member panel, task list card).
 

@@ -60,6 +60,7 @@ The development harness SHALL start its backend with the nine variables set to `
 A stored default-permission record takes precedence over the variables whenever persistent configuration is enabled, which is the default. Such a record exists once an administrator has saved the default permissions, once a configuration import carried the key, or when the legacy configuration migration found the key. The operator document SHALL state:
 
 - the nine permissions and the nine variable names;
+- that the image does not carry the variables: they reach the container only when the stack is started by the OCU deploy script from a checkout whose overlay file holds them;
 - that the variables take effect at start only when no default-permission record is stored, and the three ways such a record comes to exist;
 - the check after a restart, done with an ordinary user who belongs to no group: the user sees the Workspace entry, can open the agents, skills and knowledge tabs, and is offered Public in the visibility dialog of a new knowledge base;
 - that a group permission can make the check pass for one user while the default is still off;
@@ -68,7 +69,7 @@ A stored default-permission record takes precedence over the variables whenever 
 #### Scenario: The document covers both states
 
 - **WHEN** an operator reads `docs/agent-platform-permissions.md`
-- **THEN** it names the nine permissions, the nine variables, the precedence rule with the three origins of a stored record, the check with its no-group condition, and the fallback with sharing before public sharing
+- **THEN** it names the nine permissions, the nine variables, how the variables reach the container, the precedence rule with the three origins of a stored record, the check with its no-group condition, and the fallback with sharing before public sharing
 
 #### Scenario: A stored record is not overwritten
 

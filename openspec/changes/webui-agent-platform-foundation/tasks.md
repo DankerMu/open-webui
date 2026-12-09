@@ -109,7 +109,7 @@ Minimal mergeable slice: atomic - nine lines of one mapping and the assertion on
 
 Depends on: 8, 9.
 
-- [ ] 10.1 Write `docs/agent-platform-permissions.md` in Chinese with the content `specs/webui-employee-workspace-permissions` lists: the nine permissions and variables; the precedence rule and the three origins of a stored record; the check after a restart with a user in no group, including Public in the visibility dialog of a new knowledge base; the note on group permissions; the fallback with sharing before public sharing. Name the overlay file of task 9.1. Link the document from the Plan 3 line of `AGENTS.md` § Project Identity and show the byte counts as in 2.3. Verify with `make doc-gate`.
+- [ ] 10.1 Write `docs/agent-platform-permissions.md` in Chinese with the content `specs/webui-employee-workspace-permissions` lists: the nine permissions and variables; that the image does not carry the variables and the deploy script must start the stack from a checkout whose overlay holds them; the precedence rule and the three origins of a stored record; the check after a restart with a user in no group, including Public in the visibility dialog of a new knowledge base; the note on group permissions; the fallback with sharing before public sharing. Name the overlay file of task 9.1. Link the document from the Plan 3 line of `AGENTS.md` § Project Identity and show the byte counts as in 2.3. Verify with `make doc-gate`.
 
 Suggested fixture level: none - documentation only.
 Minimal mergeable slice: atomic - one page whose check and fallback only make sense together.
