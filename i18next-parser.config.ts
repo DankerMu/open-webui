@@ -29,7 +29,8 @@ export default {
 	input: [
 		'src/**/*.{js,svelte}',
 		'src/lib/components/chat/workspace-reconciliation.ts',
-		'src/lib/components/chat/office-leave-guard.ts'
+		'src/lib/components/chat/office-leave-guard.ts',
+		'src/lib/components/chat/ModelSelector/model-filter.ts'
 	],
 	sort: true,
 	verbose: true,
