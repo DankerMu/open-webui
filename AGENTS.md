@@ -109,7 +109,7 @@ All commands route through `Makefile`. Do not invent ad-hoc commands; if a workf
 | OCU reverse-proxy gateway; Office routes through the gateway | `make smoke-proxy` |
 | Uploaded-skill internal path through the gateway | `make smoke-proxy` |
 | Workspace sidebar and saved-chat transitions; Office sidebar editor | `make verify-ui-ocu` |
-| Video switch → OCU feature header; Image generation placeholder | `make verify-ui-ocu` |
+| Video switch → OCU feature header; Image generation placeholder; Selector kinds | `make verify-ui-ocu` |
 | Office stub contract | `make smoke-stub` |
 | Local real-editor Office round trip (not PR CI) | `make verify-office` |
 
