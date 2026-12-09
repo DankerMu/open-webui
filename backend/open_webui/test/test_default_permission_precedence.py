@@ -132,14 +132,16 @@ def test_persistent_configuration_is_enabled():
     assert Config.persistent_enabled_for(KEY) is True
 
 
-def test_without_a_stored_row_the_defaults_are_read(no_stored_row, nine_on):
+@pytest.mark.usefixtures('no_stored_row')
+def test_without_a_stored_row_the_defaults_are_read(nine_on):
     permissions = _read()
 
     assert permissions == nine_on
     assert _nine(permissions) == dict.fromkeys(PATHS, True)
 
 
-def test_a_stored_row_wins_over_the_defaults(no_stored_row, nine_on):
+@pytest.mark.usefixtures('no_stored_row')
+def test_a_stored_row_wins_over_the_defaults(nine_on):
     Config = _config_model()
 
     # Distinguishable from both the defaults (nine on) and a harness row (nine off).
