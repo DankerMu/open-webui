@@ -84,17 +84,19 @@ Status: proposed（设计稿，未实现）。2026-12-08 用户在一次对话�
 
 ### 1. 用词、入口与权限
 
-- 新增界面文案键（英文键，中文值）：`Agents` 智能体、`Agent Center` 智能体中心、`Agent Team` 智能体团队、`Team Leader` 团队领导、`Members` 成员、`LLM` 大模型、`Skill Center` 技能中心、`Summon` 召唤、`Publish` 发布。工作空间页签、智能体编辑页和对话选择器改用新键；管理员的大模型设置页继续用 `Models`。键由 `npm run i18n:parse` 生成，中文值随后补进 `zh-CN/translation.json`。
+- 新增界面文案键（英文键，中文值）：`Agents` 智能体、`Agent Center` 智能体中心、`Agent Team` 智能体团队、`Team Leader` 团队领导、`Members` 成员、`LLM` 大模型、`Skill Center` 技能中心、`Summon` 召唤、`Publish` 发布。WP1 只改两处入口：工作空间页签和对话选择器；智能体编辑页的用词随 WP2 拆分编辑页时改（Ledger 21）。管理员的大模型设置页继续用 `Models`。键由 `npm run i18n:parse` 生成，中文值随后补进 `zh-CN/translation.json`。
 - 工作空间页签改为：智能体、技能、知识库、提示词、工具。提示词和工具两页不动。
-- 对话选择器仍是一个列表，每项多一个类别标记（大模型、智能体、团队），筛选项里加这三类。类别由 `preset` 标志和 `meta.team` 算出，逻辑放在新模块 `src/lib/utils/agent-kind.ts`。
-- 权限只改部署配置，不改代码。管理员在"用户 → 分组 → 默认权限"里设置：
+- 对话选择器仍是一个列表，智能体和团队各带一个类别标记，大模型不带（Ledger 22）；筛选项里加大模型、智能体、团队三类，团队一项只在列表里有团队时出现。类别由 `preset` 标志和 `meta.team` 算出，逻辑放在新模块 `src/lib/utils/agent-kind.ts`。
+- 权限只改部署配置，不改代码默认值，也不写数据库（Ledger 23）。OCU 部署 overlay 给 WebUI 服务设九个环境变量，重启后生效；库里已存有默认权限记录时环境变量不起作用，管理员改在"用户 → 分组 → 默认权限"里设置，先开分享再开公开分享。九项如下：
 
-| 权限键                                                                       | 值         | 作用                            |
-| ---------------------------------------------------------------------------- | ---------- | ------------------------------- |
-| `workspace.models`、`workspace.knowledge`、`workspace.skills`                | 开         | 员工能创建智能体、知识库、Skill |
-| `sharing.public_models`、`sharing.public_knowledge`、`sharing.public_skills` | 开         | 员工能发布                      |
-| `workspace.tools`                                                            | 关（不变） | 工具只有管理员能创建            |
+| 权限键                                                                       | 值         | 作用                                             |
+| ---------------------------------------------------------------------------- | ---------- | ------------------------------------------------ |
+| `workspace.models`、`workspace.knowledge`、`workspace.skills`                | 开         | 员工能创建智能体、知识库、Skill                  |
+| `sharing.models`、`sharing.knowledge`、`sharing.skills`                      | 开         | 可见性对话框只在分享和公开分享都开时才给出"公开" |
+| `sharing.public_models`、`sharing.public_knowledge`、`sharing.public_skills` | 开         | 员工能发布                                       |
+| `workspace.tools`                                                            | 关（不变） | 工具只有管理员能创建                             |
 
+- 开了三项 `sharing.*` 的副作用（Ledger 24）：知识库可以分享给指定的人或分组；智能体和 Skill 在 WP2、WP3 换成发布开关之前也可以。
 - "只有发布一种"只体现在界面上：员工在智能体编辑页和技能中心只看到"发布"一个开关；管理员另外保留现有的授权对话框，可以按人或分组收窄。`access_grants.allow_users` 和 `allow_groups` 不动，因为同一个过滤函数还管着知识库、提示词、笔记、频道、日历等十个路由模块的分享（`utils/access_control/__init__.py:274-297`），关掉会连带取消它们"分享给指定的人"。
 - 已有的按人或分组授权的数据保留并继续生效。
 
@@ -128,7 +130,7 @@ Status: proposed（设计稿，未实现）。2026-12-08 用户在一次对话�
 - **下载**：新增 `GET /api/v1/ocu/skills/{name}/download`，能读到的用户都能下载 ZIP。原生 Skill 在前端用现有的 `GET /api/v1/skills/id/{id}` 拼成一个 `SKILL.md` 下载。
 - **行为变化**：管理员新上传的 Skill 不再自动对所有人开放，要点一次发布。已有 Skill 的授权不动。管理员现有的"按人或分组收窄"对话框搬进技能中心，只有管理员看得到。
 - **技能中心**是 `/workspace/skills` 的新页面，把两套 Skill 合成一个列表，每项带类别标记（说明型、脚本包）。页签"全部"和"我的"。创建有两种方式：在线编写（原生 Skill）和上传 ZIP。上传 Skill 的个人启用开关也放在这里。
-- 设置里的两个"工作区 Skills"页签（管理员、个人）随之删除，功能并入技能中心。`SettingsModal.svelte` 因此变短。它的行数上限覆盖项保留到 WP10 加完"对外服务"页签，之后收紧到实际行数。覆盖项现在写的退出条件是"工作区 Skills 页签被移除"（`constraints.yaml:125`），WP3 一做完就触发，而这个文件在基线时是 1325 行，WP10 的新页签仍然需要它。所以 WP3 要改写覆盖项的理由和退出条件，这需要 owner 批准。
+- 设置里的两个"工作区 Skills"页签（管理员、个人）随之删除，功能并入技能中心。`SettingsModal.svelte` 因此变短。它的行数上限覆盖项保留到 WP10 加完"对外服务"页签，之后收紧到实际行数。覆盖项现在写的退出条件是"工作区 Skills 页签被移除"（`constraints.yaml:125`），WP3 一做完就触发，而这个文件在基线时是 1325 行，WP10 的新页签仍然需要它。所以 WP3 要改写覆盖项的理由和退出条件；owner 已于 2026-12-09 批准（Ledger 27）。
 - **添加后才启用**（Ledger 20）。新表 `skill_user_install`：主键 `(user_id, skill_kind, skill_key)`，`skill_kind` 是 `native` 或 `uploaded`。
   - 管理员拥有的已发布 Skill 对所有人默认启用。
   - 员工拥有的已发布 Skill，别人要先在技能中心点"添加"才启用；添加后可以移除。自己的 Skill 始终可用。
@@ -246,7 +248,7 @@ Status: proposed（设计稿，未实现）。2026-12-08 用户在一次对话�
 | 接口                                                                                                                | 作用                                                                                                         |
 | ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
 | `GET /agents`                                                                                                       | 列出对本调用方开放的智能体和团队                                                                             |
-| `POST /tasks`                                                                                                       | 提交任务：`agent_id`、`prompt`、可选的 `confirm`（默认 `true`）。建聊天并起运行，返回任务 id                 |
+| `POST /tasks`                                                                                                       | 提交任务：`agent_id`、`prompt`、可选的 `confirm`（默认 `false`）。建聊天并起运行，返回任务 id                |
 | `GET /tasks/{id}`                                                                                                   | 状态（运行中、待确认、完成、失败、已停止）、待确认的任务列表、各成员任务的状态和最近动作、最终回答、文件清单 |
 | `POST /tasks/{id}/confirm`                                                                                          | `call_id`、`action`（`approve` 或 `revise`）、`feedback`                                                     |
 | `POST /tasks/{id}/messages`                                                                                         | 在同一条对话里继续追问                                                                                       |
@@ -255,7 +257,7 @@ Status: proposed（设计稿，未实现）。2026-12-08 用户在一次对话�
 | `POST /tasks/{id}/files/{path}`、`GET /tasks/{id}/files`、`GET /tasks/{id}/files/{path}`、`GET /tasks/{id}/archive` | 上传、列出、下载、打包下载工作区文件                                                                         |
 
 - **运行**：走第 5 节的内核，是无浏览器运行，不是成员运行。聊天的 `meta` 记 `type: 'external_task'` 和调用方 id。运行令牌的有效期固定为 24 小时，是 `routers/external_tasks.py` 里的一个常量，不加环境变量；沙箱里的 Claude Code 用它回连 WebUI，1 小时不够长任务用。
-- **确认**：`confirm` 调用和网页上 `resolve` 接口相同的两个函数（`resolve_tool_call_output`、`build_tool_approval_resume_payload`），不另写一套。提交时带 `confirm: false` 则不等确认。
+- **确认**：`confirm` 调用和网页上 `resolve` 接口相同的两个函数（`resolve_tool_call_output`、`build_tool_approval_resume_payload`），不另写一套。对外任务默认不等确认（Ledger 26）：提交时不带 `confirm` 或带 `confirm: false`，任务路由把 `task_confirm` 置为关；带 `confirm: true` 才停下等确认。
 - **进度**：调用方轮询 `GET /tasks/{id}`。不做服务端推送。
 - **文件**：WebUI 校验归属后，用内部令牌转调 OCU 现有的四个接口（`computer-use-server/app.py:654-931`）。`utils/ocu_client.py` 已有列表和上传，补上下载和打包。调用方不直接访问 OCU，反向代理不用改。
 - **沙箱**：每个任务一条聊天，首次工具调用时建它自己的沙箱；追问沿用同一个。追问时沙箱若已停止，任务接口先显式调用现有的 launch（`utils/ocu_client.py:80`），不依赖工具调用把它带起来。
@@ -264,13 +266,13 @@ Status: proposed（设计稿，未实现）。2026-12-08 用户在一次对话�
 ### 10. 命令行工具
 
 - 一个只用 Python 标准库的单文件脚本 `agentctl.py`，和一页给编码智能体看的说明 `SKILL.md`，放在 `backend/open_webui/external_client/`，由对外路由提供下载。配置只有两个环境变量：服务地址和密钥。
-- 命令：`agents`、`run <智能体> "<任务>" [--file 路径…] [--out 目录] [--no-confirm]`、`confirm`、`revise "<意见>"`、`watch`、`send`、`stop`、`files`。
+- 命令：`agents`、`run <智能体> "<任务>" [--file 路径…] [--out 目录] [--confirm]`、`confirm`、`revise "<意见>"`、`watch`、`send`、`stop`、`files`。
 - `run` 上传指定的本地文件，提交任务，然后持续输出进度，直到出现以下之一：
   - 完成：打印回答，把产出文件下载到 `--out`，退出码 0；
-  - 待确认：打印任务列表和确认命令，退出码 3；
+  - 待确认（只在加了 `--confirm` 时出现）：打印任务列表和确认命令，退出码 3；
   - 失败：退出码 1。
 - `confirm` 和 `revise` 之后用 `watch` 接着看进度，行为与 `run` 的后半段相同。
-- `SKILL.md` 要求编码智能体把任务列表原样给用户看，用户同意后才执行 `confirm`；只有用户明确说不用确认时才加 `--no-confirm`。系统分辨不出确认来自用户还是工具自己，这一条只能靠说明约束。
+- `SKILL.md` 说明默认一条命令跑到完成；用户想先看任务列表时才加 `--confirm`，这时编码智能体要把任务列表原样给用户看，用户同意后才执行 `confirm`。系统分辨不出确认来自用户还是工具自己，这一条只能靠说明约束。
 
 ## 会碰到的超限文件
 
@@ -283,9 +285,9 @@ Status: proposed（设计稿，未实现）。2026-12-08 用户在一次对话�
 | `backend/open_webui/utils/tools.py`                      | 1789              | 注入 `dispatch_tasks`；成员运行去掉 `ask_user`                                                | 把 `:766-769` 的"内部运行工具过滤"搬进 `agent_teams.py`，腾出的行给注入调用                                                                           |
 | `backend/open_webui/routers/models.py`                   | 988               | 发布规则                                                                                      | 五处多行调用各换成一次调用，净减行                                                                                                                    |
 | `src/lib/components/workspace/Models/ModelEditor.svelte` | 1074              | 上传 Skill、成员、知识库模式、发布开关四个区                                                  | 先把 `:917-969` 的绑定区拆成新组件，再加新区                                                                                                          |
-| `src/lib/components/chat/ModelSelector/Selector.svelte`  | 1363              | 类别筛选                                                                                      | 类别计算在新模块，筛选项列表行内改                                                                                                                    |
+| `src/lib/components/chat/ModelSelector/Selector.svelte`  | 1363              | 类别筛选                                                                                      | 类别计算在 `agent-kind.ts`；筛选项、匹配和切换先抽到新模块 `ModelSelector/model-filter.ts`，`Selector.svelte` 改为调用                                |
 | `src/lib/components/workspace/Models.svelte`             | 940               | 换成智能体中心                                                                                | 整个文件由若干新组件取代后删除                                                                                                                        |
-| `src/lib/components/chat/SettingsModal.svelte`           | 1363（上限 1365） | 删两个 Skills 页签，加"对外服务"页签                                                          | 净减行；WP3 改写上限覆盖项的退出条件（需 owner 批准），WP10 之后收紧                                                                                  |
+| `src/lib/components/chat/SettingsModal.svelte`           | 1363（上限 1365） | 删两个 Skills 页签，加"对外服务"页签                                                          | 净减行；WP3 改写上限覆盖项的退出条件（owner 已批准，Ledger 27），WP10 之后收紧                                                                        |
 | `src/lib/components/chat/Chat.svelte`                    | 4688（上限覆盖）  | 自动批准的排除条件加 `dispatch_tasks`                                                         | `:490` 就地改写，不增行                                                                                                                               |
 
 `utils/subagents.py`（702 行）和 `utils/automations.py`（781 行）改为调用运行内核后变短。`tools/builtin.py` 和 `socket/main.py` 不需要改。
@@ -339,7 +341,7 @@ WP1 到 WP4 依次进行：它们先后改同一个编辑页，后一个用到�
 - 发布一个依赖未发布 Skill、成员或私有随附知识库的智能体会被拒绝，并指出缺什么。
 - 员工能上传 ZIP Skill、替换和删除自己的、发布、下载别人已发布的；别人不能用同名上传覆盖它。
 - 员工发布的 Skill 不会出现在别人的可用清单和菜单里，直到对方在技能中心添加；管理员发布的对所有人直接可用，带脚本的各人可以关掉。
-- 对话选择器里大模型、智能体、智能体团队三类都能选，各带类别标记；选大模型时行为和现在一样。
+- 对话选择器里大模型、智能体、智能体团队三类都能选，智能体和团队带类别标记；选大模型时行为和现在一样。
 - 自配知识库的智能体：两个用户各配各的，互不影响；没配的用户得到的是没有知识库的回答，并被提示去配置。
 - 团队领导提出任务列表后停下等确认；提修改意见后给出新列表；确认后同一批任务并行开始。
 - 关掉确认开关后，团队领导提出任务列表就直接开工，卡片照常显示列表和进度。
@@ -349,8 +351,8 @@ WP1 到 WP4 依次进行：它们先后改同一个编辑页，后一个用到�
 - 外部调用方用密钥只能列出和调用对它开放的智能体与团队；调用团队时任务列表、并行、知识库、沙箱全部生效。
 - 一个调用方读不到另一个调用方或任何员工的任务、文件和记录；员工在网页里也看不到外部任务。
 - 管理员能按调用方看到外部任务的清单，并打开任意一条的完整记录。
-- `agentctl run` 一条命令走完：上传文件、提交、遇到任务列表退出码 3、确认后 `watch` 到完成、产出文件落到本地目录。
-- 加 `--no-confirm` 时，团队不停下等确认，一条命令直接跑到完成。
+- `agentctl run` 默认一条命令走完：上传文件、提交、团队不停下等确认、跑到完成、产出文件落到本地目录。
+- 加 `--confirm` 时，遇到任务列表退出码 3，确认后 `watch` 到完成。
 
 ## Verification
 
@@ -359,8 +361,8 @@ WP1 到 WP4 依次进行：它们先后改同一个编辑页，后一个用到�
 - 运行内核（WP5）：先给 `execute_automation` 和 `delegate` 补刻画现状的测试，抽取后同一批测试仍然通过。
 - 迁移：`make db-verify`。
 - 接口：`make smoke` 增加智能体、Skill 所有者、对外任务的 hurl 用例。
-- 界面：`make verify-ui` 覆盖智能体中心、技能中心和选择器的三种类别；`make verify-ui-ocu` 覆盖任务列表确认、关掉确认开关后直接开工、全部自动批准模式下任务列表仍等确认、成员面板和共用工作区。团队流程需要假大模型发出 `dispatch_tasks` 调用；仓库已有 `scripts/ocu_stub_model.py`，WP6 的 fixture 先核对它能否做到，不能就扩展它。
-- 命令行：WP10 新增 Makefile 目标，对着测试桩跑 `agentctl` 的每个命令、三种退出码和 `--no-confirm`。
+- 界面：`make verify-ui` 覆盖工作空间页签、智能体中心和技能中心；`make verify-ui-ocu` 覆盖选择器的三种类别（基线那一轮没有大模型）、任务列表确认、关掉确认开关后直接开工、全部自动批准模式下任务列表仍等确认、成员面板和共用工作区。团队流程需要假大模型发出 `dispatch_tasks` 调用；仓库已有 `scripts/ocu_stub_model.py`，WP6 的 fixture 先核对它能否做到，不能就扩展它。
+- 命令行：WP10 新增 Makefile 目标，对着测试桩跑 `agentctl` 的每个命令、三种退出码和 `--confirm`。
 - OCU：`[ocu]` 任务在 OCU 仓库各自的测试里验证；`make smoke-proxy` 验证对外接口经反向代理可达。
 - 不能在测试桩上证明的，留作部署后的验收证据：真实大模型下的并行效果、沙箱里 Claude Code 用运行令牌完成长任务、真实 Claude Code 或 Codex 驱动 `agentctl`。
 
@@ -416,6 +418,20 @@ WP1 到 WP4 依次进行：它们先后改同一个编辑页，后一个用到�
 19. 任务列表默认需要确认，但提供一个可以关掉的开关：用户提完需求就离线时，团队不必等确认。更正：此前写的是每次都等确认，对外任务不提供免确认。
 20. 已发布的 Skill 不对所有人默认启用。员工发布的 Skill，其他人要先添加到自己的技能中心才能启用；管理员添加的 Skill 才默认启用。更正：此前的设计是发布即对所有人启用。
 
+2026-12-09 追加（WP1 压测时用户拍板，细节见 `openspec/changes/webui-agent-platform-foundation/design.md` 的 Decisions）：
+
+21. WP1 的用词只改入口：工作空间页签和对话选择器。智能体编辑页的用词移到 WP2。十个工作包全部完成后才部署生产，中间的半改名状态可以接受。
+22. 选择器的类别标记只加在智能体和团队上，大模型不加；筛选项三类都有，团队一项只在列表里有团队时出现。更正：此前写的是三类各带标记。
+23. 员工权限一共开九项：模型、知识库、Skill 各自的工作空间访问、分享、公开分享。靠部署 overlay 的环境变量在重启时打开，文档写明检查办法和管理面板里的兜底做法。更正：此前写的是六项、由管理员在面板里设置；评审发现不开 `sharing.*` 时界面不给"公开"。
+24. 接受 23 的副作用：员工可以把知识库分享给指定的人或分组，智能体和 Skill 在 WP2、WP3 换掉对话框之前也可以。
+25. 术语表在 WP1 一次加全八个词；"上传 skill"词条留到 WP3 改。团队这一类别在 WP1 就做。
+
+2026-12-09 用户另外答复的三条：
+
+26. 对外任务默认免确认。更正：Ledger 19 让对外任务和网页一样默认等确认。调用方想先看任务列表时自己要求确认（`confirm: true`、`--confirm`）；用户随后确认保留这条主动确认的路径。
+27. 批准 WP3 改写 `SettingsModal.svelte` 行数上限覆盖项的理由和退出条件。
+28. 内网实例是镜像部署。核对结果：`[ocu]` `deploy/up.sh` 用导入的镜像加 `deploy/production-like-test/compose.webui.override.yml` 起 WebUI，该文件的 `environment` 是 `!override`，所以 Ledger 23 的九个变量必须写在这个文件里，镜像本身不带。
+
 以下是设计时我做的选择，用户没有逐条确认，评审时请重点看：
 
 - 任务列表不单独建表：它是 `dispatch_tasks` 的调用参数，各任务的状态来自成员聊天。
@@ -428,7 +444,7 @@ WP1 到 WP4 依次进行：它们先后改同一个编辑页，后一个用到�
 - 原生 Skill 不提供逐人关掉：它本来就是每次对话手动选的。
 - 外部任务的运行令牌固定 24 小时，不做成配置项。
 - "添加后才启用"对原生 Skill 是列表规则，不是访问控制；已发布的 Skill 仍然人人可读。
-- 确认开关放在输入框的功能菜单里，状态记在用户设置里，关掉后一直保持到再打开；它也适用于对外任务（Ledger 19 推翻了 Ledger 17 里的"不提供免确认"）。
+- 确认开关放在输入框的功能菜单里，状态记在用户设置里，关掉后一直保持到再打开；它只管网页对话；对外任务不读这个设置，默认免确认，由提交参数决定（Ledger 26）。
 - "管理员添加的 Skill"按所有者当前是否为管理员判断，不单独存标记。
 - 智能体绑定的上传 Skill 不会替使用者自动添加：召唤前提示，由使用者点一次添加。
 - 成员过程和任务状态靠每秒轮询更新，不走 socket 推送。文字会比逐字流式晚不到一秒。
