@@ -1640,6 +1640,7 @@
 	"LiteLLM": "LiteLLM",
 	"Live": "Élő",
 	"llama.cpp": "llama.cpp",
+	"LLM": "",
 	"LLMs can make mistakes. Verify important information.": "Az LLM-ek hibázhatnak. Ellenőrizze a fontos információkat.",
 	"LM Studio": "",
 	"Load Model": "",

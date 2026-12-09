@@ -22,13 +22,15 @@ const hidden = {
 };
 const items = [local, external, direct, bare, hidden];
 
-const none = { selectedTag: '', selectedConnectionType: '' };
+const none = { selectedTag: '', selectedConnectionType: '', selectedKind: '' };
 const listed = (state: { selectedTag: string; selectedConnectionType: string }) =>
-	items.filter((item) => matchesModelFilter(item, state)).map((item) => item.value);
+	items
+		.filter((item) => matchesModelFilter(item, { ...state, selectedKind: '' }, true))
+		.map((item) => item.value);
 
 describe('modelFilterOptions', () => {
 	it('lists local, external, direct, then the tags, translating only the connection labels', () => {
-		expect(modelFilterOptions(items, ['chat', 'coding'], t)).toEqual([
+		expect(modelFilterOptions(items, ['chat', 'coding'], t, true)).toEqual([
 			{ value: 'connection:local', label: 'T(Local)' },
 			{ value: 'connection:external', label: 'T(External)' },
 			{ value: 'connection:direct', label: 'T(Direct)' },
@@ -38,14 +40,14 @@ describe('modelFilterOptions', () => {
 	});
 
 	it('offers only the connections some entry has', () => {
-		expect(modelFilterOptions([external, bare], [], t)).toEqual([
+		expect(modelFilterOptions([external, bare], [], t, true)).toEqual([
 			{ value: 'connection:external', label: 'T(External)' }
 		]);
-		expect(modelFilterOptions([bare], [], t)).toEqual([]);
+		expect(modelFilterOptions([bare], [], t, true)).toEqual([]);
 	});
 
 	it('builds connection options from hidden entries too', () => {
-		expect(modelFilterOptions([hidden], [], t)).toEqual([
+		expect(modelFilterOptions([hidden], [], t, true)).toEqual([
 			{ value: 'connection:local', label: 'T(Local)' }
 		]);
 	});
@@ -85,11 +87,21 @@ describe('matchesModelFilter', () => {
 	});
 
 	it('passes an entry without a model only when no filter is active', () => {
-		expect(matchesModelFilter({}, none)).toBe(true);
-		expect(matchesModelFilter({}, { selectedTag: 'chat', selectedConnectionType: '' })).toBe(false);
-		expect(matchesModelFilter({}, { selectedTag: '', selectedConnectionType: 'local' })).toBe(
-			false
-		);
+		expect(matchesModelFilter({}, none, true)).toBe(true);
+		expect(
+			matchesModelFilter(
+				{},
+				{ selectedTag: 'chat', selectedConnectionType: '', selectedKind: '' },
+				true
+			)
+		).toBe(false);
+		expect(
+			matchesModelFilter(
+				{},
+				{ selectedTag: '', selectedConnectionType: 'local', selectedKind: '' },
+				true
+			)
+		).toBe(false);
 	});
 
 	it('matches no entry for an unknown connection type', () => {
@@ -111,38 +123,49 @@ describe('matchesModelFilter', () => {
 describe('nextModelFilter', () => {
 	it('chooses a tag and clears the connection', () => {
 		expect(
-			nextModelFilter({ selectedTag: '', selectedConnectionType: 'local' }, 'tag:coding')
-		).toEqual({ selectedTag: 'coding', selectedConnectionType: '' });
+			nextModelFilter(
+				{ selectedTag: '', selectedConnectionType: 'local', selectedKind: '' },
+				'tag:coding'
+			)
+		).toEqual({ selectedTag: 'coding', selectedConnectionType: '', selectedKind: '' });
 	});
 
 	it('switches from a tag to a connection and back', () => {
 		const onConnection = nextModelFilter(
-			{ selectedTag: 'coding', selectedConnectionType: '' },
+			{ selectedTag: 'coding', selectedConnectionType: '', selectedKind: '' },
 			'connection:external'
 		);
-		expect(onConnection).toEqual({ selectedTag: '', selectedConnectionType: 'external' });
+		expect(onConnection).toEqual({
+			selectedTag: '',
+			selectedConnectionType: 'external',
+			selectedKind: ''
+		});
 		expect(nextModelFilter(onConnection, 'tag:chat')).toEqual({
 			selectedTag: 'chat',
-			selectedConnectionType: ''
+			selectedConnectionType: '',
+			selectedKind: ''
 		});
 	});
 
 	it('clears both with the empty value', () => {
-		expect(nextModelFilter({ selectedTag: 'chat', selectedConnectionType: '' }, '')).toEqual(none);
-		expect(nextModelFilter({ selectedTag: '', selectedConnectionType: 'direct' }, '')).toEqual(
-			none
-		);
+		expect(
+			nextModelFilter({ selectedTag: 'chat', selectedConnectionType: '', selectedKind: '' }, '')
+		).toEqual(none);
+		expect(
+			nextModelFilter({ selectedTag: '', selectedConnectionType: 'direct', selectedKind: '' }, '')
+		).toEqual(none);
 	});
 
 	it('keeps the rest of the value after the first prefix', () => {
 		expect(nextModelFilter(none, 'tag:a:b')).toEqual({
 			selectedTag: 'a:b',
-			selectedConnectionType: ''
+			selectedConnectionType: '',
+			selectedKind: ''
 		});
 	});
 
 	it('leaves the state unchanged for a value without a known prefix', () => {
-		const state = { selectedTag: 'chat', selectedConnectionType: '' };
+		const state = { selectedTag: 'chat', selectedConnectionType: '', selectedKind: '' };
 		expect(nextModelFilter(state, 'bogus')).toEqual(state);
 	});
 });
@@ -150,18 +173,168 @@ describe('nextModelFilter', () => {
 describe('modelFilterValue', () => {
 	it('names the active filter, the connection first', () => {
 		expect(modelFilterValue(none)).toBe('');
-		expect(modelFilterValue({ selectedTag: 'chat', selectedConnectionType: '' })).toBe('tag:chat');
-		expect(modelFilterValue({ selectedTag: '', selectedConnectionType: 'direct' })).toBe(
-			'connection:direct'
-		);
-		expect(modelFilterValue({ selectedTag: 'chat', selectedConnectionType: 'local' })).toBe(
-			'connection:local'
-		);
+		expect(
+			modelFilterValue({ selectedTag: 'chat', selectedConnectionType: '', selectedKind: '' })
+		).toBe('tag:chat');
+		expect(
+			modelFilterValue({ selectedTag: '', selectedConnectionType: 'direct', selectedKind: '' })
+		).toBe('connection:direct');
+		expect(
+			modelFilterValue({ selectedTag: 'chat', selectedConnectionType: 'local', selectedKind: '' })
+		).toBe('connection:local');
 	});
 
 	it('round-trips every value the transition accepts', () => {
-		for (const value of ['', 'tag:chat', 'connection:local', 'connection:direct']) {
+		for (const value of [
+			'',
+			'tag:chat',
+			'connection:local',
+			'connection:direct',
+			'kind:llm',
+			'kind:agent',
+			'kind:team'
+		]) {
 			expect(modelFilterValue(nextModelFilter(none, value))).toBe(value);
 		}
+	});
+});
+
+// Kind filter: expected values from openspec/changes/webui-agent-platform-foundation/specs/
+// webui-selector-kinds/spec.md (kind options, one filter at a time, hidden entries).
+
+const agent = { value: 'helper', model: { preset: true, connection_type: 'local' } };
+const team = {
+	value: 'crew',
+	model: {
+		preset: true,
+		tags: [{ name: 'chat' }],
+		info: { meta: { team: { members: ['helper'] } } }
+	}
+};
+const hiddenAgent = { value: 'ghost', model: { preset: true, info: { meta: { hidden: true } } } };
+const hiddenTeam = {
+	value: 'ghost-crew',
+	model: { preset: true, info: { meta: { hidden: true, team: { members: ['helper'] } } } }
+};
+const mixed = [local, external, agent, team, hiddenAgent];
+
+const LLM = { value: 'kind:llm', label: 'T(LLM)' };
+const AGENT = { value: 'kind:agent', label: 'T(Agent)' };
+const TEAM = { value: 'kind:team', label: 'T(Team)' };
+
+const kindState = (selectedKind: string) => ({ ...none, selectedKind });
+const matched = (list: typeof mixed, state: typeof none, includeHidden: boolean) =>
+	list.filter((item) => matchesModelFilter(item, state, includeHidden)).map((item) => item.value);
+
+describe('kind options', () => {
+	it('come first as LLM, Agent, Team, then the connections, then the tags', () => {
+		expect(modelFilterOptions([...mixed, direct], ['chat', 'coding'], t, false)).toEqual([
+			LLM,
+			AGENT,
+			TEAM,
+			{ value: 'connection:local', label: 'T(Local)' },
+			{ value: 'connection:external', label: 'T(External)' },
+			{ value: 'connection:direct', label: 'T(Direct)' },
+			{ value: 'tag:chat', label: 'chat' },
+			{ value: 'tag:coding', label: 'coding' }
+		]);
+	});
+
+	it('offer LLM and Agent always and Team only when some entry is a team', () => {
+		expect(modelFilterOptions([bare], [], t, false)).toEqual([LLM, AGENT]);
+		expect(modelFilterOptions([], [], t, false)).toEqual([LLM, AGENT]);
+		expect(modelFilterOptions([bare, agent], [], t, false)).toEqual([
+			LLM,
+			AGENT,
+			{ value: 'connection:local', label: 'T(Local)' }
+		]);
+	});
+
+	it('leave out Team when the only team is hidden', () => {
+		expect(modelFilterOptions([bare, hiddenTeam], [], t, false)).toEqual([LLM, AGENT]);
+		expect(modelFilterOptions([bare, hiddenTeam, team], [], t, false)).toEqual([LLM, AGENT, TEAM]);
+	});
+
+	it('are not offered in selectionOnly mode, where the other options stay', () => {
+		expect(modelFilterOptions([local, team], ['coding'], t, false)).toEqual([
+			LLM,
+			AGENT,
+			TEAM,
+			{ value: 'connection:local', label: 'T(Local)' },
+			{ value: 'tag:coding', label: 'coding' }
+		]);
+		expect(modelFilterOptions([local, team], ['coding'], t, true)).toEqual([
+			{ value: 'connection:local', label: 'T(Local)' },
+			{ value: 'tag:coding', label: 'coding' }
+		]);
+	});
+
+	it('depend only on the list passed in: a list narrowed to agents drops Team', () => {
+		const onAgent = mixed.filter((item) => matchesModelFilter(item, kindState('agent'), false));
+		expect(onAgent.map((item) => item.value)).toEqual(['helper']);
+		expect(modelFilterOptions(onAgent, [], t, false)).toEqual([
+			LLM,
+			AGENT,
+			{ value: 'connection:local', label: 'T(Local)' }
+		]);
+		expect(modelFilterOptions(mixed, [], t, false).slice(0, 3)).toEqual([LLM, AGENT, TEAM]);
+	});
+});
+
+describe('kind match', () => {
+	it('lists only the entries of the chosen kind, by modelKind', () => {
+		expect(matched(mixed, kindState('llm'), false)).toEqual(['llama', 'gpt']);
+		expect(matched(mixed, kindState('agent'), false)).toEqual(['helper']);
+		expect(matched(mixed, kindState('team'), false)).toEqual(['crew']);
+	});
+
+	it('lists every kind when no kind is chosen', () => {
+		expect(matched(mixed, none, false)).toEqual(['llama', 'gpt', 'helper', 'crew']);
+	});
+
+	it('leaves a hidden agent out unless hidden entries are included', () => {
+		expect(matched([hiddenAgent], kindState('agent'), false)).toEqual([]);
+		expect(matched([hiddenAgent], kindState('agent'), true)).toEqual(['ghost']);
+		expect(matched([hiddenAgent], none, false)).toEqual([]);
+	});
+
+	it('matches no entry for an unknown kind', () => {
+		expect(matched(mixed, kindState('robot'), true)).toEqual([]);
+	});
+});
+
+describe('kind transition', () => {
+	it('choosing a kind clears the tag and the connection', () => {
+		expect(nextModelFilter({ ...none, selectedTag: 'chat' }, 'kind:agent')).toEqual(
+			kindState('agent')
+		);
+		expect(nextModelFilter({ ...none, selectedConnectionType: 'external' }, 'kind:llm')).toEqual(
+			kindState('llm')
+		);
+	});
+
+	it('choosing a tag or a connection clears the kind', () => {
+		expect(nextModelFilter(kindState('agent'), 'tag:chat')).toEqual({
+			...none,
+			selectedTag: 'chat'
+		});
+		expect(nextModelFilter(kindState('agent'), 'connection:external')).toEqual({
+			...none,
+			selectedConnectionType: 'external'
+		});
+	});
+
+	it('the empty value clears all three', () => {
+		expect(nextModelFilter(kindState('team'), '')).toEqual(none);
+		expect(
+			nextModelFilter(
+				{ selectedTag: 'chat', selectedConnectionType: 'local', selectedKind: 'llm' },
+				''
+			)
+		).toEqual(none);
+	});
+
+	it('names the active kind', () => {
+		expect(modelFilterValue(kindState('agent'))).toBe('kind:agent');
 	});
 });

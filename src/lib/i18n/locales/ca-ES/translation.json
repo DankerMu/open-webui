@@ -1650,6 +1650,7 @@
 	"LiteLLM": "LiteLLM",
 	"Live": "Live",
 	"llama.cpp": "llama.cpp",
+	"LLM": "",
 	"LLMs can make mistakes. Verify important information.": "Els models de llenguatge poden cometre errors. Verifica la informació important.",
 	"LM Studio": "LM Studio",
 	"Load Model": "Carregar model",

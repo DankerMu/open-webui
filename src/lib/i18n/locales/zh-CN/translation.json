@@ -1640,6 +1640,7 @@
 	"LiteLLM": "LiteLLM",
 	"Live": "实时",
 	"llama.cpp": "llama.cpp",
+	"LLM": "大模型",
 	"LLMs can make mistakes. Verify important information.": "大语言模型可能会犯错，请核实关键信息。",
 	"LM Studio": "LM Studio",
 	"Load Model": "加载模型",

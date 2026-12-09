@@ -266,6 +266,7 @@
 
 	let selectedTag = '';
 	let selectedConnectionType = '';
+	let selectedKind = '';
 	let selectedFilter = '';
 	let modelFilterItems = [];
 
@@ -327,9 +328,10 @@
 		updateFuse();
 	}
 
-	$: filteredItems = (searchValue ? fuse.search(searchValue).map((e) => e.item) : items)
-		.filter((item) => matchesModelFilter(item, { selectedTag, selectedConnectionType }))
-		.filter((item) => includeHidden || !(item.model?.info?.meta?.hidden ?? false));
+	$: filteredItems = (searchValue ? fuse.search(searchValue).map((e) => e.item) : items).filter(
+		(item) =>
+			matchesModelFilter(item, { selectedTag, selectedConnectionType, selectedKind }, includeHidden)
+	);
 
 	$: sanitizedSearchValue = searchValue.trim();
 	$: downloadTargets =
@@ -373,18 +375,19 @@
 	$: if (
 		selectedTag !== undefined ||
 		selectedConnectionType !== undefined ||
+		selectedKind !== undefined ||
 		searchValue !== undefined
 	) {
 		resetView();
 	}
 
-	$: modelFilterItems = modelFilterOptions(items, tags, $i18n.t);
+	$: modelFilterItems = modelFilterOptions(items, tags, $i18n.t, selectionOnly);
 
-	$: selectedFilter = modelFilterValue({ selectedTag, selectedConnectionType });
+	$: selectedFilter = modelFilterValue({ selectedTag, selectedConnectionType, selectedKind });
 
 	const setModelFilter = (filterValue: string) => {
-		({ selectedTag, selectedConnectionType } = nextModelFilter(
-			{ selectedTag, selectedConnectionType },
+		({ selectedTag, selectedConnectionType, selectedKind } = nextModelFilter(
+			{ selectedTag, selectedConnectionType, selectedKind },
 			filterValue
 		));
 	};
