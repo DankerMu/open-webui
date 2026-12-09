@@ -145,6 +145,7 @@
 	"Advanced Params": "Erweiterte Parameter",
 	"After changing the embedding model, reindex knowledge, knowledge search, and memory vectors for changes to take effect.": "Nach dem Wechsel des Embedding-Modells müssen Wissen, Wissenssuche und Erinnerungsvektoren neu indiziert werden, damit die Änderungen wirksam werden.",
 	"Agent": "",
+	"Agents": "",
 	"All": "Alle",
 	"All Chats": "Alle Chats",
 	"All chats have been unarchived.": "Alle Chats wurden aus dem Archiv wiederhergestellt.",
