@@ -39,7 +39,7 @@ for metadata rules and the local, non-atomic enforcement boundary.
 
 - [ ] No `_v2`/`_new`/`_old` files, no duplicated logic, no dead exports, no scratch dirs
 - [ ] Diff ≤ 400 lines excluding lockfiles/snapshots/i18n and `openspec/changes/`, or justified here (review-only until the fork has CI)
-- [ ] Upstream files touched with minimal diff; new code lives in new modules
+- [ ] Inherited files changed are named by the task; new code lives in new modules
 - [ ] Docs changed with code (AGENTS.md / docs/plans / decision record)
 
 ## References

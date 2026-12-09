@@ -21,7 +21,7 @@ Plan 3 (`docs/plans/2026-12-08-agent-platform.md`) turns the workspace pages, th
 The owner decided on 2026-12-08:
 
 - **No upstream sync.** Upstream tag v0.11.3 (`2a960a5`) is the last upstream base. The repository takes no rebase and no merge from `open-webui/open-webui`. An upstream fix is taken by porting it by hand as an ordinary change.
-- **Inherited code is the project's own.** A change may rework a file inherited from upstream when the plan or the OpenSpec fixture names that file. The rule that new behavior stays off the "upstream spine", and the minimal-diff rule that protected rebases, are withdrawn.
+- **Inherited code is the project's own.** A change may rework a file inherited from upstream when its task names that file: a plan, an OpenSpec fixture or an issue. The rule that new behavior stays off the "upstream spine", and the minimal-diff rule that protected rebases, are withdrawn.
 
 The decision changes no gate:
 
@@ -44,9 +44,10 @@ The owner also allowed large changes to the sibling `open-computer-use` checkout
 - "Upstream" in the gate descriptions, in `constraints.yaml` and in `docs/agents/` now means the code as it stood at v0.11.3. Those texts are left as they are.
 - These records rejected an alternative because it touched the upstream spine or broke the rebase rule. Their decisions stand; that one reason no longer applies if the question is reopened:
   - `2026-10-22-ocu-harness-computer-use-tool`
-  - `2026-10-26-composer-reasoning-effort`
+  - `2026-10-27-messages-unsigned-thinking`. Its archive trigger, a rebase onto upstream v0.11.4, can no longer fire.
   - `2026-10-27-terminal-claude-gateway`
   - `2026-11-02-ocu-video-production`
   - `2026-11-06-knip-gate-fork-touched-lines`
   - `2026-11-07-ocu-uploaded-skills`
+  - `2026-11-11-ocu-knowledge-file-copy`
 - The repository's `LICENSE` files are unchanged and keep applying. This record did not review them.

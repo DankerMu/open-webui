@@ -61,7 +61,7 @@ Directory tree: [docs/agents/stack-and-layout.md](docs/agents/stack-and-layout.m
 
 Flat single app. The code inherited from Open WebUI v0.11.3 is the project's own since the 2026-12-08 hard fork.
 New behavior goes in new modules by default: a router module in `backend/open_webui/routers/`, a component + chat-keyed store for UI, a `src/lib/apis/<name>/` client, a plan-named additive Alembic migration.
-An inherited file may be reworked when the plan or OpenSpec fixture names it. The per-file ratchet still applies: an oversized file may shrink, not grow. Details: `CONTEXT.md § Bounded Contexts`.
+An inherited file may be changed when the task names it (plan, OpenSpec fixture or issue). The per-file ratchet still applies: an oversized file may shrink, not grow. Details: `CONTEXT.md § Bounded Contexts`.
 
 ## Development Workflow
 
@@ -141,7 +141,7 @@ Max 10 entries, dated, pruned at milestones. An undated note is unverifiable —
 1. 2026-09-20 — Authorize workspace access with `Chats.is_chat_owner(chat_id, user.id)`, not `get_chat_by_id_for_user` (the latter grants shared-chat, shared-folder and admin read access, which is not execution authority).
 2. 2026-09-20 — Keep workspace state in a chat-keyed store (pattern: `chatRequestQueues` in `src/lib/stores/index.ts`), not in `artifactContents` (rewritten from message text on every streamed token, which would rebuild the workspace iframe).
 3. 2026-09-20 — Never use mtime as file identity or version; use `revision` + content hash (`touch -r`, `cp -p` and tar restore all forge mtime).
-4. 2026-12-08 — Hard fork, no upstream sync. A plan may name an inherited file for rework, but `make lint-scoped` still fails a modified file that gains violations, or lines while over 800: extract into new modules first.
+4. 2026-12-08 — Hard fork, no upstream sync. A task may name an inherited file for rework, but `make lint-scoped` still fails a modified file that gains violations, or lines while over 800: extract into new modules first.
 5. 2026-09-20 — Model-generated HTML/SVG always runs in an opaque origin: sandboxed iframe without `allow-same-origin` when embedded, `Content-Security-Policy: sandbox allow-scripts allow-forms` when opened top-level;
    never reuse `$settings.iframeSandbox*` (user-changeable) for the trusted OCU SPA or generated content.
 6. 2026-09-21, extended 2026-11-05 — The backend wipes `STATIC_DIR` (default: the tracked `backend/open_webui/static/`) at import and refills it from `FRONTEND_BUILD_DIR/static` (`config.py`);
@@ -212,7 +212,7 @@ A diff touching a listed path must attach the listed evidence and a reviewer pas
 - `backend/open_webui/routers/ocu_skills.py`, `models/ocu_skills.py` — uploaded-skill admin, user and internal-key authorization, ZIP bytes in the DB: tests for the 401/404 auth matrix + `make smoke`
 - `backend/open_webui/migrations/versions/` — schema, irreversible: `make db-verify` + migration named in a plan
 - `backend/open_webui/socket/` — cross-user event leakage: tests that events reach only `user:{id}` rooms
-- `backend/open_webui/utils/middleware.py`, `backend/open_webui/config.py` — every chat request passes through them: plan-named change + `make smoke`
+- `backend/open_webui/utils/middleware.py`, `backend/open_webui/config.py` — every chat request passes through them: task-named change + `make smoke`
 - `src/lib/components/chat/Artifacts.svelte`, `WorkspaceArtifact.svelte` — iframe sandbox / CSP: Plan 1 A-T01 Playwright case (opaque origin, no token access)
 - `src/lib/components/chat/office-editor-frame.ts` (`embed=office` editor host) — iframe trust class admitting the DocumentServer origin: `make test-frontend` + `make verify-ui-ocu`; real save via `make verify-office`, or the PR states it was not verified
 - `src/lib/components/chat/office-leave-guard.ts`, `src/lib/stores/ocu-office.ts`, `src/lib/apis/ocu/office.ts` — unsaved edits on leave, cross-chat Office state: `make test-frontend` + `make verify-ui-ocu`

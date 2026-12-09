@@ -8,22 +8,22 @@ Status: proposed（设计稿，未实现）。2026-12-08 用户在一次对话�
 
 - 员工和管理员都能创建**智能体**，给它配提示词、大模型、知识库、工具和 Skill，并发布到**智能体中心**供所有人召唤。
 - 员工能创建、上传并管理自己的 **Skill**，发布到**技能中心**供所有人使用或下载。
-- **智能体团队**由一个**团队领导**和若干**成员**组成：团队领导提出任务列表，用户确认后成员并行工作，用户能实时看到每个成员的过程。
+- **智能体团队**由一个**团队领导**和若干**成员**组成：团队领导提出任务列表，默认经用户确认后成员并行工作，用户能实时看到每个成员的过程。
 - 管理员能把选定的智能体和团队开放给公司内网的其他团队，对方通过**任务接口**和命令行工具调用，能力与网页里完全一致。
 
 ## Scope
 
 - 工作空间改造：智能体中心、技能中心、知识库三个入口；界面用词改为智能体、智能体团队、大模型。
 - 智能体：绑定上传 Skill；发布规则；知识库"随附"或"使用者自配"。
-- Skill：员工上传与自管、归属与命名空间、技能中心、下载；两种 Skill 在界面上合并。
+- Skill：员工上传与自管、归属、添加后启用、技能中心、下载；两种 Skill 在界面上合并。
 - 智能体团队：成员引用、任务列表与确认、并行派发、成员共用团队领导的沙箱和工作区文件、成员过程实时可见。
 - 对外任务服务：调用方账号与密钥、开放范围、任务接口、命令行工具、文件上传与取回、管理员审计视图。
-- OCU 仓库的配套改动：成员聊天解析到团队领导的工作区、并发冲突修复、Skill 命名空间。
+- OCU 仓库的配套改动：成员聊天解析到团队领导的工作区、并发冲突修复、读取智能体绑定的上传 Skill。
 
 ## Not In Scope
 
 - 成员之间直接发消息；成员向团队领导提交计划等审批；团队套团队。
-- 把智能体或 Skill 分享给指定的人或分组。发布只有"所有人可见"一种。
+- 员工把智能体或 Skill 分享给指定的人或分组。员工的分享只有"所有人可见"一种；管理员保留现有的授权对话框（Design 第 1 节）。
 - 带脚本 Skill 的审核。用户已接受风险（Ledger 9）。
 - 对外服务的用量统计、限额和额外的网络加固；面向公司外部的访问。
 - 员工用个人密钥从外部工具调用自己的智能体。
@@ -38,7 +38,7 @@ Status: proposed（设计稿，未实现）。2026-12-08 用户在一次对话�
 ### 智能体就是现有的自定义模型
 
 - `model` 表的一行，`base_model_id` 非空即自定义模型（`backend/open_webui/models/models.py:117-130`）。`meta` 是自由 JSON，已有键：`knowledge`、`toolIds`、`skillIds`、`suggestion_prompts`、`capabilities`、`builtinTools`、`profile_image_url`、`description`、`tags`。新增键不需要迁移。
-- 发布状态已经有载体：`access_grant` 表里一条 `user:*:read` 就是"所有人可读"。创建、更新、改授权三处都经过 `filter_allowed_access_grants(..., 'sharing.public_models')`（`routers/models.py:309-315`、`:832-838`、`:912-918`），没有该权限的非管理员会被剥掉通配授权。
+- 发布状态已经有载体：`access_grant` 表里一条 `user:*:read` 就是"所有人可读"。创建、更新、改授权和导入共五处都经过 `filter_allowed_access_grants(..., 'sharing.public_models')`（`routers/models.py:309-315`、`:832-838`、`:912-918`，导入在 `:482-488` 和 `:526-532`），没有该权限的非管理员会被剥掉通配授权。
 - 列表接口 `GET /api/v1/models/list` 已按读授权过滤（`routers/models.py:131-211`）。没有数据库行的大模型只有管理员可见（`utils/models.py:536-545`），所以员工能选哪些大模型，仍由管理员给它建行并授权决定。
 - 各绑定项的生效方式不同：
   - Skill（原生）和知识库由后端合并（`utils/middleware.py:2733-2737`、`utils/tools.py:483-499`）。
@@ -67,10 +67,10 @@ Status: proposed（设计稿，未实现）。2026-12-08 用户在一次对话�
 - 暂停是落库的，不依赖浏览器：
   - `ask_user` 调用先被暂存成 `pending`，运行随即返回（`middleware.py:5582-5598`、`utils/ask_user.py:88-149`）。
   - `pause_for_tool_approval` 把恢复所需的上下文写进消息的 `meta`（`middleware.py:3438-3472`）。
-  - 恢复走 HTTP：`POST /api/v1/chats/{id}/messages/{message_id}/resolve`，只允许聊天所有者或管理员（`main.py:1866-1884`、`utils/tool_approval.py:20-36`）。批准后由 `drain_approved_tool_calls` 执行被批准的调用（`middleware.py:3238-3435`）。
+  - 恢复走 HTTP：`POST /api/v1/chats/{id}/messages/{message_id}/resolve`，只允许聊天所有者或管理员（`main.py:1866-1879`、`utils/tool_approval.py:20-36`）。批准后由 `drain_approved_tool_calls` 执行被批准的调用（`middleware.py:3238-3435`）。
 - 事件发到 `user:{id}` 房间，同时把正文、状态、文件等写进对应消息（`socket/main.py:1057-1135`）。子聊天的事件带 `internal: true` 和子聊天的 `chat_id`。
 - 前端只处理当前聊天的事件，其余直接丢弃（`Chat.svelte:1234`、`:1432-1435`）。没有任何代码订阅子聊天。
-- 子聊天从列表和搜索里隐藏（`models/chats.py` 各列表查询按 `meta.internal` 过滤），但所有者拿着 id 能用 `GET /api/v1/chats/{id}` 读到完整记录，含进行中的内容（`routers/chats.py:1323-1343`）。删除父聊天会级联停止并删除子聊天（`routers/chats.py:1596-1603`）。
+- 子聊天从列表和搜索里隐藏（`models/chats.py` 各列表查询按 `meta.internal` 过滤），但所有者拿着 id 能用 `GET /api/v1/chats/{id}` 读到完整记录（`routers/chats.py:1323-1343`）。这个接口会把进行中的流式内容叠加进返回值，但只认注册过任务的聊天；子聊天是内联执行的（`main.py:1820-1822`），所以运行期间只读得到占位消息和状态行。删除父聊天会级联停止并删除子聊天（`routers/chats.py:1596-1603`）。
 - 前台委派在界面上只有一行 `Sub-agent: "任务…"`，结束后变成结果文本（`src/lib/components/chat/Messages/structuredOutput.ts:236-249`）。
 - 无浏览器运行已有先例：`execute_automation` 自己建聊天，用 `session_id = automation:{id}` 调同一条链路，不带 `internal`（`utils/automations.py:490-652`）。带 `automation_id` 的运行强制 `tool_approval_mode = 'full'`（`main.py:1231-1241`）。
 
@@ -95,7 +95,7 @@ Status: proposed（设计稿，未实现）。2026-12-08 用户在一次对话�
 | `sharing.public_models`、`sharing.public_knowledge`、`sharing.public_skills` | 开         | 员工能发布                      |
 | `workspace.tools`                                                            | 关（不变） | 工具只有管理员能创建            |
 
-- "只有发布一种"只体现在界面上：智能体编辑页和技能中心只提供"发布"一个开关。`access_grants.allow_users` 和 `allow_groups` 不动，因为同一个过滤函数还管着知识库、提示词、笔记、频道、日历等十个路由模块的分享（`utils/access_control/__init__.py:274-297`），关掉会连带取消它们"分享给指定的人"。
+- "只有发布一种"只体现在界面上：员工在智能体编辑页和技能中心只看到"发布"一个开关；管理员另外保留现有的授权对话框，可以按人或分组收窄。`access_grants.allow_users` 和 `allow_groups` 不动，因为同一个过滤函数还管着知识库、提示词、笔记、频道、日历等十个路由模块的分享（`utils/access_control/__init__.py:274-297`），关掉会连带取消它们"分享给指定的人"。
 - 已有的按人或分组授权的数据保留并继续生效。
 
 ### 2. 智能体与智能体中心
@@ -106,7 +106,7 @@ Status: proposed（设计稿，未实现）。2026-12-08 用户在一次对话�
   - `knowledgeMode: 'bundled' | 'user'`：缺省为 `bundled`。
 - **智能体中心**是 `/workspace/models` 的新页面：卡片显示头像、名称、简介、作者、类别，团队卡片另显示成员头像。两个页签："全部"（我能读到的已发布智能体）和"我的"。数据来自现有的 `GET /api/v1/models/list`，不加后端接口。
 - **召唤**跳转到 `/?models=<id>`。
-- **发布规则**放在新模块 `backend/open_webui/utils/agent_publish.py`，由 `routers/models.py` 里现有的三处授权过滤调用。三处各自的 7 行调用换成对这个模块的一次调用，文件净减行。带通配读授权保存时校验：
+- **发布规则**放在新模块 `backend/open_webui/utils/agent_publish.py`，由 `routers/models.py` 里现有的五处授权过滤调用：创建、更新、改授权各一处，导入两处（漏掉导入就能绕过发布规则）。每处的多行调用换成对这个模块的一次调用，文件净减行。带通配读授权保存时校验：
   - `meta.ocuSkills` 和 `meta.skillIds` 里的每个 Skill 都已发布；
   - `meta.team.members` 里的每个智能体都已发布，且不含自己；
   - `knowledgeMode` 为 `bundled` 时，`meta.knowledge` 里的每个知识库都是所有人可读。
@@ -126,15 +126,16 @@ Status: proposed（设计稿，未实现）。2026-12-08 用户在一次对话�
 - **管理**：删除、改显示名的权限从"管理员"放宽到"所有者或管理员"。
 - **可读范围**：`readable_skills` 在现有授权之外加上"本人拥有的"。能读到不等于启用，见下面"添加后才启用"。
 - **下载**：新增 `GET /api/v1/ocu/skills/{name}/download`，能读到的用户都能下载 ZIP。原生 Skill 在前端用现有的 `GET /api/v1/skills/id/{id}` 拼成一个 `SKILL.md` 下载。
-- **行为变化**：管理员新上传的 Skill 不再自动对所有人开放，要点一次发布。已有 Skill 的授权不动。管理员现有的"按人或分组收窄"对话框保留。
+- **行为变化**：管理员新上传的 Skill 不再自动对所有人开放，要点一次发布。已有 Skill 的授权不动。管理员现有的"按人或分组收窄"对话框搬进技能中心，只有管理员看得到。
 - **技能中心**是 `/workspace/skills` 的新页面，把两套 Skill 合成一个列表，每项带类别标记（说明型、脚本包）。页签"全部"和"我的"。创建有两种方式：在线编写（原生 Skill）和上传 ZIP。上传 Skill 的个人启用开关也放在这里。
-- 设置里的两个"工作区 Skills"页签（管理员、个人）随之删除，功能并入技能中心。`SettingsModal.svelte` 因此变短，`constraints.yaml` 里它的行数上限覆盖项可以去掉。
+- 设置里的两个"工作区 Skills"页签（管理员、个人）随之删除，功能并入技能中心。`SettingsModal.svelte` 因此变短。它的行数上限覆盖项保留到 WP10 加完"对外服务"页签，之后收紧到实际行数。
 - **添加后才启用**（Ledger 20）。新表 `skill_user_install`：主键 `(user_id, skill_kind, skill_key)`，`skill_kind` 是 `native` 或 `uploaded`。
-  - 管理员拥有的已发布 Skill 对所有人默认启用，各人可以关掉（现有的禁用表）。
-  - 员工拥有的已发布 Skill，别人要先在技能中心点"添加"才启用；添加后同样可以关掉或移除。自己的 Skill 始终可用。
+  - 管理员拥有的已发布 Skill 对所有人默认启用。
+  - 员工拥有的已发布 Skill，别人要先在技能中心点"添加"才启用；添加后可以移除。自己的 Skill 始终可用。
+  - 逐人"关掉"只有上传 Skill 需要，因为它们建沙箱时自动挂载；沿用现有的禁用表 `ocu_skill_user_disable`（`models/ocu_skills.py:36-40`）。原生 Skill 本来就是每次对话手动选的（`MessageInput.svelte:1599` 的选择框），不选就不生效，所以不加禁用存储。
   - 上传 Skill 的可用条件变成：能读到，并且（所有者是管理员、是本人、或已添加），并且没有被本人禁用。给 OCU 的 `user-config` 接口按这个条件返回。
-  - 原生 Skill 的菜单和选择器按同一个条件列出。智能体绑定的原生 Skill 由后端注入，不受使用者是否添加影响。
-  - 添加和移除走新路由模块 `backend/open_webui/routers/skill_center.py`（`/api/v1/skill-center`），它同时提供合并后的列表，每项带类别、所有者、是否已发布、是否已添加、是否启用。
+  - 原生 Skill 的选择框只列出本人的、管理员拥有的已发布的、本人已添加的。智能体绑定的原生 Skill 由后端注入，不受使用者是否添加影响。
+  - 添加和移除走新路由模块 `backend/open_webui/routers/skill_center.py`（`/api/v1/skill-center`），它同时提供合并后的列表，每项带类别、所有者、是否已发布、是否已添加；上传 Skill 另带是否被本人关掉。
 - 生效时机不变：上传、发布、启用的改动在下一个新建的沙箱生效。
 - `docs/uploaded-skills.md` 按新流程重写。
 
@@ -151,11 +152,15 @@ Status: proposed（设计稿，未实现）。2026-12-08 用户在一次对话�
 
 仓库里已有三处各自"建聊天、造请求、调对话链路"的代码：自动化、委派、定时器。再加成员任务和对外任务就是第五处。
 
-- 新模块 `backend/open_webui/utils/agent_runs.py`，提供一个入口：给定用户、智能体、输入和聊天元数据，建聊天并跑完，返回最终消息。它负责：
+- 新模块 `backend/open_webui/utils/agent_runs.py`，提供一个入口：给定用户、智能体、输入和聊天元数据，建聊天并起运行。它负责：
   - 插入聊天和占位消息；
   - 在服务端解析智能体的默认工具和功能（现在的 `_resolve_model_defaults`）；
   - 造内部请求并签发本次运行用的令牌；
-  - 调 `CHAT_COMPLETION_HANDLER`，回读结果。
+  - 调 `CHAT_COMPLETION_HANDLER`。
+- 等不等结果分两种，沿用现状（`main.py:1820-1829`）：
+  - 成员运行在这次调用里执行完，内核回读结果交给团队领导。
+  - 自动化和对外任务注册成后台任务后立即返回聊天 id；状态从聊天记录和任务注册表读。
+- 成员运行现在不注册任务，所以读不到它进行中的内容，也不能单独停止它。内核提供一个函数：用本次运行的 `task_id` 把成员运行注册到成员聊天 id 下，再等它结束；`main.py:1821` 那一行改为调用它。注册后 `GET /api/v1/chats/{成员聊天 id}` 能叠加进行中的内容，停止也能落到单个成员上。
 - `utils/automations.py` 和 `utils/subagents.py` 里对应的代码改为调用它，行为不变。这两个文件上游没有测试，先补刻画现状的测试再动。定时器的形状不同（往父聊天里写消息），不动。
 - 内核区分两个互相独立的标记：
   - **无浏览器**：`session_id` 是合成值。需要浏览器配合的功能（浏览器端代码解释器等）不可用，和自动化一致。
@@ -168,11 +173,12 @@ Status: proposed（设计稿，未实现）。2026-12-08 用户在一次对话�
 - **参数**：`tasks: [{ id, member, task, context?, depends_on?: [id] }]`。`member` 的取值限定为本团队成员的 id；工具说明里列出每个成员的名称和简介，团队领导据此分工，不需要往系统提示词里注入名单。
 - **注入条件**：当前智能体的 `meta.team.members` 非空，且本次不是成员运行、不是直连模型。逻辑在新模块 `backend/open_webui/utils/agent_teams.py`，`utils/tools.py` 只加调用。普通智能体和主智能体拿不到它。
 - **确认**：`dispatch_tasks` 调用默认先暂停，和 `ask_user` 走同一个暂存点，不受全局"工具审批"开关影响。
+  - 前端在审批模式切到全部自动批准时，会自动批准最近一条待处理的调用，只排除了 `ask_user`（`Chat.svelte:477-511`）。`:487` 的排除条件就地加上 `dispatch_tasks`，否则那个开关会绕过任务列表确认。
   - 确认：现有的 `resolve` 接口，`action: 'approve'`。
   - 提修改意见：`action: 'reject'` 加一个新的可选字段 `feedback`。团队领导收到意见后给出新的任务列表，再次等待确认。用户和团队领导就这样来回讨论，直到确认。
   - 每一份任务列表确认一次。团队领导看完结果后想追加任务，就是一份新列表。
 - **确认开关**：默认开。关掉后 `dispatch_tasks` 不暂停，直接执行。
-  - 它是每次请求带的参数 `params.task_confirm`，和现有的 `tool_approval_mode` 走同一条路径（`main.py:1236`）；暂停时随其他参数一起存进消息，恢复后仍然有效。
+  - 它是每次请求带的参数 `params.task_confirm`，和现有的 `tool_approval_mode` 走同一条路径：`main.py:1263-1273` 的参数白名单加这一个键，暂停时它随其他参数一起存进消息（`middleware.py:3478`），恢复后仍然有效。暂存函数现在拿不到请求参数，`middleware.py:5581` 的调用在原行内多传一个 `metadata`。
   - 网页上是输入框功能菜单里的一个开关"开工前确认任务列表"，选中团队时才显示。状态记在用户设置里，关掉后一直保持到再打开。
 - **执行**：确认后工具按依赖关系分批，同一批用 `asyncio.gather` 并行。并行由工具保证，不再取决于模型是否一次发出多个调用。
   - 每个任务是一次成员运行（第 5 节），用成员自己的智能体 id。成员的提示词、大模型、知识库因此来自它自己的定义。
@@ -197,7 +203,8 @@ Status: proposed（设计稿，未实现）。2026-12-08 用户在一次对话�
 - **数据**：新 store `src/lib/stores/team-runs.ts`，按团队领导的聊天 id 分组（沿用 `chatRequestQueues` 的写法）。
   - 有任务在运行时，每秒读一次 `GET /api/v1/agents/teams/runs/{chat_id}`，更新各行状态。
   - 成员面板打开时，每秒读一次 `GET /api/v1/chats/{成员聊天 id}`。这个接口会把进行中的流式内容叠加进返回值（`routers/chats.py:1338`），所以能看到成员正在输出的文字和正在调用的工具。
-  - 不走 socket 事件。把事件变成消息状态的逻辑在 `Chat.svelte:2793-2904`，在 store 里再写一份就是重复实现，抽出来共用又要动这个文件最核心的一段。`Chat.svelte` 因此不用改。
+  - 不走 socket 事件。把事件变成消息状态的逻辑在 `Chat.svelte:2793-2904`，在 store 里再写一份就是重复实现，抽出来共用又要动这个文件最核心的一段。
+  - 实时内容依赖第 5 节的成员运行注册；没有它，轮询到的只有占位消息。
 - **团队编辑**：智能体编辑页多一个"成员"区，从我能读到的智能体里选，不能选自己。
 - **停止**：现有的停止按钮停掉团队领导的任务，成员任务随之取消。
 
@@ -208,16 +215,16 @@ Status: proposed（设计稿，未实现）。2026-12-08 用户在一次对话�
 - 新模块 `backend/open_webui/utils/ocu_workspace_scope.py` 提供唯一的解析函数：聊天的 `meta.type` 是 `team_member` 时返回它的 `parent_chat_id`，否则返回自己的 id。它只读数据库里的聊天行，不接受请求里传来的值。成员聊天和父聊天由同一个用户所有，所以现有的 `Chats.is_chat_owner` 判断对解析后的 id 照常成立。
 - 要改的调用点（`[ocu]` 是 OCU 仓库的任务）：
 
-| 位置                                                                          | 现在用的值                | 改成                                                          |
-| ----------------------------------------------------------------------------- | ------------------------- | ------------------------------------------------------------- |
-| `[ocu]` `openwebui/tools/computer_use_tools.py:719-732` `_prepare_tool_call`  | `__metadata__['chat_id']` | 解析后的 id。请求头、文件同步、图片快照都从这里取值，一处改完 |
-| `[ocu]` `computer_use_tools.py:97-124` 网关令牌的所有者判断                   | 同上                      | 解析后的 id                                                   |
-| `[ocu]` `openwebui/functions/computer_link_filter.py:459` `inlet`             | 同上                      | 解析后的 id。系统提示词和文件链接前缀随之指向团队领导的工作区 |
-| `backend/open_webui/utils/ocu_image_workspace.py:135` `save_generated_images` | 调用方传入的聊天 id       | 在本模块内解析，`tools/builtin.py` 的两个调用点不动           |
+| 位置                                                                                   | 现在用的值                | 改成                                                                                                           |
+| -------------------------------------------------------------------------------------- | ------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `[ocu]` `openwebui/tools/computer_use_tools.py:719-732` `_prepare_tool_call`           | `__metadata__['chat_id']` | 得出两个 id。工作区 id（解析后的）用于请求头、文件同步的目标和图片快照；聊天自己的 id 只用于读本聊天的消息图片 |
+| `[ocu]` `computer_use_tools.py:97-124` 网关令牌的所有者判断                            | 同上                      | 解析后的 id                                                                                                    |
+| `[ocu]` `openwebui/functions/computer_link_filter.py:459` `inlet`，`:550-579` `outlet` | 同上                      | 解析后的 id。系统提示词、文件链接前缀、消息下的预览和打包按钮都指向团队领导的工作区                            |
+| `backend/open_webui/utils/ocu_image_workspace.py:135` `save_generated_images`          | 调用方传入的聊天 id       | 在本模块内解析，`tools/builtin.py` 里的四处调用不动                                                            |
 
-- `computer_use_tools.py:1218-1243` 读取聊天自己的消息图片，保持用成员聊天的 id。
+- `computer_use_tools.py:1218-1243` 读取聊天自己的消息图片，保持用成员聊天的 id。文件同步现在把同一个 id 既当同步目标又传给它（`:764`），所以要拆成上表第一行的两个 id。
 - **并发**。OCU 不串行化同一沙箱里的命令（`computer-use-server/mcp_tools.py:498-562`），成员可以同时执行。要修的只有 `sub_agent`：
-  - `[ocu]` 任务文件 `/home/assistant/task_plan.md`（`mcp_tools.py:1110`）和起始标记 `/tmp/.sub_agent_start`（`:1206`）改成每次调用各自的路径，会话发现用本次调用的标记。
+  - `[ocu]` 任务文件 `/home/assistant/task_plan.md`（`mcp_tools.py:1110`）和起始标记 `/tmp/.sub_agent_start`（`:1207`）改成每次调用各自的路径，会话发现用本次调用的标记。
 - **不修的两点**：
   - 两个成员同时改同一个文件会互相覆盖，靠团队领导分工避免。
   - 工具调用前后对输出目录做快照来报告"新图片"（`computer_use_tools.py:856`、`:874`）。成员并行时，一个成员可能把另一个成员刚生成的图片也报成自己的。图片本身在共用的工作区里，不会丢。
@@ -244,11 +251,11 @@ Status: proposed（设计稿，未实现）。2026-12-08 用户在一次对话�
 | `GET /tasks/{id}/members/{chat_id}`                                                                                 | 某个成员的完整记录                                                                                           |
 | `POST /tasks/{id}/files/{path}`、`GET /tasks/{id}/files`、`GET /tasks/{id}/files/{path}`、`GET /tasks/{id}/archive` | 上传、列出、下载、打包下载工作区文件                                                                         |
 
-- **运行**：走第 5 节的内核，是无浏览器运行，不是成员运行。聊天的 `meta` 记 `type: 'external_task'` 和调用方 id。运行令牌的有效期单独配置，默认 24 小时，因为沙箱里的 Claude Code 用它回连 WebUI，1 小时不够长任务用。
+- **运行**：走第 5 节的内核，是无浏览器运行，不是成员运行。聊天的 `meta` 记 `type: 'external_task'` 和调用方 id。运行令牌的有效期固定为 24 小时，是 `routers/external_tasks.py` 里的一个常量，不加环境变量；沙箱里的 Claude Code 用它回连 WebUI，1 小时不够长任务用。
 - **确认**：`confirm` 调用和网页上 `resolve` 接口相同的两个函数（`resolve_tool_call_output`、`build_tool_approval_resume_payload`），不另写一套。提交时带 `confirm: false` 则不等确认。
 - **进度**：调用方轮询 `GET /tasks/{id}`。不做服务端推送。
 - **文件**：WebUI 校验归属后，用内部令牌转调 OCU 现有的四个接口（`computer-use-server/app.py:654-931`）。`utils/ocu_client.py` 已有列表和上传，补上下载和打包。调用方不直接访问 OCU，反向代理不用改。
-- **沙箱**：每个任务一条聊天，首次工具调用时建它自己的沙箱；追问沿用同一个。追问时沙箱若已停止，任务接口先显式调用现有的 launch（`utils/ocu_client.py:81`），不依赖工具调用把它带起来。
+- **沙箱**：每个任务一条聊天，首次工具调用时建它自己的沙箱；追问沿用同一个。追问时沙箱若已停止，任务接口先显式调用现有的 launch（`utils/ocu_client.py:80`），不依赖工具调用把它带起来。
 - **管理员**：新路由模块 `backend/open_webui/routers/external_callers.py`（仅管理员），管理调用方、重置密钥、设置开放范围和自配知识库，并按调用方列出任务、查看任意任务的完整记录。界面是管理员设置里的新页签"对外服务"。
 
 ### 10. 命令行工具
@@ -266,18 +273,21 @@ Status: proposed（设计稿，未实现）。2026-12-08 用户在一次对话�
 
 这些文件超过 800 行，不能变长。默认不申请上限覆盖；某个工作包做不到不增行时，单独向 owner 申请。
 
-| 文件                                                     | 行数             | 要做的改动                                         | 不增行的做法                                                                                         |
-| -------------------------------------------------------- | ---------------- | -------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `backend/open_webui/main.py`                             | 3043             | 注册三个新路由；成员和对外运行强制 `full` 审批模式 | 先把 `:822-865` 的路由注册块搬到新模块，新路由在那里注册；审批条件在原行内改写                       |
-| `backend/open_webui/utils/middleware.py`                 | 6400             | 暂存点同时处理 `dispatch_tasks`；知识库解析        | 暂存逻辑在 `utils/ask_user.py`（149 行）里扩展，调用点不变；知识库解析挂在请求取模型处，与相邻行合并 |
-| `backend/open_webui/utils/tools.py`                      | 1789             | 注入 `dispatch_tasks`；成员运行去掉 `ask_user`     | 把 `:766-769` 的"内部运行工具过滤"搬进 `agent_teams.py`，腾出的行给注入调用                          |
-| `backend/open_webui/routers/models.py`                   | 988              | 发布规则                                           | 三处 7 行调用各换成一次调用，净减行                                                                  |
-| `src/lib/components/workspace/Models/ModelEditor.svelte` | 1074             | 上传 Skill、成员、知识库模式、发布开关四个区       | 先把 `:917-969` 的绑定区拆成新组件，再加新区                                                         |
-| `src/lib/components/chat/ModelSelector/Selector.svelte`  | 1363             | 类别筛选                                           | 类别计算在新模块，筛选项列表行内改                                                                   |
-| `src/lib/components/workspace/Models.svelte`             | 940              | 换成智能体中心                                     | 整个文件由若干新组件取代后删除                                                                       |
-| `src/lib/components/chat/SettingsModal.svelte`           | 1365（上限覆盖） | 删两个 Skills 页签，加"对外服务"页签               | 净减行                                                                                               |
+| 文件                                                     | 行数              | 要做的改动                                                                                    | 不增行的做法                                                                                                                 |
+| -------------------------------------------------------- | ----------------- | --------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `backend/open_webui/main.py`                             | 3043              | 注册四个新路由；成员和对外运行强制 `full` 审批模式；参数白名单加 `task_confirm`；成员运行注册 | WP1 先把 `:822-865` 的路由注册块搬到新模块，新路由在那里注册。搬走后文件比基线少约 40 行，其余几处小改动在这个余量内         |
+| `backend/open_webui/utils/middleware.py`                 | 6400              | 暂存点同时处理 `dispatch_tasks`；知识库解析                                                   | 暂存逻辑在 `utils/ask_user.py`（149 行）里扩展，`:5581` 的调用在原行内多传一个参数；知识库解析挂在请求取模型处，与相邻行合并 |
+| `backend/open_webui/utils/tools.py`                      | 1789              | 注入 `dispatch_tasks`；成员运行去掉 `ask_user`                                                | 把 `:766-769` 的"内部运行工具过滤"搬进 `agent_teams.py`，腾出的行给注入调用                                                  |
+| `backend/open_webui/routers/models.py`                   | 988               | 发布规则                                                                                      | 五处多行调用各换成一次调用，净减行                                                                                           |
+| `src/lib/components/workspace/Models/ModelEditor.svelte` | 1074              | 上传 Skill、成员、知识库模式、发布开关四个区                                                  | 先把 `:917-969` 的绑定区拆成新组件，再加新区                                                                                 |
+| `src/lib/components/chat/ModelSelector/Selector.svelte`  | 1363              | 类别筛选                                                                                      | 类别计算在新模块，筛选项列表行内改                                                                                           |
+| `src/lib/components/workspace/Models.svelte`             | 940               | 换成智能体中心                                                                                | 整个文件由若干新组件取代后删除                                                                                               |
+| `src/lib/components/chat/SettingsModal.svelte`           | 1363（上限 1365） | 删两个 Skills 页签，加"对外服务"页签                                                          | 净减行；上限覆盖项保留到 WP10 之后再收紧                                                                                     |
+| `src/lib/components/chat/Chat.svelte`                    | 4688（上限覆盖）  | 自动批准的排除条件加 `dispatch_tasks`                                                         | `:487` 就地改写，不增行                                                                                                      |
 
-`utils/subagents.py`（702 行）和 `utils/automations.py`（781 行）改为调用运行内核后变短。`tools/builtin.py`、`socket/main.py` 和 `Chat.svelte` 不需要改。
+`utils/subagents.py`（702 行）和 `utils/automations.py`（781 行）改为调用运行内核后变短。`tools/builtin.py` 和 `socket/main.py` 不需要改。
+
+确认开关加在 `MessageInput/IntegrationsMenu.svelte`（652 行），类别标记加在 `ModelSelector/ModelItem.svelte`（328 行），都不超限。待确认的任务列表卡片渲染在消息里；`AskUserCard` 所在的 `MessageInput.svelte`（2733 行）不动。
 
 ## 数据迁移
 
@@ -307,25 +317,26 @@ Status: proposed（设计稿，未实现）。2026-12-08 用户在一次对话�
 
 | 工作包                | 内容                                                                                            | 依赖     |
 | --------------------- | ----------------------------------------------------------------------------------------------- | -------- |
-| WP1 用词与入口        | 文案键、工作空间页签、选择器类别、权限配置说明                                                  | —        |
+| WP1 基础              | 文案键、工作空间页签、选择器类别、权限配置说明、`main.py` 路由注册块搬到新模块                  | —        |
 | WP2 智能体中心        | 中心页、召唤、发布开关与发布规则、编辑页拆分                                                    | WP1      |
-| WP3 Skill             | 员工上传与自管、发布、下载、技能中心与添加、智能体绑定上传 Skill（含 `[ocu]` filter）、文档重写 | WP1      |
-| WP4 知识库模式        | 迁移、配置接口、运行时解析、配置对话框                                                          | WP2      |
-| WP5 运行内核          | 刻画测试、抽出 `agent_runs.py`、自动化和委派改为调用它、路由注册块搬家                          | —        |
-| WP6 团队后端          | 成员名单、`dispatch_tasks`、确认与修改意见、按依赖并行、成员运行、状态接口                      | WP2、WP5 |
-| WP7 共用工作区        | 解析函数、`[ocu]` 三处调用点、`[ocu]` `sub_agent` 并发修复、不变量修订                          | WP6      |
-| WP8 团队界面          | 任务列表卡片、成员过程面板、轮询 store、成员编辑区                                              | WP6、WP7 |
-| WP9 对外服务后端      | 迁移、调用方管理、认证、任务接口、文件转调                                                      | WP5、WP6 |
+| WP3 Skill             | 员工上传与自管、发布、下载、技能中心与添加、智能体绑定上传 Skill（含 `[ocu]` filter）、文档重写 | WP2      |
+| WP4 知识库模式        | 迁移、配置接口、运行时解析、召唤前的准备对话框                                                  | WP3      |
+| WP5 运行内核          | 刻画测试、抽出 `agent_runs.py`、自动化和委派改为调用它、成员运行注册                            | —        |
+| WP6 团队后端          | 成员名单、`dispatch_tasks`、确认与确认开关的参数、修改意见、按依赖并行、成员运行、状态接口      | WP4、WP5 |
+| WP7 共用工作区        | 解析函数、`[ocu]` 工具和 filter 的调用点、`[ocu]` `sub_agent` 并发修复、不变量修订              | WP6      |
+| WP8 团队界面          | 任务列表卡片、确认开关、自动批准的排除、成员过程面板、轮询 store、成员编辑区                    | WP6、WP7 |
+| WP9 对外服务后端      | 迁移、调用方管理、认证、任务接口、文件转调                                                      | WP6      |
 | WP10 命令行与管理界面 | `agentctl.py`、`SKILL.md`、管理员页签                                                           | WP9      |
 
-WP1 到 WP4 和 WP5 可以并行开始。
+WP1 到 WP4 依次进行：它们先后改同一个编辑页，后一个用到前一个建的表和路由。WP5 可以和它们并行。WP9 经 WP6 间接依赖 WP3 和 WP4。
 
 ## Success Criteria
 
 - 员工能创建智能体，绑定工具、两种 Skill 和知识库，发布后其他员工在智能体中心看到并召唤。
 - 发布一个依赖未发布 Skill、成员或私有随附知识库的智能体会被拒绝，并指出缺什么。
 - 员工能上传 ZIP Skill、替换和删除自己的、发布、下载别人已发布的；别人不能用同名上传覆盖它。
-- 员工发布的 Skill 不会出现在别人的可用清单和菜单里，直到对方在技能中心添加；管理员发布的对所有人直接可用，各人可以关掉。
+- 员工发布的 Skill 不会出现在别人的可用清单和菜单里，直到对方在技能中心添加；管理员发布的对所有人直接可用，带脚本的各人可以关掉。
+- 对话选择器里大模型、智能体、智能体团队三类都能选，各带类别标记；选大模型时行为和现在一样。
 - 自配知识库的智能体：两个用户各配各的，互不影响；没配的用户得到的是没有知识库的回答，并被提示去配置。
 - 团队领导提出任务列表后停下等确认；提修改意见后给出新列表；确认后同一批任务并行开始。
 - 关掉确认开关后，团队领导提出任务列表就直接开工，卡片照常显示列表和进度。
@@ -334,17 +345,19 @@ WP1 到 WP4 和 WP5 可以并行开始。
 - 普通智能体、主智能体和成员都拿不到 `dispatch_tasks`。
 - 外部调用方用密钥只能列出和调用对它开放的智能体与团队；调用团队时任务列表、并行、知识库、沙箱全部生效。
 - 一个调用方读不到另一个调用方或任何员工的任务、文件和记录；员工在网页里也看不到外部任务。
+- 管理员能按调用方看到外部任务的清单，并打开任意一条的完整记录。
 - `agentctl run` 一条命令走完：上传文件、提交、遇到任务列表退出码 3、确认后 `watch` 到完成、产出文件落到本地目录。
 - 加 `--no-confirm` 时，团队不停下等确认，一条命令直接跑到完成。
 
 ## Verification
 
-- 后端：每个新模块配测试文件，先红后绿。授权测试覆盖 401、403、404：发布规则、Skill 所有者规则、知识库配置的读权限、任务归属、调用方隔离、未开放的智能体。
+- 后端：每个新模块配测试文件，先红后绿。授权测试覆盖 401、403、404：发布规则、Skill 所有者规则、知识库配置的读权限、任务归属、调用方隔离、未开放的智能体、管理员的调用记录接口。
+- 后端另外覆盖三条规则：员工发布的上传 Skill 在对方添加前不出现在给 OCU 的 `user-config` 返回里，添加后出现；`confirm: false` 的对外任务不暂停；成员运行期间读成员聊天能拿到进行中的内容。
 - 运行内核（WP5）：先给 `execute_automation` 和 `delegate` 补刻画现状的测试，抽取后同一批测试仍然通过。
 - 迁移：`make db-verify`。
 - 接口：`make smoke` 增加智能体、Skill 所有者、对外任务的 hurl 用例。
-- 界面：`make verify-ui` 覆盖智能体中心和技能中心；`make verify-ui-ocu` 覆盖任务列表确认、成员面板和共用工作区。团队流程需要假大模型发出 `dispatch_tasks` 调用；仓库已有 `scripts/ocu_stub_model.py`，WP6 的 fixture 先核对它能否做到，不能就扩展它。
-- 命令行：WP10 新增 Makefile 目标，对着测试桩跑 `agentctl` 的每个命令和三种退出码。
+- 界面：`make verify-ui` 覆盖智能体中心、技能中心和选择器的三种类别；`make verify-ui-ocu` 覆盖任务列表确认、关掉确认开关后直接开工、全部自动批准模式下任务列表仍等确认、成员面板和共用工作区。团队流程需要假大模型发出 `dispatch_tasks` 调用；仓库已有 `scripts/ocu_stub_model.py`，WP6 的 fixture 先核对它能否做到，不能就扩展它。
+- 命令行：WP10 新增 Makefile 目标，对着测试桩跑 `agentctl` 的每个命令、三种退出码和 `--no-confirm`。
 - OCU：`[ocu]` 任务在 OCU 仓库各自的测试里验证；`make smoke-proxy` 验证对外接口经反向代理可达。
 - 不能在测试桩上证明的，留作部署后的验收证据：真实大模型下的并行效果、沙箱里 Claude Code 用运行令牌完成长任务、真实 Claude Code 或 Codex 驱动 `agentctl`。
 
@@ -354,7 +367,7 @@ WP1 到 WP4 和 WP5 可以并行开始。
 - **成员是引用。** 成员被作者改动、取消发布或删除后，引用它的团队行为跟着变；派发到不存在的成员时，该任务报错，其余照常。
 - **Skill 名字全局唯一，先到先得。** 员工可以占用一个好名字。20 人的受信环境里接受这一点，换来不需要迁移、不改 OCU 的目录结构。
 - **管理员上传 Skill 的默认行为变了。** 以前上传即全员可用，以后要点一次发布。
-- **专用用户读得到所有已发布的智能体。** 开放名单只在对外路由上把关。沙箱里的代码拿着运行令牌经 Messages 入口可以直接调用名单外的已发布智能体。用户已说明调用方是受信团队，不做加固（Ledger 16）。
+- **专用用户读得到所有已发布的智能体。** 开放名单只在对外路由上把关。沙箱里的代码拿着运行令牌经 Messages 入口可以直接调用名单外的已发布智能体。沙箱到 WebUI 的入口只放行 Messages 的两个路径（`deploy/proxy/messages-ingress.conf:22-25`），经它不能创建或发布东西；如果部署的网络让沙箱能绕过这个入口直接访问 WebUI，沙箱里的代码就能以专用用户的身份做普通员工能做的一切，包括发布智能体和 Skill。用户已说明调用方是受信团队，不做加固（Ledger 16）。
 - **轮询。** 成员过程、任务状态和对外任务的进度都靠轮询，最多晚一个间隔；同时打开的面板和任务越多，请求量越大。20 人规模下可接受。
 - **"管理员添加的"按所有者当前的角色判断。** 管理员被降为普通用户后，他上传的 Skill 会从默认启用变成需要添加，已依赖它的人在新沙箱里会发现它不见了。
 - **绑定了上传 Skill 的智能体，使用者没添加就少一项能力。** 上传 Skill 在建沙箱时按使用者挂载，对话开始后再添加对这条对话无效。靠召唤前的提示和选择器上的标记提醒，不强制。
@@ -365,10 +378,12 @@ WP1 到 WP4 和 WP5 可以并行开始。
 - `subagents.enable` 保持关闭。打开它会让所有智能体拿到上游的 `delegate_task` 和定时器，与 Ledger 12 冲突。本 plan 不删除这两个工具。
 - 员工能选哪些大模型仍由管理员逐个建行授权，本 plan 不改。
 - 外部调用方经现有反向代理访问 WebUI；`location /` 已转发 `Authorization` 头（`deploy/proxy/nginx.conf.in:157-165`）。
-- 待 fixture 阶段核对的三点：
+- 待 fixture 阶段核对的五点：
   - `GET /api/v1/models/list` 返回的作者信息够不够智能体中心的卡片用；不够就在 `routers/agents.py` 里加一个列表接口。
   - 共享聊天页的只读消息渲染能否直接用于成员面板并接受增量更新。
   - `scripts/ocu_stub_model.py` 能否按脚本发出指定的工具调用。
+  - 待确认的任务列表卡片能否只在消息里渲染，不经过 `MessageInput.svelte`。
+  - 运行时读取智能体知识库的各条路径（检索和内置知识库工具）能否在一处换成使用者自配的知识库；本 plan 没有逐条核对。
 - 沙箱停止后工具调用是否会把它启动，规格和代码看起来不一致：`openspec/specs/ocu-lifecycle/spec.md:57-64` 和 `CONTEXT.md` 要求返回"工作区已停止"，兄弟检出里的 `_get_or_create_container` 会走启动流程（`computer-use-server/docker_manager.py:1162-1183`、`:1936-1993`）。第 9 节因此让任务接口在追问前显式调用 launch，两种行为下都成立。这处出入本身不在本 plan 内处理。
 - OCU 的行号取自兄弟检出 `c82bc77d`（2026-12-08）；`constraints.yaml` 给 CI 固定的是 `a857dfcc`。fixture 阶段按固定版本重新核对。
 - `constraints.yaml` 的 `rehabilitation.broad_refactor_allowed: false` 没有脚本读取，属评审约定。WP5 的抽取是本 plan 点名的重构，不属于它禁止的大范围重构。
@@ -406,6 +421,9 @@ WP1 到 WP4 和 WP5 可以并行开始。
 - 对外任务的进度用轮询，不做推送。
 - 只有已发布的智能体能对外开放。
 - 命令行工具用 Python 标准库单文件。
+- 管理员保留按人或分组授权的对话框；员工只有发布开关。
+- 原生 Skill 不提供逐人关掉：它本来就是每次对话手动选的。
+- 外部任务的运行令牌固定 24 小时，不做成配置项。
 - 确认开关放在输入框的功能菜单里，状态记在用户设置里，关掉后一直保持到再打开；它也适用于对外任务（Ledger 19 推翻了 Ledger 17 里的"不提供免确认"）。
 - "管理员添加的 Skill"按所有者当前是否为管理员判断，不单独存标记。
 - 智能体绑定的上传 Skill 不会替使用者自动添加：召唤前提示，由使用者点一次添加。
