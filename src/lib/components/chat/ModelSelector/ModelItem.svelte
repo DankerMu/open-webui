@@ -2,6 +2,8 @@
 	import { marked } from 'marked';
 
 	import { getContext, tick } from 'svelte';
+	import type { Writable } from 'svelte/store';
+	import type { i18n as i18nType } from 'i18next';
 	import dayjs from '$lib/dayjs';
 
 	import { mobile, settings, user } from '$lib/stores';
@@ -16,8 +18,9 @@
 	import { toast } from 'svelte-sonner';
 	import Tag from '$lib/components/icons/Tag.svelte';
 	import Label from '$lib/components/icons/Label.svelte';
+	import { modelKind } from '$lib/utils/agent-kind';
 
-	const i18n = getContext('i18n');
+	const i18n = getContext<Writable<i18nType>>('i18n');
 
 	export let selectedModelIdx: number = -1;
 	export let item: any = {};
@@ -48,6 +51,10 @@
 
 	let showMenu = false;
 	$: isSelected = compareEnabled ? selectedValues.includes(item.value) : value === item.value;
+	// The agent editor's base-model picker (selectionOnly) shows no kind badge.
+	$: kind = selectionOnly ? null : modelKind(item.model);
+	const kindBadgeClass =
+		'shrink-0 rounded-sm bg-gray-500/20 px-1 text-[0.6875rem] font-normal text-gray-700 dark:text-gray-200';
 </script>
 
 <button
@@ -115,6 +122,12 @@
 					</div>
 				</Tooltip>
 			</div>
+
+			{#if kind === 'agent'}
+				<span data-cy="model-kind-badge" class={kindBadgeClass}>{$i18n.t('Agent')}</span>
+			{:else if kind === 'team'}
+				<span data-cy="model-kind-badge" class={kindBadgeClass}>{$i18n.t('Team')}</span>
+			{/if}
 
 			<div class="flex shrink-0 items-center gap-1.5">
 				{#if item.model.owned_by === 'ollama'}
