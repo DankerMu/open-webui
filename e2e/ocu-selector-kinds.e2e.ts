@@ -29,6 +29,24 @@ async function chooseFilter(page: Page, label: string) {
 	await expect(filterTrigger(page)).toContainText(label);
 }
 
+/**
+ * The kind options come from the whole list (spec "Options stay while a kind is active"):
+ * an active kind or search term leaves them unchanged. The trigger toggles the menu shut,
+ * so the active kind and the listed entries stay as they were.
+ */
+async function expectKindOptionsKept(page: Page, kind: string, count: number) {
+	await filterTrigger(page).click();
+	await expect
+		.poll(async () =>
+			(await filterMenu(page).allTextContents()).map((text) => text.trim()).slice(0, 3)
+		)
+		.toEqual(['大模型', '智能体', '团队']);
+	await filterTrigger(page).click();
+	await expect(filterMenu(page)).toHaveCount(0);
+	await expect(filterTrigger(page)).toContainText(kind);
+	await expect(listed(page)).toHaveCount(count);
+}
+
 async function listedValues(page: Page): Promise<string[]> {
 	return listed(page).evaluateAll((nodes) =>
 		nodes.map((node) => node.getAttribute('data-value') ?? '')
@@ -114,11 +132,13 @@ test('selector kinds: badges and the kind filter in the chat selector, neither i
 		await expect(listed(page)).toHaveCount(2);
 		const agents = await listedValues(page);
 		expect([...agents].sort()).toEqual([AGENT.id, HELPER.id].sort());
+		await expectKindOptionsKept(page, '智能体', 2);
 
 		// The term also names the team, which the kind filter keeps out.
 		await page.locator('#model-search-input').fill(SEARCH);
 		await expect(listed(page)).toHaveCount(1);
 		expect(await listedValues(page)).toEqual([HELPER.id]);
+		await expectKindOptionsKept(page, '智能体', 1);
 		await page.locator('#model-search-input').fill('');
 		await expect(listed(page)).toHaveCount(2);
 

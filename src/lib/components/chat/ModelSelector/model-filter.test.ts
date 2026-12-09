@@ -269,7 +269,7 @@ describe('kind options', () => {
 		]);
 	});
 
-	it('are built from the whole list, not from the entries an active filter or search lists', () => {
+	it('depend only on the list passed in: a list narrowed to agents drops Team', () => {
 		const onAgent = mixed.filter((item) => matchesModelFilter(item, kindState('agent'), false));
 		expect(onAgent.map((item) => item.value)).toEqual(['helper']);
 		expect(modelFilterOptions(onAgent, [], t, false)).toEqual([
