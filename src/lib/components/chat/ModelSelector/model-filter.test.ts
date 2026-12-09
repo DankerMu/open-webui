@@ -199,8 +199,8 @@ describe('modelFilterValue', () => {
 	});
 });
 
-// Kind filter: expected values from openspec/changes/webui-agent-platform-foundation/specs/
-// webui-selector-kinds/spec.md (kind options, one filter at a time, hidden entries).
+// Kind filter: expected values from openspec/specs/webui-selector-kinds/spec.md
+// (kind options, one filter at a time, hidden entries).
 
 const agent = { value: 'helper', model: { preset: true, connection_type: 'local' } };
 const team = {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { modelKind } from './agent-kind';
 
-// Expected kinds: openspec/changes/webui-agent-platform-foundation/specs/webui-selector-kinds/spec.md
+// Expected kinds: openspec/specs/webui-selector-kinds/spec.md
 // (Requirement: Every selector entry has exactly one kind) and the nine cases of tasks.md 2.1.
 describe('modelKind', () => {
 	it('classifies a custom model without team data as an agent', () => {

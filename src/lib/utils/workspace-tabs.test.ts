@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { WORKSPACE_TABS, visibleWorkspaceTabs, workspaceLanding } from './workspace-tabs';
 
 // Expected order, addresses, visibility and landing:
-// openspec/changes/webui-agent-platform-foundation/specs/webui-workspace-tabs/spec.md and tasks.md 5.1.
+// openspec/specs/webui-workspace-tabs/spec.md and openspec/changes/archive/2026-12-09-webui-agent-platform-foundation/tasks.md 5.1.
 const ADMIN = { role: 'admin', permissions: {} };
 const PLUGINS_ON = { features: { enable_plugins: true } };
 const PLUGINS_OFF = { features: { enable_plugins: false } };
