@@ -428,7 +428,7 @@ WP1 到 WP4 依次进行：它们先后改同一个编辑页，后一个用到�
 
 2026-12-09 用户另外答复的三条：
 
-26. 对外任务默认免确认。更正：Ledger 19 让对外任务和网页一样默认等确认。调用方想先看任务列表时自己要求确认（`confirm: true`、`--confirm`）；保留这条路径是我的理解，用户原话只有"对外默认免确认"。
+26. 对外任务默认免确认。更正：Ledger 19 让对外任务和网页一样默认等确认。调用方想先看任务列表时自己要求确认（`confirm: true`、`--confirm`）；用户随后确认保留这条主动确认的路径。
 27. 批准 WP3 改写 `SettingsModal.svelte` 行数上限覆盖项的理由和退出条件。
 28. 内网实例是镜像部署。核对结果：`[ocu]` `deploy/up.sh` 用导入的镜像加 `deploy/production-like-test/compose.webui.override.yml` 起 WebUI，该文件的 `environment` 是 `!override`，所以 Ledger 23 的九个变量必须写在这个文件里，镜像本身不带。
 
