@@ -285,7 +285,7 @@ Status: proposed（设计稿，未实现）。2026-12-08 用户在一次对话�
 | `backend/open_webui/utils/tools.py`                      | 1789              | 注入 `dispatch_tasks`；成员运行去掉 `ask_user`                                                | 把 `:766-769` 的"内部运行工具过滤"搬进 `agent_teams.py`，腾出的行给注入调用                                                                           |
 | `backend/open_webui/routers/models.py`                   | 988               | 发布规则                                                                                      | 五处多行调用各换成一次调用，净减行                                                                                                                    |
 | `src/lib/components/workspace/Models/ModelEditor.svelte` | 1074              | 上传 Skill、成员、知识库模式、发布开关四个区                                                  | 先把 `:917-969` 的绑定区拆成新组件，再加新区                                                                                                          |
-| `src/lib/components/chat/ModelSelector/Selector.svelte`  | 1363              | 类别筛选                                                                                      | 类别计算在新模块，筛选项列表行内改                                                                                                                    |
+| `src/lib/components/chat/ModelSelector/Selector.svelte`  | 1363              | 类别筛选                                                                                      | 类别计算在 `agent-kind.ts`；筛选项、匹配和切换先抽到新模块 `ModelSelector/model-filter.ts`，`Selector.svelte` 改为调用                                |
 | `src/lib/components/workspace/Models.svelte`             | 940               | 换成智能体中心                                                                                | 整个文件由若干新组件取代后删除                                                                                                                        |
 | `src/lib/components/chat/SettingsModal.svelte`           | 1363（上限 1365） | 删两个 Skills 页签，加"对外服务"页签                                                          | 净减行；WP3 改写上限覆盖项的退出条件（需 owner 批准），WP10 之后收紧                                                                                  |
 | `src/lib/components/chat/Chat.svelte`                    | 4688（上限覆盖）  | 自动批准的排除条件加 `dispatch_tasks`                                                         | `:490` 就地改写，不增行                                                                                                                               |
@@ -361,7 +361,7 @@ WP1 到 WP4 依次进行：它们先后改同一个编辑页，后一个用到�
 - 运行内核（WP5）：先给 `execute_automation` 和 `delegate` 补刻画现状的测试，抽取后同一批测试仍然通过。
 - 迁移：`make db-verify`。
 - 接口：`make smoke` 增加智能体、Skill 所有者、对外任务的 hurl 用例。
-- 界面：`make verify-ui` 覆盖智能体中心、技能中心和选择器的三种类别；`make verify-ui-ocu` 覆盖任务列表确认、关掉确认开关后直接开工、全部自动批准模式下任务列表仍等确认、成员面板和共用工作区。团队流程需要假大模型发出 `dispatch_tasks` 调用；仓库已有 `scripts/ocu_stub_model.py`，WP6 的 fixture 先核对它能否做到，不能就扩展它。
+- 界面：`make verify-ui` 覆盖工作空间页签、智能体中心和技能中心；`make verify-ui-ocu` 覆盖选择器的三种类别（基线那一轮没有大模型）、任务列表确认、关掉确认开关后直接开工、全部自动批准模式下任务列表仍等确认、成员面板和共用工作区。团队流程需要假大模型发出 `dispatch_tasks` 调用；仓库已有 `scripts/ocu_stub_model.py`，WP6 的 fixture 先核对它能否做到，不能就扩展它。
 - 命令行：WP10 新增 Makefile 目标，对着测试桩跑 `agentctl` 的每个命令、三种退出码和 `--no-confirm`。
 - OCU：`[ocu]` 任务在 OCU 仓库各自的测试里验证；`make smoke-proxy` 验证对外接口经反向代理可达。
 - 不能在测试桩上证明的，留作部署后的验收证据：真实大模型下的并行效果、沙箱里 Claude Code 用运行令牌完成长任务、真实 Claude Code 或 Codex 驱动 `agentctl`。
