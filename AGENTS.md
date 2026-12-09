@@ -28,12 +28,14 @@ Every rule above has a gate or says `review-only` (commented-out code is the one
 Open WebUI 0.11.3 fork，为局域网部署集成 Open Computer Use 工作区侧栏与 ONLYOFFICE 编辑，面向约 20 名受信员工。
 
 - **Primary consumers**: ~20 trusted employees on a company LAN
-- **Lifecycle**: production, multi-year (fork tracks upstream Open WebUI; rebase-ability is a first-class constraint)
+- **Lifecycle**: production, multi-year. Hard fork since 2026-12-08: no upstream sync, v0.11.3 `2a960a5` is the last upstream base
+  ([decision](docs/decisions/implemented/process/2026-12-08-hard-fork-from-upstream.md)).
 - **Team scale**: small team; code is mostly written by AI agents
 - **Strictness profile**: L3 (strict) — chosen explicitly at init; thresholds live in `constraints.yaml`. Re-run `eng-init` to change the profile; do not relax individual gates ad hoc.
 - **AI tools targeting this repo**: Claude Code (`CLAUDE.md` = `@AGENTS.md`), OMP (oh-my-pi, reads this file directly)
 - **Domain language**: `CONTEXT.md` is the bounded-context and invariant map; `openspec/glossary.md` is the canonical glossary (工作区, 沙箱, 产物, revision, file_id, persist/publish, fence). Agents must check them before naming domain concepts or moving business logic.
 - **Plans**: `docs/plans/2026-09-20-workspace-artifact-integration.md` (Plan 1) and `docs/plans/2026-09-20-office-manual-editing.md` (Plan 2) are the source-verified implementation plans. OCU-relative paths in them refer to the sibling `open-computer-use` checkout.
+  `docs/plans/2026-12-08-agent-platform.md` (Plan 3, proposed) covers agents, agent teams and the external task service.
 - **Office user guide**: [在工作区编辑 Office 文件](docs/office-editing.md).
 - **Uploaded skills guide**: [工作区上传 Skills](docs/uploaded-skills.md).
 
@@ -57,9 +59,9 @@ Directory tree: [docs/agents/stack-and-layout.md](docs/agents/stack-and-layout.m
 
 ### Module Boundaries
 
-Flat single app with an upstream/fork seam.
-New behavior lands on a seam, never inside the upstream spine: a new router module in `backend/open_webui/routers/` (one `include_router` line in `main.py`), a new component + chat-keyed store for UI, a new `src/lib/apis/<name>/` client, one plan-named additive Alembic migration.
-Touching the spine (`Chat.svelte`, `middleware.py`, `main.py`) means minimal diff + plan reference + decision record if non-trivial. Details: `CONTEXT.md § Bounded Contexts`.
+Flat single app. The code inherited from Open WebUI v0.11.3 is the project's own since the 2026-12-08 hard fork.
+New behavior goes in new modules by default: a router module in `backend/open_webui/routers/`, a component + chat-keyed store for UI, a `src/lib/apis/<name>/` client, a plan-named additive Alembic migration.
+An inherited file may be changed when the task names it (plan, OpenSpec fixture or issue). The per-file ratchet still applies: an oversized file may shrink, not grow. Details: `CONTEXT.md § Bounded Contexts`.
 
 ## Development Workflow
 
@@ -139,7 +141,7 @@ Max 10 entries, dated, pruned at milestones. An undated note is unverifiable —
 1. 2026-09-20 — Authorize workspace access with `Chats.is_chat_owner(chat_id, user.id)`, not `get_chat_by_id_for_user` (the latter grants shared-chat, shared-folder and admin read access, which is not execution authority).
 2. 2026-09-20 — Keep workspace state in a chat-keyed store (pattern: `chatRequestQueues` in `src/lib/stores/index.ts`), not in `artifactContents` (rewritten from message text on every streamed token, which would rebuild the workspace iframe).
 3. 2026-09-20 — Never use mtime as file identity or version; use `revision` + content hash (`touch -r`, `cp -p` and tar restore all forge mtime).
-4. 2026-09-20 — Touch upstream files with the minimal diff and put new code in new modules; the fork must stay rebase-able onto upstream Open WebUI.
+4. 2026-12-08 — Hard fork, no upstream sync. A task may name an inherited file for rework, but `make lint-scoped` still fails a modified file that gains violations, or lines while over 800: extract into new modules first.
 5. 2026-09-20 — Model-generated HTML/SVG always runs in an opaque origin: sandboxed iframe without `allow-same-origin` when embedded, `Content-Security-Policy: sandbox allow-scripts allow-forms` when opened top-level;
    never reuse `$settings.iframeSandbox*` (user-changeable) for the trusted OCU SPA or generated content.
 6. 2026-09-21, extended 2026-11-05 — The backend wipes `STATIC_DIR` (default: the tracked `backend/open_webui/static/`) at import and refills it from `FRONTEND_BUILD_DIR/static` (`config.py`);
@@ -190,7 +192,7 @@ Max 10 entries, dated, pruned at milestones. An undated note is unverifiable —
 - Can explain "why this approach" vs the nearest alternative; matched existing patterns unless there is a stated reason to diverge; fixed at the correct layer, not the symptom.
 - Ran the checks selected per `### Scoped verification`; they pass on this branch. New/changed tests were red before the fix and green after.
 - No canonicality violations (`_v2` files, duplicated logic, dead exports, scratch dirs); no hidden global state or undocumented environment-only behavior.
-- Diff focused: no drive-by refactors of upstream files, no formatting churn. PR states intent, approach, test plan, risk, and what was not tested.
+- Diff focused: no drive-by refactors of files the task does not name, no formatting churn. PR states intent, approach, test plan, risk, and what was not tested.
 
 ## Architecture Discipline
 
@@ -210,7 +212,7 @@ A diff touching a listed path must attach the listed evidence and a reviewer pas
 - `backend/open_webui/routers/ocu_skills.py`, `models/ocu_skills.py` — uploaded-skill admin, user and internal-key authorization, ZIP bytes in the DB: tests for the 401/404 auth matrix + `make smoke`
 - `backend/open_webui/migrations/versions/` — schema, irreversible: `make db-verify` + migration named in a plan
 - `backend/open_webui/socket/` — cross-user event leakage: tests that events reach only `user:{id}` rooms
-- `backend/open_webui/utils/middleware.py`, `backend/open_webui/config.py` — upstream spine: minimal diff + `make smoke`
+- `backend/open_webui/utils/middleware.py`, `backend/open_webui/config.py` — every chat request passes through them: task-named change + `make smoke`
 - `src/lib/components/chat/Artifacts.svelte`, `WorkspaceArtifact.svelte` — iframe sandbox / CSP: Plan 1 A-T01 Playwright case (opaque origin, no token access)
 - `src/lib/components/chat/office-editor-frame.ts` (`embed=office` editor host) — iframe trust class admitting the DocumentServer origin: `make test-frontend` + `make verify-ui-ocu`; real save via `make verify-office`, or the PR states it was not verified
 - `src/lib/components/chat/office-leave-guard.ts`, `src/lib/stores/ocu-office.ts`, `src/lib/apis/ocu/office.ts` — unsaved edits on leave, cross-chat Office state: `make test-frontend` + `make verify-ui-ocu`
@@ -220,7 +222,7 @@ A diff touching a listed path must attach the listed evidence and a reviewer pas
 ### What agents may and may not do
 
 - May: commit to feature branches `<tool>/<slug>`, open PRs to `main`, run every `make` target and the runtime harness locally, propose `AGENTS.md` changes (human acceptance before merge).
-- May not: deploy to the LAN instance; force-push; use `--no-verify`; delete or rebuild any database other than `.run/data`; refactor upstream files the task does not touch (「顺手重构」);
+- May not: deploy to the LAN instance; force-push; use `--no-verify`; delete or rebuild any database other than `.run/data`; refactor files the task does not name (「顺手重构」);
   upgrade dependencies without explicit confirmation; add an Alembic migration not named in a plan; push to `main`; change CI files without flagging it in the PR.
 
 ### Skill / Memory boundaries
