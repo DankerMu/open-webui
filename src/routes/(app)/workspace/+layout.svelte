@@ -22,6 +22,7 @@
 	import Sidebar from '$lib/components/icons/Sidebar.svelte';
 	import SplitCreateButton from '$lib/components/common/SplitCreateButton.svelte';
 	import { formatNumber } from '$lib/utils';
+	import { visibleWorkspaceTabs } from '$lib/utils/workspace-tabs';
 
 	const i18n = getContext<Writable<i18nType>>('i18n');
 
@@ -41,18 +42,26 @@
 
 	$: activeWorkspaceSection = $page.url.pathname.split('/')[2] ?? '';
 	$: visibleActions = $workspaceActions.filter((action) => action.visible ?? true);
+	$: visibleTabs = visibleWorkspaceTabs($user, $config);
+	// Literal keys, so the i18n parser sees each label.
+	$: tabLabels = {
+		models: $i18n.t('Agents'),
+		skills: $i18n.t('Skills'),
+		knowledge: $i18n.t('Knowledge'),
+		prompts: $i18n.t('Prompts'),
+		tools: $i18n.t('Tools')
+	};
 
 	const getCount = (res: any) => res?.total ?? (Array.isArray(res) ? res.length : null);
 	const formatCount = (count: number | null) => formatNumber(count ?? 0);
 
 	const loadWorkspaceCounts = async () => {
-		const canViewModels = $user?.role === 'admin' || $user?.permissions?.workspace?.models;
-		const canViewKnowledge = $user?.role === 'admin' || $user?.permissions?.workspace?.knowledge;
-		const canViewPrompts = $user?.role === 'admin' || $user?.permissions?.workspace?.prompts;
-		const canViewSkills = $user?.role === 'admin' || $user?.permissions?.workspace?.skills;
-		const canViewTools =
-			$config?.features?.enable_plugins &&
-			($user?.role === 'admin' || $user?.permissions?.workspace?.tools);
+		const visible = new Set(visibleWorkspaceTabs($user, $config).map((tab) => tab.id));
+		const canViewModels = visible.has('models');
+		const canViewKnowledge = visible.has('knowledge');
+		const canViewPrompts = visible.has('prompts');
+		const canViewSkills = visible.has('skills');
+		const canViewTools = visible.has('tools');
 
 		const [modelRes, knowledgeRes, promptRes, skillRes, toolRes] = await Promise.all([
 			canViewModels
@@ -148,90 +157,23 @@
 					<div
 						class="flex min-w-0 mr-1.5 items-center gap-0.5 md:gap-1 scrollbar-none overflow-x-auto w-fit text-center text-sm font-normal rounded-full bg-transparent py-1 touch-auto pointer-events-auto"
 					>
-						{#if $user?.role === 'admin' || $user?.permissions?.workspace?.models}
+						{#each visibleTabs as tab (tab.id)}
 							<a
 								draggable="false"
-								aria-current={activeWorkspaceSection === 'models' ? 'page' : null}
+								data-workspace-tab={tab.id}
+								aria-current={activeWorkspaceSection === tab.id ? 'page' : null}
 								class="min-w-fit px-1 text-sm inline-flex items-center gap-1 {activeWorkspaceSection ===
-								'models'
+								tab.id
 									? 'text-gray-900 dark:text-gray-100'
 									: 'text-gray-300 dark:text-gray-600 hover:text-gray-700 dark:hover:text-white'} transition select-none"
-								href="/workspace/models"
+								href={tab.href}
 							>
-								<span>{$i18n.t('Models')}</span>
+								<span>{tabLabels[tab.id]}</span>
 								<span class="text-sm opacity-60">
-									{formatCount($workspaceCounts.models)}
+									{formatCount($workspaceCounts[tab.id])}
 								</span>
 							</a>
-						{/if}
-
-						{#if $user?.role === 'admin' || $user?.permissions?.workspace?.knowledge}
-							<a
-								draggable="false"
-								aria-current={activeWorkspaceSection === 'knowledge' ? 'page' : null}
-								class="min-w-fit px-1 text-sm inline-flex items-center gap-1 {activeWorkspaceSection ===
-								'knowledge'
-									? 'text-gray-900 dark:text-gray-100'
-									: 'text-gray-300 dark:text-gray-600 hover:text-gray-700 dark:hover:text-white'} transition select-none"
-								href="/workspace/knowledge"
-							>
-								<span>{$i18n.t('Knowledge')}</span>
-								<span class="text-sm opacity-60">
-									{formatCount($workspaceCounts.knowledge)}
-								</span>
-							</a>
-						{/if}
-
-						{#if $user?.role === 'admin' || $user?.permissions?.workspace?.prompts}
-							<a
-								draggable="false"
-								aria-current={activeWorkspaceSection === 'prompts' ? 'page' : null}
-								class="min-w-fit px-1 text-sm inline-flex items-center gap-1 {activeWorkspaceSection ===
-								'prompts'
-									? 'text-gray-900 dark:text-gray-100'
-									: 'text-gray-300 dark:text-gray-600 hover:text-gray-700 dark:hover:text-white'} transition select-none"
-								href="/workspace/prompts"
-							>
-								<span>{$i18n.t('Prompts')}</span>
-								<span class="text-sm opacity-60">
-									{formatCount($workspaceCounts.prompts)}
-								</span>
-							</a>
-						{/if}
-
-						{#if $user?.role === 'admin' || $user?.permissions?.workspace?.skills}
-							<a
-								draggable="false"
-								aria-current={activeWorkspaceSection === 'skills' ? 'page' : null}
-								class="min-w-fit px-1 text-sm inline-flex items-center gap-1 {activeWorkspaceSection ===
-								'skills'
-									? 'text-gray-900 dark:text-gray-100'
-									: 'text-gray-300 dark:text-gray-600 hover:text-gray-700 dark:hover:text-white'} transition select-none"
-								href="/workspace/skills"
-							>
-								<span>{$i18n.t('Skills')}</span>
-								<span class="text-sm opacity-60">
-									{formatCount($workspaceCounts.skills)}
-								</span>
-							</a>
-						{/if}
-
-						{#if $config?.features?.enable_plugins && ($user?.role === 'admin' || $user?.permissions?.workspace?.tools)}
-							<a
-								draggable="false"
-								aria-current={activeWorkspaceSection === 'tools' ? 'page' : null}
-								class="min-w-fit px-1 text-sm inline-flex items-center gap-1 {activeWorkspaceSection ===
-								'tools'
-									? 'text-gray-900 dark:text-gray-100'
-									: 'text-gray-300 dark:text-gray-600 hover:text-gray-700 dark:hover:text-white'} transition select-none"
-								href="/workspace/tools"
-							>
-								<span>{$i18n.t('Tools')}</span>
-								<span class="text-sm opacity-60">
-									{formatCount($workspaceCounts.tools)}
-								</span>
-							</a>
-						{/if}
+						{/each}
 					</div>
 
 					<div class="ml-auto flex shrink-0 items-center gap-1">
