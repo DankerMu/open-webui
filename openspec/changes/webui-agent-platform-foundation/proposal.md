@@ -10,7 +10,7 @@ Plan 3 (`docs/plans/2026-12-08-agent-platform.md`) turns workspace custom models
 - The Workspace tab bar reads 智能体, 技能, 知识库, 提示词, 工具, in that order. URLs do not change.
 - The chat model selector marks agents and agent teams with a kind badge and offers a kind filter (大模型, 智能体, 团队).
 - The router registration block of `main.py` moves into a new module. The served routes are identical.
-- The deployment and the harness turn on nine default permissions: workspace access, sharing and public sharing, each for models, knowledge and skills. With them an employee can create these three kinds of resource and choose Public in the existing visibility dialog. An operator document states the check after a restart and the fallback in the admin UI.
+- The deployment and the harness turn on nine default permissions: workspace access, sharing and public sharing, each for models, knowledge and skills. With them an employee can create these three kinds of resource and choose Public in the existing visibility dialog. Every start stores the default-permission record when none exists, so the variables decide only an instance's first start; on an instance that has already started, the LAN instance included, an administrator turns the nine on in the admin UI once. An operator document states this step and the check.
 
 No migration, no new endpoint, no dependency change. The agent center, the skill center, the agent editor wording and every team feature belong to later work packages.
 

@@ -20,7 +20,7 @@ A user's effective permissions are the default permissions combined with those o
 
 #### Scenario: An employee under the nine permissions
 
-- **WHEN** a user with role `user` who belongs to no group signs in to a stack that has the nine variables set and no stored default-permission record
+- **WHEN** a user with role `user` who belongs to no group signs in to a stack whose first start had the nine variables set and whose default-permission record was not changed since
 - **THEN** the permissions returned for that user have the nine on, `workspace.tools` and `workspace.prompts` off, and `access_grants.allow_users` and `access_grants.allow_groups` at their code defaults
 
 ### Requirement: The code defaults are unchanged
@@ -47,29 +47,29 @@ The development harness SHALL start its backend with the nine variables set to `
 
 #### Scenario: A harness employee
 
-- **WHEN** `make smoke` creates a user with role `user` on a harness stack that has no stored default-permission record, and reads that user's permissions
+- **WHEN** `make smoke` creates a user with role `user` on a harness stack whose database was created by a start with the nine variables set, and reads that user's permissions
 - **THEN** the nine permissions are on, `workspace.tools` is off, and `access_grants.allow_users` and `access_grants.allow_groups` are on
 
 #### Scenario: The check can run twice
 
 - **WHEN** `make smoke` runs a second time against the same harness database
-- **THEN** the permission check passes again and leaves no user and no default-permission record behind
+- **THEN** the permission check passes again, leaves no user behind and does not write the default-permission record
 
 ### Requirement: A stored record wins, and the operator is told
 
-A stored default-permission record takes precedence over the variables whenever persistent configuration is enabled, which is the default. Such a record exists once an administrator has saved the default permissions, once a configuration import carried the key, or when the legacy configuration migration found the key. The operator document SHALL state:
+A stored default-permission record takes precedence over the variables whenever persistent configuration is enabled, which is the default. Every application start stores the record when none exists, from the variables at that start; a record also comes to exist when an administrator saves the default permissions, when a configuration import carries the key, or when the legacy configuration migration finds the key. The variables therefore decide the default permissions only at an instance's first start. The operator document SHALL state:
 
 - the nine permissions and the nine variable names;
 - that the image does not carry the variables: they reach the container only when the stack is started by the OCU deploy script from a checkout whose overlay file holds them;
-- that the variables take effect at start only when no default-permission record is stored, and the three ways such a record comes to exist;
-- the check after a restart, done with an ordinary user who belongs to no group: the user sees the Workspace entry, can open the agents, skills and knowledge tabs, and is offered Public in the visibility dialog of a new knowledge base;
-- that a group permission can make the check pass for one user while the default is still off;
-- the fallback when the check fails: in the admin panel's default permissions, turn on workspace access for models, knowledge and skills, then for each of the three turn on sharing and, in the options that sharing reveals, public sharing; then save.
+- that the variables take effect only at an instance's first start, because every start stores the record when none exists, and the four ways a record comes to exist;
+- the required step on an instance that has already started, the LAN instance included: in the admin panel's default permissions, turn on workspace access for models, knowledge and skills, then for each of the three turn on sharing and, in the options that sharing reveals, public sharing; then save;
+- the check, done with an ordinary user who belongs to no group: the user sees the Workspace entry, can open the agents, skills and knowledge tabs, and is offered Public in the visibility dialog of a new knowledge base;
+- that a group permission can make the check pass for one user while the default is still off.
 
 #### Scenario: The document covers both states
 
 - **WHEN** an operator reads `docs/agent-platform-permissions.md`
-- **THEN** it names the nine permissions, the nine variables, how the variables reach the container, the precedence rule with the three origins of a stored record, the check with its no-group condition, and the fallback with sharing before public sharing
+- **THEN** it names the nine permissions, the nine variables, how the variables reach the container, the first-start rule with the four origins of a stored record, the admin-UI step for an instance that has already started with sharing before public sharing, and the check with its no-group condition
 
 #### Scenario: A stored record is not overwritten
 
