@@ -134,7 +134,7 @@ Status: proposed（设计稿，未实现）。2026-12-08 用户在一次对话�
   - 员工拥有的已发布 Skill，别人要先在技能中心点"添加"才启用；添加后可以移除。自己的 Skill 始终可用。
   - 逐人"关掉"只有上传 Skill 需要，因为它们建沙箱时自动挂载；沿用现有的禁用表 `ocu_skill_user_disable`（`models/ocu_skills.py:36-40`）。原生 Skill 本来就是每次对话手动选的（`MessageInput.svelte:1599` 的选择框），不选就不生效，所以不加禁用存储。
   - 上传 Skill 的可用条件变成：能读到，并且（所有者是管理员、是本人、或已添加），并且没有被本人禁用。给 OCU 的 `user-config` 接口按这个条件返回。
-  - 原生 Skill 的选择框只列出本人的、管理员拥有的已发布的、本人已添加的。智能体绑定的原生 Skill 由后端注入，不受使用者是否添加影响。
+  - 原生 Skill 的选择框只列出本人的、管理员拥有的已发布的、本人已添加的。这只是列表规则：后端只处理本次请求里被选中、被智能体绑定或被提到的 Skill（`utils/middleware.py:2731-2737`），不会把能读到的全部交给大模型。智能体绑定的原生 Skill 由后端注入，不受使用者是否添加影响。
   - 添加和移除走新路由模块 `backend/open_webui/routers/skill_center.py`（`/api/v1/skill-center`），它同时提供合并后的列表，每项带类别、所有者、是否已发布、是否已添加；上传 Skill 另带是否被本人关掉。
 - 生效时机不变：上传、发布、启用的改动在下一个新建的沙箱生效。
 - `docs/uploaded-skills.md` 按新流程重写。
@@ -223,7 +223,7 @@ Status: proposed（设计稿，未实现）。2026-12-08 用户在一次对话�
 | `backend/open_webui/utils/ocu_image_workspace.py:135` `save_generated_images`          | 调用方传入的聊天 id       | 在本模块内解析，`tools/builtin.py` 里的四处调用不动                                                            |
 
 - `computer_use_tools.py:1218-1243` 读取聊天自己的消息图片，保持用成员聊天的 id。文件同步现在把同一个 id 既当同步目标又传给它（`:764`），所以要拆成上表第一行的两个 id。
-- **并发**。OCU 不串行化同一沙箱里的命令（`computer-use-server/mcp_tools.py:498-562`），成员可以同时执行。要修的只有 `sub_agent`：
+- **并发**。OCU 不串行化同一沙箱里的命令（`computer-use-server/mcp_tools.py:498-562`），成员可以同时执行。已知要修的是 `sub_agent`；`mcp_tools.py` 里其他固定的共享路径没有逐个核对，留给 WP7 的 fixture：
   - `[ocu]` 任务文件 `/home/assistant/task_plan.md`（`mcp_tools.py:1110`）和起始标记 `/tmp/.sub_agent_start`（`:1207`）改成每次调用各自的路径，会话发现用本次调用的标记。
 - **不修的两点**：
   - 两个成员同时改同一个文件会互相覆盖，靠团队领导分工避免。
@@ -321,14 +321,14 @@ Status: proposed（设计稿，未实现）。2026-12-08 用户在一次对话�
 | WP2 智能体中心        | 中心页、召唤、发布开关与发布规则、编辑页拆分                                                    | WP1      |
 | WP3 Skill             | 员工上传与自管、发布、下载、技能中心与添加、智能体绑定上传 Skill（含 `[ocu]` filter）、文档重写 | WP2      |
 | WP4 知识库模式        | 迁移、配置接口、运行时解析、召唤前的准备对话框                                                  | WP3      |
-| WP5 运行内核          | 刻画测试、抽出 `agent_runs.py`、自动化和委派改为调用它、成员运行注册                            | —        |
+| WP5 运行内核          | 刻画测试、抽出 `agent_runs.py`、自动化和委派改为调用它、成员运行注册                            | WP1      |
 | WP6 团队后端          | 成员名单、`dispatch_tasks`、确认与确认开关的参数、修改意见、按依赖并行、成员运行、状态接口      | WP4、WP5 |
 | WP7 共用工作区        | 解析函数、`[ocu]` 工具和 filter 的调用点、`[ocu]` `sub_agent` 并发修复、不变量修订              | WP6      |
 | WP8 团队界面          | 任务列表卡片、确认开关、自动批准的排除、成员过程面板、轮询 store、成员编辑区                    | WP6、WP7 |
 | WP9 对外服务后端      | 迁移、调用方管理、认证、任务接口、文件转调                                                      | WP6      |
 | WP10 命令行与管理界面 | `agentctl.py`、`SKILL.md`、管理员页签                                                           | WP9      |
 
-WP1 到 WP4 依次进行：它们先后改同一个编辑页，后一个用到前一个建的表和路由。WP5 可以和它们并行。WP9 经 WP6 间接依赖 WP3 和 WP4。
+WP1 到 WP4 依次进行：它们先后改同一个编辑页，后一个用到前一个建的表和路由。WP5 只依赖 WP1（它要在 `main.py` 里加一行引用，得等注册块搬走腾出行数），可以和 WP2 到 WP4 并行。WP9 经 WP6 间接依赖 WP3 和 WP4。
 
 ## Success Criteria
 
