@@ -1640,6 +1640,7 @@
 	"LiteLLM": "LiteLLM",
 	"Live": "Live",
 	"llama.cpp": "llama.cpp",
+	"LLM": "",
 	"LLMs can make mistakes. Verify important information.": "KI-Modelle können Fehler machen. Überprüfen Sie wichtige Informationen.",
 	"LM Studio": "LM Studio",
 	"Load Model": "Modell laden",

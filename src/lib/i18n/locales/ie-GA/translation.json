@@ -1640,6 +1640,7 @@
 	"LiteLLM": "LiteLLM",
 	"Live": "Beo",
 	"llama.cpp": "llama.cpp",
+	"LLM": "",
 	"LLMs can make mistakes. Verify important information.": "Is féidir le LLManna botúin a dhéanamh. Fíoraigh faisnéis thábhachtach.",
 	"LM Studio": "LM Studio",
 	"Load Model": "Luchtaigh an tSamhail",
