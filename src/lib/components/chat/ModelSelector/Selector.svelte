@@ -47,6 +47,13 @@
 	import TagSelector from '$lib/components/workspace/common/TagSelector.svelte';
 
 	import ModelItem from './ModelItem.svelte';
+	import {
+		matchesModelFilter,
+		modelFilterOptions,
+		modelFilterTags,
+		modelFilterValue,
+		nextModelFilter
+	} from './model-filter';
 
 	const i18n = getContext('i18n');
 	const dispatch = createEventDispatcher();
@@ -320,54 +327,9 @@
 		updateFuse();
 	}
 
-	$: filteredItems = (
-		searchValue
-			? fuse
-					.search(searchValue)
-					.map((e) => {
-						return e.item;
-					})
-					.filter((item) => {
-						if (selectedTag === '') {
-							return true;
-						}
-
-						return (item.model?.tags ?? [])
-							.map((tag) => tag.name.toLowerCase())
-							.includes(selectedTag.toLowerCase());
-					})
-					.filter((item) => {
-						if (selectedConnectionType === '') {
-							return true;
-						} else if (selectedConnectionType === 'local') {
-							return item.model?.connection_type === 'local';
-						} else if (selectedConnectionType === 'external') {
-							return item.model?.connection_type === 'external';
-						} else if (selectedConnectionType === 'direct') {
-							return item.model?.direct;
-						}
-					})
-			: items
-					.filter((item) => {
-						if (selectedTag === '') {
-							return true;
-						}
-						return (item.model?.tags ?? [])
-							.map((tag) => tag.name.toLowerCase())
-							.includes(selectedTag.toLowerCase());
-					})
-					.filter((item) => {
-						if (selectedConnectionType === '') {
-							return true;
-						} else if (selectedConnectionType === 'local') {
-							return item.model?.connection_type === 'local';
-						} else if (selectedConnectionType === 'external') {
-							return item.model?.connection_type === 'external';
-						} else if (selectedConnectionType === 'direct') {
-							return item.model?.direct;
-						}
-					})
-	).filter((item) => includeHidden || !(item.model?.info?.meta?.hidden ?? false));
+	$: filteredItems = (searchValue ? fuse.search(searchValue).map((e) => e.item) : items)
+		.filter((item) => matchesModelFilter(item, { selectedTag, selectedConnectionType }))
+		.filter((item) => includeHidden || !(item.model?.info?.meta?.hidden ?? false));
 
 	$: sanitizedSearchValue = searchValue.trim();
 	$: downloadTargets =
@@ -416,36 +378,15 @@
 		resetView();
 	}
 
-	$: modelFilterItems = [
-		...(items.find((item) => item.model?.connection_type === 'local')
-			? [{ value: 'connection:local', label: $i18n.t('Local') }]
-			: []),
-		...(items.find((item) => item.model?.connection_type === 'external')
-			? [{ value: 'connection:external', label: $i18n.t('External') }]
-			: []),
-		...(items.find((item) => item.model?.direct)
-			? [{ value: 'connection:direct', label: $i18n.t('Direct') }]
-			: []),
-		...tags.map((tag) => ({ value: `tag:${tag}`, label: tag }))
-	];
+	$: modelFilterItems = modelFilterOptions(items, tags, $i18n.t);
 
-	$: selectedFilter = selectedConnectionType
-		? `connection:${selectedConnectionType}`
-		: selectedTag
-			? `tag:${selectedTag}`
-			: '';
+	$: selectedFilter = modelFilterValue({ selectedTag, selectedConnectionType });
 
 	const setModelFilter = (filterValue: string) => {
-		if (!filterValue) {
-			selectedConnectionType = '';
-			selectedTag = '';
-		} else if (filterValue.startsWith('connection:')) {
-			selectedConnectionType = filterValue.replace('connection:', '');
-			selectedTag = '';
-		} else if (filterValue.startsWith('tag:')) {
-			selectedConnectionType = '';
-			selectedTag = filterValue.replace('tag:', '');
-		}
+		({ selectedTag, selectedConnectionType } = nextModelFilter(
+			{ selectedTag, selectedConnectionType },
+			filterValue
+		));
 	};
 
 	const resetView = async () => {
@@ -813,12 +754,7 @@
 
 	onMount(() => {
 		if (items) {
-			tags = items
-				.filter((item) => includeHidden || !(item.model?.info?.meta?.hidden ?? false))
-				.flatMap((item) => item.model?.tags ?? [])
-				.map((tag) => tag.name.toLowerCase());
-			// Remove duplicates and sort
-			tags = Array.from(new Set(tags)).sort((a, b) => a.localeCompare(b));
+			tags = modelFilterTags(items, includeHidden);
 		}
 
 		window.addEventListener('scroll', handleScroll, true);
