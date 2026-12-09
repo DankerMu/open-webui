@@ -36,3 +36,16 @@ None.
 - **OCU repository** (`[ocu]`): `deploy/production-like-test/compose.webui.override.yml` and its structure test.
 - **Docs**: `openspec/glossary.md`, new `docs/agent-platform-permissions.md`, `AGENTS.md` (Verification Matrix rows and one link under Project Identity), `docs/agents/verification-matrix.md`, two decision records under `docs/decisions/`.
 - **Source of truth**: Plan 3 § Design 0 and 1, § 会碰到的超限文件, § 工作包与依赖 (row WP1), and the owner's decisions of 2026-12-09 recorded in `design.md`.
+
+## Triage
+
+One change, one epic (#1036) and eleven sub-issues, (#1037) to (#1047), one per task group except group 6, which has two (#1042 for 6.1, #1043 for 6.2). Each group's fixture level, risk packs and evidence floor are in `tasks.md` under that group. The upstream suggested level is kept for every group.
+
+```text
+Issue type: feature (groups 2, 4, 5, 7, 9), refactor (3, 6), test (8), docs (1, 10)
+Fixture level: expanded (3, 4, 6, 7, 9), compact (2, 5, 8), none (1, 10)
+Upstream suggested level: per group in tasks.md (agree for every group)
+Blast radius: every chat (selector), every request (router block), every employee's permissions (harness, overlay)
+Selected risk packs: per group in tasks.md
+Evidence floor: the "Verify with" commands of each group, plus its browser spec where the group changes what the user sees
+```
