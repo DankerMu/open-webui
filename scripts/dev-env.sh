@@ -71,6 +71,20 @@ export ENABLE_OCU_WORKSPACE=true
 export ENABLE_OCU_OFFICE_EDIT=true
 export OCU_INTERNAL_URL="${OCU_INTERNAL_URL:-http://127.0.0.1:9}"
 export OCU_INTERNAL_TOKEN="${OCU_INTERNAL_TOKEN:-harness-no-ocu}"
+# With the code defaults (off) an ordinary harness user cannot create agents, knowledge bases or
+# Skills or choose Public for them, so checks meant to run as an employee would fail or pass for
+# the wrong reason. They decide the defaults only at the first start of a DATA_DIR: every start
+# stores the default-permission record when it is missing and a stored record wins, so a .run/data
+# created before these exports keeps the nine off until `make db-reset`.
+export USER_PERMISSIONS_WORKSPACE_MODELS_ACCESS=true
+export USER_PERMISSIONS_WORKSPACE_KNOWLEDGE_ACCESS=true
+export USER_PERMISSIONS_WORKSPACE_SKILLS_ACCESS=true
+export USER_PERMISSIONS_WORKSPACE_MODELS_ALLOW_SHARING=true
+export USER_PERMISSIONS_WORKSPACE_KNOWLEDGE_ALLOW_SHARING=true
+export USER_PERMISSIONS_WORKSPACE_SKILLS_ALLOW_SHARING=true
+export USER_PERMISSIONS_WORKSPACE_MODELS_ALLOW_PUBLIC_SHARING=true
+export USER_PERMISSIONS_WORKSPACE_KNOWLEDGE_ALLOW_PUBLIC_SHARING=true
+export USER_PERMISSIONS_WORKSPACE_SKILLS_ALLOW_PUBLIC_SHARING=true
 export RAG_EMBEDDING_ENGINE="${RAG_EMBEDDING_ENGINE:-openai}"
 export ENABLE_VERSION_UPDATE_CHECK="${ENABLE_VERSION_UPDATE_CHECK:-false}"
 export OFFLINE_MODE="${OFFLINE_MODE:-true}"
