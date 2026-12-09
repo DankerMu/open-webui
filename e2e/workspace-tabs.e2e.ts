@@ -2,7 +2,7 @@ import { expect, type APIRequestContext, type Page } from '@playwright/test';
 import * as fs from 'node:fs';
 import { openAuthenticatedPage, test } from './ocu-auth';
 
-// Workspace tabs (openspec/changes/webui-agent-platform-foundation/specs/webui-workspace-tabs/spec.md).
+// Workspace tabs (openspec/specs/webui-workspace-tabs/spec.md).
 // The seeded admin walks the tab bar in zh-CN; an API-made role-`user` account is refused /workspace/prompts.
 process.env.SEED_EMAIL ??= 'admin@harness.local';
 process.env.SEED_PASSWORD ??= 'harness-admin-pw';

@@ -3,7 +3,7 @@ import { admin, openAuthenticatedPage, post, test, type Admin } from './ocu-auth
 import { evidence } from './ocu-fixtures';
 import { STUB_MODEL, collectErrors, enableStubProvider, openInChinese } from './ocu-skill-fixtures';
 
-// Kinds and badge texts: openspec/changes/webui-agent-platform-foundation/specs/webui-selector-kinds/spec.md.
+// Kinds and badge texts: openspec/specs/webui-selector-kinds/spec.md.
 const AGENT = { id: 'e2e-selector-agent', name: 'Selector Kinds Agent' };
 // The search term "Quokka" names the second agent and the team, never the first agent or the LLM.
 const HELPER = { id: 'e2e-quokka-agent', name: 'Quokka Agent' };

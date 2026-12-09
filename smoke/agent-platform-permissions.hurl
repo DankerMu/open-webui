@@ -1,5 +1,5 @@
 # smoke/agent-platform-permissions.hurl — employee workspace permissions (AGENTS.md
-# ## Verification Matrix; openspec/changes/webui-agent-platform-foundation, task 7.1).
+# ## Verification Matrix; openspec/changes/archive/2026-12-09-webui-agent-platform-foundation, task 7.1).
 # The seeded admin creates a role-`user` account under a generated address, which belongs to no
 # group (the harness sets no default group). That account reads its own effective permissions:
 # the nine variables exported by scripts/dev-env.sh are on, workspace.tools and workspace.prompts
