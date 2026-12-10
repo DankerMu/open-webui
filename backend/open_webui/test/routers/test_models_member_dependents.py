@@ -2,7 +2,7 @@
 
 Rows live in the harness database shared with the development server; the fixtures of
 ``test_models_access_update`` delete every user, group, model row and grant a case wrote.
-Every member stands on a public LLM, so the publish rules never refuse a write here.
+Every member stands on a public LLM, so the publish rules refuse only the write that moves one off it.
 """
 
 from __future__ import annotations
@@ -17,6 +17,7 @@ from open_webui.test.routers.test_models_access_update import (
     PUBLIC,
     UPDATE,
     URL,
+    _blocked,
     _form,
     _import,
     _row,
@@ -100,20 +101,32 @@ def test_unpublishing_or_deleting_a_listed_member_asks_first(made, events, path,
     assert all(_members(team.id) == [member.id] for team in teams)
 
 
-def test_the_grants_checked_are_the_grants_the_filter_leaves(made, denied, events):
+@pytest.mark.parametrize('path', ['update', 'access'])
+def test_the_grants_checked_are_the_grants_the_filter_leaves(made, denied, events, path):
     denied['sharing', 'public_models'] = False
     admin, employee = _user(made, 'admin'), _user(made)
     member, (team,) = _listed(made, admin, True, member_owner=employee)
     before = _kept(member.id)
 
-    response = _request('update', employee, member.id, member.base_model_id, PUBLIC)
+    response = _request(path, employee, member.id, member.base_model_id, PUBLIC)
     assert response.status_code == 409
     assert response.json()['detail']['dependents'] == [{'id': team.id, 'name': team.name}]
     assert _kept(member.id) == before and events == []
-    assert _request('update', employee, member.id, member.base_model_id, None).status_code == 200
-    assert _stored(member.id) == (member.base_model_id, WILDCARD)
-    assert _request('update', employee, member.id, member.base_model_id, PUBLIC, True).status_code == 200
+    if path == 'update':
+        assert _request(path, employee, member.id, member.base_model_id, None).status_code == 200
+        assert _stored(member.id) == (member.base_model_id, WILDCARD)
+    assert _request(path, employee, member.id, member.base_model_id, PUBLIC, True).status_code == 200
     assert _stored(member.id) == (member.base_model_id, [])
+
+
+def test_a_confirmed_update_is_still_refused_by_the_publish_rules(made):
+    admin, other = _user(made, 'admin'), _user(made)
+    member, _teams = _listed(made, admin, True)
+    llm = _row(made, other)
+    before = _kept(member.id)
+
+    _blocked(_request('update', admin, member.id, llm.id, PUBLIC, True), member.id, llm.id)
+    assert _kept(member.id) == before
 
 
 @pytest.mark.parametrize('flag', [None, True], ids=['no-flag', 'confirmed'])
