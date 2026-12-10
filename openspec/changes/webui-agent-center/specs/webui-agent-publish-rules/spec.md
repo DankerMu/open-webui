@@ -120,7 +120,7 @@ Every hop of the chain SHALL be reported with kind `llm`, whatever the row is, a
 
 ### Requirement: The server reads an agent's native Skills as the publish rule does
 
-When the server handles a chat request, it SHALL read the model's stored `meta.skillIds` as the publish rule reads it: a value that is not a list names nothing, and only the entries that are non-empty strings count. A value the publish rule ignores SHALL add no Skill id to the ones the request itself names and SHALL NOT fail the request. The ids a request names in `skill_ids` and in message mentions are outside this requirement; they are loaded under the reader's own read permission.
+When the server handles a chat request, it SHALL read the model's stored `meta.skillIds` as the publish rule reads it: a value that is not a list names nothing, and only the entries that are non-empty strings count. A value the publish rule ignores SHALL add no Skill id to the ones the request itself names and SHALL NOT fail the request. The ids a request names in `skill_ids` and in message mentions, and a `skillIds` that `models.default_metadata` fills in for a model that stores none, are outside this requirement; every Skill is loaded under the reader's own read permission.
 
 #### Scenario: A dict in place of the list
 
