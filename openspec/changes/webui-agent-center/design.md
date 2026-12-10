@@ -7,38 +7,45 @@ Source: Plan 3 (`docs/plans/2026-12-08-agent-platform.md`) § Design 0 to 2, § 
 Facts read from the code at `5f3ba617cd`:
 
 - **Published.** A resource is public when its grants hold `user:*:read` (`backend/open_webui/models/access_grants.py:191-201`). The visibility dialog writes exactly that grant for Public and removes every `user:*` and `anyone:*` grant for Private (`src/lib/components/workspace/common/AccessControl.svelte:223-245`).
-- **Write paths of a model row.** `backend/open_webui/routers/models.py` (988 lines, may not grow) writes grants in six places: create (`:309`), import update (`:482`, only when the payload carries grants), import insert (`:526`), update (`:832`), access update (`:912`), and the administrator-only `POST /sync` (`:560-576`), which hands rows and grants to `Models.sync_models` without any filter and has no caller in the frontend. The first five each call `filter_allowed_access_grants(..., 'sharing.public_models')` over seven lines. Delete is `:939-978`.
-- **Import errors.** The import body runs inside `try ... except Exception`, which turns any exception, an `HTTPException` included, into a 500 (`:388`, `:551-553`). Import needs `workspace.models_import` or the administrator role.
-- **List data.** `GET /api/v1/models/list` returns custom models only (`Model.base_model_id != None`), filtered by read access, 30 per page, each with `user` (the author), `access_grants` and `write_access` (`models/models.py:153-158`, `:345-400`; `routers/models.py:131-211`). `view_option=created` keeps the caller's own rows. No new endpoint is needed for the cards; this closes the first item Plan 3 § Assumptions left for the fixture stage.
-- **Access without the bypass.** `get_filtered_models` lists an entry to an ordinary user only when the user owns its row or holds a read grant; an entry without a row is listed to administrators only (`utils/models.py:499-552`). `check_model_access` applies the same rule to a chat request and then walks the `base_model_id` chain: a hop without a row is administrator-only (`utils/access_control/__init__.py:301-341`). `BYPASS_MODEL_ACCESS_CONTROL` defaults to off (`env.py:817`); the harness does not set it; only the `[ocu]` overlay does, and `tests/deploy/test_overlay_structure.py:329` asserts it.
+- **Write paths of a model row.** `backend/open_webui/routers/models.py` (988 lines, may not grow) writes grants in six places: create (`:309`), import update (`:482`, only when the payload carries grants), import insert (`:526`), update (`:832`), access update (`:912`), and the administrator-only `POST /sync` (`:560-576`), which hands rows and grants to `Models.sync_models` without any filter and has no caller in the frontend. The first five each call `filter_allowed_access_grants(..., 'sharing.public_models')` over seven lines. Delete is `:939-978`. Toggle (`:729`) stores neither grants nor `meta`.
+- **The grant filter removes silently.** A caller without `sharing.public_models` who saves grants that hold the wildcard grant gets them stored without it, with status 200 (`utils/access_control/__init__.py:254-270`). The knowledge and Skill access-update endpoints do the same under `sharing.public_knowledge` and `sharing.public_skills` (`routers/knowledge.py:1237-1242`, `routers/skills.py:388-393`).
+- **Import errors.** The import body runs inside `try ... except Exception`, which turns any exception, an `HTTPException` included, into a 500 (`:388`, `:546-548`). Import needs `workspace.models_import` or the administrator role.
+- **Sync overwrites.** `Models.sync_models` sets every row's owner to the caller and deletes every row the payload omits (`models/models.py:600-630`).
+- **List data.** `GET /api/v1/models/list` returns custom models only (`Model.base_model_id != None`), filtered by read access, 30 per page, each with `user` (the author), `access_grants` and `write_access`, inactive ones included (`models/models.py:153-158`, `:345-400`; `routers/models.py:131-211`). Its search matches the agent's name, its `base_model_id` and the author's name, email and username, not the agent's id (`models/models.py:360-369`). `view_option=created` keeps the caller's own rows. No new endpoint is needed for the cards; this closes the first item Plan 3 § Assumptions left for the fixture stage.
+- **Access without the bypass.** `get_filtered_models` lists an entry to an ordinary user only when the user owns its row or holds a read grant; an entry without a row is listed to administrators only (`utils/models.py:499-552`). The chat entry (`main.py:1051-1058`) calls `check_model_access` of `utils/models.py:454`, which applies the same rule and then walks the `base_model_id` chain through `has_base_model_access` (`utils/access_control/__init__.py:301-341`): a hop without a row is administrator-only. A second function of the same name in `utils/access_control/__init__.py:345` serves the OpenAI and Ollama routers. `BYPASS_MODEL_ACCESS_CONTROL` is read in about fifteen places (also pipes, embeddings, `utils/chat.py:159`); it defaults to off (`env.py:817`); the harness does not set it; only the `[ocu]` overlay does, and `tests/deploy/test_overlay_structure.py:329` asserts it.
+- **An existing spec and record say the opposite.** `openspec/specs/ocu-harness-computer-use-tool/spec.md:47-54` requires every provider model to be visible "without per-model access rows", and `docs/decisions/implemented/architecture/2026-10-22-ocu-harness-computer-use-tool.md` records that decision. `[ocu]` `docs/INSTALL.md:99` and `deploy/production-like-test/NETWORK-HARDENING.md:425` and `:442` describe the variable.
 - **LLM rows.** An administrator can make an LLM public in the admin settings page, which creates the row when it is missing (`routers/models.py:872-896`, `src/lib/components/admin/Settings/Models.svelte:550-584`).
-- **Hidden.** `meta.hidden` is read in about ten frontend places (selector, `@` mention, default model, notes, automations), all from the `/api/models` entries, for agents and LLMs alike. The backend never reads it. An agent's entry is built from its row in one place (`utils/models.py:224-245`). The only control that sets it for an agent is on the list page.
+- **Hidden.** `meta.hidden` is read in about ten frontend places (selector, `@` mention, default model, notes, automations), all from the `/api/models` entries, for agents and LLMs alike. The backend never reads it. An agent's entry of that list is built from its row in one place (`utils/models.py:224-245`). The Workspace list, the single-model read and the export return rows as stored. The only control that sets the key for an agent is on the list page.
 - **Knowledge items.** `meta.knowledge` holds items of type `collection` (a knowledge base), `file`, `note`, `chat` or `folder` (`workspace/Models/Knowledge.svelte:245-251`). File items are already checked against the saver's access (`routers/models.py:95-118`).
-- **Editor reuse.** `ModelEditor.svelte` (1074 lines, may not grow) serves the two Workspace route pages with `preset` true and the administrator's LLM settings page with `preset={false}` (`admin/Settings/Models.svelte:1241-1244`). Its bindings block is `:917-969`. The access dialog opens from an `AccessButton` beside the name (`:686-690`).
-- **Errors in the client.** The model API clients throw the parsed error body, so a structured `detail` reaches the caller (`src/lib/apis/models/index.ts:307-320`).
+- **Editor reuse.** `ModelEditor.svelte` (1074 lines, may not grow) serves the two Workspace route pages with `preset` true and the administrator's LLM settings page with `preset={false}` (`admin/Settings/Models.svelte:1241-1244`). Its bindings block is `:917-969`, 53 lines. The access dialog opens from an `AccessButton` beside the name (`:686-690`). `DefaultFiltersSelector.svelte:103` shows a hint that contains 模型 whenever a toggleable filter is global or selected; `AdvancedParams.svelte` (1465 lines) and `Capabilities.svelte` carry 模型 in tooltips and are shared with other pages.
+- **Errors in the client.** The model API clients do not throw one shape: `updateModelById` and `updateModelAccessGrants` throw the parsed body (`{ detail: ... }`), `createNewModel` and `deleteModelById` throw `detail` itself (`src/lib/apis/models/index.ts:208`, `:312`, `:348`, `:380`). Each also logs the error with `console.error`. Other callers print what is thrown: the administrator's import (`admin/Settings/Models.svelte:727-737`) and the chat selector's delete (`chat/ModelSelector/Selector.svelte:835-837`).
 - **List page.** `workspace/Models.svelte` is 940 lines; `Models/ModelMenu.svelte` is 207. The chat selector's entry menu already offers pin and copy link (`chat/ModelSelector/ModelItemMenu.svelte:125-145`).
-- **Diff gate.** CI counts added and removed lines together against 400 (`.github/workflows/ci.yml:290-291`), excluding lockfiles, snapshots, `src/lib/i18n/` and `openspec/changes/`. `knip` fails an export nobody imports.
-- **Browser runs.** The baseline walk collects every `e2e/*.e2e.ts` that is not `ocu-*` (`playwright.config.ts:7-10`) and has no LLM; it can still create model rows through the API. `e2e/workspace-tabs.e2e.ts` already creates an ordinary user and signs in as it.
+- **Diff gate.** CI counts added and removed lines together against 400, tests and documents included (`.github/workflows/ci.yml:288-291`), excluding lockfiles, snapshots, `src/lib/i18n/` and `openspec/changes/`. `make anti-drift` does not fail a module that only its own test imports; `AGENTS.md` § Code Canonicality is the rule that forbids one.
+- **Browser runs.** The baseline walk collects every `e2e/*.e2e.ts` that is not `ocu-*` (`playwright.config.ts:7-10`), runs files in parallel on one stack, and has no LLM; it can still create model rows through the API. `e2e/workspace-tabs.e2e.ts` creates an ordinary user, signs in as it, asserts an exact custom-model total, and fails on any console error.
 
 ## Goals / Non-Goals
 
 **Goals:**
 
-- The seven capabilities of `proposal.md`, each provable on its own.
+- The capabilities of `proposal.md`, each provable on its own.
 - `routers/models.py`, `workspace/Models.svelte` and `ModelEditor.svelte` end at or below their baseline line counts.
 - Every pull request stays within the diff gate without a label, by changing the list page in place instead of replacing it.
 
 **Non-Goals:**
 
 - A reverse check when a native Skill, an uploaded Skill, a knowledge base or an LLM is unpublished or deleted. The agent that depends on it is refused at its next save. Revive when someone reports that another person's unpublish broke their agent; the uploaded-Skill case is looked at again in WP3.
+- The member-dependents check on import, sync and delete-all. They are administrator bulk tools without a confirmation step in the interface; the check is for the interactive paths. This is the orchestrator's choice, shown to the owner in the epic. Revive when a bulk path gets a caller in the interface.
 - Clone, import, export, tag filter, column sort, bulk actions, community sharing on the page. The endpoints stay. Revive when someone asks for one of them.
-- Migrating or listing existing published agents that violate the rules. They keep working and are refused at their next save.
+- Migrating or listing existing published agents that violate the rules.
 - Rejecting a team as a member of a team. WP6 validates the member list; here a member only has to be a published agent other than the team itself.
 - The `knowledgeMode` key. Until WP4 delivers the run-time resolution, every knowledge base of a published agent must be public, whatever the key says.
 - Binding uploaded Skills in the editor (WP3), the member editor (WP8), the preparation dialog and the "needs preparation" mark (WP4).
-- Changing how the frontend filters by `meta.hidden`, or the LLM hide control of the administrator.
+- Changing how the frontend filters by `meta.hidden`, the LLM hide control of the administrator, or removing the key from the Workspace list, the single-model read and the export.
 - Automating the public grant of LLM rows. The owner chose a manual step.
+- Tooltips, and the wording inside the parameter and capability components the editor shares with other pages.
 - The other places that show the shared `Models` / `Model` wording outside the agent editor and the agent center.
+- A confirmation flow in the chat selector's delete and in the administrator's import. They show the refusal's message (group 29) and nothing more.
+- Changing what the grant filter does for a caller who may not publish. It keeps removing the wildcard grant silently; the interface says so beforehand.
 
 ## Decisions
 
@@ -64,73 +71,81 @@ Facts read from the code at `5f3ba617cd`:
 - New module `backend/open_webui/utils/agent_publish.py`. `routers/models.py` calls it once at each write site in place of the seven-line grant filter, so the file shrinks.
 - The module first applies the existing grant filter (`sharing.public_models`), unchanged. An agent is a row whose `base_model_id` is set. The rules run when the filtered grants of an agent hold `user:*:read`, for every caller, administrators included. A row without `base_model_id` (an LLM) is never checked.
 - The five checks, each on the values the write will store:
-  - **LLM chain.** Every hop of the `base_model_id` chain has a row with `user:*:read`.
-  - **Members.** When `meta.team.members` is a list, every entry names an existing agent with `user:*:read`, and none is the agent itself. Any other shape of `team` is no member list, the rule `modelKind` already uses.
+  - **LLM chain.** Every hop of the `base_model_id` chain has a row with `user:*:read`. Every hop is reported with kind `llm`. The walk stops at an id it has seen, as `has_base_model_access` does.
+  - **Members.** When `meta.team.members` is a list, every entry names an existing agent with `user:*:read`, and none is the agent itself. An entry that names an LLM row is `not_found`. Any other shape of `team` is no member list, the rule `modelKind` already uses.
   - **Native Skills.** Every id in `meta.skillIds` names a `skill` row with `user:*:read`.
   - **Uploaded Skills.** Every name in `meta.ocuSkills` names an `ocu_skill` row with `user:*:read`.
   - **Knowledge bases.** Every item of `meta.knowledge` whose `type` is `collection` names a knowledge row with `user:*:read`. Items of another type are not checked. `meta.knowledgeMode` is not read.
+- Malformed values name nothing and are not reported: a binding value that is not a list counts as empty; an entry that is not a non-empty string, or a `collection` item without a string `id`, is skipped. Nothing private can ride on a value the run time cannot resolve.
 - Refusal: status 400, `detail` an object with `code: "agent_publish_blocked"`, a `message`, and `missing`: one entry per failed dependency with `agent_id`, `kind` (`llm`, `agent`, `skill`, `uploaded_skill`, `knowledge`), `id`, `reason` (`unpublished`, `not_found`, `self`), `owned` (the caller owns it) and `name`, which is given only when `owned` is true so that the response does not reveal the name of someone else's private resource. Nothing is written.
-- Single-row paths (create, update, access update) check the one row.
+- Paths: create, update, access update, import, sync. Toggle stores neither grants nor `meta` and is not checked.
+- Single-row paths and import look at the other models (LLM chain, members) as stored before the write. An import that carries a team and its not yet stored member is refused; the member is imported first.
 - Import validates every agent it would leave published before it writes anything, including an update whose payload carries no grants and therefore keeps the stored ones. The refusal is raised as 400 and is not swallowed into the existing 500.
-- Sync validates every agent of the payload that would be published before it writes anything.
-- Groups 1 to 4 add the checks in four steps (LLM chain, members, Skills, knowledge bases). Each step is mergeable: the rule only gets stricter.
+- Sync replaces the whole table, so it looks for the LLM chain and the members among the rows of its own payload, and validates before `Models.sync_models` runs.
+- Groups 1 to 5 land the module in five steps: the module with the LLM rule on access update; create and update; members; Skills; knowledge bases. Each step is mergeable: the rule only gets stricter, and the paths not yet wired behave as before.
 
 Alternative rejected: only the kinds the WP2 interface can set. The other `meta` keys are writable through the API today, and each later package would reopen this module.
 
 ### Member dependents
 
 - The same module answers the reverse question for one case: which published teams list this agent.
-- Paths: update and access update, when the stored grants hold `user:*:read` and the new ones do not; delete. Import, sync and delete-all are bulk paths and are not checked.
+- Paths: update and access update, when the stored grants hold `user:*:read` and the new ones do not; delete. A caller who may not publish and saves a published agent reaches this check too, because the filter removes the wildcard grant.
 - Refusal: status 409, `detail` an object with `code: "agent_has_dependents"`, a `message`, and `dependents` (`id`, `name` of each team). The same request with the query parameter `confirm_dependents=true` proceeds. The existing permission checks run first and are unchanged.
 - The lookup reads the agent rows and filters in Python; the table is small.
 
 ### No hidden agents
 
-- The publish module drops `meta.hidden` from every agent it lets through, on all write paths.
-- `utils/models.py` drops the key where it builds an agent's entry for the model list, so a row hidden before this change is visible at once and none of the frontend filters changes.
-- The agent center does not read the key.
+- Read side: `utils/models.py` drops the key where it builds an agent's entry of `GET /api/models`, so a row hidden before this change is visible at once and none of the frontend filters changes. The Workspace list, the single-model read and the export are not changed; the agent center does not read the key.
+- Write side: the publish module drops `meta.hidden` from every agent `meta` it lets through, on create, update, import and sync. Access update stores no `meta`.
 
 ### Access without the bypass (#1059)
 
-- `[ocu]` the overlay loses the variable and its comment; the structure test asserts its absence.
-- A backend test pins the inherited behaviour the removal relies on, at `get_filtered_models` and `check_model_access`, for an owner, another employee and an administrator against: a private agent, a published agent, an agent granted to the employee, an LLM with a public row, an LLM with a private row, an LLM without a row, and a published agent on a non-public LLM (listed, not usable: the case the LLM rule prevents from now on). It asserts that the variable is unset in the test process. It changes no production code.
-- `docs/agent-platform-permissions.md`: the section on the bypass is replaced by the manual step (make each LLM public in the admin panel, again for every LLM added later), what happens when one is missed, and the check with an ordinary user in no group.
+- `[ocu]` the overlay loses the variable and its comment; the structure test asserts its absence; the three places of the OCU documentation that describe the variable are rewritten.
+- A backend test pins the inherited behaviour the removal relies on, at `get_filtered_models` and at `check_model_access` of `utils/models.py`, the function the chat entry calls. It asserts that the variable is unset in the test process and changes no production code. The other places that read the variable (pipes, embeddings, the OpenAI and Ollama routers) apply the same grants and are not pinned here.
+- This change modifies `ocu-harness-computer-use-tool`: a provider model is visible once an administrator has made it public. The Purpose sentence of that spec is corrected when the change is archived. The new decision record partially supersedes the 2026-10-22 record and the two are cross-linked.
+- `docs/agent-platform-permissions.md`: the section on the bypass is replaced by the manual step, what happens when an LLM is missed, what happens to agents published earlier, and the check with an ordinary user in no group.
 
 ### Agent center
 
-- The list page changes in place. Two groups remove features (toolbar level, then entry level, deleting `ModelMenu.svelte`), each within the diff gate. API clients in `src/lib/apis/models/index.ts` that lose their last caller are deleted in the same group.
+- The list page changes in place. Three groups remove features (toolbar level, the Shift-key quick mode, the entry menu with `ModelMenu.svelte`), each within the diff gate. API clients in `src/lib/apis/models/index.ts` that lose their last caller are deleted in the same group.
 - The file keeps its name. The address stays `/workspace/models` and the directory `workspace/Models/` keeps the editor, so the name still matches its surroundings; a rename would put the diff gate and the coverage scope at the mercy of git's rename detection for no behaviour.
-- New `workspace/Models/AgentCard.svelte` replaces the row markup. It shows the avatar, name, description, author, the kind badge from `modelKind` (called with `{ preset: true, info: row }`), for a team up to five member avatars and a count of the rest, an 未发布 mark when the grants lack `user:*:read`, and a 已禁用 mark (the existing key `Disabled`) when the agent is inactive.
-- Actions: 召唤 for everyone, not offered on an inactive agent, goes to `/?models=<id>` with the id URL-encoded; 编辑, 删除 and the enable switch for a caller with `write_access`. Clicking the card body does nothing.
+- New `workspace/Models/AgentCard.svelte` replaces the row markup in two steps. First the identity: avatar, name, description, author, the kind badge from `modelKind` (called with `{ preset: true, info: row }`), for a team up to five member avatars and a count of the rest, an 未发布 mark when the grants lack `user:*:read`, and an 已禁用 mark (the existing key `Disabled`) when the agent is inactive. Then the actions.
+- Actions: 召唤 for everyone, not offered on an inactive agent, goes to `/?models=<id>` with the id URL-encoded; 编辑, 删除 and the enable switch for a caller with `write_access`. Clicking the card body does nothing; the orchestrator chose this over opening the editor or a chat, because the two would differ by role.
 - 全部 sends no `view_option`; 我的 sends `created`. Search and pagination keep their current behaviour.
+- Page texts use agent wording: `Agent Center` 智能体中心, `Search Agents` 搜索智能体, `No agents found` 未找到智能体, `Mine` 我的.
+- Browser specs share one stack and run in parallel. New `e2e/agent-fixtures.ts` holds what they share: a run prefix for every row a spec creates, a public LLM row made through access update (it works before and after the publish rules), agent creation, the ordinary-user sign-in moved out of `e2e/workspace-tabs.e2e.ts`, and an allowance for an expected refusal (status and address) in the console check. A spec searches by its prefix before it counts cards. `workspace-tabs.e2e.ts` stops asserting an exact total: it asserts that its own rows are listed and polls until the tab count equals the total the API reports.
 
-Alternative rejected: build a new page beside the old one and swap. `knip` refuses components without a caller, `AGENTS.md` § Code Canonicality forbids a parallel page, and deleting 940 lines in one pull request breaks the diff gate.
+Alternative rejected: build a new page beside the old one and swap. `AGENTS.md` § Code Canonicality forbids a parallel page and a component without a caller, and deleting 940 lines in one pull request breaks the diff gate.
 
 ### Publish controls
 
-- New module `src/lib/utils/agent-publish.ts`: `isPublished(grants)`, `setPublished(grants, on)` (on adds `user:*:read`; off removes every `user:*` and `anyone:*` grant, as the visibility dialog does; named grants are kept), and readers for the two refusal bodies.
-- Editor, agent mode only: a 发布 switch beside the name. An employee no longer gets the `AccessButton`; an administrator gets both. The switch is offered when the caller has `sharing.models` and `sharing.public_models`, or is an administrator, or the agent is already published.
-- To make room, the bindings block of `ModelEditor.svelte` moves to `Models/AgentBindings.svelte` first, as a behaviour-preserving extraction.
-- New `Models/PublishBlockedDialog.svelte` opens on `agent_publish_blocked`. It lists the entries by kind. Entries with `owned` true, reason `unpublished` and kind `knowledge` or `skill` have a checkbox. 一并发布 reads each selected resource's grants, adds `user:*:read` through its existing access-update endpoint, and repeats the original request. On any failure it stops, shows the error, and what was already published stays published; the next refusal shows what remains. The editor owns the dialog; the two route pages pass the refusal through instead of showing a toast.
-- `agent_has_dependents` opens the existing `ConfirmDialog` with the team names; confirming repeats the request with `confirm_dependents=true`. The clients `updateModelById`, `updateModelAccessGrants` and `deleteModelById` gain that optional argument.
-- Cards of agents the caller may edit carry the same switch, which calls access update and uses the same two dialogs; delete on a card uses the dependents confirmation.
+- New module `src/lib/utils/agent-publish.ts`: `isPublished(grants)`, `setPublished(grants, on)` (on adds `user:*:read`; off removes every `user:*` and `anyone:*` grant, as the visibility dialog does; named grants are kept), `mayPublish(user, kind)` for agents, knowledge bases and Skills (both sharing permissions of that kind, or administrator), and readers for the two refusal bodies. A reader accepts both shapes the clients throw: the body with `detail`, and `detail` itself.
+- Editor, agent mode only: a 发布 switch beside the name, shown when the caller may publish agents or the agent is already published. A caller who may not publish cannot turn it on, and an on switch tells such a caller that saving unpublishes the agent. An employee no longer gets the `AccessButton`; an administrator gets both.
+- To make room, the bindings block of `ModelEditor.svelte` moves to `Models/AgentBindings.svelte` first, as a behaviour-preserving extraction that leaves the editor at 1025 lines or fewer.
+- New `Models/AgentPublishFlow.svelte` owns everything that follows a refusal, so the editor and the list page each add only a call. It runs a request given as a function of the confirmation flag, and:
+  - on `agent_publish_blocked` opens new `Models/PublishBlockedDialog.svelte`, which lists the entries by kind and reason. An entry with `owned` true, reason `unpublished`, kind `knowledge` or `skill`, of a kind the caller may publish, has a checkbox. 一并发布 (key `Publish together`) reads each selected resource's grants, adds `user:*:read` through its existing access-update endpoint, checks that the answer holds the grant, and repeats the request. On a failed step it stops, shows the error and does not repeat; what was already published stays published.
+  - on `agent_has_dependents` opens the existing `ConfirmDialog` with the team names and repeats the request with the confirmation on agreement.
+- The two route pages pass a refusal to the editor instead of showing a toast. The clients `updateModelById`, `updateModelAccessGrants` and `deleteModelById` gain the optional confirmation argument.
+- Cards of agents the caller may edit carry the same switch, which calls access update through the same flow; delete on a card uses it too. A closed refusal dialog leaves the switch off.
+- The administrator's import and the chat selector's delete show the refusal's `message` through the same readers.
+- Line budget of `ModelEditor.svelte` after the extraction (≤ 1025): the switch at most 25, the refusal flow at most 10, the dependents confirmation at most 5, the wording at most 9.
 
 ### Editor wording
 
-- Only strings rendered when `preset` is true change, through new keys; the `preset={false}` rendering keeps today's keys. In the zh-CN locale the agent editor and the toasts of its two route pages show 模型 only inside 大模型.
-- Keys are added by the group whose code first uses them (`npm run i18n:parse` deletes unused keys), with their zh-CN values: `Agent Center` 智能体中心, `Summon` 召唤, `Publish` 发布, `Unpublished` 未发布, `Mine` 我的, and the editor keys of group 24.
+- Only strings rendered when `preset` is true change, through new keys; the `preset={false}` rendering keeps today's keys. The hint of `DefaultFiltersSelector.svelte` gets an agent variant, chosen by a flag passed through `AgentBindings`. Tooltips, `AdvancedParams.svelte` and `Capabilities.svelte` are left alone.
+- Keys are added by the group whose code first uses them (`npm run i18n:parse` deletes unused keys), with their zh-CN values. `LLM` 大模型 exists since WP1.
 
 ### Sketch seams under test
 
 - **The publish module's functions, called with rows in the harness database** — the rule matrix and the dependents lookup, without building requests.
-- **The model routes through `TestClient`** — the only way to show that each write path calls the module, that a refusal writes nothing, and that the existing 401/403 answers are unchanged.
+- **The model routes through `TestClient`** — the only way to show that each write path calls the module, that a refusal writes nothing, and that the existing 401/403 answers are unchanged. Sync is tested with `Models.sync_models` replaced, because the real one rewrites the shared harness database.
 - **`make smoke` over HTTP as an ordinary user** — the refusal bodies as a client receives them.
-- **`get_filtered_models` and `check_model_access`** — the two places the bypass switched off.
+- **`get_filtered_models` and `utils.models.check_model_access`** — the list and the chat entry without the bypass.
 - **The function in `utils/models.py` that builds agent entries** — where the hidden key is dropped.
-- **`agent-publish.ts` exports** — grant arithmetic and refusal parsing as pure functions.
-- **`AgentCard`, `AgentBindings` and `PublishBlockedDialog` rendered with props** — markup and callbacks, without the page.
+- **`agent-publish.ts` exports** — grant arithmetic, the permission rule and refusal parsing as pure functions.
+- **`AgentCard`, `AgentBindings`, `PublishBlockedDialog` and `AgentPublishFlow` rendered with props** — markup and callbacks, without the page.
 - **The browser, baseline walk** — one spec for the center and one for the publish flow; rows are created through the API, so no LLM is needed.
-- **The browser, OCU run** — one spec for the wording, because the administrator's LLM settings page needs an LLM to open its editor.
+- **The browser, OCU run** — the bindings round trip and the wording, because the administrator's LLM settings page needs an LLM to open its editor.
 - **The overlay file as its structure test parses it** — the existing seam in the OCU repository.
 
 ## Open Questions
@@ -146,11 +161,13 @@ None. Of the five items Plan 3 § Assumptions leaves for the fixture stage, the 
 ## Risks / Trade-offs
 
 - **An existing published agent can become unsaveable until its dependencies are published.** The refusal names them, and the dialog publishes the caller's own.
-- **A missed LLM is invisible to employees.** The manual step has no guard; the document's check is the control. Agents on that LLM cannot be published, which makes the omission visible to whoever tries.
-- **The reverse check covers members only.** Unpublishing a Skill or a knowledge base silently weakens the agents that use it until their next save.
+- **A missed LLM is invisible to employees, and agents published earlier on it stop answering them.** The manual step has no guard; the document's check is the control. Agents on that LLM cannot be published, which makes the omission visible to whoever tries.
+- **The reverse check covers members only, and only the interactive paths.** Unpublishing a Skill or a knowledge base silently weakens the agents that use it until their next save; a sync can drop a listed member without a word.
 - **The dependents confirmation is advisory.** Anyone who may unpublish or delete may also confirm.
 - **`name` is withheld for resources the caller does not own.** The dialog falls back to the name the agent's own `meta` carries, or to the id.
-- **Co-publish can stop half way.** A published dependency stays published when the retry fails; the state is consistent, only more public than before.
+- **Co-publish can stop half way.** A published dependency stays published when a later step fails; the state is consistent, only more public than before.
+- **A writer who may not publish unpublishes by saving.** That is the inherited filter; the switch's note is the only warning.
 - **Removed page functions have no replacement in the interface.** Import and export remain reachable through the API.
 - **Dropping `hidden` on save is silent.** An administrator who hid an agent finds it visible after this change; unpublishing or disabling it is the replacement.
 - **`workspace/Models.svelte` keeps a name from before the renaming.** It holds the agent center; the page title and the tab say so.
+- **Parallel browser specs share one database.** Isolation rests on the run prefix; a spec that counts without searching by it will be flaky.

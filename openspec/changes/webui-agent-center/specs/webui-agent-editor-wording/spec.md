@@ -4,10 +4,17 @@
 
 In the zh-CN locale, the agent editor opened from `/workspace/models/create` or `/workspace/models/edit`, and the messages those two pages show on saving, SHALL NOT show the word 模型 except as part of 大模型. The name field SHALL read 智能体名称, the id field 智能体 ID, and the base-model field SHALL be labelled 大模型. The wording SHALL come from interface keys that exist in the locale files with zh-CN values.
 
+The requirement covers the rendered text and placeholders of the editor, its bindings block and the hint of its default-filter selector, and the messages of the two pages. Tooltips, and the parameter and capability components the editor shares with the chat settings and the LLM settings page, are outside it.
+
 #### Scenario: Creating an agent
 
 - **WHEN** a user opens `/workspace/models/create` in the zh-CN locale
 - **THEN** the page shows 智能体名称, 智能体 ID and 大模型, and no text of the editor contains 模型 outside 大模型
+
+#### Scenario: The default-filter hint
+
+- **WHEN** a global filter that can be toggled exists and a user opens `/workspace/models/create`
+- **THEN** the hint under the default filters contains no 模型 outside 大模型
 
 #### Scenario: Saving an agent
 
@@ -41,3 +48,8 @@ The editor's bindings for knowledge, tools, native Skills, filters, default filt
 
 - **WHEN** the user removes the tool and adds a second native Skill and saves
 - **THEN** the saved `meta` holds exactly that
+
+#### Scenario: Bindings on the LLM settings page
+
+- **WHEN** an administrator opens an LLM in the admin model settings, adds one native Skill and saves, and opens it again
+- **THEN** the Skill is shown as bound and the stored `meta` holds it

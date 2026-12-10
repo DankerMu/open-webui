@@ -17,7 +17,7 @@
 #### Scenario: Search
 
 - **WHEN** B types part of an agent's name into the search box
-- **THEN** only the agents whose name, id or author matches are shown, as the list page did before
+- **THEN** only the agents are shown whose name, whose LLM's id, or whose author's name, email or username matches, as the list page did before
 
 #### Scenario: More than one page
 
@@ -27,7 +27,16 @@
 #### Scenario: No agent matches
 
 - **WHEN** the list is empty
-- **THEN** the page says that no agent was found
+- **THEN** the page shows 未找到智能体
+
+### Requirement: The agent center speaks of agents
+
+In the zh-CN locale the search box SHALL carry the placeholder 搜索智能体 (key `Search Agents`), the empty list the text 未找到智能体 (key `No agents found`), and no text, placeholder, confirmation or message of the page SHALL contain 模型 except as part of 大模型.
+
+#### Scenario: Page texts
+
+- **WHEN** an administrator opens the center in the zh-CN locale, opens the delete confirmation of an agent and cancels it
+- **THEN** the placeholder reads 搜索智能体 and none of the texts shown contains 模型 outside 大模型
 
 ### Requirement: A card identifies the agent
 

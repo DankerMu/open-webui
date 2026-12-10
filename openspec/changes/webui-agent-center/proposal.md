@@ -30,13 +30,15 @@ No migration, no new endpoint, no dependency change. Binding uploaded Skills in 
 ### Modified Capabilities
 
 - `webui-workspace-tabs`: the agents tab opens the agent center instead of the custom-model list page.
+- `webui-selector-kinds`: two scenarios about hidden entries no longer presuppose a hidden agent or team.
+- `ocu-harness-computer-use-tool`: a provider model is visible to ordinary users once an administrator has made it public, not without per-model rows.
 
 ## Impact
 
 - **Backend**: new `backend/open_webui/utils/agent_publish.py`; `backend/open_webui/routers/models.py` (988 lines, may not grow; five multi-line grant-filter calls become one call each, plus the sync and delete call sites); `backend/open_webui/utils/models.py` (one place that builds an agent's list entry).
-- **Frontend**: `src/lib/components/workspace/Models.svelte` (940 lines, shrinks and becomes the agent center under its existing name), `workspace/Models/ModelMenu.svelte` (deleted), `workspace/Models/ModelEditor.svelte` (1074 lines, may not grow; the bindings block moves to a new component), new `AgentCard.svelte`, `AgentBindings.svelte`, `PublishBlockedDialog.svelte`, new `src/lib/utils/agent-publish.ts`, the two route pages under `src/routes/(app)/workspace/models/`, `src/lib/apis/models/index.ts` (clients that lose their last caller are deleted), `src/lib/i18n/` (regenerated).
-- **Harness**: a new file under `smoke/`, two new browser specs under `e2e/`, `e2e/workspace-tabs.e2e.ts`.
-- **OCU repository** (`[ocu]`): `deploy/production-like-test/compose.webui.override.yml` and `tests/deploy/test_overlay_structure.py`.
+- **Frontend**: `src/lib/components/workspace/Models.svelte` (940 lines, shrinks and becomes the agent center under its existing name), `workspace/Models/ModelMenu.svelte` (deleted), `workspace/Models/ModelEditor.svelte` (1074 lines, may not grow; the bindings block moves to a new component), new `AgentCard.svelte`, `AgentBindings.svelte`, `AgentPublishFlow.svelte`, `PublishBlockedDialog.svelte`, `Models/DefaultFiltersSelector.svelte`, one line each in `admin/Settings/Models.svelte` and `chat/ModelSelector/Selector.svelte`, new `src/lib/utils/agent-publish.ts`, the two route pages under `src/routes/(app)/workspace/models/`, `src/lib/apis/models/index.ts` (clients that lose their last caller are deleted), `src/lib/i18n/` (regenerated).
+- **Harness**: a new file under `smoke/`; new browser specs `e2e/agent-center.e2e.ts`, `e2e/agent-publish.e2e.ts`, `e2e/ocu-agent-editor-bindings.e2e.ts`, `e2e/ocu-agent-editor-wording.e2e.ts` and the shared `e2e/agent-fixtures.ts`; `e2e/workspace-tabs.e2e.ts`; `playwright.ocu.config.ts` and `scripts/verify-ui-ocu.py` (spec registration).
+- **OCU repository** (`[ocu]`): `deploy/production-like-test/compose.webui.override.yml`, `tests/deploy/test_overlay_structure.py`, `docs/INSTALL.md` and `deploy/production-like-test/NETWORK-HARDENING.md`.
 - **Docs**: `docs/agent-platform-permissions.md`, `AGENTS.md` (Critical Paths, Verification Matrix), `docs/agents/verification-matrix.md`, decision records under `docs/decisions/`, and Plan 3 itself (new Ledger entries and the rows this change corrects), which this change's own PR edits.
 - **Source of truth**: Plan 3 § Design 0 to 2, § 会碰到的超限文件, § 工作包与依赖 (row WP2), issue (#1059), and the owner's decisions of 2026-12-09 recorded in `design.md`.
 
@@ -45,7 +47,7 @@ No migration, no new endpoint, no dependency change. Binding uploaded Skills in 
 One change, one epic and one sub-issue per task group of `tasks.md`. Each group's fixture level, risk packs and evidence floor are in `tasks.md` under that group.
 
 ```text
-Issue type: feature (groups 1-8, 11, 13-16, 18-24), refactor (17), test (9, 10), docs (12)
+Issue type: feature (groups 1-9, 12, 15-18, 20-29), refactor (19), test (10, 11, 14), docs (13)
 Fixture level: per group in tasks.md
 Blast radius: every write of a model row (publish rules), every employee's model list (bypass removal), the agents tab of the Workspace
 Selected risk packs: per group in tasks.md

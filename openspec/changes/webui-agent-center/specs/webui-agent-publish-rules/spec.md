@@ -26,6 +26,8 @@ A write that leaves an agent published SHALL be refused unless all of the follow
 
 Items of `meta.knowledge` of another type SHALL NOT be checked. `meta.knowledgeMode` SHALL NOT change the outcome. A `meta.team` whose `members` is not a list SHALL be treated as no member list.
 
+Every hop of the chain SHALL be reported with kind `llm`, whatever the row is, and the walk SHALL stop at an id it has already visited. A member entry that names a row without `base_model_id` SHALL be refused with reason `not_found`. A `skillIds`, `ocuSkills` or `knowledge` value that is not a list SHALL be treated as empty. An entry that is not a non-empty string, and a `collection` item without a string `id`, names nothing and SHALL be ignored.
+
 #### Scenario: All dependencies are public
 
 - **WHEN** an employee saves an agent as published whose LLM, one native Skill and one knowledge base each hold `user:*:read`
@@ -81,6 +83,36 @@ Items of `meta.knowledge` of another type SHALL NOT be checked. `meta.knowledgeM
 - **WHEN** an agent is saved as published and its `base_model_id` names a model that has no row
 - **THEN** the save is refused and the refusal names that model with kind `llm` and reason `not_found`
 
+#### Scenario: A two-hop chain
+
+- **WHEN** an agent is saved as published on a model whose row holds `user:*:read` and whose own `base_model_id` names a model without `user:*:read`
+- **THEN** the save is refused and the refusal names the second model with kind `llm`
+
+#### Scenario: A chain that loops
+
+- **WHEN** two published rows name each other as `base_model_id` and an agent is saved as published on one of them
+- **THEN** the check ends, and the save succeeds
+
+#### Scenario: A member that is an LLM
+
+- **WHEN** an agent is saved as published and `meta.team.members` holds the id of a public row without `base_model_id`
+- **THEN** the save is refused and the refusal names it with kind `agent` and reason `not_found`
+
+#### Scenario: Unknown member, native Skill and knowledge base
+
+- **WHEN** an agent is saved as published with a member id, a `meta.skillIds` id and a `collection` id that no row has
+- **THEN** the refusal lists the three with kinds `agent`, `skill` and `knowledge`, each with reason `not_found`
+
+#### Scenario: Members is not a list
+
+- **WHEN** an agent is saved as published with `meta.team.members` set to a string
+- **THEN** the member rule refuses nothing
+
+#### Scenario: Malformed bindings
+
+- **WHEN** an agent is saved as published with `meta.skillIds` set to a string and `meta.knowledge` holding a `collection` item without an id
+- **THEN** neither is reported and the save succeeds when the other rules hold
+
 #### Scenario: Several dependencies fail
 
 - **WHEN** an agent is saved as published with a private native Skill and a private knowledge base
@@ -112,7 +144,9 @@ The rules SHALL apply to administrators as to every other caller. They SHALL NOT
 
 ### Requirement: Every write path is guarded
 
-The rules SHALL be checked on each path that stores a model row or its grants: create, update, access update, import and sync. They SHALL be checked against the result of the write, so an update that changes only `meta` of an already published agent is checked, and so is an import that updates a published agent without carrying grants. An import or a sync SHALL check every agent it would leave published before it writes anything.
+The rules SHALL be checked on each path that stores a model's grants or `meta`: create, update, access update, import and sync. The toggle path stores neither and SHALL NOT be checked. The rules SHALL be checked against the grants and `meta` the write would store, so an update that changes only `meta` of an already published agent is checked, and so is an import that updates a published agent without carrying grants. An import or a sync SHALL check every agent it would leave published before it writes anything.
+
+On create, update, access update and import, the other models a rule looks at (the LLM chain, the members) SHALL be the rows stored before the write; an import that brings a team together with a member that is not yet stored as published is therefore refused, and succeeds when the member is imported first. A sync replaces the whole table, so it SHALL look for the LLM chain and the members among the rows of its own payload. Skills and knowledge bases SHALL always be the stored ones.
 
 #### Scenario: Create
 
@@ -144,6 +178,21 @@ The rules SHALL be checked on each path that stores a model row or its grants: c
 - **WHEN** an administrator calls sync with a published agent whose member is not published
 - **THEN** the sync is refused and no row is changed or removed
 
+#### Scenario: Import of a team with its new member
+
+- **WHEN** one import carries a published team and, as a new row, the published agent it lists as a member
+- **THEN** the import is refused with status 400 and names the member with reason `not_found`
+
+#### Scenario: Sync of a team with its member
+
+- **WHEN** an administrator calls sync with a payload that holds a public LLM row, a published agent on it and a published team that lists that agent
+- **THEN** the sync succeeds
+
+#### Scenario: Toggle
+
+- **WHEN** the owner disables and enables a published agent whose knowledge base is private
+- **THEN** both requests succeed
+
 #### Scenario: An existing violator is edited
 
 - **WHEN** an agent that was published before this change with a private knowledge base is saved again, still published, with only its description changed
@@ -151,8 +200,8 @@ The rules SHALL be checked on each path that stores a model row or its grants: c
 
 #### Scenario: An existing violator is left alone
 
-- **WHEN** nobody saves that agent
-- **THEN** it stays published and usable as before
+- **WHEN** nobody saves that agent, whose only violation is the private knowledge base
+- **THEN** it stays published and answers as it did before this change
 
 ### Requirement: The refusal is a structured 400
 

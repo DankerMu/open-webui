@@ -2,7 +2,7 @@
 
 ### Requirement: The agent editor has a publish switch
 
-When it edits or creates an agent, the editor SHALL show a switch labelled with the key `Publish` (zh-CN 发布) beside the agent's name, on when the agent's grants hold `user:*:read`. Turning it on SHALL add `user:*:read` to the grants that are saved; turning it off SHALL remove every user-wildcard and anyone-wildcard grant; grants to named users and groups SHALL be kept in both cases. The switch SHALL be offered when the caller holds both `sharing.models` and `sharing.public_models`, or is an administrator, or the agent is already published.
+When it edits or creates an agent, the editor SHALL show a switch labelled with the key `Publish` (zh-CN 发布) beside the agent's name, on when the agent's grants hold `user:*:read`. Turning it on SHALL add `user:*:read` to the grants that are saved; turning it off SHALL remove every user-wildcard and anyone-wildcard grant; grants to named users and groups SHALL be kept in both cases. A caller may publish agents when the caller holds both `sharing.models` and `sharing.public_models`, or is an administrator. The switch SHALL be shown when the caller may publish agents or the agent is already published. A caller who may not publish SHALL NOT be able to turn it on; for such a caller an on switch SHALL carry a note that saving unpublishes the agent, because the server removes the wildcard grant from whatever that caller saves.
 
 A caller who is not an administrator SHALL NOT be offered the access dialog in the agent editor. An administrator SHALL be offered the access dialog as before, next to the switch, and the two SHALL show the same grants.
 
@@ -26,6 +26,21 @@ A caller who is not an administrator SHALL NOT be offered the access dialog in t
 - **WHEN** an administrator opens the agent editor and chooses Public in the access dialog
 - **THEN** the 发布 switch is on
 
+#### Scenario: The switch follows the access dialog both ways
+
+- **WHEN** the administrator then turns the 发布 switch off and opens the access dialog
+- **THEN** the dialog shows Private
+
+#### Scenario: A writer who may not publish edits a published agent
+
+- **WHEN** a user without `sharing.public_models` who may write a published agent opens its editor
+- **THEN** the switch is on, carries the note that saving unpublishes the agent, and cannot be turned on again once turned off
+
+#### Scenario: A new agent is refused
+
+- **WHEN** an employee creates an agent with the switch on and a dependency that is not public
+- **THEN** the dependency dialog opens on the create page and no agent has been created
+
 #### Scenario: An employee without the public-sharing permission
 
 - **WHEN** a user without `sharing.public_models` opens the editor of their own unpublished agent
@@ -33,12 +48,17 @@ A caller who is not an administrator SHALL NOT be offered the access dialog in t
 
 ### Requirement: Cards of editable agents have the same switch
 
-A card of an agent the caller may write SHALL carry the same switch, under the same offering rule. Toggling it SHALL store the grants at once through the access-update endpoint and update the card's 未发布 mark.
+A card of an agent the caller may write SHALL carry the same switch, under the same rule for showing it and for turning it on. Toggling it SHALL store the grants at once through the access-update endpoint and update the card's 未发布 mark. When the request is refused and the user closes the dialog without publishing, the agent SHALL stay unpublished and the switch SHALL return to off.
 
 #### Scenario: Publishing from a card
 
 - **WHEN** the owner turns the switch on on the card of an agent whose dependencies are public
 - **THEN** the agent is published and the card loses the 未发布 mark
+
+#### Scenario: The refusal dialog is closed on a card
+
+- **WHEN** the owner turns the switch on for an agent with a private dependency and closes the dialog
+- **THEN** the switch is off and the card keeps the 未发布 mark
 
 #### Scenario: A card of someone else's agent
 
@@ -47,7 +67,7 @@ A card of an agent the caller may write SHALL carry the same switch, under the s
 
 ### Requirement: A refused publish lists what is missing and can publish the caller's own dependencies
 
-When a save from the editor or a toggle on a card is refused with `agent_publish_blocked`, a dialog SHALL open that lists every entry of `missing` with its kind and reason, using the name the refusal gives or else the name the agent's own data carries or else the id. The agent SHALL stay as it was stored before. An entry that is the caller's own knowledge base or native Skill with reason `unpublished` SHALL be selectable. The action 一并发布 SHALL give each selected dependency `user:*:read` while keeping its other grants, and then repeat the refused request. When a step fails, the dialog SHALL stop, show the error, and leave what was already published as it is. Entries of another kind, or not owned by the caller, SHALL be listed without a selection control.
+When a save from the editor or a toggle on a card is refused with `agent_publish_blocked`, a dialog SHALL open that lists every entry of `missing` with its kind and reason, using the name the refusal gives or else the name the agent's own data carries or else the id. The agent SHALL stay as it was stored before. An entry that is the caller's own knowledge base or native Skill with reason `unpublished` SHALL be selectable when the caller may publish that kind of resource: an administrator, or a caller holding `sharing.knowledge` and `sharing.public_knowledge` for a knowledge base, `sharing.skills` and `sharing.public_skills` for a Skill. The action 一并发布 (key `Publish together`) SHALL give each selected dependency `user:*:read` while keeping its other grants, and then repeat the refused request. A step SHALL count as failed when its request fails or when the dependency still lacks `user:*:read` afterwards. When a step fails, the dialog SHALL stop, show the error, not repeat the refused request, and leave what was already published as it is. Entries of another kind, or not owned by the caller, SHALL be listed without a selection control.
 
 #### Scenario: The caller's own knowledge base
 
@@ -58,6 +78,16 @@ When a save from the editor or a toggle on a card is refused with `agent_publish
 
 - **WHEN** the employee selects it and chooses 一并发布
 - **THEN** the knowledge base holds `user:*:read`, the agent is published, and the dialog closes
+
+#### Scenario: A step fails half way
+
+- **WHEN** the employee selects a knowledge base and a Skill, the knowledge base is published and the request for the Skill fails
+- **THEN** the dialog shows the error, the knowledge base holds `user:*:read`, the Skill does not, and the agent is still unpublished
+
+#### Scenario: The caller may not publish knowledge bases
+
+- **WHEN** the refusal names the caller's own private knowledge base and the caller lacks `sharing.public_knowledge`
+- **THEN** the entry is listed without a selection control
 
 #### Scenario: Someone else's Skill
 
