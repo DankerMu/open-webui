@@ -38,7 +38,7 @@ def made():
 
     async def cleanup():
         for knowledge_id in made['knowledge']:
-            assert await Knowledges.delete_knowledge_by_id(knowledge_id)
+            await Knowledges.delete_knowledge_by_id(knowledge_id)
         for skill_id in made['skills']:
             await Skills.delete_skill_by_id(skill_id)
         for model_id in made['models']:

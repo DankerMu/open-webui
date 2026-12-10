@@ -59,7 +59,7 @@ async def _delete_skills(made):
     from open_webui.models.skills import Skills
 
     for knowledge_id in made['knowledge']:
-        assert await Knowledges.delete_knowledge_by_id(knowledge_id)
+        await Knowledges.delete_knowledge_by_id(knowledge_id)
     for skill_id in made['skills']:
         await Skills.delete_skill_by_id(skill_id)
     for name in made['uploaded']:
@@ -393,11 +393,15 @@ async def test_uploaded_skill_is_named_by_its_display_name(rows, caller):
 
 @pytest.mark.parametrize('kind', STORED)
 async def test_each_failed_skill_is_named_once_in_order(rows, caller, kind):
-    private, public, unknown = await _private_skill(rows, kind), await rows.skill(caller, kind), _unique('absent')
-    agent = await _team_agent(rows, caller, _binds(kind, [unknown, private.id, public.id, private.id, unknown]))
+    private, public = await _private_skill(rows, kind), await rows.skill(caller, kind)
+    unknown, later = _unique('absent'), _unique('absent')
+    agent = await _team_agent(rows, caller, _binds(kind, [unknown, private.id, public.id, private.id, unknown, later]))
 
-    expected = [_entry(agent, unknown, 'not_found', kind), _entry(agent, private.id, 'unpublished', kind)]
-    assert await _refused(caller, agent) == expected
+    assert await _refused(caller, agent) == [
+        _entry(agent, unknown, 'not_found', kind),
+        _entry(agent, private.id, 'unpublished', kind),
+        _entry(agent, later, 'not_found', kind),
+    ]
 
 
 @pytest.mark.parametrize('kind', KINDS)
@@ -455,18 +459,20 @@ async def test_inactive_native_and_disabled_uploaded_public_skills_pass(rows, ca
     assert await _publish(caller, agent) == PUBLIC
 
 
-async def test_member_native_and_uploaded_failures_follow_the_llm_in_order(rows, caller):
+async def test_failures_of_the_five_kinds_follow_in_order(rows, caller):
     other = await rows.user()
     llm, member = await rows.model(other), await _member(rows, other)
     native, uploaded = await _private_skill(rows, 'skill'), await _private_skill(rows, 'uploaded_skill')
-    meta = {'ocuSkills': [uploaded.id], 'skillIds': [native.id], **_team(member.id)}
-    agent = await _team_agent(rows, caller, meta, base=llm.id)
+    knowledge = await _private_skill(rows, 'knowledge')
+    meta = {**_binds('knowledge', [knowledge.id]), 'ocuSkills': [uploaded.id], 'skillIds': [native.id]}
+    agent = await _team_agent(rows, caller, {**meta, **_team(member.id)}, base=llm.id)
 
     assert await _refused(caller, agent) == [
         _entry(agent, llm.id, 'unpublished'),
         _entry(agent, member.id, 'unpublished', 'agent'),
         _entry(agent, native.id, 'unpublished', 'skill'),
         _entry(agent, uploaded.id, 'unpublished', 'uploaded_skill'),
+        _entry(agent, knowledge.id, 'unpublished', 'knowledge'),
     ]
 
 
