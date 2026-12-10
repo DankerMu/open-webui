@@ -840,3 +840,34 @@ Risk packs:
 
 Suggested fixture level: compact - a file move and local lint fixes.
 Minimal mergeable slice: atomic - a move cannot be split, and the lint findings have to be gone in the pull request that makes the gate count them.
+
+## 34. Run-time reader of `meta.skillIds` (follow-up #1103)
+
+Depends on: 4.
+
+- [ ] 34.1 The run time reads `meta.skillIds` with the publish rule's own reading (`specs/webui-agent-publish-rules`, "The run time reads an agent's native Skills as the publish rule does").
+  - **One reading, not two.** `backend/open_webui/utils/agent_publish.py` already holds it: `_distinct_ids` (a non-list names nothing; only non-empty strings count; distinct, in order). It becomes a public name of that module (`distinct_ids`; its four uses in the module follow the rename, no test or document names it) and the middleware calls it. No second copy, no new module.
+  - **The one production change in the middleware.** `backend/open_webui/utils/middleware.py:2733-2737` builds `skill_ids` from three sets; the middle one becomes the set of `distinct_ids(<the model's meta.skillIds>)`; the statement may be reshaped (for example the agent's ids in a local, then a one-line union) as long as the three sources and the sorted, distinct result stay. The request's own `skill_ids` and the ids mentioned in messages are read as before. A model entry without `info` or without `meta` behaves as before, and the entry is not written to.
+  - **The file may not grow.** `middleware.py` has 6400 lines and is over the ceiling: the change, its import included (isort puts it on its own line), is net zero lines or fewer (`git diff --numstat`), and `make lint-scoped` reports no new violation for it. `agent_publish.py` keeps 100% line coverage.
+  - **The test reaches the middleware, not only the helper.** New module `backend/open_webui/test/utils/test_middleware_skill_ids.py`. It calls `process_chat_payload` of `open_webui.utils.middleware` far enough to reach the Skill load and records the `ids` argument of `Skills.get_skills` (`open_webui.models.skills.Skills.get_skills`, replaced by a recorder; the recorder may end the call with its own sentinel exception, and the request carries one known id `K` in `skill_ids`, so the load runs in every case). Whatever stands between the entry of the function and the Skill load is satisfied with the smallest fakes that work; nothing of the function under test is replaced. Cases, one parametrized test: `skillIds` as a dict whose key is a Skill id; as a string; `None` as the whole value (today `set(None)` raises); as a list holding an id with `None`, a number, an empty string and a nested list; as a list of two ids with one named twice; an empty list; the key absent; a model entry without `info` (the shape of an LLM without a row), which is also asserted unchanged after the call. Expected, the exact list the run time asks for: `[K]` for the dict, the string, `None`, the empty list, the absent key and the entry without `info`; `sorted([K, S])` for the entries case with the one id `S`; `sorted([K, A, B])` for the list of `A` and `B` with one named twice. `K` differs from the dict's key and from every character of the string.
+  - **Evidence that the test holds the middleware line.** With `middleware.py` restored to `set(model…get('skillIds', []))` the dict case and the string case fail and the `None` case and the nested-list case raise `TypeError`; shown in the pull request, then restored. A test that passes under that mutation is not accepted: if `process_chat_payload` cannot be reached with reasonable fakes, the implementer stops and reports instead of testing the helper alone.
+  - **Not changed, reported only.** The request's own `skill_ids` goes through `set(...)` as before: no rule depends on it, and a malformed value there is an error of that request. The merged list is stored in `metadata['skill_ids']` (`middleware.py:2834`) and replayed as a request's `skill_ids` by timers (`utils/timers.py:109`) and subagents (`utils/subagents.py:321`); a timer saved before this change may still carry an id that came from a dict key, which loads only what the reader may read. The pull request says so. How the run time iterates `meta.knowledge` when it is not a list (`middleware.py:2580` and what follows; the two comments on #1103 already describe it) is reported in the pull request; no change.
+  - **Decision record.** `docs/decisions/implemented/feature/2026-12-10-agent-publish-rules.md` gains one line where it states that malformed values name nothing: the run-time reader of `skillIds` uses the same reading (#1103).
+
+Estimated diff: about 90 lines (test 70, production 6, record 1, renames 10).
+
+Verify with the new pytest module, `open_webui/test/utils/test_agent_publish.py`, `make lint-scoped`, `make coverage-gate PART=backend`, `make anti-drift`, `make decisions-verify`, `make smoke` (the CI job "Runtime smoke" on the pull request's head). No smoke file calls the chat completion route, so smoke never runs `process_chat_payload`: it shows that the backend starts with the new import in `middleware.py` (no import cycle, no import-time error) and that the existing routes still answer. The new pytest module is the only test of the Skill load, and the pull request says so.
+
+Risk packs:
+
+- Auth / permissions — selected: a published agent may not carry a private Skill; the rule and the reader must agree on what a value names. Covered by the dict and string cases and the mutation above.
+- Error handling / rollback / partial outputs — selected: a nested list or `null` among the entries raised `TypeError` for every chat with that agent. Covered by the entries case.
+- Legacy compatibility — selected: a list of ids loads the same Skills as before; the request's `skill_ids` and mentioned ids are untouched. Covered by the list case and the known id of the request in every case.
+- Resource limits / large input / discovery — not selected: no new query; the id list can only shrink.
+- Concurrency / shared state — not selected: no state.
+- Every other pack — not selected.
+
+Review focus: the readers of the merged ids after the changed line (`metadata['skill_ids']`, timers, subagents) and that nothing else in the repository reads `meta.skillIds` at run time.
+
+Suggested fixture level: expanded - `process_chat_payload` handles every chat request, and the change is on the Auth and Legacy packs.
+Minimal mergeable slice: atomic - the rename, the call and the test that holds the call.
