@@ -194,6 +194,27 @@ def test_refused_publish_by_update_keeps_the_row_and_its_grants(made):
     assert _stored(agent.id) == before
 
 
+@pytest.mark.parametrize('dropped', [('base_model_id', 'access_grants'), ()], ids=['bare-edit', 'same-fields'])
+def test_edit_of_an_existing_violator_is_refused(made, dropped):
+    admin, other = _user(made, 'admin'), _user(made)
+    llm = _row(made, other)
+    agent = _row(made, admin, base=llm.id, grants=PUBLIC)
+    before = _stored(agent.id)
+    body = {**_form(agent.id, llm.id, access_grants=PUBLIC), 'meta': {'description': 'edited'}}
+
+    _blocked(_send(admin, UPDATE, {k: v for k, v in body.items() if k not in dropped}), agent.id, llm.id)
+    assert _stored(agent.id) == before
+
+
+def test_edit_of_an_unpublished_agent_on_a_private_llm_is_not_checked(made):
+    admin = _user(made, 'admin')
+    llm = _row(made, _user(made))
+    agent = _row(made, admin, base=llm.id)
+
+    assert _send(admin, UPDATE, {**_form(agent.id, llm.id), 'meta': {'description': 'edited'}}).status_code == 200
+    assert _stored(agent.id) == (llm.id, [])
+
+
 def test_stored_grants_are_checked_unfiltered_for_a_writer_who_may_not_publish(made, denied):
     denied.append(('sharing', 'public_models'))
     employee = _user(made)
