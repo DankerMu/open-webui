@@ -73,6 +73,7 @@ Facts read from the code at `5f3ba617cd`:
 ### Publish rules
 
 - New module `backend/open_webui/utils/agent_publish.py`. `routers/models.py` calls it once at each write site in place of the seven-line grant filter, so the file shrinks.
+- Ownership in a refusal entry: a native Skill and a knowledge base are owned through `user_id`; an uploaded Skill through `created_by`, and its name is its display name, or its `name` when it has none.
 - The module first applies the existing grant filter (`sharing.public_models`), unchanged. An agent is a row whose `base_model_id` is set. The rules run when the filtered grants of an agent hold `user:*:read`, for every caller, administrators included. A row without `base_model_id` (an LLM) is never checked.
 - The five checks, each on the values the write will store:
   - **LLM chain.** Every hop of the `base_model_id` chain has a row with `user:*:read`. Every hop is reported with kind `llm`. The walk stops at an id it has seen, as `has_base_model_access` does.

@@ -124,7 +124,7 @@ The rules SHALL apply to administrators as to every other caller. They SHALL NOT
 
 #### Scenario: An administrator is bound
 
-- **WHEN** an administrator saves an agent as published with a private native Skill
+- **WHEN** an administrator saves an agent as published on an LLM that is not public
 - **THEN** the save is refused
 
 #### Scenario: A private agent with private dependencies
@@ -150,7 +150,7 @@ On create, update, access update and import, the other models a rule looks at (t
 
 #### Scenario: Create
 
-- **WHEN** an agent is created as published with a private native Skill
+- **WHEN** an agent is created as published on an LLM that is not public
 - **THEN** the request is refused and no row exists afterwards
 
 #### Scenario: An update that changes only the Skills
@@ -165,7 +165,7 @@ On create, update, access update and import, the other models a rule looks at (t
 
 #### Scenario: Import of a new published agent
 
-- **WHEN** an import carries a new agent with `user:*:read` and a private native Skill
+- **WHEN** an import carries a new agent with `user:*:read` on an LLM that is not public
 - **THEN** the import is refused with status 400 and no model of that import is stored
 
 #### Scenario: Import that updates a published agent without grants
@@ -195,12 +195,12 @@ On create, update, access update and import, the other models a rule looks at (t
 
 #### Scenario: An existing violator is edited
 
-- **WHEN** an agent that was published before this change with a private knowledge base is saved again, still published, with only its description changed
-- **THEN** the save is refused and the refusal names the knowledge base
+- **WHEN** an agent that was published before this change on an LLM that is not public is saved again, still published, with only its description changed
+- **THEN** the save is refused and the refusal names the LLM
 
 #### Scenario: An existing violator is left alone
 
-- **WHEN** nobody saves that agent, whose only violation is the private knowledge base
+- **WHEN** nobody saves that agent, whose only violation is the LLM that is not public
 - **THEN** it stays published and answers as it did before this change
 
 ### Requirement: The refusal is a structured 400
