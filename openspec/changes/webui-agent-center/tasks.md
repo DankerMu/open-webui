@@ -38,7 +38,7 @@ Minimal mergeable slice: atomic - `AGENTS.md` § Code Canonicality forbids the m
 
 Depends on: 1.
 
-- [ ] 2.1 Write route tests for create and update: a refused create leaves no row; a refused update leaves the row and its grants unchanged; an update that changes only `meta` of a published agent is checked; a valid request succeeds; the no-session and non-writer answers are unchanged. Then replace the two grant-filter calls with calls to the module. An existing check that creates a published agent (browser specs, smoke files, backend tests) gets a public LLM row first.
+- [ ] 2.1 Write route tests for create and update: a refused create leaves no row; a refused update leaves the row and its grants unchanged; an update that changes only `meta` of a published agent is checked; a valid request succeeds; the toggle endpoint disables and enables a published agent on a non-public LLM without a refusal; the no-session and non-writer answers are unchanged. Then replace the two grant-filter calls with calls to the module. An existing check that creates a published agent (browser specs, smoke files, backend tests) gets a public LLM row first.
 - [ ] 2.2 Add `backend/open_webui/utils/agent_publish.py` to `AGENTS.md` § Critical Paths (evidence: the 400 matrix tests and `make smoke`). Add a decision record under `docs/decisions/implemented/feature/` for the publish rules: five dependency kinds, administrators bound, knowledge mode ignored until WP4, the LLM rule, no migration of existing agents, malformed values skipped, and the alternatives rejected in `design.md`.
 
 Estimated diff: about 250 lines.
@@ -160,7 +160,7 @@ Minimal mergeable slice: atomic - one validation call before one write.
 Depends on: 1, 2.
 
 - [ ] 8.1 Write module tests, then the lookup: the published teams whose `meta.team.members` lists a given agent id; unpublished teams and malformed `team` values are left out.
-- [ ] 8.2 Write route tests, then wire update, access update and delete: unpublishing or deleting an agent that a published team lists answers 409 with `detail.code` `agent_has_dependents`, `message` and `dependents` (`id`, `name`), and changes nothing; the same request with `confirm_dependents=true` proceeds and the team keeps the id; an agent listed only by an unpublished team needs no confirmation; a change that keeps the agent published needs none; a user who may not write the agent gets the answer given before, with no `dependents`.
+- [ ] 8.2 Write route tests, then wire update, access update and delete: unpublishing or deleting an agent that a published team lists answers 409 with `detail.code` `agent_has_dependents`, `message` and `dependents` (`id`, `name`), and changes nothing; the same request with `confirm_dependents=true` proceeds and the team keeps the id; an agent listed only by an unpublished team needs no confirmation; a change that keeps the agent published needs none; a user who may not write the agent gets the answer given before, with no `dependents`; a sync whose payload omits a listed member is accepted without a confirmation.
 - [ ] 8.3 Add the 409 matrix tests to the evidence of the `utils/agent_publish.py` entry in `AGENTS.md` § Critical Paths. Add a decision record under `docs/decisions/implemented/feature/`: the reverse check covers members only and the interactive paths only, it is advisory, and the alternatives (a hard block, a check for every dependency kind, the bulk paths).
 
 Estimated diff: about 330 lines.
