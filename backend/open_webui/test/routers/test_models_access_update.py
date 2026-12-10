@@ -1,8 +1,9 @@
 """POST /api/v1/models/model/access/update applies the agent publish rules (#1065).
 
 Rows live in the harness database shared with the development server; the fixture deletes
-every user, model row and grant a case wrote, the row the administrator insert creates
-included. The unchanged answers stand on a published agent over a private LLM, so a check
+every user, group, model row and grant a case wrote, the row the administrator insert creates
+included. The unchanged answers stand on a published agent over a private LLM, and the employee
+holds sharing.public_models through its own group whatever the stored defaults say, so a check
 that ran before the write-permission check would answer with the publish refusal instead.
 """
 
@@ -26,9 +27,10 @@ PUBLIC = [_read('*')]
 
 @pytest.fixture
 def made():
+    from open_webui.models.groups import Groups
     from open_webui.models.models import Models
 
-    made = {'users': [], 'models': []}
+    made = {'users': [], 'groups': [], 'models': []}
     yield made
 
     async def cleanup():
@@ -36,13 +38,22 @@ def made():
             await Models.delete_model_by_id(model_id)
         for user_id in made['users']:
             await _delete_user(user_id)
+        for group_id in made['groups']:
+            await Groups.delete_group_by_id(group_id)
 
     asyncio.run(cleanup())
 
 
-def _user(made, role='user'):
+def _user(made, role='user', *, publisher=False):
+    from open_webui.models.groups import GroupForm, Groups
+
     person = asyncio.run(_insert_user(role=role, prefix='access-update'))
     made['users'].append(person.id)
+    if publisher:
+        form = GroupForm(name=person.id, description='', permissions={'sharing': {'public_models': True}})
+        group = asyncio.run(Groups.insert_new_group(person.id, form))
+        made['groups'].append(group.id)
+        asyncio.run(Groups.add_users_to_group(group.id, [person.id]))
     return person
 
 
@@ -107,7 +118,7 @@ def test_llm_rows_are_made_public_without_a_check(made):
 
 
 def test_unchanged_refusals_reveal_no_dependency(made):
-    admin, employee = _user(made, 'admin'), _user(made)
+    admin, employee = _user(made, 'admin'), _user(made, publisher=True)
     agent = _row(made, admin, base=_row(made, admin).id)
     absent = _unique('access-update-absent')
 
