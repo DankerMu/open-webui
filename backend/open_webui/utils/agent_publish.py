@@ -10,7 +10,8 @@ A refusal is status 400 with ``detail`` = ``{'code': 'agent_publish_blocked', 'm
 ``skill``, ``uploaded_skill``, ``knowledge``), ``id``, ``reason`` (``unpublished``,
 ``not_found``, ``self``), ``owned`` (the caller owns the dependency) and ``name`` only
 when ``owned`` is true, so a refusal never names someone else's private resource.
-The LLM chain is the only check so far; it gives kind ``llm``.
+Two checks run so far, in this order: the LLM chain (kind ``llm``) and the members of
+``meta.team.members`` (kind ``agent``).
 """
 
 from __future__ import annotations
@@ -54,12 +55,48 @@ async def _llm_chain_findings(caller_id: str, agent, db: AsyncSession | None) ->
     return findings
 
 
+def _member_ids(agent) -> list[str]:
+    """The distinct non-empty-string ids of ``meta.team.members``, in order of first appearance.
+
+    ``team`` is an extra field of ``ModelMeta`` on both the stored row and the form. A ``team``
+    that is not an object, or ``members`` that is not a list, is no member list.
+    """
+    team = getattr(agent.meta, 'team', None)
+    members = team.get('members') if isinstance(team, dict) else None
+    if not isinstance(members, list):
+        return []
+    return list(dict.fromkeys(member for member in members if isinstance(member, str) and member))
+
+
+def _member_finding(caller_id: str, agent, member_id: str, row) -> dict | None:
+    if member_id == agent.id:
+        return _finding(agent.id, 'agent', member_id, 'self', caller_id)
+    if row is None or not row.base_model_id:
+        return _finding(agent.id, 'agent', member_id, 'not_found', caller_id)
+    if not has_public_read_access_grant(row.access_grants):
+        return _finding(agent.id, 'agent', member_id, 'unpublished', caller_id, row.user_id, row.name)
+    return None
+
+
+async def _member_findings(caller_id: str, agent, db: AsyncSession | None) -> list[dict]:
+    """Every member must be a published agent other than the agent itself.
+
+    The members are read in one query, so the cost does not grow with the list. A member's own
+    chain and members are not checked.
+    """
+    member_ids = _member_ids(agent)
+    lookup = [member_id for member_id in member_ids if member_id != agent.id]
+    rows = {row.id: row for row in await Models.get_models_by_ids(lookup, db=db)} if lookup else {}
+    findings = [_member_finding(caller_id, agent, member_id, rows.get(member_id)) for member_id in member_ids]
+    return [finding for finding in findings if finding]
+
+
 async def filter_publish_grants(
     user, model, access_grants: list | None, db: AsyncSession | None = None, *, stored_grants: list | None = None
 ) -> list | None:
     """Return the grants ``model`` may store, or raise the publish refusal.
 
-    ``model`` is the row as the write would store it (``id``, ``base_model_id``). The grant
+    ``model`` is the row as the write would store it (``id``, ``base_model_id``, ``meta``). The grant
     filter (``sharing.public_models``) runs first: a caller who may not publish has the
     wildcard grant removed and is not checked. The rules bind administrators too.
 
@@ -77,7 +114,7 @@ async def filter_publish_grants(
     kept = stored_grants if access_grants is None else grants
     if not model.base_model_id or not has_public_read_access_grant(kept):
         return grants
-    missing = await _llm_chain_findings(user.id, model, db)
+    missing = await _llm_chain_findings(user.id, model, db) + await _member_findings(user.id, model, db)
     if missing:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

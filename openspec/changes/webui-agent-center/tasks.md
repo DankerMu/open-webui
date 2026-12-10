@@ -69,7 +69,13 @@ Minimal mergeable slice: atomic - two one-line call sites with one set of route 
 
 Depends on: 1.
 
-- [ ] 3.1 Add test cases, then the check: with `meta.team.members` a list, a published member passes; an unpublished member gives kind `agent`, reason `unpublished`; an id with no row, and an id naming a public row without `base_model_id`, give `not_found`; the agent's own id gives `self`; an empty list, a `team` that is not an object, `members` that is a string, and entries that are not non-empty strings are no finding. One route test: access update with `user:*:read` on an agent that lists an unpublished member is refused and the grants are unchanged.
+- [ ] 3.1 Add test cases, then the check: with `meta.team.members` a list, a published member passes; an unpublished member gives kind `agent`, reason `unpublished`; an id with no row, and an id naming a public row without `base_model_id`, give `not_found`; the agent's own id gives `self`; an empty list, a `team` that is not an object, `members` that is a string, and entries that are not non-empty strings are no finding. One route test: access update with `user:*:read` on an agent that lists an unpublished member is refused and the grants are unchanged. The agent sits on a public LLM row and its stored `meta.team.members` names one unpublished agent of another user, so the test compares the whole 400 body (`code`, a `message`, and `missing` equal to that one `agent` entry). The route test's row helper gains a `meta` argument for this.
+  - **Where the list is read.** `model.meta` of the object the call site passes: the stored row on access update (`ModelModel`), the form on create and update (`ModelForm`). Both hold a required `ModelMeta`, which keeps `team` as an extra field. One module case passes a `ModelForm` whose `meta.team.members` names an unpublished agent and expects that `agent` entry, so the read is proven for both types.
+  - **Lookup.** The distinct member ids other than the agent's own are read in one call to `Models.get_models_by_ids` (rows as stored before the write), so the number of queries does not grow with the list. Case: for a list of three members the module calls `Models.get_models_by_ids` once and never calls `Models.get_model_by_id` with a member id (the test counts the calls through wrappers that still run the real methods). A member only has to be a published agent: its own LLM chain and its own members are not checked.
+  - **Entries.** One entry per distinct id, in the order of first appearance, after the `llm` entries. Ownership is the rule of group 1 for model rows: an `unpublished` entry has `owned` true and the row's `name` when the row's `user_id` is the caller; a `not_found` entry (no row, or a row without `base_model_id`, whoever owns it) has `owned` false and no `name`. A `self` entry has `owned` false and no `name`: on create there is no row to own, and the caller already knows the agent. Cases: a public LLM row the caller owns, named as a member, gives `not_found` with `owned` false and no `name`; the caller's own agent listing itself gives `self` with `owned` false and no `name`; a list that names the same unpublished member twice gives one entry; an agent on a private LLM with an unpublished member gives the `llm` entry and then the `agent` entry; an unpublished member the caller owns carries its `name`, one that another user owns does not.
+  - **Unchanged.** Every case of groups 1 and 2 passes as it is. A team that the write leaves unpublished is not checked (case: an unpublished team that lists an unpublished member is not refused). The response shape does not change. The module docstring no longer says the LLM chain is the only check.
+  - The tests remove every row and grant they write.
+  - No existing check creates a published team at the time of writing (`e2e/ocu-selector-kinds.e2e.ts` creates teams without grants); that spec runs under `make verify-ui-ocu`, so the evidence that no existing check is affected is the `grep`: re-run `grep -rn "team" e2e smoke backend/open_webui/test` before the pull request. `make smoke` is a regression run of the API checks, and the evidence `AGENTS.md` § Critical Paths asks of a change to the module.
 
 Estimated diff: about 150 lines.
 
@@ -78,8 +84,13 @@ Verify with the two pytest modules, `make lint-scoped`, `make coverage-gate PART
 Risk packs:
 
 - Schema / field names — selected: the check reads `meta.team.members`. Covered by the shape cases of 3.1.
-- Auth / permissions — selected: the rule refuses a publish. Covered by 3.1.
-- Every other pack — not selected: one check in an existing module; the response shape does not change.
+- Auth / permissions — selected: the rule refuses a publish, and an entry must not name another user's private agent. Covered by 3.1.
+- Legacy compatibility — selected: the create, update and access update paths get the rule through the calls they already make; existing checks that create teams stay green. Covered by the `grep` above (no existing check creates a published team) and `make smoke`.
+- Resource limits / large input / discovery — selected: the member list has no size limit. Covered by the call-count case of 3.1.
+- Public API — selected: create, update and access update refuse a request they accepted before; the response shape is the one group 1 defines. Covered by the route test of 3.1.
+- Error handling / partial outputs — selected: a refused write stores nothing. Covered by the grants-unchanged assertion of the route test.
+- Concurrency / shared state — selected: the tests write rows and grants into the shared `.run/data`. Covered by their cleanup.
+- Every other pack — not selected: one check in an existing module; no setting, file, column or dependency changes.
 
 Suggested fixture level: expanded - it changes what public endpoints accept for a published agent.
 Minimal mergeable slice: atomic - one check and its cases.
