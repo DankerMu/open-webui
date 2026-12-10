@@ -60,6 +60,8 @@ without a `chat_id` are left unchanged. Those chats have no workspace.
 keeps `PRIMARY_CHAT_MODEL` required. It still writes `DEFAULT_MODELS` from it
 and still validates it against `/api/models` before the init marker is written.
 
+Superseded: the visibility half of this record is superseded by [Model access control is no longer bypassed](../feature/2026-12-10-model-access-without-bypass.md) (#1059).
+
 **Visibility (OCU deploy overlay).** `compose.webui.override.yml` sets
 `BYPASS_MODEL_ACCESS_CONTROL: "true"` on the WebUI service. Scope: the deployment
 serves about 20 trusted LAN employees (AGENTS.md, Project Identity).
