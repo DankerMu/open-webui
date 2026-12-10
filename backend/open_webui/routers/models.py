@@ -5,6 +5,7 @@ import base64
 import io
 import logging
 import posixpath
+from functools import partial
 from typing import Optional
 from urllib.parse import unquote
 
@@ -36,9 +37,9 @@ from open_webui.models.models import (
     ModelResponse,
     Models,
 )
-from open_webui.utils.access_control import filter_allowed_access_grants, has_permission
+from open_webui.utils.access_control import has_permission
 from open_webui.utils.access_control.files import has_access_to_file
-from open_webui.utils.agent_publish import filter_publish_grants
+from open_webui.utils.agent_publish import AgentPublishBlocked, filter_publish_grants
 from open_webui.utils.auth import get_admin_user, get_verified_user
 from open_webui.utils.chat_variables import get_chat_variables_schema
 from open_webui.utils.models import get_all_models
@@ -411,7 +412,7 @@ async def import_models(
                 writable_model_ids = set(existing_model_ids)
 
             base_model_ids = None
-            imported_ids = []
+            imported_ids, writes = [], []
             for model_data in data:
                 model_id = model_data.get('id')
 
@@ -462,7 +463,9 @@ async def import_models(
                             )
                             continue
 
-                        # Update existing model
+                        # Update existing model; a null access_grants is an absent key.
+                        if model_data.get('access_grants') is None:
+                            model_data.pop('access_grants', None)
                         model_data['meta'] = {
                             **existing_model.meta.model_dump(),
                             **(model_data.get('meta') or {}),
@@ -470,18 +473,17 @@ async def import_models(
                         model_data['params'] = model_data.get('params', {})
 
                         updated_model = ModelForm(**{**existing_model.model_dump(), **model_data})
-                        # Only filter access_grants when explicitly provided
-                        # in the payload to avoid altering existing ACLs on
-                        # metadata-only imports.
+                        grants = await filter_publish_grants(
+                            user,
+                            updated_model,
+                            model_data.get('access_grants'),
+                            db=db,
+                            stored_grants=existing_model.access_grants,
+                        )
+                        # Store grants only when the payload carries them, so a metadata-only import keeps the ACLs.
                         if 'access_grants' in model_data:
-                            updated_model.access_grants = await filter_allowed_access_grants(
-                                await Config.get('user.permissions'),
-                                user.id,
-                                user.role,
-                                updated_model.access_grants,
-                                'sharing.public_models',
-                            )
-                        await Models.update_model_by_id(model_id, updated_model, db=db)
+                            updated_model.access_grants = grants
+                        writes.append(partial(Models.update_model_by_id, model_id, updated_model, db=db))
                     else:
                         # Insert new model
                         model_data['meta'] = model_data.get('meta', {})
@@ -518,16 +520,15 @@ async def import_models(
                                 )
                                 continue
 
-                        new_model.access_grants = await filter_allowed_access_grants(
-                            await Config.get('user.permissions'),
-                            user.id,
-                            user.role,
-                            new_model.access_grants,
-                            'sharing.public_models',
+                        new_model.access_grants = await filter_publish_grants(
+                            user, new_model, new_model.access_grants, db=db
                         )
-                        await Models.insert_new_model(user_id=user.id, form_data=new_model, db=db)
+                        writes.append(partial(Models.insert_new_model, user_id=user.id, form_data=new_model, db=db))
 
                     imported_ids.append(model_id)
+            # Every row is checked before the first one is written.
+            for write in writes:
+                await write()
             await publish_event(
                 request,
                 EVENTS.MODEL_IMPORTED,
@@ -538,6 +539,8 @@ async def import_models(
             return True
         else:
             raise HTTPException(status_code=400, detail='Invalid JSON format')
+    except AgentPublishBlocked:
+        raise
     except Exception as e:
         log.exception(e)
         raise HTTPException(status_code=500, detail=str(e))

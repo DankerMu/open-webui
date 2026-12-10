@@ -118,9 +118,12 @@ async def _publish(caller, agent, grants=PUBLIC):
 
 
 async def _refused(caller, agent):
-    with pytest.raises(HTTPException) as refusal:
+    """The refusal is its own type, an HTTPException with status 400, so import can re-raise it past its catch-all."""
+    from open_webui.utils.agent_publish import AgentPublishBlocked
+
+    with pytest.raises(AgentPublishBlocked) as refusal:
         await _publish(caller, agent)
-    assert refusal.value.status_code == 400
+    assert isinstance(refusal.value, HTTPException) and refusal.value.status_code == 400
     detail = refusal.value.detail
     assert detail['code'] == 'agent_publish_blocked'
     assert isinstance(detail['message'], str) and detail['message']

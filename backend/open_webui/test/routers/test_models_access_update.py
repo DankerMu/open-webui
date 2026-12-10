@@ -1,4 +1,4 @@
-"""The models router applies the agent publish rules on access update (#1065), create and update (#1066).
+"""The models router applies the agent publish rules on access update (#1065), create, update (#1066), import (#1070).
 
 Rows live in the harness database shared with the development server; the fixture deletes
 every user, group, model row and grant a case wrote, the row the administrator insert creates
@@ -17,6 +17,7 @@ from open_webui.test.ocu_harness import _delete_user, _insert_user, _session_hea
 
 URL = '/api/v1/models/model/access/update'
 CREATE, UPDATE, TOGGLE = '/api/v1/models/create', '/api/v1/models/model/update', '/api/v1/models/model/toggle'
+IMPORT = '/api/v1/models/import'
 
 
 def _read(principal_id):
@@ -96,32 +97,32 @@ def _form(model_id, base, **grants):
     return {'id': model_id, 'base_model_id': base, 'name': model_id, 'meta': {}, 'params': {}, **grants}
 
 
-def _blocked(response, agent_id, dependency_id, kind='llm'):
+def _blocked(response, agent_id, dependency_id, kind='llm', reason='unpublished'):
     assert response.status_code == 400
     detail = response.json()['detail']
     assert detail['code'] == 'agent_publish_blocked' and detail['message']
     assert set(response.json()) == {'detail'} and set(detail) == {'code', 'message', 'missing'}
-    entry = {'agent_id': agent_id, 'kind': kind, 'id': dependency_id, 'reason': 'unpublished', 'owned': False}
+    entry = {'agent_id': agent_id, 'kind': kind, 'id': dependency_id, 'reason': reason, 'owned': False}
     assert detail['missing'] == [entry]
 
 
 @pytest.fixture
 def denied(monkeypatch):
-    """Turn default permissions off in this process; the harness row turns them on and smoke relies on it."""
+    """Set default permissions, keyed (section, name), in this process; the harness row is left as smoke needs it."""
     from open_webui.models.config import Config
 
-    stored_get, off = Config.get, []
+    stored_get, overrides = Config.get, {}
 
     async def get(key, default=None):
         value = await stored_get(key, default)
         if key == 'user.permissions':
             value = dict(value)
-            for section, name in off:
-                value[section] = {**value[section], name: False}
+            for (section, name), allowed in overrides.items():
+                value[section] = {**value[section], name: allowed}
         return value
 
     monkeypatch.setattr(Config, 'get', staticmethod(get))
-    return off
+    return overrides
 
 
 def test_refused_publish_answers_400_and_keeps_the_stored_grants(made):
@@ -266,7 +267,7 @@ def test_edit_of_an_unpublished_agent_on_a_private_llm_is_not_checked(made):
 
 
 def test_stored_grants_are_checked_unfiltered_for_a_writer_who_may_not_publish(made, denied):
-    denied.append(('sharing', 'public_models'))
+    denied['sharing', 'public_models'] = False
     employee = _user(made)
     llm = _row(made, _user(made))
     public_llm = _row(made, employee, grants=PUBLIC)
@@ -303,7 +304,7 @@ def test_toggle_of_a_published_agent_on_a_private_llm_is_not_checked(made):
 
 
 def test_create_and_update_keep_their_unchanged_answers(made, denied):
-    denied.append(('workspace', 'models'))
+    denied['workspace', 'models'] = False
     admin, employee = _user(made, 'admin'), _user(made, publisher=True)
     llm = _row(made, admin)
     agent = _row(made, admin, base=llm.id)
@@ -320,3 +321,156 @@ def test_create_and_update_keep_their_unchanged_answers(made, denied):
         assert (response.status_code, response.json()) == (status, {'detail': detail})
     assert _stored(new_id) is None
     assert _stored(agent.id) == (llm.id, [])
+
+
+def _new(made):
+    """An id no row has yet, registered for cleanup before any request can store it."""
+    made['models'].append(model_id := _unique('access-update'))
+    return model_id
+
+
+def _import(caller, *rows):
+    return _send(caller, IMPORT, {'models': list(rows)})
+
+
+@pytest.fixture
+def events(monkeypatch):
+    from open_webui.routers import models as router
+
+    published = []
+
+    async def record(request, event, **kwargs):
+        published.append((event.name, kwargs['data']))
+
+    monkeypatch.setattr(router, 'publish_event', record)
+    return published
+
+
+def test_metadata_only_import_keeps_the_grants_of_a_published_agent(made):
+    from open_webui.models.models import Models
+
+    admin = _user(made, 'admin')
+    public_llm = _row(made, admin, grants=PUBLIC).id
+    agent = _row(made, admin, base=public_llm, grants=PUBLIC)
+
+    assert _import(admin, {'id': agent.id, 'meta': {'description': 'imported'}}).json() is True
+    assert _stored(agent.id) == (public_llm, [('user', '*', 'read')])
+    assert asyncio.run(Models.get_model_by_id(agent.id)).meta.description == 'imported'
+
+
+@pytest.mark.parametrize('valid_first', [False, True], ids=['alone', 'after-a-valid-agent'])
+def test_an_entry_without_a_name_answers_500_and_stores_nothing(made, events, valid_first):
+    admin = _user(made, 'admin')
+    valid, nameless = _new(made), _new(made)
+    rows = [_form(valid, _row(made, admin, grants=PUBLIC).id)] * valid_first + [{'id': nameless, 'meta': {}}]
+
+    assert _import(admin, *rows).status_code == 500
+    assert _stored(valid) is None and _stored(nameless) is None and events == []
+
+
+@pytest.mark.parametrize('case', ['new-llm', 'new-member', 'valid-agent'])
+def test_refused_import_answers_400_and_stores_nothing(made, events, case):
+    admin = _user(made, 'admin')
+    public_llm, private_llm = _row(made, admin, grants=PUBLIC).id, _row(made, _user(made)).id
+    first, agent = _new(made), _new(made)
+    first_row, base, meta, dependency = {
+        'new-llm': (_form(first, None, access_grants=PUBLIC), first, {}, (first, 'llm', 'not_found')),
+        'new-member': (
+            _form(first, public_llm, access_grants=PUBLIC),
+            public_llm,
+            {'team': {'members': [first]}},
+            (first, 'agent', 'not_found'),
+        ),
+        'valid-agent': (_form(first, public_llm), private_llm, {}, (private_llm, 'llm', 'unpublished')),
+    }[case]
+
+    response = _import(admin, first_row, {**_form(agent, base, access_grants=PUBLIC), 'meta': meta})
+    _blocked(response, agent, *dependency)
+    assert _stored(first) is None and _stored(agent) is None and events == []
+
+
+def test_valid_import_stores_the_rows_and_publishes_one_event(made, events):
+    admin = _user(made, 'admin')
+    public_llm = _row(made, admin, grants=PUBLIC).id
+    agent, llm = _new(made), _new(made)
+
+    assert _import(admin, _form(agent, public_llm, access_grants=PUBLIC), _form(llm, None)).json() is True
+    assert _stored(agent) == (public_llm, [('user', '*', 'read')]) and _stored(llm) == (None, [])
+    assert events == [('model.imported', {'count': 2, 'model_ids': [agent, llm]})]
+
+
+def test_member_imported_before_its_team_succeeds(made):
+    admin = _user(made, 'admin')
+    public_llm = _row(made, admin, grants=PUBLIC).id
+    member, team = _new(made), _new(made)
+    team_row = {**_form(team, public_llm, access_grants=PUBLIC), 'meta': {'team': {'members': [member]}}}
+
+    assert _import(admin, _form(member, public_llm, access_grants=PUBLIC)).json() is True
+    assert _import(admin, team_row).json() is True
+    assert _stored(team) == (public_llm, [('user', '*', 'read')])
+
+
+@pytest.mark.parametrize(
+    'rows',
+    [[{}], [{'access_grants': None}], [{'access_grants': PUBLIC}], [{'access_grants': []}, {}]],
+    ids=['absent', 'null', 'wildcard', 'empty-then-absent'],
+)
+def test_import_of_a_published_agent_onto_a_private_llm_is_refused(made, rows):
+    admin, other = _user(made, 'admin'), _user(made)
+    llm = _row(made, other)
+    agent = _row(made, admin, base=_row(made, admin, grants=PUBLIC).id, grants=PUBLIC)
+    before = _stored(agent.id)
+
+    _blocked(_import(admin, *(_form(agent.id, llm.id, **grants) for grants in rows)), agent.id, llm.id)
+    assert _stored(agent.id) == before
+
+
+@pytest.mark.parametrize('second', [{'access_grants': None}, {}], ids=['null', 'absent'])
+def test_a_later_row_of_an_id_does_not_keep_grants_an_earlier_row_stored(made, second):
+    admin = _user(made, 'admin')
+    public_llm, private_llm = _row(made, admin, grants=PUBLIC).id, _row(made, _user(made)).id
+    agent = _row(made, admin, base=public_llm)
+
+    rows = [_form(agent.id, public_llm, access_grants=PUBLIC), _form(agent.id, private_llm, **second)]
+    assert _import(admin, *rows).json() is True
+    assert _stored(agent.id) == (private_llm, [])
+
+
+def test_unpublishing_rows_and_llm_rows_are_not_checked(made):
+    admin = _user(made, 'admin')
+    public_llm, private_llm = _row(made, admin, grants=PUBLIC).id, _row(made, _user(made)).id
+    violator = _row(made, admin, base=public_llm, grants=PUBLIC)
+    member = _row(made, admin, base=public_llm, grants=PUBLIC)
+    llm, team = _new(made), _new(made)
+    team_row = {**_form(team, public_llm, access_grants=PUBLIC), 'meta': {'team': {'members': [member.id]}}}
+
+    rows = [_form(violator.id, private_llm, access_grants=[]), _form(llm, None, access_grants=PUBLIC)]
+    assert _import(admin, *rows, team_row, _form(member.id, public_llm, access_grants=[])).json() is True
+    assert _stored(violator.id) == (private_llm, []) and _stored(member.id) == (public_llm, [])
+    assert _stored(team) == (public_llm, [('user', '*', 'read')])
+    assert _stored(llm) == (None, [('user', '*', 'read')])
+
+
+def test_import_by_a_writer_who_may_not_publish_checks_the_stored_grants(made, denied):
+    denied['sharing', 'public_models'], denied['workspace', 'models_import'] = False, True
+    employee, admin, other = _user(made), _user(made, 'admin'), _user(made)
+    llm, public_llm = _row(made, other).id, _row(made, other, grants=PUBLIC).id
+    agent = _row(made, employee, base=_row(made, employee, grants=PUBLIC).id, grants=PUBLIC)
+    foreign = _row(made, admin, base=public_llm, grants=PUBLIC)
+    before, foreign_before = _stored(agent.id), _stored(foreign.id)
+
+    _blocked(_import(employee, _form(agent.id, llm)), agent.id, llm)
+    assert _stored(agent.id) == before
+    assert _import(employee, _form(foreign.id, llm)).json() is True
+    assert _stored(foreign.id) == foreign_before
+    assert _import(employee, _form(agent.id, public_llm)).json() is True
+    assert _stored(agent.id) == (public_llm, [('user', '*', 'read')])
+
+
+def test_a_new_id_named_twice_is_inserted_once(made):
+    admin = _user(made, 'admin')
+    public_llm = _row(made, admin, grants=PUBLIC).id
+    agent = _new(made)
+
+    assert _import(admin, _form(agent, public_llm, access_grants=PUBLIC), _form(agent, None)).json() is True
+    assert _stored(agent) == (public_llm, [('user', '*', 'read')])
