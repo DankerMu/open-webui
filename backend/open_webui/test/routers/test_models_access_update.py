@@ -30,11 +30,14 @@ PUBLIC = [_read('*')]
 def made():
     from open_webui.models.groups import Groups
     from open_webui.models.models import Models
+    from open_webui.models.skills import Skills
 
-    made = {'users': [], 'groups': [], 'models': []}
+    made = {'users': [], 'groups': [], 'models': [], 'skills': []}
     yield made
 
     async def cleanup():
+        for skill_id in made['skills']:
+            await Skills.delete_skill_by_id(skill_id)
         for model_id in made['models']:
             await Models.delete_model_by_id(model_id)
         for user_id in made['users']:
@@ -136,6 +139,21 @@ def test_refused_publish_names_an_unpublished_member_of_another_user(made):
     before = _stored(agent.id)
 
     _blocked(_post(admin, agent.id, PUBLIC), agent.id, member.id, 'agent')
+    assert _stored(agent.id) == before
+
+
+def test_refused_publish_names_a_private_native_skill_of_another_user(made):
+    from open_webui.models.skills import SkillForm, Skills
+
+    admin, other = _user(made, 'admin'), _user(made)
+    skill_id = _unique('access-update-skill')
+    made['skills'].append(skill_id)
+    assert asyncio.run(Skills.insert_new_skill(other.id, SkillForm(id=skill_id, name=skill_id, content='')))
+    meta = {'skillIds': [skill_id]}
+    agent = _row(made, admin, base=_row(made, admin, grants=PUBLIC).id, grants=[_read(other.id)], meta=meta)
+    before = _stored(agent.id)
+
+    _blocked(_post(admin, agent.id, PUBLIC), agent.id, skill_id, 'skill')
     assert _stored(agent.id) == before
 
 
