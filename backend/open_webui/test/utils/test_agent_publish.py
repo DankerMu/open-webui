@@ -27,11 +27,17 @@ def _config():
 
 
 async def _insert_skill(made, owner, kind, *, grants=PUBLIC, display=None, active=True):
-    """A native Skill (id, name) or an uploaded Skill (name, display name or name) of ``owner``."""
+    """A native Skill (id, name), an uploaded Skill (name, display name or name) or a knowledge base of ``owner``."""
     from open_webui.models.access_grants import AccessGrants
+    from open_webui.models.knowledge import KnowledgeForm, Knowledges
     from open_webui.models.ocu_skills import OcuSkills
     from open_webui.models.skills import SkillForm, Skills
 
+    if kind == 'knowledge':
+        form = KnowledgeForm(name=_unique('publish-knowledge'), description='', access_grants=grants)
+        knowledge = await Knowledges.insert_new_knowledge(owner.id, form)
+        made['knowledge'].append(knowledge.id)
+        return SimpleNamespace(id=knowledge.id, name=form.name)
     skill_id = _unique('publish-skill')
     if kind == 'skill':
         made['skills'].append(skill_id)
@@ -48,9 +54,12 @@ async def _insert_skill(made, owner, kind, *, grants=PUBLIC, display=None, activ
 
 
 async def _delete_skills(made):
+    from open_webui.models.knowledge import Knowledges
     from open_webui.models.ocu_skills import OcuSkills
     from open_webui.models.skills import Skills
 
+    for knowledge_id in made['knowledge']:
+        assert await Knowledges.delete_knowledge_by_id(knowledge_id)
     for skill_id in made['skills']:
         await Skills.delete_skill_by_id(skill_id)
     for name in made['uploaded']:
@@ -62,7 +71,7 @@ async def rows():
     from open_webui.models.groups import GroupForm, Groups
     from open_webui.models.models import ModelForm, Models
 
-    made = {'users': [], 'groups': [], 'models': [], 'skills': [], 'uploaded': []}
+    made = {'users': [], 'groups': [], 'models': [], 'skills': [], 'uploaded': [], 'knowledge': []}
 
     async def group(member, permissions=None):
         form = GroupForm(name=_unique('publish-group'), description='', permissions=permissions)
@@ -339,11 +348,16 @@ async def test_members_are_read_in_one_query(rows, caller, monkeypatch):
 
 
 KINDS = ['skill', 'uploaded_skill']
-BINDING = {'skill': 'skillIds', 'uploaded_skill': 'ocuSkills'}
-TABLE = {'skill': 'skill', 'uploaded_skill': 'ocu_skill'}
+STORED = [*KINDS, 'knowledge']
+BINDING = {'skill': 'skillIds', 'uploaded_skill': 'ocuSkills', 'knowledge': 'knowledge'}
+TABLE = {'skill': 'skill', 'uploaded_skill': 'ocu_skill', 'knowledge': 'knowledge'}
+CONTENT = {'skill': 'content', 'uploaded_skill': 'data', 'knowledge': 'meta'}
 
 
 def _binds(kind, value):
+    """``value`` as the agent binds it; a knowledge base is a ``collection`` item, whose own name is a decoy."""
+    if kind == 'knowledge':
+        value = [{'type': 'collection', 'id': knowledge_id, 'name': 'Item name'} for knowledge_id in value]
     return {BINDING[kind]: value}
 
 
@@ -351,7 +365,7 @@ async def _private_skill(rows, kind, owner=None):
     return await rows.skill(owner or await rows.user(), kind, grants=[])
 
 
-@pytest.mark.parametrize('kind', KINDS)
+@pytest.mark.parametrize('kind', STORED)
 async def test_public_skills_pass(rows, caller, kind):
     skills = [(await rows.skill(owner, kind)).id for owner in (caller, await rows.user())]
     agent = await _team_agent(rows, caller, _binds(kind, skills))
@@ -359,7 +373,7 @@ async def test_public_skills_pass(rows, caller, kind):
     assert await _publish(caller, agent) == PUBLIC
 
 
-@pytest.mark.parametrize('kind', KINDS)
+@pytest.mark.parametrize('kind', STORED)
 @pytest.mark.parametrize('owner', ['caller', 'other'])
 async def test_private_skill_is_named_only_when_the_caller_owns_it(rows, caller, kind, owner):
     skill = await _private_skill(rows, kind, caller if owner == 'caller' else None)
@@ -377,12 +391,12 @@ async def test_uploaded_skill_is_named_by_its_display_name(rows, caller):
     assert await _refused(caller, agent) == [expected]
 
 
-@pytest.mark.parametrize('kind', KINDS)
+@pytest.mark.parametrize('kind', STORED)
 async def test_each_failed_skill_is_named_once_in_order(rows, caller, kind):
     private, public, unknown = await _private_skill(rows, kind), await rows.skill(caller, kind), _unique('absent')
-    agent = await _team_agent(rows, caller, _binds(kind, [private.id, unknown, public.id, private.id, unknown]))
+    agent = await _team_agent(rows, caller, _binds(kind, [unknown, private.id, public.id, private.id, unknown]))
 
-    expected = [_entry(agent, private.id, 'unpublished', kind), _entry(agent, unknown, 'not_found', kind)]
+    expected = [_entry(agent, unknown, 'not_found', kind), _entry(agent, private.id, 'unpublished', kind)]
     assert await _refused(caller, agent) == expected
 
 
@@ -398,7 +412,7 @@ async def test_malformed_skill_lists_name_nothing(rows, caller, kind, shape):
     assert await _publish(caller, agent) == PUBLIC
 
 
-@pytest.mark.parametrize('kind', KINDS)
+@pytest.mark.parametrize('kind', STORED)
 async def test_skills_are_read_from_a_model_form(rows, caller, kind):
     from open_webui.models.models import ModelForm
 
@@ -411,13 +425,15 @@ async def test_skills_are_read_from_a_model_form(rows, caller, kind):
 
 
 async def test_unpublished_agent_binding_private_skills_is_not_checked(rows, caller):
-    meta = {BINDING[kind]: [(await _private_skill(rows, kind)).id] for kind in KINDS}
+    meta = {}
+    for kind in STORED:
+        meta.update(_binds(kind, [(await _private_skill(rows, kind)).id]))
     agent = await _team_agent(rows, caller, meta)
 
     assert await _publish(caller, agent, []) == []
 
 
-@pytest.mark.parametrize('kind', KINDS)
+@pytest.mark.parametrize('kind', STORED)
 @pytest.mark.parametrize('principal', ['user', 'group'])
 async def test_read_grant_short_of_everyone_is_unpublished(rows, caller, kind, principal):
     principal_id = caller.id if principal == 'user' else (await rows.group(caller)).id
@@ -476,14 +492,14 @@ async def _lookups(caller, agent, kind, monkeypatch, grants=PUBLIC):
     return selects, [ids for resource_type, ids in calls if resource_type == table]
 
 
-@pytest.mark.parametrize('kind', KINDS)
+@pytest.mark.parametrize('kind', STORED)
 async def test_skills_are_read_in_one_query_without_their_content(rows, caller, kind, monkeypatch):
     names = [(await rows.skill(caller, kind)).id, (await _private_skill(rows, kind)).id, _unique('absent')]
     agent = await _team_agent(rows, caller, _binds(kind, [*names, names[0]]))
 
     selects, grant_calls = await _lookups(caller, agent, kind, monkeypatch)
     assert len(selects) == 1, selects
-    assert f'{TABLE[kind]}.{"content" if kind == "skill" else "data"}' not in selects[0]
+    assert f'{TABLE[kind]}.{CONTENT[kind]}' not in selects[0]
     assert grant_calls == [names]
 
 
@@ -493,3 +509,61 @@ async def test_skill_list_naming_nothing_runs_no_lookup(rows, caller, kind, valu
     agent = await _team_agent(rows, caller, _binds(kind, value))
 
     assert await _lookups(caller, agent, kind, monkeypatch) == ([], [])
+
+
+def _items(*items):
+    return {'knowledge': list(items)}
+
+
+@pytest.mark.parametrize(
+    'shape',
+    [
+        *[lambda k, t=t: _items({'type': t, 'id': k}) for t in ('file', 'note', 'chat', 'folder')],
+        *[lambda k, v=v: _items({'type': 'collection', **v}) for v in ({}, {'id': ''}, {'id': 3}, {'id': [None]})],
+        lambda k: _items(k, [k], {'id': k}, {'collection_name': k}, {'collection_names': [k]}),
+        lambda k: {'knowledge': None},
+    ],
+    ids=['file', 'note', 'chat', 'folder', 'no-id', 'empty-id', 'number-id', 'list-id', 'not-collections', 'none'],
+)
+async def test_knowledge_items_that_name_no_collection_are_not_checked(rows, caller, shape):
+    agent = await _team_agent(rows, caller, shape((await _private_skill(rows, 'knowledge')).id))
+
+    assert await _publish(caller, agent) == PUBLIC
+
+
+async def test_knowledge_mode_user_does_not_exempt(rows, caller):
+    knowledge = await _private_skill(rows, 'knowledge')
+    agent = await _team_agent(rows, caller, {**_binds('knowledge', [knowledge.id]), 'knowledgeMode': 'user'})
+
+    assert await _refused(caller, agent) == [_entry(agent, knowledge.id, 'unpublished', 'knowledge')]
+
+
+async def test_private_native_skill_then_private_knowledge_base(rows, caller):
+    native, knowledge = await _private_skill(rows, 'skill'), await _private_skill(rows, 'knowledge')
+    agent = await _team_agent(rows, caller, {**_binds('knowledge', [knowledge.id]), 'skillIds': [native.id]})
+
+    expected = [
+        _entry(agent, native.id, 'unpublished', 'skill'),
+        _entry(agent, knowledge.id, 'unpublished', 'knowledge'),
+    ]
+    assert await _refused(caller, agent) == expected
+
+
+async def test_unknown_member_native_skill_and_knowledge_base_are_not_found(rows, caller):
+    member, native, knowledge = _unique('absent-agent'), _unique('absent-skill'), _unique('absent-knowledge')
+    agent = await _team_agent(rows, caller, {**_binds('knowledge', [knowledge]), 'skillIds': [native], **_team(member)})
+
+    assert await _refused(caller, agent) == [
+        _entry(agent, member, 'not_found', 'agent'),
+        _entry(agent, native, 'not_found', 'skill'),
+        _entry(agent, knowledge, 'not_found', 'knowledge'),
+    ]
+
+
+@pytest.mark.parametrize(
+    'value', [[{'type': 'file', 'id': 'f'}, {'type': 'note', 'id': 'n'}], None], ids=['no-collection', 'none']
+)
+async def test_knowledge_naming_no_collection_runs_no_lookup(rows, caller, value, monkeypatch):
+    agent = await _team_agent(rows, caller, {'knowledge': value})
+
+    assert await _lookups(caller, agent, 'knowledge', monkeypatch) == ([], [])

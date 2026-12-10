@@ -10,9 +10,10 @@ A refusal is status 400 with ``detail`` = ``{'code': 'agent_publish_blocked', 'm
 ``skill``, ``uploaded_skill``, ``knowledge``), ``id``, ``reason`` (``unpublished``,
 ``not_found``, ``self``), ``owned`` (the caller owns the dependency) and ``name`` only
 when ``owned`` is true, so a refusal never names someone else's private resource.
-Four checks run, in this order: the LLM chain (kind ``llm``), the members of
-``meta.team.members`` (kind ``agent``), the native Skills of ``meta.skillIds`` (kind ``skill``)
-and the uploaded Skills of ``meta.ocuSkills`` (kind ``uploaded_skill``).
+Five checks run, in this order: the LLM chain (kind ``llm``), the members of
+``meta.team.members`` (kind ``agent``), the native Skills of ``meta.skillIds`` (kind ``skill``),
+the uploaded Skills of ``meta.ocuSkills`` (kind ``uploaded_skill``) and the knowledge bases of
+the ``collection`` items of ``meta.knowledge`` (kind ``knowledge``; ``meta.knowledgeMode`` is not read).
 """
 
 from __future__ import annotations
@@ -23,6 +24,7 @@ from fastapi import HTTPException, status
 from open_webui.internal.db import get_async_db_context
 from open_webui.models.access_grants import AccessGrants, has_public_read_access_grant
 from open_webui.models.config import Config
+from open_webui.models.knowledge import Knowledge
 from open_webui.models.models import Models
 from open_webui.models.ocu_skills import OCU_SKILL_RESOURCE_TYPE, OcuSkill
 from open_webui.models.skills import Skill
@@ -127,6 +129,19 @@ _SKILL_KINDS = (
 )
 
 
+_KNOWLEDGE = _StoredKind('knowledge', 'knowledge', Knowledge.id, Knowledge.user_id, Knowledge.name)
+
+
+def _knowledge_ids(agent) -> list[str]:
+    """The ids of the ``collection`` items of ``meta.knowledge``; an item of another type or shape names nothing."""
+    items = getattr(agent.meta, 'knowledge', None)
+    if not isinstance(items, list):
+        return []
+    return _distinct_ids(
+        [item.get('id') for item in items if isinstance(item, dict) and item.get('type') == 'collection']
+    )
+
+
 async def _stored_findings(caller_id: str, agent, stored: _StoredKind, ids: list[str], db: AsyncSession | None):
     """Every id names a row of ``stored`` with ``user:*:read``, as stored.
 
@@ -183,6 +198,7 @@ async def filter_publish_grants(
         return grants
     missing = await _llm_chain_findings(user.id, model, db) + await _member_findings(user.id, model, db)
     missing += await _skill_findings(user.id, model, db)
+    missing += await _stored_findings(user.id, model, _KNOWLEDGE, _knowledge_ids(model), db)
     if missing:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
