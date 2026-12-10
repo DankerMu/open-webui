@@ -58,12 +58,14 @@ def _user(made, role='user', *, publisher=False):
     return person
 
 
-def _row(made, owner, *, base=None, grants=()):
+def _row(made, owner, *, base=None, grants=(), meta=None):
     from open_webui.models.models import ModelForm, Models
 
     model_id = _unique('access-update')
     made['models'].append(model_id)
-    form = ModelForm(id=model_id, base_model_id=base, name=model_id, meta={}, params={}, access_grants=list(grants))
+    form = ModelForm(
+        id=model_id, base_model_id=base, name=model_id, meta=meta or {}, params={}, access_grants=list(grants)
+    )
     return asyncio.run(Models.insert_new_model(form, owner.id))
 
 
@@ -88,11 +90,12 @@ def _form(model_id, base, **grants):
     return {'id': model_id, 'base_model_id': base, 'name': model_id, 'meta': {}, 'params': {}, **grants}
 
 
-def _blocked(response, agent_id, llm_id):
+def _blocked(response, agent_id, dependency_id, kind='llm'):
     assert response.status_code == 400
     detail = response.json()['detail']
     assert detail['code'] == 'agent_publish_blocked' and detail['message']
-    entry = {'agent_id': agent_id, 'kind': 'llm', 'id': llm_id, 'reason': 'unpublished', 'owned': False}
+    assert set(response.json()) == {'detail'} and set(detail) == {'code', 'message', 'missing'}
+    entry = {'agent_id': agent_id, 'kind': kind, 'id': dependency_id, 'reason': 'unpublished', 'owned': False}
     assert detail['missing'] == [entry]
 
 
@@ -122,6 +125,17 @@ def test_refused_publish_answers_400_and_keeps_the_stored_grants(made):
     before = _stored(agent.id)
 
     _blocked(_post(admin, agent.id, PUBLIC), agent.id, llm.id)
+    assert _stored(agent.id) == before
+
+
+def test_refused_publish_names_an_unpublished_member_of_another_user(made):
+    admin, other = _user(made, 'admin'), _user(made)
+    member = _row(made, other, base=_row(made, other, grants=PUBLIC).id)
+    team = {'team': {'members': [member.id]}}
+    agent = _row(made, admin, base=_row(made, admin, grants=PUBLIC).id, grants=[_read(other.id)], meta=team)
+    before = _stored(agent.id)
+
+    _blocked(_post(admin, agent.id, PUBLIC), agent.id, member.id, 'agent')
     assert _stored(agent.id) == before
 
 

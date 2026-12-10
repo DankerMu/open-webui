@@ -205,7 +205,7 @@ On create, update, access update and import, the other models a rule looks at (t
 
 ### Requirement: The refusal is a structured 400
 
-A refusal SHALL have status 400 and a `detail` object with `code` equal to `agent_publish_blocked`, a human-readable `message`, and `missing`, a list with one entry per failed dependency. Each entry SHALL carry `agent_id` (the agent being saved), `kind` (`llm`, `agent`, `skill`, `uploaded_skill` or `knowledge`), `id`, `reason` (`unpublished`, `not_found` or `self`) and `owned` (whether the caller owns the dependency). An entry SHALL carry the dependency's `name` only when `owned` is true. A refused write SHALL store nothing.
+A refusal SHALL have status 400 and a `detail` object with `code` equal to `agent_publish_blocked`, a human-readable `message`, and `missing`, a list with one entry per failed dependency. Each entry SHALL carry `agent_id` (the agent being saved), `kind` (`llm`, `agent`, `skill`, `uploaded_skill` or `knowledge`), `id`, `reason` (`unpublished`, `not_found` or `self`) and `owned` (whether the caller owns the dependency). An entry SHALL carry the dependency's `name` only when `owned` is true. An entry with reason `not_found` or `self` SHALL have `owned` false. A refused write SHALL store nothing.
 
 #### Scenario: The caller owns the dependency
 
