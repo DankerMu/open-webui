@@ -29,13 +29,16 @@ PUBLIC = [_read('*')]
 @pytest.fixture
 def made():
     from open_webui.models.groups import Groups
+    from open_webui.models.knowledge import Knowledges
     from open_webui.models.models import Models
     from open_webui.models.skills import Skills
 
-    made = {'users': [], 'groups': [], 'models': [], 'skills': []}
+    made = {'users': [], 'groups': [], 'models': [], 'skills': [], 'knowledge': []}
     yield made
 
     async def cleanup():
+        for knowledge_id in made['knowledge']:
+            await Knowledges.delete_knowledge_by_id(knowledge_id)
         for skill_id in made['skills']:
             await Skills.delete_skill_by_id(skill_id)
         for model_id in made['models']:
@@ -154,6 +157,21 @@ def test_refused_publish_names_a_private_native_skill_of_another_user(made):
     before = _stored(agent.id)
 
     _blocked(_post(admin, agent.id, PUBLIC), agent.id, skill_id, 'skill')
+    assert _stored(agent.id) == before
+
+
+def test_refused_publish_names_a_private_knowledge_base_of_another_user(made):
+    from open_webui.models.knowledge import KnowledgeForm, Knowledges
+
+    admin, other = _user(made, 'admin'), _user(made)
+    form = KnowledgeForm(name=_unique('access-update-knowledge'), description='', access_grants=[])
+    knowledge = asyncio.run(Knowledges.insert_new_knowledge(other.id, form))
+    made['knowledge'].append(knowledge.id)
+    meta = {'knowledge': [{'type': 'collection', 'id': knowledge.id}]}
+    agent = _row(made, admin, base=_row(made, admin, grants=PUBLIC).id, grants=[_read(other.id)], meta=meta)
+    before = _stored(agent.id)
+
+    _blocked(_post(admin, agent.id, PUBLIC), agent.id, knowledge.id, 'knowledge')
     assert _stored(agent.id) == before
 
 
