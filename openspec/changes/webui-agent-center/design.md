@@ -28,13 +28,13 @@ Facts read from the code at `5f3ba617cd`:
 **Goals:**
 
 - The capabilities of `proposal.md`, each provable on its own.
-- `routers/models.py`, `workspace/Models.svelte` and `ModelEditor.svelte` end at or below their baseline line counts.
+- `routers/models.py`, the list page and `ModelEditor.svelte` end at or below their baseline line counts.
 - Every pull request stays within the diff gate without a label, by changing the list page in place instead of replacing it.
 
 **Non-Goals:**
 
 - A reverse check when a native Skill, an uploaded Skill, a knowledge base or an LLM is unpublished or deleted. The agent that depends on it is refused at its next save. Revive when someone reports that another person's unpublish broke their agent; the uploaded-Skill case is looked at again in WP3.
-- The member-dependents check on import, sync and delete-all. They are administrator bulk tools without a confirmation step in the interface; the check is for the interactive paths. This is the orchestrator's choice, shown to the owner in the epic. Revive when a bulk path gets a caller in the interface.
+- The member-dependents check on import, sync and delete-all. They are administrator bulk tools without a confirmation step in the interface; the check is for the interactive paths (owner decision). Revive when a bulk path gets a caller in the interface.
 - Clone, import, export, tag filter, column sort, bulk actions, community sharing on the page. The endpoints stay. Revive when someone asks for one of them.
 - Migrating or listing existing published agents that violate the rules.
 - Rejecting a team as a member of a team. WP6 validates the member list; here a member only has to be a published agent other than the team itself.
@@ -65,6 +65,11 @@ Facts read from the code at `5f3ba617cd`:
 | Reverse check                                      | Members only. Unpublishing or deleting an agent that a published team lists answers with the teams; anyone who may do the action may confirm and continue. |
 | Existing violators                                 | No migration. Refused at the next save, with the list of what is missing.                                                                                  |
 | Hidden                                             | An agent has no hidden state. The server does not send the key for agents and drops it on save. LLMs keep theirs.                                          |
+
+| Bulk paths | Answered after the review: import, sync and delete-all do not run the reverse check. |
+| A writer who may not publish | Answered after the review: the grant filter is unchanged and still unpublishes on save; the switch says so beforehand and cannot be turned on again. |
+| Wording scope | Answered after the review: only text shown directly in the agent editor; tooltips and the shared parameter and capability components stay. |
+| Page file | Answered after the review: the list page changes in place and is renamed `AgentCenter.svelte` at the end. |
 
 ### Publish rules
 
@@ -108,7 +113,7 @@ Alternative rejected: only the kinds the WP2 interface can set. The other `meta`
 ### Agent center
 
 - The list page changes in place. Four groups remove features, each within the diff gate: the toolbar level, the Shift-key quick mode, five items of the entry menu, and last the menu itself (`ModelMenu.svelte`) together with the hide handler, which has callers in both the quick mode and the menu. API clients in `src/lib/apis/models/index.ts` that lose their last caller are deleted in the same group.
-- The file keeps its name. The address stays `/workspace/models` and the directory `workspace/Models/` keeps the editor, so the name still matches its surroundings; a rename would put the diff gate and the coverage scope at the mercy of git's rename detection for no behaviour.
+- The file is renamed `workspace/AgentCenter.svelte` at the very end, as the owner decided. `scripts/change-scope.sh` compares with the upstream base through `git diff --name-status`, so a file that no longer resembles the upstream one counts as added by the fork: it then needs 80% line coverage and the full lint rules. A page test therefore comes first (group 31), and the rename is a pull request that moves the file and changes its one import (group 32).
 - New `workspace/Models/AgentCard.svelte` replaces the row markup in two steps. First the identity: avatar, name, description, author, the kind badge from `modelKind` (called with `{ preset: true, info: row }`), for a team up to five member avatars and a count of the rest, an 未发布 mark when the grants lack `user:*:read`, and an 已禁用 mark (the existing key `Disabled`) when the agent is inactive. Then the actions.
 - Actions: 召唤 for everyone, not offered on an inactive agent, goes to `/?models=<id>` with the id URL-encoded; 编辑, 删除 and the enable switch for a caller with `write_access`. Clicking the card body does nothing; the orchestrator chose this over opening the editor or a chat, because the two would differ by role.
 - 全部 sends no `view_option`; 我的 sends `created`. Search and pagination keep their current behaviour.
@@ -170,5 +175,5 @@ None. Of the five items Plan 3 § Assumptions leaves for the fixture stage, the 
 - **A writer who may not publish unpublishes by saving.** That is the inherited filter; the switch's note is the only warning.
 - **Removed page functions have no replacement in the interface.** Import and export remain reachable through the API.
 - **Dropping `hidden` on save is silent.** An administrator who hid an agent finds it visible after this change; unpublishing or disabling it is the replacement.
-- **`workspace/Models.svelte` keeps a name from before the renaming.** It holds the agent center; the page title and the tab say so.
+- **The renamed page is a fork-added file to the gates.** If the full lint rules find more in it than a rename can carry, group 32 stops and reports instead of fixing inherited code in passing.
 - **Parallel browser specs share one database.** Isolation rests on the run prefix; a spec that counts without searching by it will be flaky.

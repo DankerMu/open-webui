@@ -6,7 +6,7 @@ Rules that hold for every group:
 
 - **Files that may not grow.** `backend/open_webui/routers/models.py` (988 lines), `src/lib/components/workspace/Models.svelte` (940), `src/lib/components/workspace/Models/ModelEditor.svelte` (1074), `src/lib/components/admin/Settings/Models.svelte` and `src/lib/components/chat/ModelSelector/Selector.svelte` (1363). A group that edits one shows its line count before and after.
 - **Diff gate.** Added plus removed lines stay within 400, tests and documents included; `src/lib/i18n/` and `openspec/changes/` do not count. Each group states its estimate; a group that finds itself above the gate stops and reports instead of asking for a label.
-- **Same files.** Groups 1 to 9 edit `utils/agent_publish.py` or `routers/models.py`; groups 15 to 18, 21, 22, 26, 27 and 30 edit `workspace/Models.svelte`; groups 19, 20, 23, 25 and 28 edit `ModelEditor.svelte`. On a conflict, rebase; regenerate `src/lib/i18n/` with `npm run i18n:parse`, never merge locale files by hand.
+- **Same files.** Groups 1 to 9 edit `utils/agent_publish.py` or `routers/models.py`; groups 15 to 18, 21, 22, 26, 27, 30, 31 and 32 touch `workspace/Models.svelte`; groups 19, 20, 23, 25 and 28 edit `ModelEditor.svelte`. On a conflict, rebase; regenerate `src/lib/i18n/` with `npm run i18n:parse`, never merge locale files by hand.
 - **Browser specs share one stack and run in parallel.** A spec creates rows only through `e2e/agent-fixtures.ts` (group 14), under its run prefix, and narrows the page by that prefix before it counts anything. It collects console and page errors through the same fixtures and ends with none, apart from the refusals it declares (group 23).
 - **`AGENTS.md` size.** A group that edits it shows `LC_ALL=C wc -c AGENTS.md` and the longest line in bytes, within 32768 and 307.
 
@@ -369,7 +369,7 @@ Depends on: 14, 15.
 
 - [ ] 18.1 Extend the spec with an ordinary user. Given, under the run prefix, a published agent of the administrator on a public LLM row, an unpublished one, one granted to the user and one the user owns: 全部 is selected on arrival and, searched by the prefix, shows three; 我的 shows the user's own only; a search by the author's name narrows the list; a search that matches nothing shows 未找到智能体; with 31 agents under the prefix the first page shows 30 and the pagination control leads to the last one; the page title is 智能体中心 and the search placeholder 搜索智能体; the delete confirmation and every text of the page contain no 模型 outside 大模型; clicking the 智能体 tab of the Workspace arrives here.
 - [ ] 18.2 Replace the view selector with the two tabs (全部 sends no `view_option`, 我的 sends `created`), and change the title, the search placeholder, the empty text, the delete confirmation and the messages of the page to agent wording. Run `npm run i18n:parse` and set the zh-CN values. This task owns the keys `Agent Center` 智能体中心, `Mine` 我的, `Search Agents` 搜索智能体, `No agents found` 未找到智能体 and the keys of the confirmation and messages it rewords.
-- [ ] 18.3 Add a decision record under `docs/decisions/implemented/architecture/`: the list page becomes the agent center in place and keeps its file name; the alternative of a new page swapped in, and a rename, are rejected for the reasons in `design.md`.
+- [ ] 18.3 Add a decision record under `docs/decisions/implemented/architecture/`: the list page becomes the agent center in place and is renamed `AgentCenter.svelte` at the end; the alternative of a new page swapped in is rejected for the reasons in `design.md`, and the record states what the rename costs.
 
 Estimated diff: about 260 lines.
 
@@ -643,3 +643,41 @@ Risk packs:
 
 Suggested fixture level: compact - one deleted component and the controls of one page.
 Minimal mergeable slice: atomic - the menu component can be deleted only when edit and delete have moved to the entry and hide is gone; the three happen in the same markup.
+
+## 31. Agent center: page test
+
+Depends on: 27.
+
+- [ ] 31.1 Add a Vitest file for `workspace/Models.svelte` with the API clients replaced: the list renders one card per returned agent; 全部 requests without `view_option` and 我的 with `created`; typing in the search box requests with the query; the pagination control requests the next page; delete asks for confirmation and then calls the client and removes the card; the enable switch calls the toggle client; the publish switch runs the access update through the flow. The file reaches 80% line coverage of the page, shown in the pull request. No production code changes, apart from what a test needs to reach a branch and the pull request names.
+
+Estimated diff: about 300 lines.
+
+Verify with `make test-frontend`, `make typecheck`, `make lint-scoped`.
+
+Risk packs:
+
+- Legacy compatibility — selected: the test pins the page as groups 15 to 27 left it. Covered by 31.1 being green without a production change.
+- Every other pack — not selected: a test file.
+
+Suggested fixture level: compact - one test file.
+Minimal mergeable slice: atomic - one test file for one page.
+
+## 32. Agent center: rename the page file
+
+Depends on: 31.
+
+- [ ] 32.1 Move `workspace/Models.svelte` to `workspace/AgentCenter.svelte` and its test with it, and change the import in `src/routes/(app)/workspace/models/+page.svelte`. Nothing else changes in the file. Show `bash scripts/change-scope.sh --status` for the new path, `make coverage-gate PART=frontend` and `make lint-scoped`. The gates treat the new path as a file the fork added; if `make lint-scoped` reports findings in it that need more than a rename, stop and report them instead of fixing inherited code in this pull request. Correct the paths in `AGENTS.md`, `docs/agents/` and the decision record of group 18 where they name the old file.
+
+Estimated diff: about 20 lines once git pairs the old and the new path; show `git diff --stat -M` for the pull request.
+
+Verify with `make test-frontend`, `make coverage-gate PART=frontend`, `make typecheck`, `make lint-scoped`, `make anti-drift`, `make verify-ui`, `make doc-gate`.
+
+Risk packs:
+
+- Config / project setup — selected: the coverage and lint scope of a renamed file. Covered by the three outputs of 32.1.
+- Legacy compatibility — selected: the page behaves as before. Covered by the moved test and `make verify-ui`.
+- Documentation — selected: paths in documents. Covered by `make doc-gate`.
+- Every other pack — not selected.
+
+Suggested fixture level: compact - a file move and one import.
+Minimal mergeable slice: atomic - a move cannot be split.
