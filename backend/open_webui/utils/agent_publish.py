@@ -54,12 +54,18 @@ async def _llm_chain_findings(caller_id: str, agent, db: AsyncSession | None) ->
     return findings
 
 
-async def filter_publish_grants(user, model, access_grants: list, db: AsyncSession | None = None) -> list:
+async def filter_publish_grants(
+    user, model, access_grants: list | None, db: AsyncSession | None = None, *, stored_grants: list | None = None
+) -> list | None:
     """Return the grants ``model`` may store, or raise the publish refusal.
 
     ``model`` is the row as the write would store it (``id``, ``base_model_id``). The grant
     filter (``sharing.public_models``) runs first: a caller who may not publish has the
     wildcard grant removed and is not checked. The rules bind administrators too.
+
+    An update that carries no grants (``None``, unlike ``[]``) keeps ``stored_grants``: they
+    are checked unfiltered, since the filter ran when they were stored, and ``None`` is
+    returned so the write rewrites nothing.
     """
     grants = await filter_allowed_access_grants(
         await Config.get('user.permissions'),
@@ -68,7 +74,8 @@ async def filter_publish_grants(user, model, access_grants: list, db: AsyncSessi
         access_grants,
         'sharing.public_models',
     )
-    if not model.base_model_id or not has_public_read_access_grant(grants):
+    kept = stored_grants if access_grants is None else grants
+    if not model.base_model_id or not has_public_read_access_grant(kept):
         return grants
     missing = await _llm_chain_findings(user.id, model, db)
     if missing:
