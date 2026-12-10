@@ -342,7 +342,7 @@ def events(monkeypatch):
     published = []
 
     async def record(request, event, **kwargs):
-        published.append((event.name, kwargs['data']))
+        published.append((event.name, kwargs.get('data')))
 
     monkeypatch.setattr(router, 'publish_event', record)
     return published

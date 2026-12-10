@@ -601,3 +601,54 @@ async def test_sync_reads_no_model_row(rows):
         assert await check_sync_publish(owner, [*payload, _payload_row(team, agent, _team(member))]) is None
     selects = [s for s in recorder.statements if re.match(r'\s*SELECT\b', s, re.I)]
     assert not [s for s in selects if 'model' in re.findall(r'\bFROM\s+(\w+)', s, re.I)], selects
+
+
+async def _dependents(agent, grants=None, confirmed=False):
+    """The ``dependents`` of the member refusal (409), or ``None`` when the write may go ahead."""
+    from open_webui.utils.agent_publish import check_member_dependents
+
+    try:
+        await check_member_dependents(agent, grants, confirmed)
+    except HTTPException as refusal:
+        assert refusal.status_code == 409 and set(refusal.detail) == {'code', 'message', 'dependents'}
+        assert refusal.detail['code'] == 'agent_has_dependents' and refusal.detail['message']
+        return refusal.detail['dependents']
+    return None
+
+
+async def test_published_teams_that_list_the_agent_are_its_dependents_by_id(rows):
+    owner = await rows.user()
+    llm = (await rows.model(owner, grants=PUBLIC)).id
+    agent_id, team_id = _unique('publish-member'), _unique('publish-team')
+    agent = await rows.model(owner, base=llm, grants=PUBLIC, row_id=agent_id, meta=_team(agent_id))
+    teams = [await rows.model(owner, base=llm, grants=PUBLIC, meta=_team(agent_id), row_id=team_id + s) for s in 'ba']
+    for base, grants, meta in (
+        (llm, None, _team(agent_id)),
+        (None, PUBLIC, _team(agent_id)),
+        (llm, PUBLIC, {'team': agent_id}),
+        (llm, PUBLIC, {'team': [agent_id]}),
+        (llm, PUBLIC, {'team': {'members': agent_id}}),
+        (llm, PUBLIC, _team({'id': agent_id}, [agent_id])),
+        (llm, PUBLIC, _team(_unique('publish-member'))),
+    ):
+        await rows.model(owner, base=base, grants=grants, meta=meta)
+
+    assert await _dependents(agent, []) == [{'id': team.id, 'name': team.name} for team in teams[::-1]]
+
+
+@pytest.mark.parametrize(
+    'case', ['keeps-published', 'no-grants', 'unpublished-agent', 'llm', 'confirmed', 'unpublishes']
+)
+async def test_dependents_are_read_only_for_an_unconfirmed_unpublish_of_a_published_agent(rows, case):
+    owner = await rows.user()
+    llm = await rows.model(owner, grants=PUBLIC)
+    agent = llm if case == 'llm' else await _member(rows, owner, published=case != 'unpublished-agent')
+    team = await rows.model(owner, base=llm.id, grants=PUBLIC, meta=_team(agent.id))
+    grants = {'keeps-published': PUBLIC, 'no-grants': None}.get(case, [])
+
+    with _SelectRecorder() as recorder:
+        dependents = await _dependents(agent, grants, case == 'confirmed')
+    selects = [s for s in recorder.statements if re.match(r'\s*SELECT\b', s, re.I)]
+    reads = [s for s in selects if 'model' in re.findall(r'\bFROM\s+(\w+)', s, re.I)]
+    expected = [{'id': team.id, 'name': team.name}] if case == 'unpublishes' else None
+    assert (bool(reads), dependents) == (case == 'unpublishes', expected), reads
