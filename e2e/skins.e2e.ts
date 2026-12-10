@@ -319,13 +319,16 @@ for (const [id, name, mode] of SKINS) {
 
 test('the picker works from the keyboard', async () => {
 	await openChat();
-	// The chat input autofocuses after load and can take focus mid-walk; retry the walk.
+	// The chat input autofocuses after load and can take focus during the walk or before Enter, so
+	// retry walk, Enter and menu check together; each attempt closes a menu a previous one opened.
 	await expect(async () => {
+		await page.keyboard.press('Escape');
+		await expect(page.getByRole('menu')).toBeHidden();
 		await page.locator('#chat-context-menu-button').focus();
 		await tabTo('Skin');
+		await page.keyboard.press('Enter');
+		await expect(page.getByRole('menu')).toBeVisible({ timeout: 2000 });
 	}).toPass();
-	await page.keyboard.press('Enter');
-	await expect(page.getByRole('menu')).toBeVisible();
 	await tabTo('Starfield');
 	await page.keyboard.press('Enter');
 	const tile = page.getByRole('menu').getByRole('button', { name: 'Starfield', exact: true });
