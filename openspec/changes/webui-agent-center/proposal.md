@@ -36,7 +36,7 @@ No migration, no new endpoint, no dependency change. Binding uploaded Skills in 
 ## Impact
 
 - **Backend**: new `backend/open_webui/utils/agent_publish.py`; `backend/open_webui/routers/models.py` (988 lines, may not grow; five multi-line grant-filter calls become one call each, plus the sync and delete call sites); `backend/open_webui/utils/models.py` (one place that builds an agent's list entry).
-- **Frontend**: `src/lib/components/workspace/Models.svelte` (940 lines, shrinks and becomes the agent center under its existing name), `workspace/Models/ModelMenu.svelte` (deleted), `workspace/Models/ModelEditor.svelte` (1074 lines, may not grow; the bindings block moves to a new component), new `AgentCard.svelte`, `AgentBindings.svelte`, `AgentPublishFlow.svelte`, `PublishBlockedDialog.svelte`, `Models/DefaultFiltersSelector.svelte`, one line each in `admin/Settings/Models.svelte` and `chat/ModelSelector/Selector.svelte`, new `src/lib/utils/agent-publish.ts`, the two route pages under `src/routes/(app)/workspace/models/`, `src/lib/apis/models/index.ts` (clients that lose their last caller are deleted), `src/lib/i18n/` (regenerated).
+- **Frontend**: `src/lib/components/workspace/Models.svelte` (940 lines, shrinks and becomes the agent center under its existing name), `workspace/Models/ModelMenu.svelte` (deleted), `workspace/Models/ModelEditor.svelte` (1074 lines, may not grow; the bindings block moves to a new component), new `AgentCard.svelte`, `AgentBindings.svelte`, `AgentPublishFlow.svelte`, `PublishSwitch.svelte`, `PublishBlockedDialog.svelte`, `Models/DefaultFiltersSelector.svelte`, one line each in `admin/Settings/Models.svelte` and `chat/ModelSelector/Selector.svelte`, new `src/lib/utils/agent-publish.ts`, the two route pages under `src/routes/(app)/workspace/models/`, `src/lib/apis/models/index.ts` (clients that lose their last caller are deleted), `src/lib/i18n/` (regenerated).
 - **Harness**: a new file under `smoke/`; new browser specs `e2e/agent-center.e2e.ts`, `e2e/agent-publish.e2e.ts`, `e2e/ocu-agent-editor-bindings.e2e.ts`, `e2e/ocu-agent-editor-wording.e2e.ts` and the shared `e2e/agent-fixtures.ts`; `e2e/workspace-tabs.e2e.ts`; `playwright.ocu.config.ts` and `scripts/verify-ui-ocu.py` (spec registration).
 - **OCU repository** (`[ocu]`): `deploy/production-like-test/compose.webui.override.yml`, `tests/deploy/test_overlay_structure.py`, `docs/INSTALL.md` and `deploy/production-like-test/NETWORK-HARDENING.md`.
 - **Docs**: `docs/agent-platform-permissions.md`, `AGENTS.md` (Critical Paths, Verification Matrix), `docs/agents/verification-matrix.md`, decision records under `docs/decisions/`, and Plan 3 itself (new Ledger entries and the rows this change corrects), which this change's own PR edits.
@@ -47,7 +47,7 @@ No migration, no new endpoint, no dependency change. Binding uploaded Skills in 
 One change, one epic and one sub-issue per task group of `tasks.md`. Each group's fixture level, risk packs and evidence floor are in `tasks.md` under that group.
 
 ```text
-Issue type: feature (groups 1-9, 12, 15-18, 20-29), refactor (19), test (10, 11, 14), docs (13)
+Issue type: feature (groups 1-9, 12, 15-18, 20-30), refactor (19), test (10, 11, 14), docs (13)
 Fixture level: per group in tasks.md
 Blast radius: every write of a model row (publish rules), every employee's model list (bypass removal), the agents tab of the Workspace
 Selected risk packs: per group in tasks.md

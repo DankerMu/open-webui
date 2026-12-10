@@ -6,8 +6,8 @@ Rules that hold for every group:
 
 - **Files that may not grow.** `backend/open_webui/routers/models.py` (988 lines), `src/lib/components/workspace/Models.svelte` (940), `src/lib/components/workspace/Models/ModelEditor.svelte` (1074), `src/lib/components/admin/Settings/Models.svelte` and `src/lib/components/chat/ModelSelector/Selector.svelte` (1363). A group that edits one shows its line count before and after.
 - **Diff gate.** Added plus removed lines stay within 400, tests and documents included; `src/lib/i18n/` and `openspec/changes/` do not count. Each group states its estimate; a group that finds itself above the gate stops and reports instead of asking for a label.
-- **Same files.** Groups 1 to 9 edit `utils/agent_publish.py` or `routers/models.py`; groups 15 to 18, 21, 22, 26 and 27 edit `workspace/Models.svelte`; groups 19, 20, 23, 25 and 28 edit `ModelEditor.svelte`. On a conflict, rebase; regenerate `src/lib/i18n/` with `npm run i18n:parse`, never merge locale files by hand.
-- **Browser specs share one stack and run in parallel.** A spec creates rows only through `e2e/agent-fixtures.ts` (group 14), under its run prefix, and narrows the page by that prefix before it counts anything.
+- **Same files.** Groups 1 to 9 edit `utils/agent_publish.py` or `routers/models.py`; groups 15 to 18, 21, 22, 26, 27 and 30 edit `workspace/Models.svelte`; groups 19, 20, 23, 25 and 28 edit `ModelEditor.svelte`. On a conflict, rebase; regenerate `src/lib/i18n/` with `npm run i18n:parse`, never merge locale files by hand.
+- **Browser specs share one stack and run in parallel.** A spec creates rows only through `e2e/agent-fixtures.ts` (group 14), under its run prefix, and narrows the page by that prefix before it counts anything. It collects console and page errors through the same fixtures and ends with none, apart from the refusals it declares (group 23).
 - **`AGENTS.md` size.** A group that edits it shows `LC_ALL=C wc -c AGENTS.md` and the longest line in bytes, within 32768 and 307.
 
 ## 1. Publish rule module and the LLM rule on access update
@@ -116,9 +116,9 @@ Minimal mergeable slice: atomic - one check and its cases.
 
 ## 6. Import path
 
-Depends on: 1.
+Depends on: 1, 3.
 
-- [ ] 6.1 Write route tests for `POST /models/import` as an administrator, each deleting the rows it stored: a new published agent on a non-public LLM is refused with status 400 (not 500) and nothing of that import is stored, a valid model earlier in the same payload included; an update without grants of an existing published agent that sets its `base_model_id` to a non-public LLM is refused and the row is unchanged; a published agent whose LLM row arrives in the same payload and is not yet stored is refused with reason `not_found`; an update whose grants remove the wildcard grant is not checked; a valid import succeeds as before. Then validate every agent the import would leave published before writing anything, raise the refusal as 400 outside the existing catch-all, and replace the two grant-filter calls with calls to the module.
+- [ ] 6.1 Write route tests for `POST /models/import` as an administrator, each deleting the rows it stored: a new published agent on a non-public LLM is refused with status 400 (not 500) and nothing of that import is stored, a valid model earlier in the same payload included; an update without grants of an existing published agent that sets its `base_model_id` to a non-public LLM is refused and the row is unchanged; a published agent whose LLM row arrives in the same payload and is not yet stored is refused with reason `not_found`; a published team that arrives together with its published member as a new row is refused and names the member with kind `agent`, reason `not_found`; an update whose grants remove the wildcard grant is not checked; a valid import succeeds as before. Then validate every agent the import would leave published before writing anything, raise the refusal as 400 outside the existing catch-all, and replace the two grant-filter calls with calls to the module.
 
 Estimated diff: about 220 lines.
 
@@ -137,11 +137,11 @@ Minimal mergeable slice: atomic - the insert and the update branch share the val
 
 ## 7. Sync path
 
-Depends on: 1.
+Depends on: 1, 3.
 
-- [ ] 7.1 Write route tests for `POST /models/sync` with `Models.sync_models` replaced by a recorder, because the real one rewrites the shared harness database: a payload with a published agent on a non-public LLM is refused with 400 and the recorder was not called; a payload that holds a public LLM row, a published agent on it and a published team listing that agent is accepted and the recorder was called once with it; a non-administrator gets the answer it got before. Then validate every agent of the payload that would be published, looking for the LLM chain and the members among the payload's rows, before `Models.sync_models` runs.
+- [ ] 7.1 Write route tests for `POST /models/sync` with `Models.sync_models` replaced by a recorder, because the real one rewrites the shared harness database: a payload with a published agent on a non-public LLM is refused with 400 and the recorder was not called; a payload that holds a public LLM row, a published agent on it and a published team listing that agent is accepted and the recorder was called once with it; a payload whose published team lists an agent that the payload holds unpublished is refused and the recorder was not called; a payload that omits an agent which a stored published team lists is accepted without any confirmation; a non-administrator gets the answer it got before. Then validate every agent of the payload that would be published, looking for the LLM chain and the members among the payload's rows, before `Models.sync_models` runs.
 
-Estimated diff: about 140 lines.
+Estimated diff: about 170 lines.
 
 Verify with the route pytest module, `make lint-scoped`, `make coverage-gate PART=backend`.
 
@@ -160,7 +160,7 @@ Minimal mergeable slice: atomic - one validation call before one write.
 Depends on: 1, 2.
 
 - [ ] 8.1 Write module tests, then the lookup: the published teams whose `meta.team.members` lists a given agent id; unpublished teams and malformed `team` values are left out.
-- [ ] 8.2 Write route tests, then wire update, access update and delete: unpublishing or deleting an agent that a published team lists answers 409 with `detail.code` `agent_has_dependents`, `message` and `dependents` (`id`, `name`), and changes nothing; the same request with `confirm_dependents=true` proceeds and the team keeps the id; an agent listed only by an unpublished team needs no confirmation; a change that keeps the agent published needs none; a user who may not write the agent gets the answer given before, with no `dependents`; a sync whose payload omits a listed member is accepted without a confirmation.
+- [ ] 8.2 Write route tests, then wire update, access update and delete: unpublishing or deleting an agent that a published team lists answers 409 with `detail.code` `agent_has_dependents`, `message` and `dependents` (`id`, `name`), and changes nothing; the same request with `confirm_dependents=true` proceeds and the team keeps the id; an agent listed only by an unpublished team needs no confirmation; a change that keeps the agent published needs none; a user who may not write the agent gets the answer given before, with no `dependents`.
 - [ ] 8.3 Add the 409 matrix tests to the evidence of the `utils/agent_publish.py` entry in `AGENTS.md` § Critical Paths. Add a decision record under `docs/decisions/implemented/feature/`: the reverse check covers members only and the interactive paths only, it is advisory, and the alternatives (a hard block, a check for every dependency kind, the bulk paths).
 
 Estimated diff: about 330 lines.
@@ -227,7 +227,7 @@ Minimal mergeable slice: atomic - the matrix row may not exist without the check
 
 Depends on: none.
 
-- [ ] 11.1 Add a backend test at `get_filtered_models` and at `check_model_access` of `backend/open_webui/utils/models.py` (the function the chat entry calls) for an owner, a second employee, a third employee, an employee in a group and an administrator against: the owner's agent without grants on a public LLM (listed and usable for the owner only); a published agent on a public LLM; an agent granted to the second employee only (listed and usable for that one, absent for the third); an agent granted to the group; an LLM row with `user:*:read`; an LLM row without grants; an LLM without a row (administrator only); a published agent on a non-public LLM (listed for an employee, chat refused). The test asserts that `BYPASS_MODEL_ACCESS_CONTROL` is unset in its process, restores or deletes every row it writes, and changes no production code.
+- [ ] 11.1 Add a backend test at `get_filtered_models` and at `check_model_access` of `backend/open_webui/utils/models.py` (the function the chat entry calls) for an owner, a second employee, a third employee, an employee in a group and an administrator against: the owner's agent without grants on a public LLM (listed and usable for the owner only); a published agent on a public LLM; an agent granted to the second employee only (listed and usable for that one, absent for the third); an agent granted to the group; an LLM row with `user:*:read`; an LLM row without grants; an LLM without a row (listed for the administrator only; `check_model_access` refuses it for every caller, and the test asserts that `BYPASS_ADMIN_ACCESS_CONTROL` is on, which is why the chat entry never asks for an administrator); a published agent on a non-public LLM (listed for an employee, chat refused). The test asserts that `BYPASS_MODEL_ACCESS_CONTROL` is unset in its process, restores or deletes every row it writes, and changes no production code.
 
 Estimated diff: about 200 lines.
 
@@ -286,8 +286,8 @@ Minimal mergeable slice: atomic - the decision record explains the step the docu
 
 Depends on: none.
 
-- [ ] 14.1 Add `e2e/agent-fixtures.ts`: a run prefix; making an LLM row public through access update; creating and deleting an agent with given `meta` and grants; the ordinary-user creation and sign-in moved out of `e2e/workspace-tabs.e2e.ts`, which now imports it. In `workspace-tabs.e2e.ts`, replace the exact custom-model total by an assertion that its own two rows are listed and a poll until the tab count equals the total the API reports.
-- [ ] 14.2 Add `e2e/agent-center.e2e.ts` to the baseline walk as a characterisation of what stays: as the administrator, two agents created through the fixtures are found by searching the run prefix on `/workspace/models`, each can be opened for editing, and one can be deleted. Screenshot under `.run/ui-evidence/`.
+- [ ] 14.1 Add `e2e/agent-fixtures.ts`: a run prefix; making an LLM row public through access update; creating and deleting an agent with given `meta` and grants; the ordinary-user creation and sign-in and the console and page error collector, both moved out of `e2e/workspace-tabs.e2e.ts`, which now imports them. In `workspace-tabs.e2e.ts`, replace the exact custom-model total by an assertion that its own two rows are listed and a poll until the tab count equals the total the API reports.
+- [ ] 14.2 Add `e2e/agent-center.e2e.ts` to the baseline walk as a characterisation of what stays: as the administrator, two agents created through the fixtures are found by searching the run prefix on `/workspace/models`, each can be opened for editing, and one can be deleted; the spec ends with no console or page error. Screenshot under `.run/ui-evidence/`.
 - [ ] 14.3 Add "Agent center" to the `make verify-ui` row of the `AGENTS.md` Verification Matrix and the matching entry to `docs/agents/verification-matrix.md`.
 
 Estimated diff: about 230 lines.
@@ -329,9 +329,9 @@ Minimal mergeable slice: atomic - deletion only; each control's removal is prove
 
 Depends on: 14.
 
-- [ ] 16.1 Extend the spec: with the Shift key held, an entry shows no hide control and no quick delete. Then remove the Shift-key listeners, the `shiftKey` state, the quick hide and quick delete buttons and the hide handler from `workspace/Models.svelte`, and run `npm run i18n:parse`.
+- [ ] 16.1 Extend the spec: with the Shift key held, an entry shows no hide control and no quick delete. Then remove the Shift-key listeners, the `shiftKey` state, and the quick hide and quick delete buttons from `workspace/Models.svelte`, and run `npm run i18n:parse`. The hide handler stays: the entry menu still calls it until group 30.
 
-Estimated diff: about 120 lines.
+Estimated diff: about 90 lines.
 
 Verify with `make verify-ui`, `make typecheck`, `make lint-scoped`, `make anti-drift`.
 
@@ -341,16 +341,16 @@ Risk packs:
 - Every other pack — not selected.
 
 Suggested fixture level: compact - controls removed from one page.
-Minimal mergeable slice: atomic - the quick buttons exist only under the Shift state; removing one without the other leaves dead state.
+Minimal mergeable slice: atomic - the quick buttons exist only under the Shift state; removing one without the other leaves dead state. The hide handler is not part of this group.
 
-## 17. Agent center: remove the entry menu
+## 17. Agent center: trim the entry menu
 
 Depends on: 14.
 
-- [ ] 17.1 Extend the spec: an entry offers edit and delete to a caller who may write, and none of clone, export, share, hide or show, pin and copy link.
-- [ ] 17.2 Remove those functions and their handlers from `workspace/Models.svelte`, put edit and delete directly on the entry, delete `workspace/Models/ModelMenu.svelte`, delete the clients that lose their last caller, and run `npm run i18n:parse`.
+- [ ] 17.1 Extend the spec: the entry menu offers none of clone, export, share, pin and copy link; edit and delete still work from it.
+- [ ] 17.2 Remove those five items from `workspace/Models/ModelMenu.svelte` and their handlers and props from `workspace/Models.svelte`, delete the clients that lose their last caller, and run `npm run i18n:parse`. The menu keeps edit, hide or show, and delete.
 
-Estimated diff: about 370 lines, of which about 180 are the deleted `ModelMenu.svelte`.
+Estimated diff: about 230 lines (about 110 in `ModelMenu.svelte`, 90 in `Models.svelte`, 30 in the spec).
 
 Verify with `make verify-ui`, `make test-frontend`, `make typecheck`, `make lint-scoped`, `make anti-drift`.
 
@@ -360,12 +360,12 @@ Risk packs:
 - Config / project setup — selected: `npm run i18n:parse`. Covered by `make verify-ui`.
 - Every other pack — not selected.
 
-Suggested fixture level: compact - controls removed from one page and one deleted component.
-Minimal mergeable slice: atomic - `ModelMenu.svelte` can be deleted only when its last item is gone, and its items are removed under one absence assertion.
+Suggested fixture level: compact - items removed from one menu component and their handlers from one page.
+Minimal mergeable slice: atomic - the five items are removed under one absence assertion, and each gives the user nothing on its own.
 
 ## 18. Agent center: tabs, title and wording
 
-Depends on: 14.
+Depends on: 14, 15.
 
 - [ ] 18.1 Extend the spec with an ordinary user. Given, under the run prefix, a published agent of the administrator on a public LLM row, an unpublished one, one granted to the user and one the user owns: 全部 is selected on arrival and, searched by the prefix, shows three; 我的 shows the user's own only; a search by the author's name narrows the list; a search that matches nothing shows 未找到智能体; with 31 agents under the prefix the first page shows 30 and the pagination control leads to the last one; the page title is 智能体中心 and the search placeholder 搜索智能体; the delete confirmation and every text of the page contain no 模型 outside 大模型; clicking the 智能体 tab of the Workspace arrives here.
 - [ ] 18.2 Replace the view selector with the two tabs (全部 sends no `view_option`, 我的 sends `created`), and change the title, the search placeholder, the empty text, the delete confirmation and the messages of the page to agent wording. Run `npm run i18n:parse` and set the zh-CN values. This task owns the keys `Agent Center` 智能体中心, `Mine` 我的, `Search Agents` 搜索智能体, `No agents found` 未找到智能体 and the keys of the confirmation and messages it rewords.
@@ -392,7 +392,7 @@ Minimal mergeable slice: atomic - the tabs replace one control, and the texts ar
 Depends on: none.
 
 - [ ] 19.1 Add `e2e/ocu-agent-editor-bindings.e2e.ts` and register it in the spec list of `playwright.ocu.config.ts` and in `REQUIRED_SPECS` of `scripts/verify-ui-ocu.py`, as a characterisation that is green before the move. Agent editor: an agent created through the API with one knowledge base, one tool, one native Skill and one filter is opened and saved unchanged, and the stored `meta` holds the same four bindings; then the tool is removed and a second native Skill added, and the stored `meta` holds exactly that. LLM settings page: an administrator opens the stub LLM, adds one native Skill, saves, opens it again, and the Skill is shown and stored. Clean up in `finally`.
-- [ ] 19.2 Move the bindings block of `ModelEditor.svelte` (knowledge, tools, native Skills, filters, default filters, actions) into `workspace/Models/AgentBindings.svelte` with its Vitest file: it shows the given selections and reports a change of each. `ModelEditor.svelte` ends at 1025 lines or fewer.
+- [ ] 19.2 Move the bindings block of `ModelEditor.svelte` (knowledge, tools, native Skills, filters, default filters, actions) into `workspace/Models/AgentBindings.svelte` with its Vitest file: it shows the given selections and reports a change of each. `ModelEditor.svelte` ends at 1032 lines or fewer: the block (53 lines) and five of its six imports go, and one import and the component with its bindings come back in at most 13 lines.
 - [ ] 19.3 Add "Agent editor bindings" to the `make verify-ui-ocu` row of the Verification Matrix that begins "Video switch" and its entry in `docs/agents/verification-matrix.md`.
 
 Estimated diff: about 330 lines.
@@ -415,26 +415,26 @@ Minimal mergeable slice: atomic - one block moves; half a move leaves the bindin
 Depends on: 14, 19.
 
 - [ ] 20.1 Add `src/lib/utils/agent-publish.ts` with its Vitest file first: `isPublished(grants)`; `setPublished(grants, on)` adds `user:*:read` once, and off removes every user-wildcard and anyone-wildcard grant and keeps named grants; `mayPublish(user, 'model')` is true with both `sharing.models` and `sharing.public_models`, or for an administrator.
-- [ ] 20.2 In `ModelEditor.svelte`, in agent mode only, show the 发布 switch beside the name when the caller may publish or the agent is published, bound to the grants that are saved; a caller who may not publish cannot turn it on and sees, on an on switch, the note that saving unpublishes the agent; offer the access dialog only to an administrator. The administrator's LLM settings page is unchanged. The file grows by at most 25 lines over group 19's result. Run `npm run i18n:parse`. This task owns the key `Publish` 发布 and the key of the note.
+- [ ] 20.2 Add `workspace/Models/PublishSwitch.svelte` with its Vitest file first. Given the grants and the user: it is shown when the caller may publish or the grants are published, and not otherwise; it is on when `isPublished`; toggling reports `setPublished` of the grants; a caller who may not publish cannot turn it on, also not after turning it off, and sees on an on switch the note that saving unpublishes the agent. Use it in `ModelEditor.svelte`, in agent mode only, beside the name, bound to the grants that are saved, and offer the access dialog only to an administrator. The administrator's LLM settings page is unchanged. The editor grows by at most 10 lines over group 19's result. Run `npm run i18n:parse`. This task owns the key `Publish` 发布 and the key of the note.
 - [ ] 20.3 Add `e2e/agent-publish.e2e.ts` to the baseline walk, on the fixtures of group 14. An ordinary user: sees the switch and no control that opens the access dialog; publishes an agent on a public LLM row and the stored grants hold `user:*:read`; with a group grant added through the API, turning the switch off keeps the group grant and removes the wildcard grant. An administrator: sees both controls; choosing Public in the dialog turns the switch on, and turning the switch off shows Private in the dialog. Screenshot. Add "Agent publish" to the `make verify-ui` row of the Verification Matrix and its entry in `docs/agents/verification-matrix.md`.
 
-Estimated diff: about 330 lines.
+Estimated diff: about 370 lines.
 
 Verify with `make test-frontend`, `make coverage-gate PART=frontend`, `make typecheck`, `make lint-scoped`, `make anti-drift`, `make verify-ui`, `make doc-gate`.
 
 Risk packs:
 
-- Auth / permissions — selected: the switch writes the wildcard grant, employees lose the per-person dialog, and a caller who may not publish must be told what saving does. Covered by 20.1 (the rule, including the caller without the permission, as a pure function) and 20.3.
+- Auth / permissions — selected: the switch writes the wildcard grant, employees lose the per-person dialog, and a caller who may not publish must be told what saving does. Covered by 20.1 (the permission rule as a pure function), the cases of 20.2 for a caller who may not publish, which no browser check covers because every harness user holds the nine permissions, and 20.3.
 - Legacy compatibility — selected: named grants survive; the LLM settings page is unchanged. Covered by 20.1 and 20.3.
 - Documentation — selected: the matrix row. Covered by `make doc-gate`.
 - Every other pack — not selected.
 
 Suggested fixture level: expanded - a new control that writes access grants.
-Minimal mergeable slice: atomic - `AGENTS.md` § Code Canonicality forbids the helper without a caller, and the switch is its first caller.
+Minimal mergeable slice: atomic - `AGENTS.md` § Code Canonicality forbids the helper without a caller; the switch component is its first caller and the editor is the component's.
 
 ## 21. Agent center: card identity
 
-Depends on: 15, 16, 17, 18, 20.
+Depends on: 15, 18, 20, 30.
 
 - [ ] 21.1 Add `workspace/Models/AgentCard.svelte` with its Vitest file first. Cases: avatar, name, description or the "no description" text, author or the "deleted user" text; badge 智能体 for an agent and 团队 for a non-empty member list; seven members give five avatars and the number 2; 未发布 when `isPublished` of the grants is false; 已禁用 when inactive; `meta.hidden` changes nothing; the action controls of the page are rendered in a slot.
 - [ ] 21.2 Render the list as cards in `workspace/Models.svelte`, with the existing edit, delete and enable controls of the entry placed in the card's slot. Run `npm run i18n:parse`. This task owns the key `Unpublished` 未发布.
@@ -481,7 +481,7 @@ Depends on: 2, 20.
 - [ ] 23.1 Add to `agent-publish.ts`, test first, a reader that turns a thrown error into the `missing` entries or nothing. It accepts both shapes the model clients throw: the body with `detail`, and `detail` itself; an error that is not this refusal gives nothing.
 - [ ] 23.2 Add `workspace/Models/PublishBlockedDialog.svelte` with its Vitest file first: it lists every entry with its kind and reason; the shown name is the refusal's `name`, else the name supplied for that id, else the id; it reports closing.
 - [ ] 23.3 Add `workspace/Models/AgentPublishFlow.svelte` with its Vitest file first: it runs a request given as a function; on this refusal it opens the dialog and resolves without a result when the dialog is closed; any other error is thrown on. Use it in `ModelEditor.svelte` (at most 10 more lines) and let the two route pages under `src/routes/(app)/workspace/models/` pass the refusal to the editor instead of showing a toast. Run `npm run i18n:parse`. This task owns the keys of the dialog's title and of the kind and reason labels it adds (`LLM` and `Agent` exist).
-- [ ] 23.4 Add to `e2e/agent-fixtures.ts` an allowance for one expected refusal (status and address) in the console check, covering the browser's failed-request line and the client's logged error. Extend `e2e/agent-publish.e2e.ts`: a user creates an agent with the switch on whose LLM row is not public, and the dialog names the LLM on the create page while no agent exists; the same on the edit page, where the agent stays unpublished.
+- [ ] 23.4 Add to `e2e/agent-fixtures.ts` a way for a spec to declare the refusals it expects (status and address); the error collector then leaves out the browser's failed-request line and the client's logged error for exactly those requests. Extend `e2e/agent-publish.e2e.ts`: a user creates an agent with the switch on whose LLM row is not public, and the dialog names the LLM on the create page while no agent exists; the same on the edit page, where the agent stays unpublished.
 
 Estimated diff: about 390 lines; if the estimate is exceeded, 23.2 with its test is the part that can merge first as its own pull request only together with a caller, so stop and report.
 
@@ -502,9 +502,9 @@ Minimal mergeable slice: atomic - the reader, the dialog, the flow and the edito
 
 Depends on: 4, 5, 23.
 
-- [ ] 24.1 Extend `mayPublish` for knowledge bases and Skills, and the dialog, test first: an entry of kind `knowledge` or `skill` with `owned` true and reason `unpublished`, of a kind the caller may publish, has a selection control and every other entry has none; 一并发布 is disabled with nothing selected; it calls the publish callback for each selected entry in order and then the retry callback; when a callback fails it stops, shows the error and does not retry.
+- [ ] 24.1 Extend `mayPublish` for knowledge bases and Skills, and the dialog, test first: an entry of kind `knowledge` or `skill` with `owned` true and reason `unpublished`, of a kind the caller may publish, has a selection control and every other entry has none, the caller's own private knowledge base included when the caller lacks `sharing.public_knowledge`; 一并发布 is disabled with nothing selected; it calls the publish callback for each selected entry in order and then the retry callback; when a callback fails it stops, shows the error and does not retry.
 - [ ] 24.2 In `AgentPublishFlow.svelte`, test first with the clients replaced: the publish callback reads the knowledge base's or the native Skill's grants, stores `setPublished(grants, true)` through the existing access-update client, and counts the step as failed when the answer lacks `user:*:read`; the retry repeats the request. Run `npm run i18n:parse`. This task owns the key `Publish together` 一并发布.
-- [ ] 24.3 Extend the spec: a user binds their own private knowledge base and their own private native Skill and publishes; the dialog lists both with selection controls; 一并发布 publishes both and the agent, and the knowledge base keeps a group grant it had; with a private Skill of another user bound as well, the repeated request is refused and the dialog shows only that Skill, without a selection control.
+- [ ] 24.3 Extend the spec: a user binds their own private knowledge base and their own private native Skill and publishes; the dialog lists both with selection controls; 一并发布 publishes both and the agent, and the knowledge base keeps a group grant it had; with a private Skill of another user bound as well, the repeated request is refused and the dialog shows only that Skill, without a selection control. The spec declares the refusals it expects.
 
 Estimated diff: about 300 lines.
 
@@ -525,8 +525,8 @@ Minimal mergeable slice: atomic - the selection control has no purpose without t
 Depends on: 8, 23.
 
 - [ ] 25.1 Add to `agent-publish.ts`, test first, a reader for `agent_has_dependents` that accepts both thrown shapes. Give `updateModelById` an optional confirmation argument that adds `confirm_dependents=true`, test first.
-- [ ] 25.2 Extend `AgentPublishFlow.svelte`, test first: the request is a function of the confirmation flag; on this refusal the existing confirmation dialog shows the team names; agreeing repeats the request with the flag; declining resolves without a result. Let the edit page pass this refusal to the editor (at most 5 more lines in `ModelEditor.svelte`). Run `npm run i18n:parse`. This task owns the key of the confirmation text.
-- [ ] 25.3 Extend `e2e/agent-publish.e2e.ts`: a published team created through the API lists the user's published agent; turning the switch off and saving shows the confirmation with the team's name; declining leaves the agent published; agreeing unpublishes it.
+- [ ] 25.2 Extend `AgentPublishFlow.svelte`, test first: the request is a function of the confirmation flag; on this refusal the existing confirmation dialog shows the team names; agreeing repeats the request with the flag; declining resolves without a result. Let the edit page pass this refusal to the editor (at most 3 more lines in `ModelEditor.svelte`). Run `npm run i18n:parse`. This task owns the key of the confirmation text.
+- [ ] 25.3 Extend `e2e/agent-publish.e2e.ts`: a published team created through the API lists the user's published agent; turning the switch off and saving shows the confirmation with the team's name; declining leaves the agent published; agreeing unpublishes it. The spec declares the refusal it expects.
 
 Estimated diff: about 250 lines.
 
@@ -545,9 +545,9 @@ Minimal mergeable slice: atomic - the reader and the client argument need the fl
 
 Depends on: 22, 24.
 
-- [ ] 26.1 Extend `AgentCard.svelte`, test first: a writable card shows the switch, in the state of `isPublished`, when the caller may publish or the agent is published; a caller who may not publish cannot turn it on; toggling calls its callback once with the wanted state; a reader's card has no switch.
+- [ ] 26.1 Extend `AgentCard.svelte`, test first: a writable card renders `PublishSwitch` with the card's grants and passes its report on through the card's callback once; a reader's card has no switch.
 - [ ] 26.2 In `workspace/Models.svelte`, a toggle runs, through `AgentPublishFlow`, an access update with `setPublished` of the card's grants and then updates the card; when the flow resolves without a result the switch returns to its stored state.
-- [ ] 26.3 Extend `e2e/agent-center.e2e.ts`: publishing from a card removes 未发布; publishing an agent that binds the user's own private knowledge base opens the dialog and 一并发布 publishes both; closing the dialog instead leaves the switch off and 未发布 in place; a card of someone else's agent has no switch.
+- [ ] 26.3 Extend `e2e/agent-center.e2e.ts`: publishing from a card removes 未发布; publishing an agent that binds the user's own private knowledge base opens the dialog and 一并发布 publishes both; closing the dialog instead leaves the switch off and 未发布 in place; a card of someone else's agent has no switch. The spec declares the refusals it expects.
 
 Estimated diff: about 230 lines.
 
@@ -567,7 +567,7 @@ Minimal mergeable slice: atomic - the switch without the refusal flow would show
 Depends on: 25, 26.
 
 - [ ] 27.1 Give `updateModelAccessGrants` and `deleteModelById` the optional confirmation argument, test first. In `workspace/Models.svelte`, pass the flow's confirmation flag to the access update of the toggle, and run delete through the flow as well.
-- [ ] 27.2 Extend `e2e/agent-center.e2e.ts`: with a published team listing the user's published agent, turning the card's switch off shows the confirmation, declining keeps it published with the switch on, and agreeing unpublishes it; deleting a listed agent shows the confirmation and agreeing deletes it.
+- [ ] 27.2 Extend `e2e/agent-center.e2e.ts`: with a published team listing the user's published agent, turning the card's switch off shows the confirmation, declining keeps it published with the switch on, and agreeing unpublishes it; deleting a listed agent shows the confirmation and agreeing deletes it. The spec declares the refusals it expects.
 
 Estimated diff: about 170 lines.
 
@@ -607,19 +607,39 @@ Minimal mergeable slice: atomic - a half-renamed editor is the state this group 
 
 ## 29. Other callers show the refusal message
 
-Depends on: 6, 8, 23.
+Depends on: 6, 8.
 
-- [ ] 29.1 Add to `agent-publish.ts`, test first, a function that gives the `message` of either refusal from either thrown shape, or nothing. Use it in the import handler of `src/lib/components/admin/Settings/Models.svelte` and in the delete handler of `src/lib/components/chat/ModelSelector/Selector.svelte`, so that a refused import or delete shows the server's message instead of an object. Neither file grows. No confirmation flow is added to either.
+- [ ] 29.1 In the import handler of `src/lib/components/admin/Settings/Models.svelte` and in the delete handler of `src/lib/components/chat/ModelSelector/Selector.svelte`, show the `message` of a refusal when the thrown value carries one, and what is shown today otherwise. Each is an edit of the existing line that builds the toast: no import, no new function, no added line. No confirmation flow is added to either. Both components are inherited and too large to render in a unit test, and neither path has a browser check; the pull request says that this group is review-only for that reason and shows the two lines before and after and both files' line counts.
 
-Estimated diff: about 60 lines.
+Estimated diff: about 10 lines.
 
-Verify with `make test-frontend`, `make coverage-gate PART=frontend`, `make typecheck`, `make lint-scoped`.
+Verify with `make typecheck`, `make lint-scoped`, `make test-frontend`.
 
 Risk packs:
 
-- Error handling — selected: two callers print what the clients throw. Covered by the cases of 29.1 for both shapes and for an ordinary error.
-- Legacy compatibility — selected: other errors show as before. Covered by 29.1.
+- Error handling — selected: two callers print what the clients throw, and a refusal is an object. Covered by review of the two lines, which the pull request quotes; no automated check.
+- Legacy compatibility — selected: other errors show as before. Covered by the fallback in the same expression, under the same review.
 - Every other pack — not selected.
 
-Suggested fixture level: compact - one pure function and two one-line call sites.
-Minimal mergeable slice: atomic - the function needs a caller, and the two call sites are one line each on the same function.
+Suggested fixture level: compact - two one-line edits in place.
+Minimal mergeable slice: atomic - two lines that do the same thing for the same two refusals.
+
+## 30. Agent center: remove the entry menu
+
+Depends on: 16, 17.
+
+- [ ] 30.1 Extend the spec: an entry offers edit and delete directly to a caller who may write, has no menu, and offers no hide or show.
+- [ ] 30.2 Put edit and delete directly on the entry in `workspace/Models.svelte`, remove the hide handler, which loses its last caller here, delete `workspace/Models/ModelMenu.svelte`, and run `npm run i18n:parse`.
+
+Estimated diff: about 220 lines (about 100 left of `ModelMenu.svelte`, 95 in `Models.svelte`, 25 in the spec).
+
+Verify with `make verify-ui`, `make test-frontend`, `make typecheck`, `make lint-scoped`, `make anti-drift`.
+
+Risk packs:
+
+- Legacy compatibility — selected: edit and delete must still work from the entry. Covered by 30.1 and the characterisation of group 14.
+- Config / project setup — selected: `npm run i18n:parse`. Covered by `make verify-ui`.
+- Every other pack — not selected.
+
+Suggested fixture level: compact - one deleted component and the controls of one page.
+Minimal mergeable slice: atomic - the menu component can be deleted only when edit and delete have moved to the entry and hide is gone; the three happen in the same markup.
