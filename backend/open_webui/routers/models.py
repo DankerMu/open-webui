@@ -38,6 +38,7 @@ from open_webui.models.models import (
 )
 from open_webui.utils.access_control import filter_allowed_access_grants, has_permission
 from open_webui.utils.access_control.files import has_access_to_file
+from open_webui.utils.agent_publish import filter_publish_grants
 from open_webui.utils.auth import get_admin_user, get_verified_user
 from open_webui.utils.chat_variables import get_chat_variables_schema
 from open_webui.utils.models import get_all_models
@@ -909,13 +910,7 @@ async def update_model_access_by_id(
             detail=ERROR_MESSAGES.ACCESS_PROHIBITED,
         )
 
-    form_data.access_grants = await filter_allowed_access_grants(
-        await Config.get('user.permissions'),
-        user.id,
-        user.role,
-        form_data.access_grants,
-        'sharing.public_models',
-    )
+    form_data.access_grants = await filter_publish_grants(user, model, form_data.access_grants, db=db)
 
     await AccessGrants.set_access_grants('model', form_data.id, form_data.access_grants, db=db)
 
