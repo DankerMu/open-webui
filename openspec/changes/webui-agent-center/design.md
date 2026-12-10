@@ -74,7 +74,7 @@ Facts read from the code at `5f3ba617cd`:
 
 - New module `backend/open_webui/utils/agent_publish.py`. `routers/models.py` calls it once at each write site in place of the seven-line grant filter, so the file shrinks.
 - Ownership in a refusal entry: a native Skill and a knowledge base are owned through `user_id`; an uploaded Skill through `created_by`, and its name is its display name, or its `name` when it has none.
-- The module first applies the existing grant filter (`sharing.public_models`), unchanged. An agent is a row whose `base_model_id` is set. The rules run when the filtered grants of an agent hold `user:*:read`, for every caller, administrators included. A row without `base_model_id` (an LLM) is never checked.
+- The module first applies the existing grant filter (`sharing.public_models`), unchanged. An agent is a row whose `base_model_id` is set. The rules run when the grants the row holds after the write hold `user:*:read`: the filtered grants of the request, or the stored grants when an update carries none (`POST /model/update` accepts a body without `access_grants` and then keeps them). They run for every caller, administrators included. A row without `base_model_id` (an LLM) is never checked.
 - The five checks, each on the values the write will store:
   - **LLM chain.** Every hop of the `base_model_id` chain has a row with `user:*:read`. Every hop is reported with kind `llm`. The walk stops at an id it has seen, as `has_base_model_access` does.
   - **Members.** When `meta.team.members` is a list, every entry names an existing agent with `user:*:read`, and none is the agent itself. An entry that names an LLM row is `not_found`. Any other shape of `team` is no member list, the rule `modelKind` already uses.
@@ -94,7 +94,7 @@ Alternative rejected: only the kinds the WP2 interface can set. The other `meta`
 ### Member dependents
 
 - The same module answers the reverse question for one case: which published teams list this agent.
-- Paths: update and access update, when the stored grants hold `user:*:read` and the new ones do not; delete. A caller who may not publish and saves a published agent reaches this check too, because the filter removes the wildcard grant.
+- Paths: update and access update, when the stored grants hold `user:*:read` and the grants the row holds after the write do not (an update without `access_grants` keeps the stored ones and unpublishes nothing); delete. A caller who may not publish and saves a published agent reaches this check too, because the filter removes the wildcard grant.
 - Refusal: status 409, `detail` an object with `code: "agent_has_dependents"`, a `message`, and `dependents` (`id`, `name` of each team). The same request with the query parameter `confirm_dependents=true` proceeds. The existing permission checks run first and are unchanged.
 - The lookup reads the agent rows and filters in Python; the table is small.
 
@@ -170,7 +170,7 @@ None. Of the five items Plan 3 § Assumptions leaves for the fixture stage, the 
 - **A missed LLM is invisible to employees, and agents published earlier on it stop answering them.** The manual step has no guard; the document's check is the control. Agents on that LLM cannot be published, which makes the omission visible to whoever tries.
 - **The reverse check covers members only, and only the interactive paths.** Unpublishing a Skill or a knowledge base silently weakens the agents that use it until their next save; a sync can drop a listed member without a word.
 - **The dependents confirmation is advisory.** Anyone who may unpublish or delete may also confirm.
-- **`name` is withheld for resources the caller does not own.** The dialog falls back to the name the agent's own `meta` carries, or to the id.
+- **`name` is withheld for resources the caller does not own.** The dialog falls back to the name the agent's own `meta` carries, or to the id. Only the items of `meta.knowledge` carry a name; the editor and the list page pass those names to the flow.
 - **Co-publish can stop half way.** A published dependency stays published when a later step fails; the state is consistent, only more public than before.
 - **A writer who may not publish unpublishes by saving.** That is the inherited filter; the switch's note is the only warning.
 - **Removed page functions have no replacement in the interface.** Import and export remain reachable through the API.

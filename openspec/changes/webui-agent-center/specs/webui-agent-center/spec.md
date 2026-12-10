@@ -40,7 +40,7 @@ In the zh-CN locale the search box SHALL carry the placeholder 搜索智能体 (
 
 ### Requirement: A card identifies the agent
 
-Each card SHALL show the agent's avatar, name, description (or the existing "no description" text), the author's name (or the existing "deleted user" text), and the kind badge of the selector: 智能体 for an agent, 团队 for an agent whose `meta.team.members` is a non-empty list. A team's card SHALL also show the avatars of up to five members and, beyond five, the number of the rest. A card of an agent without `user:*:read` SHALL carry the mark 未发布, and a card of an inactive agent the mark 已禁用.
+Each card SHALL show the agent's avatar, name as plain text (the name SHALL NOT link to a chat), description (or the existing "no description" text), the author's name (or the existing "deleted user" text), and the kind badge of the selector: 智能体 for an agent, 团队 for an agent whose `meta.team.members` is a non-empty list. A team's card SHALL also show the avatars of up to five members and, beyond five, the number of the rest. A card of an agent without `user:*:read` SHALL carry the mark 未发布, and a card of an inactive agent the mark 已禁用.
 
 #### Scenario: A published agent of someone else
 
