@@ -153,9 +153,9 @@ On create, update, access update and import, the other models a rule looks at (t
 - **WHEN** an agent is created as published on an LLM that is not public
 - **THEN** the request is refused and no row exists afterwards
 
-#### Scenario: An update that changes only the Skills
+#### Scenario: An update that keeps the grants
 
-- **WHEN** a published agent is updated with the same grants and a `meta.skillIds` that now holds a private Skill
+- **WHEN** a published agent is updated with the same grants and a `base_model_id` that now names an LLM that is not public
 - **THEN** the update is refused and the stored row is unchanged
 
 #### Scenario: Access update
@@ -170,7 +170,7 @@ On create, update, access update and import, the other models a rule looks at (t
 
 #### Scenario: Import that updates a published agent without grants
 
-- **WHEN** an import carries no grants for an existing published agent and sets its `meta.skillIds` to a private Skill
+- **WHEN** an import carries no grants for an existing published agent and sets its `base_model_id` to an LLM that is not public
 - **THEN** the import is refused with status 400 and the stored row is unchanged
 
 #### Scenario: Sync
@@ -190,7 +190,7 @@ On create, update, access update and import, the other models a rule looks at (t
 
 #### Scenario: Toggle
 
-- **WHEN** the owner disables and enables a published agent whose knowledge base is private
+- **WHEN** the owner disables and enables a published agent whose LLM is not public
 - **THEN** both requests succeed
 
 #### Scenario: An existing violator is edited
