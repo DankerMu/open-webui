@@ -1,7 +1,7 @@
 """Who lists and who may use agents and LLMs, with BYPASS_MODEL_ACCESS_CONTROL unset (#1075).
 
 ``get_filtered_models`` builds the model list and ``check_model_access`` of utils/models.py
-guards the chat entry. Both are pinned for five callers against eight model kinds, every row
+guards the chat entry. Both are pinned for five callers against ten model kinds, every row
 and grant written through the model layer: the published agent on a private LLM is a state the
 write endpoints refuse. The ``rows`` fixture of ``test_agent_publish`` deletes every user,
 group, model row and grant written here, also after a failed assertion.
@@ -25,7 +25,8 @@ CALLERS = ('owner', 'second', 'third', 'grouped', 'admin')
 
 # The administrator owns the LLM rows P (``user:*:read``) and Q (no grants); the LLM N has no row.
 # The owner O owns the agents A (no grants), B (published), C (granted to the second employee),
-# D (granted to the group whose only member is the grouped employee), all on P, and F (published) on Q.
+# D (granted to the group whose only member is the grouped employee), all on P, F (published) on Q,
+# G (published) on N and H (published) on F: G and H pin the row-less base and the second hop of the chain.
 # Callers: own = owner O, 2nd = second, 3rd = third, grp = the employee in the group, adm = administrator.
 # + yes, - no.
 TABLE = """
@@ -39,6 +40,8 @@ B       +   +   +   +   +      +   +   +   +   +
 C       +   +   -   -   +      +   +   -   -   -
 D       +   -   -   +   +      +   -   -   +   -
 F       +   +   +   +   +      -   -   -   -   +
+G       +   +   +   +   +      -   -   -   -   +
+H       +   +   +   +   +      -   -   -   -   +
 """
 
 
@@ -53,7 +56,7 @@ def _expected():
 
 
 async def _world(rows):
-    """The five callers and the eight list entries, keyed by caller name and by kind."""
+    """The five callers and the ten list entries, keyed by caller name and by kind."""
     admin = await rows.user('admin')
     owner, second, third, grouped = [await rows.user() for _ in range(4)]
     group = await rows.group(grouped)
@@ -63,6 +66,8 @@ async def _world(rows):
 
     llm_p = await rows.model(admin, grants=PUBLIC)
     llm_q = await rows.model(admin)
+    absent = _unique('absent-llm')
+    agent_f = await rows.model(owner, base=llm_q.id, grants=PUBLIC)
     made = {
         'P': llm_p,
         'Q': llm_q,
@@ -70,10 +75,11 @@ async def _world(rows):
         'B': await rows.model(owner, base=llm_p.id, grants=PUBLIC),
         'C': await rows.model(owner, base=llm_p.id, grants=grant('user', second)),
         'D': await rows.model(owner, base=llm_p.id, grants=grant('group', group)),
-        'F': await rows.model(owner, base=llm_q.id, grants=PUBLIC),
+        'F': agent_f,
+        'G': await rows.model(owner, base=absent, grants=PUBLIC),
+        'H': await rows.model(owner, base=agent_f.id, grants=PUBLIC),
     }
     entries = {kind: {'id': row.id, 'name': row.name, 'info': row.model_dump()} for kind, row in made.items()}
-    absent = _unique('absent-llm')
     entries['N'] = {'id': absent, 'name': absent}
     callers = dict(zip(CALLERS, (owner, second, third, grouped, admin)))
     return callers, entries
