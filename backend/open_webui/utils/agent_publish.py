@@ -5,8 +5,9 @@ write leaves on it hold ``user:*:read``. The models router calls ``filter_publis
 at a write site in place of the grant filter. It applies that filter unchanged, then
 refuses a write that would leave an agent published on a dependency that is not public.
 
-A refusal is status 400 with ``detail`` = ``{'code': 'agent_publish_blocked', 'message',
-'missing'}``. Each ``missing`` entry carries ``agent_id``, ``kind`` (``llm``, ``agent``,
+A refusal is ``AgentPublishBlocked``, an ``HTTPException`` with status 400 and ``detail`` =
+``{'code': 'agent_publish_blocked', 'message', 'missing'}``; import re-raises that type past
+its catch-all. Each ``missing`` entry carries ``agent_id``, ``kind`` (``llm``, ``agent``,
 ``skill``, ``uploaded_skill``, ``knowledge``), ``id``, ``reason`` (``unpublished``,
 ``not_found``, ``self``), ``owned`` (the caller owns the dependency) and ``name`` only
 when ``owned`` is true, so a refusal never names someone else's private resource.
@@ -34,6 +35,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 PUBLISH_BLOCKED = 'agent_publish_blocked'
 PUBLISH_BLOCKED_MESSAGE = 'A published agent may only depend on models and resources that everyone can read.'
+
+
+class AgentPublishBlocked(HTTPException):
+    """The publish refusal; ``missing`` lists the dependencies that are not public."""
+
+    def __init__(self, missing: list[dict]):
+        detail = {'code': PUBLISH_BLOCKED, 'message': PUBLISH_BLOCKED_MESSAGE, 'missing': missing}
+        super().__init__(status_code=status.HTTP_400_BAD_REQUEST, detail=detail)
 
 
 def _finding(agent_id: str, kind: str, dependency_id: str, reason: str, caller_id: str, owner_id=None, name=None):
@@ -200,8 +209,5 @@ async def filter_publish_grants(
     missing += await _skill_findings(user.id, model, db)
     missing += await _stored_findings(user.id, model, _KNOWLEDGE, _knowledge_ids(model), db)
     if missing:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail={'code': PUBLISH_BLOCKED, 'message': PUBLISH_BLOCKED_MESSAGE, 'missing': missing},
-        )
+        raise AgentPublishBlocked(missing)
     return grants
