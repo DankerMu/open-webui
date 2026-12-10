@@ -24,6 +24,10 @@ their permission checks: a write that unpublishes or deletes a published agent t
 list in ``meta.team.members`` is refused with status 409 and ``detail`` =
 ``{'code': 'agent_has_dependents', 'message', 'dependents'}`` (``id`` and ``name`` of each team)
 unless the request confirms it. Import, sync and delete-all do not call it.
+
+An agent has no hidden state: both entry points remove ``meta.hidden`` from the agent row they are
+given, in place and before any rule runs, so the write stores it without the key, published or not.
+A row without ``base_model_id`` keeps the key. Access update passes the stored row and stores no ``meta``.
 """
 
 from __future__ import annotations
@@ -206,6 +210,12 @@ class _PayloadModels:
         return [self._rows[model_id] for model_id in ids if model_id in self._rows]
 
 
+def _drop_hidden(model) -> None:
+    """Remove ``meta.hidden`` from an agent row in place; ``hidden`` is an extra field of ``ModelMeta``."""
+    if model.base_model_id:
+        model.meta.model_extra.pop('hidden', None)
+
+
 def _published(model, grants) -> bool:
     return bool(model.base_model_id) and has_public_read_access_grant(grants)
 
@@ -232,6 +242,7 @@ async def filter_publish_grants(
     are checked unfiltered, since the filter ran when they were stored, and ``None`` is
     returned so the write rewrites nothing.
     """
+    _drop_hidden(model)
     grants = await filter_allowed_access_grants(
         await Config.get('user.permissions'),
         user.id,
@@ -258,6 +269,7 @@ async def check_sync_publish(user, models: list, db: AsyncSession | None = None)
     """
     payload = _PayloadModels(models)
     for model in models:
+        _drop_hidden(model)
         missing = await _missing(user.id, model, payload, db) if _published(model, model.access_grants) else []
         if missing:
             raise AgentPublishBlocked(missing)
