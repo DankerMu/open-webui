@@ -4,11 +4,11 @@ Every task group is one module and one pull request. A group that changes what t
 
 Rules that hold for every group:
 
-- **Files that may not grow.** `backend/open_webui/routers/models.py` (988 lines), `src/lib/components/workspace/Models.svelte` (940), `src/lib/components/workspace/Models/ModelEditor.svelte` (1074), `src/lib/components/admin/Settings/Models.svelte` and `src/lib/components/chat/ModelSelector/Selector.svelte` (1363). A group that edits one shows its line count before and after.
+- **Files that may not grow.** `backend/open_webui/routers/models.py` (988 lines), `src/lib/components/workspace/Models.svelte` (940), `src/lib/components/workspace/Models/ModelEditor.svelte` (1074), `src/lib/components/admin/Settings/Models.svelte` (1261) and `src/lib/components/chat/ModelSelector/Selector.svelte` (1302). A group that edits one shows its line count before and after.
 - **Diff gate.** Added plus removed lines stay within 400, tests and documents included; `src/lib/i18n/` and `openspec/changes/` do not count. Each group states its estimate; a group that finds itself above the gate stops and reports instead of asking for a label.
-- **Same files.** Groups 1 to 9 edit `utils/agent_publish.py` or `routers/models.py`; groups 15 to 18, 21, 22, 26, 27, 30 and 31 touch `workspace/Models.svelte`; groups 19, 20, 23, 25 and 28 edit `ModelEditor.svelte`. On a conflict, rebase; regenerate `src/lib/i18n/` with `npm run i18n:parse`, never merge locale files by hand.
+- **Same files.** Groups 1 to 9 edit `utils/agent_publish.py` or `routers/models.py`; groups 15 to 18, 21, 22, 26, 27, 30 and 33 touch `workspace/Models.svelte`, and groups 31 and 32 test it; groups 19, 20, 23, 25 and 28 edit `ModelEditor.svelte`. On a conflict, rebase; regenerate `src/lib/i18n/` with `npm run i18n:parse`, never merge locale files by hand.
 - **Browser specs share one stack and run in parallel.** A spec creates rows only through `e2e/agent-fixtures.ts` (group 14), under its run prefix, and narrows the page by that prefix before it counts anything. It collects console and page errors through the same fixtures and ends with none, apart from the refusals it declares (group 23). The two specs of the OCU run (groups 19 and 28) create no row that another spec counts; they use the fixtures of that run and its collector.
-- **Last caller.** A group that removes the last caller of a helper or a client removes the helper in the same pull request. `getFullModel` of `workspace/Models.svelte` is shared by groups 15 and 17: whichever merges second deletes it. `make typecheck` and `make anti-drift` show what is left.
+- **Last caller.** A group that removes the last caller of a helper or a client removes the helper in the same pull request. `getFullModel` of `workspace/Models.svelte` is shared by groups 15 and 17: whichever merges second deletes it. `make lint-scoped` shows what is left: the count of unused names in a file may only fall.
 - **`AGENTS.md` size.** A group that edits it shows `LC_ALL=C wc -c AGENTS.md` and the longest line in bytes, within 32768 and 307.
 
 ## 1. Publish rule module and the LLM rule on access update
@@ -610,7 +610,7 @@ Minimal mergeable slice: atomic - a half-renamed editor is the state this group 
 
 Depends on: 6, 8.
 
-- [ ] 29.1 In the delete handler of `src/lib/components/chat/ModelSelector/Selector.svelte`, pass the thrown value through `getErrorMessage`, which the file already imports, before it goes into the toast. In the import handler of `src/lib/components/admin/Settings/Models.svelte`, which does not import it and may not grow, read `detail.message` before `detail` in the expression that builds the toast. Each is an edit of one existing line: no import, no new function, no added line, and no confirmation flow. The pull request shows the two lines before and after and both files' line counts. It states what is not tested: no spec scenario drives either refusal through these two pages, so the text of the toast on a refusal is checked by review only; the two pages themselves are covered by `make verify-ui`.
+- [ ] 29.1 In the delete handler of `src/lib/components/chat/ModelSelector/Selector.svelte`, pass the thrown value through `getErrorMessage`, which the file already imports, before it goes into the toast. In the import handler of `src/lib/components/admin/Settings/Models.svelte`, which does not import it and may not grow, read `detail.message` before `detail` in the expression that builds the toast. Each is an edit of one existing line: no import, no new function, no added line, and no confirmation flow. The pull request shows the two lines before and after and both files' line counts. It states what is not tested: no spec scenario drives either refusal through these two pages, so the text of the toast on a refusal is checked by review only. The chat selector is loaded by `make verify-ui`; no browser spec opens the models tab of the administrator's settings, so the import page is review-only as a whole.
 
 Estimated diff: about 10 lines.
 
@@ -619,7 +619,7 @@ Verify with `make verify-ui`, `make typecheck`, `make lint-scoped`, `make test-f
 Risk packs:
 
 - Error handling — selected: two callers print what the clients throw, and a refusal is an object. Covered by review of the two lines, which the pull request quotes; no automated check of the refusal text.
-- Legacy compatibility — selected: other errors show as before, and both pages still load without console errors. Covered by the fallback in the same expression and `make verify-ui`.
+- Legacy compatibility — selected: other errors show as before. Covered by the fallback in the same expression; `make verify-ui` loads the chat selector, and the administrator's import page has no browser check.
 - Every other pack — not selected.
 
 Suggested fixture level: compact - two one-line edits in place.
@@ -645,25 +645,61 @@ Risk packs:
 Suggested fixture level: compact - one deleted component and the controls of one page.
 Minimal mergeable slice: atomic - the menu component can be deleted only when edit and delete have moved to the entry and hide is gone; the three happen in the same markup.
 
-## 31. Agent center: page test and rename
+## 31. Agent center: page test for the list
 
 Depends on: 27.
 
-- [ ] 31.1 Move `workspace/Models.svelte` to `workspace/AgentCenter.svelte` and change the import in `src/routes/(app)/workspace/models/+page.svelte`. From here the gates treat the page as a file the fork added (`scripts/change-scope.sh` reports a renamed path as added): 80% line coverage, no lint finding, at most 800 lines. If the page is above 800 lines when this group starts, stop and report.
-- [ ] 31.2 Add its Vitest file with the API clients replaced: the list renders one card per returned agent; 全部 requests without `view_option` and 我的 with `created`; typing in the search box requests with the query; the pagination control requests the next page; delete asks for confirmation and then calls the client and removes the card; the enable switch calls the toggle client; the publish switch runs the access update through the flow. `make coverage-gate PART=frontend` passes for the new path.
-- [ ] 31.3 Clear the lint findings that `make lint-scoped` reports for the new path. The page has seven today (four unused variables, one constant condition, one `any`, and the line ceiling); the groups before this one remove most of them with the code they delete. Fix what is left in place; if a finding needs more than a local edit, stop and report it.
-- [ ] 31.4 Correct the paths in `AGENTS.md`, `docs/agents/` and the decision record of group 18 where they name the old file.
+- [ ] 31.1 Add a Vitest file for `workspace/Models.svelte` with the API clients replaced: the list renders one card per returned agent; 全部 requests without `view_option` and 我的 with `created`; typing in the search box requests with the query; the pagination control requests the next page; an empty result shows the empty text. No production code changes. The pull request shows the page's line coverage from the Vitest invocation that `scripts/coverage-gate.sh` uses, restricted to the page; the number is information here and is gated in group 33.
 
-Estimated diff: about 350 lines once git pairs the old and the new path (about 300 of test, 20 for the move, 30 for lint and documents); show `git diff --stat -M` in the pull request. A test that needs more than the gate allows is a reason to stop and report, not to lower the coverage.
+Estimated diff: about 220 lines.
+
+Verify with `make test-frontend`, `make typecheck`, `make lint-scoped`.
+
+Risk packs:
+
+- Legacy compatibility — selected: the test pins the page as groups 15 to 27 and 30 left it. Covered by 31.1 being green without a production change.
+- Every other pack — not selected: a test file.
+
+Suggested fixture level: compact - one test file.
+Minimal mergeable slice: atomic - one test file for the list half of one page; the actions are group 32.
+
+## 32. Agent center: page test for the actions
+
+Depends on: 31.
+
+- [ ] 32.1 Extend the Vitest file of group 31: delete asks for confirmation and then calls the client and removes the card; a refused delete with dependents shows the confirmation and the confirmed request carries the confirmation; the enable switch calls the toggle client; the publish switch runs the access update through the flow; summon and edit navigate. No production code changes. The pull request shows the page's line coverage as in group 31, and it is 80% or more.
+
+Estimated diff: about 250 lines.
+
+Verify with `make test-frontend`, `make typecheck`, `make lint-scoped`.
+
+Risk packs:
+
+- Legacy compatibility — selected: the test pins the actions of the page. Covered by 32.1 being green without a production change.
+- Every other pack — not selected: a test file.
+
+Suggested fixture level: compact - one test file.
+Minimal mergeable slice: atomic - the cases of the actions in one file; the list cases merged with group 31.
+
+## 33. Agent center: rename the page file
+
+Depends on: 32.
+
+- [ ] 33.1 Move `workspace/Models.svelte` to `workspace/AgentCenter.svelte` and its test with it, and change the import in `src/routes/(app)/workspace/models/+page.svelte`. From here the gates treat the page as a file the fork added (`scripts/change-scope.sh` reports a renamed path as added): 80% line coverage, no lint finding, at most 800 lines. If the page is above 800 lines when this group starts, stop and report.
+- [ ] 33.2 `make coverage-gate PART=frontend` passes for the new path. If it does not, add the missing cases to the test file in this pull request.
+- [ ] 33.3 Clear the lint findings that `make lint-scoped` reports for the new path. The page has seven today (four unused variables, one constant condition, one `any`, and the line ceiling); the groups before this one remove most of them with the code they delete. Fix what is left in place; if a finding needs more than a local edit, stop and report it.
+- [ ] 33.4 Correct the paths in `AGENTS.md`, `docs/agents/` and the decision record of group 18 where they name the old file.
+
+Estimated diff: about 60 lines once git pairs the old and the new path (20 for the move, 40 for lint and documents); show `git diff --stat -M` in the pull request.
 
 Verify with `make test-frontend`, `make coverage-gate PART=frontend`, `make typecheck`, `make lint-scoped`, `make anti-drift`, `make verify-ui`, `make doc-gate`, `make decisions-verify`.
 
 Risk packs:
 
 - Config / project setup — selected: the coverage and lint scope of a renamed file. Covered by `bash scripts/change-scope.sh --status` for the new path, `make coverage-gate PART=frontend` and `make lint-scoped`, all shown in the pull request.
-- Legacy compatibility — selected: the page behaves as groups 15 to 27 and 30 left it. Covered by 31.2 and `make verify-ui`.
+- Legacy compatibility — selected: the page behaves as before. Covered by the moved test and `make verify-ui`.
 - Documentation — selected: paths in documents and in a decision record. Covered by `make doc-gate` and `make decisions-verify`.
 - Every other pack — not selected.
 
-Suggested fixture level: compact - a file move, its test and local lint fixes.
-Minimal mergeable slice: atomic - the coverage gate measures the page only once it is a file the fork added, so the test and the move have to be in one pull request for the 80% to be a checked number.
+Suggested fixture level: compact - a file move and local lint fixes.
+Minimal mergeable slice: atomic - a move cannot be split, and the lint findings have to be gone in the pull request that makes the gate count them.
