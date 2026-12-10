@@ -236,6 +236,8 @@ async def get_all_models(request, refresh: bool = False, user: UserModel = None)
             }
 
             info = custom_model.model_dump()
+            # An agent has no hidden state; a row stored with the key before #1073 is listed too.
+            info['meta'].pop('hidden', None)
             schema = get_chat_variables_schema(custom_model.params.model_dump().get('system'))
             if schema:
                 info.setdefault('meta', {})['chat_variables_schema'] = schema
