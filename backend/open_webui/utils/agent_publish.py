@@ -18,6 +18,12 @@ the uploaded Skills of ``meta.ocuSkills`` (kind ``uploaded_skill``) and the know
 the ``collection`` items of ``meta.knowledge`` (kind ``knowledge``; ``meta.knowledgeMode`` is not read).
 The chain and the members are looked up in the model table, and for sync in its payload;
 Skills and knowledge bases are always the stored ones.
+
+The reverse check is ``check_member_dependents``, called by update, access update and delete after
+their permission checks: a write that unpublishes or deletes a published agent that published teams
+list in ``meta.team.members`` is refused with status 409 and ``detail`` =
+``{'code': 'agent_has_dependents', 'message', 'dependents'}`` (``id`` and ``name`` of each team)
+unless the request confirms it. Import, sync and delete-all do not call it.
 """
 
 from __future__ import annotations
@@ -38,6 +44,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 PUBLISH_BLOCKED = 'agent_publish_blocked'
 PUBLISH_BLOCKED_MESSAGE = 'A published agent may only depend on models and resources that everyone can read.'
+HAS_DEPENDENTS = 'agent_has_dependents'
+HAS_DEPENDENTS_MESSAGE = 'Published teams list this agent as a member. Confirm to unpublish or delete it anyway.'
 
 
 class AgentPublishBlocked(HTTPException):
@@ -253,3 +261,30 @@ async def check_sync_publish(user, models: list, db: AsyncSession | None = None)
         missing = await _missing(user.id, model, payload, db) if _published(model, model.access_grants) else []
         if missing:
             raise AgentPublishBlocked(missing)
+
+
+async def _published_teams(agent_id: str, db: AsyncSession | None) -> list[dict]:
+    """The ``id`` and ``name`` of the published agents other than ``agent_id`` whose members list it, by id."""
+    rows = await Models.get_all_models(db=db)
+    teams = [row for row in rows if row.id != agent_id and _published(row, row.access_grants)]
+    return [
+        {'id': row.id, 'name': row.name}
+        for row in sorted(teams, key=lambda row: row.id)
+        if agent_id in _member_ids(row)
+    ]
+
+
+async def check_member_dependents(model, access_grants: list | None, confirmed: bool, db: AsyncSession | None = None):
+    """Raise the 409 when a write leaves the published agent ``model`` (the stored row) unpublished.
+
+    ``access_grants`` are the grants the write stores: ``None`` keeps the stored ones, as for
+    ``filter_publish_grants``, and delete passes ``[]``. Nothing is read unless the stored row is a
+    published agent, the write leaves it unpublished and ``confirmed`` is false.
+    """
+    kept = model.access_grants if access_grants is None else access_grants
+    if confirmed or not _published(model, model.access_grants) or has_public_read_access_grant(kept):
+        return
+    dependents = await _published_teams(model.id, db)
+    if dependents:
+        detail = {'code': HAS_DEPENDENTS, 'message': HAS_DEPENDENTS_MESSAGE, 'dependents': dependents}
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=detail)

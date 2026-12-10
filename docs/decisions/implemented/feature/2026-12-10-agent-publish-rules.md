@@ -41,4 +41,4 @@ An agent is a model row whose `base_model_id` is set; it is published when its g
 
 - An existing published agent can become unsaveable until its dependencies are published; the refusal names them.
 - An LLM an administrator has not made public cannot carry a published agent, which makes a missed manual step visible to whoever tries.
-- No reverse check: unpublishing or deleting a Skill, a knowledge base or an LLM leaves the agents that use it published until their next save (`design.md` § Non-Goals). The member reverse check is its own decision (#1072).
+- No reverse check: unpublishing or deleting a Skill, a knowledge base or an LLM leaves the agents that use it published until their next save (`design.md` § Non-Goals). The member reverse check is [its own decision](2026-12-10-agent-member-dependents.md) (#1072).

@@ -1,12 +1,10 @@
 from __future__ import annotations
 
-import asyncio
 import base64
 import io
 import logging
 import posixpath
 from functools import partial
-from typing import Optional
 from urllib.parse import unquote
 
 from fastapi import (
@@ -30,7 +28,6 @@ from open_webui.models.models import (
     ModelAccessListResponse,
     ModelAccessResponse,
     ModelForm,
-    ModelListResponse,
     ModelMeta,
     ModelModel,
     ModelParams,
@@ -39,7 +36,12 @@ from open_webui.models.models import (
 )
 from open_webui.utils.access_control import has_permission
 from open_webui.utils.access_control.files import has_access_to_file
-from open_webui.utils.agent_publish import AgentPublishBlocked, check_sync_publish, filter_publish_grants
+from open_webui.utils.agent_publish import (
+    AgentPublishBlocked,
+    check_member_dependents,
+    check_sync_publish,
+    filter_publish_grants,
+)
 from open_webui.utils.auth import get_admin_user, get_verified_user
 from open_webui.utils.chat_variables import get_chat_variables_schema
 from open_webui.utils.models import get_all_models
@@ -780,6 +782,7 @@ async def toggle_model_by_id(
 async def update_model_by_id(
     request: Request,
     form_data: ModelForm,
+    confirm_dependents: bool = False,
     user=Depends(get_verified_user),
     db: AsyncSession = Depends(get_async_session),
 ):
@@ -831,6 +834,7 @@ async def update_model_by_id(
     form_data.access_grants = await filter_publish_grants(
         user, form_data, form_data.access_grants, db=db, stored_grants=model.access_grants
     )
+    await check_member_dependents(model, form_data.access_grants, confirm_dependents, db=db)
 
     model = await Models.update_model_by_id(form_data.id, ModelForm(**form_data.model_dump()), db=db)
     if model:
@@ -859,6 +863,7 @@ class ModelAccessGrantsForm(BaseModel):
 async def update_model_access_by_id(
     request: Request,
     form_data: ModelAccessGrantsForm,
+    confirm_dependents: bool = False,
     user=Depends(get_verified_user),
     db: AsyncSession = Depends(get_async_session),
 ):
@@ -905,6 +910,7 @@ async def update_model_access_by_id(
         )
 
     form_data.access_grants = await filter_publish_grants(user, model, form_data.access_grants, db=db)
+    await check_member_dependents(model, form_data.access_grants, confirm_dependents, db=db)
 
     await AccessGrants.set_access_grants('model', form_data.id, form_data.access_grants, db=db)
 
@@ -929,6 +935,7 @@ async def update_model_access_by_id(
 async def delete_model_by_id(
     request: Request,
     form_data: ModelIdForm,
+    confirm_dependents: bool = False,
     user=Depends(get_verified_user),
     db: AsyncSession = Depends(get_async_session),
 ):
@@ -955,6 +962,7 @@ async def delete_model_by_id(
             detail=ERROR_MESSAGES.UNAUTHORIZED,
         )
 
+    await check_member_dependents(model, [], confirm_dependents, db=db)
     result = await Models.delete_model_by_id(form_data.id, db=db)
     if result:
         await publish_event(
