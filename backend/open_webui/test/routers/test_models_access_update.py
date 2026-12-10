@@ -1,4 +1,4 @@
-"""POST /api/v1/models/model/access/update applies the agent publish rules (#1065).
+"""The models router applies the agent publish rules on access update (#1065), create and update (#1066).
 
 Rows live in the harness database shared with the development server; the fixture deletes
 every user, group, model row and grant a case wrote, the row the administrator insert creates
@@ -16,6 +16,7 @@ from open_webui.constants import ERROR_MESSAGES
 from open_webui.test.ocu_harness import _delete_user, _insert_user, _session_headers, _unique, get_client
 
 URL = '/api/v1/models/model/access/update'
+CREATE, UPDATE, TOGGLE = '/api/v1/models/create', '/api/v1/models/model/update', '/api/v1/models/model/toggle'
 
 
 def _read(principal_id):
@@ -74,9 +75,44 @@ def _stored(model_id):
     return row and (row.base_model_id, grants)
 
 
-def _post(caller, model_id, grants, **extra):
+def _send(caller, url, body=None, **params):
     headers = _session_headers(caller.id) if caller else {}
-    return get_client().post(URL, json={'id': model_id, 'access_grants': grants, **extra}, headers=headers)
+    return get_client().post(url, json=body, params=params, headers=headers)
+
+
+def _post(caller, model_id, grants, **extra):
+    return _send(caller, URL, {'id': model_id, 'access_grants': grants, **extra})
+
+
+def _form(model_id, base, **grants):
+    return {'id': model_id, 'base_model_id': base, 'name': model_id, 'meta': {}, 'params': {}, **grants}
+
+
+def _blocked(response, agent_id, llm_id):
+    assert response.status_code == 400
+    detail = response.json()['detail']
+    assert detail['code'] == 'agent_publish_blocked' and detail['message']
+    entry = {'agent_id': agent_id, 'kind': 'llm', 'id': llm_id, 'reason': 'unpublished', 'owned': False}
+    assert detail['missing'] == [entry]
+
+
+@pytest.fixture
+def denied(monkeypatch):
+    """Turn default permissions off in this process; the harness row turns them on and smoke relies on it."""
+    from open_webui.models.config import Config
+
+    stored_get, off = Config.get, []
+
+    async def get(key, default=None):
+        value = await stored_get(key, default)
+        if key == 'user.permissions':
+            value = dict(value)
+            for section, name in off:
+                value[section] = {**value[section], name: False}
+        return value
+
+    monkeypatch.setattr(Config, 'get', staticmethod(get))
+    return off
 
 
 def test_refused_publish_answers_400_and_keeps_the_stored_grants(made):
@@ -85,13 +121,7 @@ def test_refused_publish_answers_400_and_keeps_the_stored_grants(made):
     agent = _row(made, admin, base=llm.id, grants=[_read(other.id)])
     before = _stored(agent.id)
 
-    response = _post(admin, agent.id, PUBLIC)
-
-    assert response.status_code == 400
-    detail = response.json()['detail']
-    assert detail['code'] == 'agent_publish_blocked' and detail['message']
-    entry = {'agent_id': agent.id, 'kind': 'llm', 'id': llm.id, 'reason': 'unpublished', 'owned': False}
-    assert detail['missing'] == [entry]
+    _blocked(_post(admin, agent.id, PUBLIC), agent.id, llm.id)
     assert _stored(agent.id) == before
 
 
@@ -131,3 +161,91 @@ def test_unchanged_refusals_reveal_no_dependency(made):
         assert (response.status_code, response.json()) == (status, {'detail': detail})
     assert _stored(agent.id)[1] == []
     assert _stored(absent) is None
+
+
+def test_refused_create_answers_400_and_leaves_no_row(made):
+    admin, other = _user(made, 'admin'), _user(made)
+    llm = _row(made, other)
+    agent_id = _unique('access-update-create')
+    made['models'].append(agent_id)
+
+    _blocked(_send(admin, CREATE, _form(agent_id, llm.id, access_grants=PUBLIC)), agent_id, llm.id)
+    assert _stored(agent_id) is None
+
+
+@pytest.mark.parametrize('grants', [{'access_grants': PUBLIC}, {}], ids=['same-grants', 'no-grants'])
+def test_update_of_a_published_agent_onto_a_private_llm_is_refused(made, grants):
+    admin, other = _user(made, 'admin'), _user(made)
+    llm = _row(made, other)
+    agent = _row(made, admin, base=_row(made, admin, grants=PUBLIC).id, grants=PUBLIC)
+    before = _stored(agent.id)
+
+    _blocked(_send(admin, UPDATE, _form(agent.id, llm.id, **grants)), agent.id, llm.id)
+    assert _stored(agent.id) == before
+
+
+def test_refused_publish_by_update_keeps_the_row_and_its_grants(made):
+    admin, other = _user(made, 'admin'), _user(made)
+    llm = _row(made, other)
+    agent = _row(made, admin, base=_row(made, admin, grants=PUBLIC).id, grants=[_read(other.id)])
+    before = _stored(agent.id)
+
+    _blocked(_send(admin, UPDATE, _form(agent.id, llm.id, access_grants=PUBLIC)), agent.id, llm.id)
+    assert _stored(agent.id) == before
+
+
+def test_stored_grants_are_checked_unfiltered_for_a_writer_who_may_not_publish(made, denied):
+    denied.append(('sharing', 'public_models'))
+    employee = _user(made)
+    llm = _row(made, _user(made))
+    public_llm = _row(made, employee, grants=PUBLIC)
+    agent = _row(made, employee, base=public_llm.id, grants=PUBLIC)
+
+    assert _send(employee, UPDATE, _form(agent.id, public_llm.id)).status_code == 200
+    assert _stored(agent.id) == (public_llm.id, [('user', '*', 'read')])
+    _blocked(_send(employee, UPDATE, _form(agent.id, llm.id)), agent.id, llm.id)
+    assert _stored(agent.id) == (public_llm.id, [('user', '*', 'read')])
+
+
+def test_valid_create_and_update_succeed_and_empty_grants_unpublish(made):
+    admin = _user(made, 'admin')
+    public_llm, private_llm = _row(made, admin, grants=PUBLIC), _row(made, admin)
+    agent_id = _unique('access-update-create')
+    made['models'].append(agent_id)
+    violator = _row(made, admin, base=private_llm.id, grants=PUBLIC)
+
+    assert _send(admin, CREATE, _form(agent_id, public_llm.id, access_grants=PUBLIC)).status_code == 200
+    assert _send(admin, UPDATE, _form(agent_id, public_llm.id, access_grants=PUBLIC)).status_code == 200
+    assert _stored(agent_id) == (public_llm.id, [('user', '*', 'read')])
+    assert _send(admin, UPDATE, _form(violator.id, private_llm.id, access_grants=[])).status_code == 200
+    assert _stored(violator.id) == (private_llm.id, [])
+
+
+def test_toggle_of_a_published_agent_on_a_private_llm_is_not_checked(made):
+    employee = _user(made)
+    agent = _row(made, employee, base=_row(made, _user(made)).id, grants=PUBLIC)
+
+    for active in (False, True):
+        response = _send(employee, TOGGLE, id=agent.id)
+        assert (response.status_code, response.json()['is_active']) == (200, active)
+    assert _stored(agent.id)[1] == [('user', '*', 'read')]
+
+
+def test_create_and_update_keep_their_unchanged_answers(made, denied):
+    denied.append(('workspace', 'models'))
+    admin, employee = _user(made, 'admin'), _user(made, publisher=True)
+    llm = _row(made, admin)
+    agent = _row(made, admin, base=llm.id)
+    new_id = _unique('access-update-create')
+    made['models'].append(new_id)
+
+    for caller, url, model_id, status, detail in (
+        (None, CREATE, new_id, 401, 'Not authenticated'),
+        (employee, CREATE, new_id, 401, ERROR_MESSAGES.UNAUTHORIZED),
+        (None, UPDATE, agent.id, 401, 'Not authenticated'),
+        (employee, UPDATE, agent.id, 400, ERROR_MESSAGES.ACCESS_PROHIBITED),
+    ):
+        response = _send(caller, url, _form(model_id, llm.id, access_grants=PUBLIC))
+        assert (response.status_code, response.json()) == (status, {'detail': detail})
+    assert _stored(new_id) is None
+    assert _stored(agent.id) == (llm.id, [])

@@ -307,13 +307,7 @@ async def create_new_model(
         db,
     )
 
-    form_data.access_grants = await filter_allowed_access_grants(
-        await Config.get('user.permissions'),
-        user.id,
-        user.role,
-        form_data.access_grants,
-        'sharing.public_models',
-    )
+    form_data.access_grants = await filter_publish_grants(user, form_data, form_data.access_grants, db=db)
 
     model = await Models.insert_new_model(form_data, user.id, db=db)
     if not model:
@@ -830,12 +824,8 @@ async def update_model_by_id(
     if 'profile_image_url' not in form_data.meta.model_fields_set:
         form_data.meta.profile_image_url = model.meta.profile_image_url
 
-    form_data.access_grants = await filter_allowed_access_grants(
-        await Config.get('user.permissions'),
-        user.id,
-        user.role,
-        form_data.access_grants,
-        'sharing.public_models',
+    form_data.access_grants = await filter_publish_grants(
+        user, form_data, form_data.access_grants, db=db, stored_grants=model.access_grants
     )
 
     model = await Models.update_model_by_id(form_data.id, ModelForm(**form_data.model_dump()), db=db)
