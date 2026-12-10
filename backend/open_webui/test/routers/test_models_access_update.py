@@ -542,6 +542,7 @@ def test_sync_without_an_agent_hands_the_payload_over(made, synced, events, coun
 # (name, base, published, members) are sent; a refusal names (agent, dependency, kind, reason).
 SYNC_CASES = {
     'private-llm': ({}, [('L', None, False), ('A', 'L')], ('A', 'L', 'llm', 'unpublished')),
+    'private-llm-under-an-unpublished-agent': ({}, [('L', None, False), ('A', 'L', False)], None),
     'team-with-its-member': ({}, [('L',), ('B', 'L'), ('T', 'L', True, ['B'])], None),
     'unpublished-member': (
         {},
@@ -576,9 +577,14 @@ SYNC_CASES = {
         [('L',), ('A', 'L', False), ('A', 'L')],
         None,
     ),
-    'every-row-of-an-agent-is-checked': (
+    'agent-broken-then-unpublished': (
         {},
         [('L',), ('P', None, False), ('A', 'P'), ('A', 'L', False)],
+        ('A', 'P', 'llm', 'unpublished'),
+    ),
+    'agent-unpublished-then-broken': (
+        {},
+        [('L',), ('P', None, False), ('A', 'L', False), ('A', 'P')],
         ('A', 'P', 'llm', 'unpublished'),
     ),
 }
