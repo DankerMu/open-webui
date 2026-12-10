@@ -10,17 +10,24 @@ A refusal is status 400 with ``detail`` = ``{'code': 'agent_publish_blocked', 'm
 ``skill``, ``uploaded_skill``, ``knowledge``), ``id``, ``reason`` (``unpublished``,
 ``not_found``, ``self``), ``owned`` (the caller owns the dependency) and ``name`` only
 when ``owned`` is true, so a refusal never names someone else's private resource.
-Two checks run so far, in this order: the LLM chain (kind ``llm``) and the members of
-``meta.team.members`` (kind ``agent``).
+Four checks run, in this order: the LLM chain (kind ``llm``), the members of
+``meta.team.members`` (kind ``agent``), the native Skills of ``meta.skillIds`` (kind ``skill``)
+and the uploaded Skills of ``meta.ocuSkills`` (kind ``uploaded_skill``).
 """
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 from fastapi import HTTPException, status
-from open_webui.models.access_grants import has_public_read_access_grant
+from open_webui.internal.db import get_async_db_context
+from open_webui.models.access_grants import AccessGrants, has_public_read_access_grant
 from open_webui.models.config import Config
 from open_webui.models.models import Models
+from open_webui.models.ocu_skills import OCU_SKILL_RESOURCE_TYPE, OcuSkill
+from open_webui.models.skills import Skill
 from open_webui.utils.access_control import filter_allowed_access_grants
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 PUBLISH_BLOCKED = 'agent_publish_blocked'
@@ -55,17 +62,21 @@ async def _llm_chain_findings(caller_id: str, agent, db: AsyncSession | None) ->
     return findings
 
 
+def _distinct_ids(values) -> list[str]:
+    """The distinct non-empty strings of ``values``, in order of first appearance; a non-list names nothing."""
+    if not isinstance(values, list):
+        return []
+    return list(dict.fromkeys(value for value in values if isinstance(value, str) and value))
+
+
 def _member_ids(agent) -> list[str]:
-    """The distinct non-empty-string ids of ``meta.team.members``, in order of first appearance.
+    """The ids of ``meta.team.members``.
 
     ``team`` is an extra field of ``ModelMeta`` on both the stored row and the form. A ``team``
     that is not an object, or ``members`` that is not a list, is no member list.
     """
     team = getattr(agent.meta, 'team', None)
-    members = team.get('members') if isinstance(team, dict) else None
-    if not isinstance(members, list):
-        return []
-    return list(dict.fromkeys(member for member in members if isinstance(member, str) and member))
+    return _distinct_ids(team.get('members') if isinstance(team, dict) else None)
 
 
 def _member_finding(caller_id: str, agent, member_id: str, row) -> dict | None:
@@ -89,6 +100,62 @@ async def _member_findings(caller_id: str, agent, db: AsyncSession | None) -> li
     rows = {row.id: row for row in await Models.get_models_by_ids(lookup, db=db)} if lookup else {}
     findings = [_member_finding(caller_id, agent, member_id, rows.get(member_id)) for member_id in member_ids]
     return [finding for finding in findings if finding]
+
+
+@dataclass(frozen=True)
+class _StoredKind:
+    """A dependency kind with its own table: grants of ``grant_type`` are keyed by ``key``.
+
+    The owner is ``owner``; an entry's name is ``label``, or the key when the label is empty.
+    """
+
+    kind: str
+    grant_type: str
+    key: object
+    owner: object
+    label: object
+
+
+_SKILL_KINDS = (
+    ('skillIds', _StoredKind('skill', 'skill', Skill.id, Skill.user_id, Skill.name)),
+    (
+        'ocuSkills',
+        _StoredKind(
+            'uploaded_skill', OCU_SKILL_RESOURCE_TYPE, OcuSkill.name, OcuSkill.created_by, OcuSkill.display_name
+        ),
+    ),
+)
+
+
+async def _stored_findings(caller_id: str, agent, stored: _StoredKind, ids: list[str], db: AsyncSession | None):
+    """Every id names a row of ``stored`` with ``user:*:read``, as stored.
+
+    One query reads the three columns of the rows (never a Skill's content or ZIP) and one call
+    reads their grants, so the cost does not grow with the list. A list that names nothing runs neither.
+    """
+    if not ids:
+        return []
+    async with get_async_db_context(db) as session:
+        result = await session.execute(select(stored.key, stored.owner, stored.label).where(stored.key.in_(ids)))
+        rows = {key: (owner, label or key) for key, owner, label in result.all()}
+    grants = await AccessGrants.get_grants_by_resources(stored.grant_type, ids, db=db)
+    findings = []
+    for dependency_id in ids:
+        if dependency_id not in rows:
+            findings.append(_finding(agent.id, stored.kind, dependency_id, 'not_found', caller_id))
+        elif not has_public_read_access_grant(grants[dependency_id]):
+            owner_id, name = rows[dependency_id]
+            findings.append(_finding(agent.id, stored.kind, dependency_id, 'unpublished', caller_id, owner_id, name))
+    return findings
+
+
+async def _skill_findings(caller_id: str, agent, db: AsyncSession | None) -> list[dict]:
+    """Native Skills by id in ``meta.skillIds``, then uploaded Skills by name in ``meta.ocuSkills``."""
+    findings = []
+    for meta_key, stored in _SKILL_KINDS:
+        ids = _distinct_ids(getattr(agent.meta, meta_key, None))
+        findings += await _stored_findings(caller_id, agent, stored, ids, db)
+    return findings
 
 
 async def filter_publish_grants(
@@ -115,6 +182,7 @@ async def filter_publish_grants(
     if not model.base_model_id or not has_public_read_access_grant(kept):
         return grants
     missing = await _llm_chain_findings(user.id, model, db) + await _member_findings(user.id, model, db)
+    missing += await _skill_findings(user.id, model, db)
     if missing:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

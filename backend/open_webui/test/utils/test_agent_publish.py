@@ -9,11 +9,13 @@ would refuse it.
 
 from __future__ import annotations
 
+import re
+from functools import partial
 from types import SimpleNamespace
 
 import pytest
 from fastapi import HTTPException
-from open_webui.test.ocu_harness import _delete_user, _insert_user, _unique
+from open_webui.test.ocu_harness import _delete_user, _insert_user, _SelectRecorder, _unique
 
 PUBLIC = [{'principal_type': 'user', 'principal_id': '*', 'permission': 'read'}]
 
@@ -24,21 +26,56 @@ def _config():
     import open_webui.config  # noqa: F401
 
 
+async def _insert_skill(made, owner, kind, *, grants=PUBLIC, display=None, active=True):
+    """A native Skill (id, name) or an uploaded Skill (name, display name or name) of ``owner``."""
+    from open_webui.models.access_grants import AccessGrants
+    from open_webui.models.ocu_skills import OcuSkills
+    from open_webui.models.skills import SkillForm, Skills
+
+    skill_id = _unique('publish-skill')
+    if kind == 'skill':
+        made['skills'].append(skill_id)
+        form = SkillForm(id=skill_id, name=f'{skill_id} name', content='', is_active=active, access_grants=grants)
+        assert await Skills.insert_new_skill(owner.id, form) is not None
+        return SimpleNamespace(id=skill_id, name=form.name)
+    made['uploaded'].append(skill_id)
+    await OcuSkills.upsert(name=skill_id, description='', data=b'PK', created_by=owner.id)
+    if grants != PUBLIC:
+        await AccessGrants.set_access_grants('ocu_skill', skill_id, grants)
+    if display:
+        await OcuSkills.set_display_name(skill_id, display)
+    return SimpleNamespace(id=skill_id, name=display or skill_id)
+
+
+async def _delete_skills(made):
+    from open_webui.models.ocu_skills import OcuSkills
+    from open_webui.models.skills import Skills
+
+    for skill_id in made['skills']:
+        await Skills.delete_skill_by_id(skill_id)
+    for name in made['uploaded']:
+        await OcuSkills.delete_with_grants_and_disables(name)
+
+
 @pytest.fixture
 async def rows():
     from open_webui.models.groups import GroupForm, Groups
     from open_webui.models.models import ModelForm, Models
 
-    made = {'users': [], 'groups': [], 'models': []}
+    made = {'users': [], 'groups': [], 'models': [], 'skills': [], 'uploaded': []}
+
+    async def group(member, permissions=None):
+        form = GroupForm(name=_unique('publish-group'), description='', permissions=permissions)
+        made_group = await Groups.insert_new_group(member.id, form)
+        made['groups'].append(made_group.id)
+        await Groups.add_users_to_group(made_group.id, [member.id])
+        return made_group
 
     async def user(role='user', *, publisher=False):
         person = await _insert_user(role=role, prefix='publish')
         made['users'].append(person.id)
         if publisher:
-            form = GroupForm(name=person.id, description='', permissions={'sharing': {'public_models': True}})
-            group = await Groups.insert_new_group(person.id, form)
-            made['groups'].append(group.id)
-            await Groups.add_users_to_group(group.id, [person.id])
+            await group(person, {'sharing': {'public_models': True}})
         return person
 
     async def model(owner, *, base=None, grants=None, row_id=None, meta=None):
@@ -49,7 +86,8 @@ async def rows():
         )
         return await Models.insert_new_model(form, owner.id)
 
-    yield SimpleNamespace(user=user, model=model)
+    yield SimpleNamespace(user=user, model=model, group=group, skill=partial(_insert_skill, made))
+    await _delete_skills(made)
     for model_id in made['models']:
         await Models.delete_model_by_id(model_id)
     for user_id in made['users']:
@@ -298,3 +336,160 @@ async def test_members_are_read_in_one_query(rows, caller, monkeypatch):
     assert await _refused(caller, agent) == [_entry(agent, agent_id, 'self', 'agent')]
     assert [call for call in calls if call[0] == 'get_models_by_ids'] == [('get_models_by_ids', members)]
     assert not [call for call in calls if call[0] == 'get_model_by_id' and call[1] in [*members, agent_id]]
+
+
+KINDS = ['skill', 'uploaded_skill']
+BINDING = {'skill': 'skillIds', 'uploaded_skill': 'ocuSkills'}
+TABLE = {'skill': 'skill', 'uploaded_skill': 'ocu_skill'}
+
+
+def _binds(kind, value):
+    return {BINDING[kind]: value}
+
+
+async def _private_skill(rows, kind, owner=None):
+    return await rows.skill(owner or await rows.user(), kind, grants=[])
+
+
+@pytest.mark.parametrize('kind', KINDS)
+async def test_public_skills_pass(rows, caller, kind):
+    skills = [(await rows.skill(owner, kind)).id for owner in (caller, await rows.user())]
+    agent = await _team_agent(rows, caller, _binds(kind, skills))
+
+    assert await _publish(caller, agent) == PUBLIC
+
+
+@pytest.mark.parametrize('kind', KINDS)
+@pytest.mark.parametrize('owner', ['caller', 'other'])
+async def test_private_skill_is_named_only_when_the_caller_owns_it(rows, caller, kind, owner):
+    skill = await _private_skill(rows, kind, caller if owner == 'caller' else None)
+    agent = await _team_agent(rows, caller, _binds(kind, [skill.id]))
+
+    owned = {'owned': True, 'name': skill.name} if owner == 'caller' else {}
+    assert await _refused(caller, agent) == [_entry(agent, skill.id, 'unpublished', kind, **owned)]
+
+
+async def test_uploaded_skill_is_named_by_its_display_name(rows, caller):
+    skill = await rows.skill(caller, 'uploaded_skill', grants=[], display='Shown name')
+    agent = await _team_agent(rows, caller, _binds('uploaded_skill', [skill.id]))
+
+    expected = _entry(agent, skill.id, 'unpublished', 'uploaded_skill', owned=True, name='Shown name')
+    assert await _refused(caller, agent) == [expected]
+
+
+@pytest.mark.parametrize('kind', KINDS)
+async def test_each_failed_skill_is_named_once_in_order(rows, caller, kind):
+    private, public, unknown = await _private_skill(rows, kind), await rows.skill(caller, kind), _unique('absent')
+    agent = await _team_agent(rows, caller, _binds(kind, [private.id, unknown, public.id, private.id, unknown]))
+
+    expected = [_entry(agent, private.id, 'unpublished', kind), _entry(agent, unknown, 'not_found', kind)]
+    assert await _refused(caller, agent) == expected
+
+
+@pytest.mark.parametrize('kind', KINDS)
+@pytest.mark.parametrize(
+    'shape',
+    [lambda s: s, lambda s: {'id': s}, lambda s: ['', None, 3, {'id': s}, [s]]],
+    ids=['string', 'object', 'entries-not-strings'],
+)
+async def test_malformed_skill_lists_name_nothing(rows, caller, kind, shape):
+    agent = await _team_agent(rows, caller, _binds(kind, shape((await _private_skill(rows, kind)).id)))
+
+    assert await _publish(caller, agent) == PUBLIC
+
+
+@pytest.mark.parametrize('kind', KINDS)
+async def test_skills_are_read_from_a_model_form(rows, caller, kind):
+    from open_webui.models.models import ModelForm
+
+    skill = await _private_skill(rows, kind)
+    llm = await rows.model(await rows.user(), grants=PUBLIC)
+    meta = _binds(kind, [skill.id])
+    form = ModelForm(id=_unique('publish-form'), base_model_id=llm.id, name='form', meta=meta, params={})
+
+    assert await _refused(caller, form) == [_entry(form, skill.id, 'unpublished', kind)]
+
+
+async def test_unpublished_agent_binding_private_skills_is_not_checked(rows, caller):
+    meta = {BINDING[kind]: [(await _private_skill(rows, kind)).id] for kind in KINDS}
+    agent = await _team_agent(rows, caller, meta)
+
+    assert await _publish(caller, agent, []) == []
+
+
+@pytest.mark.parametrize('kind', KINDS)
+@pytest.mark.parametrize('principal', ['user', 'group'])
+async def test_read_grant_short_of_everyone_is_unpublished(rows, caller, kind, principal):
+    principal_id = caller.id if principal == 'user' else (await rows.group(caller)).id
+    grants = [{'principal_type': principal, 'principal_id': principal_id, 'permission': 'read'}]
+    skill = await rows.skill(await rows.user(), kind, grants=grants)
+    agent = await _team_agent(rows, caller, _binds(kind, [skill.id]))
+
+    assert await _refused(caller, agent) == [_entry(agent, skill.id, 'unpublished', kind)]
+
+
+async def test_inactive_native_and_disabled_uploaded_public_skills_pass(rows, caller):
+    from open_webui.models.ocu_skills import OcuSkills
+
+    native = await rows.skill(await rows.user(), 'skill', active=False)
+    uploaded = await rows.skill(await rows.user(), 'uploaded_skill')
+    await OcuSkills.set_enabled(caller.id, uploaded.id, False)
+    agent = await _team_agent(rows, caller, {'skillIds': [native.id], 'ocuSkills': [uploaded.id]})
+
+    assert await _publish(caller, agent) == PUBLIC
+
+
+async def test_member_native_and_uploaded_failures_follow_the_llm_in_order(rows, caller):
+    other = await rows.user()
+    llm, member = await rows.model(other), await _member(rows, other)
+    native, uploaded = await _private_skill(rows, 'skill'), await _private_skill(rows, 'uploaded_skill')
+    meta = {'ocuSkills': [uploaded.id], 'skillIds': [native.id], **_team(member.id)}
+    agent = await _team_agent(rows, caller, meta, base=llm.id)
+
+    assert await _refused(caller, agent) == [
+        _entry(agent, llm.id, 'unpublished'),
+        _entry(agent, member.id, 'unpublished', 'agent'),
+        _entry(agent, native.id, 'unpublished', 'skill'),
+        _entry(agent, uploaded.id, 'unpublished', 'uploaded_skill'),
+    ]
+
+
+async def _lookups(caller, agent, kind, monkeypatch, grants=PUBLIC):
+    """The SELECTs whose FROM names exactly the kind's table, and the grant calls of its resource type."""
+    from open_webui.models.access_grants import AccessGrants
+
+    calls, real = [], AccessGrants.get_grants_by_resources
+
+    async def record(resource_type, resource_ids, *args, **kwargs):
+        calls.append((resource_type, list(resource_ids)))
+        return await real(resource_type, resource_ids, *args, **kwargs)
+
+    monkeypatch.setattr(AccessGrants, 'get_grants_by_resources', record)
+    with _SelectRecorder() as recorder:
+        try:
+            await _publish(caller, agent, grants)
+        except HTTPException:
+            pass  # The refusal is asserted by the other cases; these only count the lookups.
+    table = TABLE[kind]
+    selects = [s for s in recorder.statements if re.match(r'\s*SELECT\b', s, re.I)]
+    selects = [s for s in selects if table in re.findall(r'\bFROM\s+(\w+)', s, re.I)]
+    return selects, [ids for resource_type, ids in calls if resource_type == table]
+
+
+@pytest.mark.parametrize('kind', KINDS)
+async def test_skills_are_read_in_one_query_without_their_content(rows, caller, kind, monkeypatch):
+    names = [(await rows.skill(caller, kind)).id, (await _private_skill(rows, kind)).id, _unique('absent')]
+    agent = await _team_agent(rows, caller, _binds(kind, [*names, names[0]]))
+
+    selects, grant_calls = await _lookups(caller, agent, kind, monkeypatch)
+    assert len(selects) == 1, selects
+    assert f'{TABLE[kind]}.{"content" if kind == "skill" else "data"}' not in selects[0]
+    assert grant_calls == [names]
+
+
+@pytest.mark.parametrize('kind', KINDS)
+@pytest.mark.parametrize('value', [[], 'not-a-list'], ids=['empty', 'not-a-list'])
+async def test_skill_list_naming_nothing_runs_no_lookup(rows, caller, kind, value, monkeypatch):
+    agent = await _team_agent(rows, caller, _binds(kind, value))
+
+    assert await _lookups(caller, agent, kind, monkeypatch) == ([], [])
