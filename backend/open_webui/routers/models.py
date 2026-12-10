@@ -39,7 +39,7 @@ from open_webui.models.models import (
 )
 from open_webui.utils.access_control import has_permission
 from open_webui.utils.access_control.files import has_access_to_file
-from open_webui.utils.agent_publish import AgentPublishBlocked, filter_publish_grants
+from open_webui.utils.agent_publish import AgentPublishBlocked, check_sync_publish, filter_publish_grants
 from open_webui.utils.auth import get_admin_user, get_verified_user
 from open_webui.utils.chat_variables import get_chat_variables_schema
 from open_webui.utils.models import get_all_models
@@ -562,6 +562,7 @@ async def sync_models(
     user=Depends(get_admin_user),
     db: AsyncSession = Depends(get_async_session),
 ):
+    await check_sync_publish(user, form_data.models, db=db)
     models = await Models.sync_models(user.id, form_data.models, db=db)
     await publish_event(
         request,

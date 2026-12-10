@@ -1,4 +1,6 @@
-"""The models router applies the agent publish rules on access update (#1065), create, update (#1066), import (#1070).
+"""The models router applies the agent publish rules on access update (#1065), create, update (#1066), import (#1070)
+and sync (#1071). Every sync case posts through ``_sync``, which requires ``Models.sync_models`` to be the recorder:
+the real one deletes every model row its payload omits.
 
 Rows live in the harness database shared with the development server; the fixture deletes
 every user, group, model row and grant a case wrote, the row the administrator insert creates
@@ -474,3 +476,176 @@ def test_a_new_id_named_twice_is_inserted_once(made):
 
     assert _import(admin, _form(agent, public_llm, access_grants=PUBLIC), _form(agent, None)).json() is True
     assert _stored(agent) == (public_llm, [('user', '*', 'read')])
+
+
+SYNC = '/api/v1/models/sync'
+
+
+class _SyncRecorder(list):
+    """Stands in for ``Models.sync_models``: records each payload and returns the rows it was given."""
+
+    async def __call__(self, user_id, models, db=None):
+        self.append([model.model_dump(mode='json') for model in models])
+        return models
+
+
+@pytest.fixture
+def synced(monkeypatch):
+    from open_webui.routers import models as router
+
+    recorder = _SyncRecorder()
+    monkeypatch.setattr(router.Models, 'sync_models', recorder)
+    return recorder
+
+
+def _sync(caller, synced, *rows):
+    """The only way a case posts the sync: the real ``Models.sync_models`` rewrites the whole harness table."""
+    from open_webui.routers import models as router
+
+    assert router.Models.sync_models is synced
+    return _send(caller, SYNC, {'models': list(rows)})
+
+
+def _synced(model_id, base=None, *, public=True, meta=None, owner='sync-owner'):
+    """A full ``ModelModel`` payload row, its grants full ``AccessGrantModel`` rows."""
+    from open_webui.models.access_grants import AccessGrantModel
+    from open_webui.models.models import ModelModel
+
+    grant = {'id': f'{model_id}-read', 'resource_type': 'model', 'resource_id': model_id, 'created_at': 0}
+    grants = [AccessGrantModel(**grant, **PUBLIC[0])] if public else []
+    row = {'user_id': owner, 'name': model_id, 'params': {}, 'is_active': True, 'updated_at': 0, 'created_at': 0}
+    model = ModelModel(id=model_id, base_model_id=base, meta=meta or {}, access_grants=grants, **row)
+    return model.model_dump(mode='json')
+
+
+def _accepted(response, synced, events, rows):
+    ids = [row['id'] for row in rows]
+    assert (response.status_code, response.json()) == (200, rows)
+    assert synced == [rows] and events == [('model.synced', {'count': len(rows), 'model_ids': ids})]
+
+
+def test_sync_by_a_non_administrator_answers_401_unchanged(made, synced, events):
+    response = _sync(_user(made), synced, _synced(_new(made)))
+
+    assert (response.status_code, response.json()) == (401, {'detail': ERROR_MESSAGES.ACCESS_PROHIBITED})
+    assert synced == [] and events == []
+
+
+@pytest.mark.parametrize('count', [2, 0], ids=['two-llms', 'empty'])
+def test_sync_without_an_agent_hands_the_payload_over(made, synced, events, count):
+    rows = [_synced(_new(made), public=False), _synced(_new(made))][:count]
+
+    _accepted(_sync(_user(made, 'admin'), synced, *rows), synced, events, rows)
+
+
+# Rows by name: stored rows (base, published, *members) are written first, then the payload rows
+# (name, base, published, members) are sent; a refusal names (agent, dependency, kind, reason).
+SYNC_CASES = {
+    'private-llm': ({}, [('L', None, False), ('A', 'L')], ('A', 'L', 'llm', 'unpublished')),
+    'private-llm-under-an-unpublished-agent': ({}, [('L', None, False), ('A', 'L', False)], None),
+    'team-with-its-member': ({}, [('L',), ('B', 'L'), ('T', 'L', True, ['B'])], None),
+    'unpublished-member': (
+        {},
+        [('L',), ('B', 'L', False), ('T', 'L', True, ['B'])],
+        ('T', 'B', 'agent', 'unpublished'),
+    ),
+    'omitted-stored-member': ({'S': (None, True), 'M': ('S', True), 'X': ('S', True, ['M'])}, [('L',)], None),
+    'stored-public-llm-absent': ({'L': (None, True)}, [('A', 'L')], ('A', 'L', 'llm', 'not_found')),
+    'stored-private-llm-held-public': ({'L': (None, False)}, [('L',), ('A', 'L')], None),
+    'stored-published-member-absent': (
+        {'S': (None, True), 'M': ('S', True)},
+        [('L',), ('T', 'L', True, ['M'])],
+        ('T', 'M', 'agent', 'not_found'),
+    ),
+    'stored-unpublished-member-held-published': (
+        {'S': (None, True), 'M': ('S', False)},
+        [('L',), ('M', 'L'), ('T', 'L', True, ['M'])],
+        None,
+    ),
+    'chain-in-the-payload': ({}, [('L',), ('B', 'L'), ('A', 'B')], None),
+    'chain-leaves-the-payload': ({'L': (None, True)}, [('A', 'B'), ('B', 'L')], ('A', 'L', 'llm', 'not_found')),
+    'llm-private-then-public': ({}, [('A', 'L'), ('L', None, False), ('L',)], None),
+    'llm-public-then-private': ({}, [('A', 'L'), ('L',), ('L', None, False)], ('A', 'L', 'llm', 'unpublished')),
+    'member-unpublished-then-published': ({}, [('L',), ('T', 'L', True, ['M']), ('M', 'L', False), ('M', 'L')], None),
+    'member-published-then-unpublished': (
+        {},
+        [('L',), ('T', 'L', True, ['M']), ('M', 'L'), ('M', 'L', False)],
+        ('T', 'M', 'agent', 'unpublished'),
+    ),
+    'stored-agent-unpublished-then-published': (
+        {'S': (None, True), 'A': ('S', False)},
+        [('L',), ('A', 'L', False), ('A', 'L')],
+        None,
+    ),
+    'agent-broken-then-unpublished': (
+        {},
+        [('L',), ('P', None, False), ('A', 'P'), ('A', 'L', False)],
+        ('A', 'P', 'llm', 'unpublished'),
+    ),
+    'agent-unpublished-then-broken': (
+        {},
+        [('L',), ('P', None, False), ('A', 'L', False), ('A', 'P')],
+        ('A', 'P', 'llm', 'unpublished'),
+    ),
+}
+
+
+@pytest.mark.parametrize('case', SYNC_CASES)
+def test_sync_checks_the_published_agents_against_its_payload(made, synced, events, case):
+    stored, payload, refusal = SYNC_CASES[case]
+    admin, other, ids = _user(made, 'admin'), _user(made), {}
+
+    def named(name):
+        if name not in ids:
+            ids[name] = _new(made)
+        return ids[name]
+
+    def team(members):
+        return {'team': {'members': [named(member) for member in members]}} if members else None
+
+    for name, (base, published, *members) in stored.items():
+        meta = team(members[0] if members else ())
+        ids[name] = _row(made, other, base=base and ids[base], grants=PUBLIC if published else [], meta=meta).id
+
+    def row(name, base=None, published=True, members=()):
+        return _synced(named(name), base and named(base), public=published, meta=team(members))
+
+    rows = [row(*spec) for spec in payload]
+    response = _sync(admin, synced, *rows)
+
+    if refusal is None:
+        _accepted(response, synced, events, rows)
+    else:
+        agent, dependency, kind, reason = refusal
+        _blocked(response, ids[agent], ids[dependency], kind, reason)
+        assert synced == [] and events == []
+
+
+@pytest.mark.parametrize('kind', ['skill', 'knowledge'])
+def test_sync_checks_the_stored_skills_and_knowledge_bases(made, synced, events, kind):
+    from open_webui.models.knowledge import KnowledgeForm, Knowledges
+    from open_webui.models.skills import SkillForm, Skills
+
+    admin, other = _user(made, 'admin'), _user(made)
+    if kind == 'skill':
+        made['skills'].append(dependency := _unique('sync-skill'))
+        assert asyncio.run(Skills.insert_new_skill(other.id, SkillForm(id=dependency, name=dependency, content='')))
+        meta = {'skillIds': [dependency]}
+    else:
+        form = KnowledgeForm(name=_unique('sync-knowledge'), description='', access_grants=[])
+        made['knowledge'].append(dependency := asyncio.run(Knowledges.insert_new_knowledge(other.id, form)).id)
+        meta = {'knowledge': [{'type': 'collection', 'id': dependency}]}
+    llm, agent = _new(made), _new(made)
+
+    _blocked(_sync(admin, synced, _synced(llm), _synced(agent, llm, meta=meta)), agent, dependency, kind)
+    assert synced == [] and events == []
+
+
+def test_sync_names_a_payload_row_the_caller_owns(made, synced, events):
+    admin = _user(made, 'admin')
+    llm, agent = _new(made), _new(made)
+
+    response = _sync(admin, synced, _synced(llm, public=False, owner=admin.id), _synced(agent, llm))
+    entry = {'agent_id': agent, 'kind': 'llm', 'id': llm, 'reason': 'unpublished', 'owned': True, 'name': llm}
+    assert response.status_code == 400 and response.json()['detail']['missing'] == [entry]
+    assert synced == [] and events == []

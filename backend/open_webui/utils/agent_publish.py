@@ -4,6 +4,7 @@ An agent is a model row whose ``base_model_id`` is set; it is published when the
 write leaves on it hold ``user:*:read``. The models router calls ``filter_publish_grants``
 at a write site in place of the grant filter. It applies that filter unchanged, then
 refuses a write that would leave an agent published on a dependency that is not public.
+Sync calls ``check_sync_publish`` on its payload before it replaces the model table.
 
 A refusal is ``AgentPublishBlocked``, an ``HTTPException`` with status 400 and ``detail`` =
 ``{'code': 'agent_publish_blocked', 'message', 'missing'}``; import re-raises that type past
@@ -15,6 +16,8 @@ Five checks run, in this order: the LLM chain (kind ``llm``), the members of
 ``meta.team.members`` (kind ``agent``), the native Skills of ``meta.skillIds`` (kind ``skill``),
 the uploaded Skills of ``meta.ocuSkills`` (kind ``uploaded_skill``) and the knowledge bases of
 the ``collection`` items of ``meta.knowledge`` (kind ``knowledge``; ``meta.knowledgeMode`` is not read).
+The chain and the members are looked up in the model table, and for sync in its payload;
+Skills and knowledge bases are always the stored ones.
 """
 
 from __future__ import annotations
@@ -52,7 +55,7 @@ def _finding(agent_id: str, kind: str, dependency_id: str, reason: str, caller_i
     return entry
 
 
-async def _llm_chain_findings(caller_id: str, agent, db: AsyncSession | None) -> list[dict]:
+async def _llm_chain_findings(caller_id: str, agent, models, db: AsyncSession | None) -> list[dict]:
     """Every hop of the ``base_model_id`` chain needs a row with ``user:*:read``.
 
     The walk stops at an id it has seen, as ``has_base_model_access`` does, and at a hop
@@ -63,7 +66,7 @@ async def _llm_chain_findings(caller_id: str, agent, db: AsyncSession | None) ->
     hop_id = agent.base_model_id
     while hop_id and hop_id not in seen:
         seen.add(hop_id)
-        hop = await Models.get_model_by_id(hop_id, db=db)
+        hop = await models.get_model_by_id(hop_id, db=db)
         if hop is None:
             findings.append(_finding(agent.id, 'llm', hop_id, 'not_found', caller_id))
             break
@@ -100,7 +103,7 @@ def _member_finding(caller_id: str, agent, member_id: str, row) -> dict | None:
     return None
 
 
-async def _member_findings(caller_id: str, agent, db: AsyncSession | None) -> list[dict]:
+async def _member_findings(caller_id: str, agent, models, db: AsyncSession | None) -> list[dict]:
     """Every member must be a published agent other than the agent itself.
 
     The members are read in one query, so the cost does not grow with the list. A member's own
@@ -108,7 +111,7 @@ async def _member_findings(caller_id: str, agent, db: AsyncSession | None) -> li
     """
     member_ids = _member_ids(agent)
     lookup = [member_id for member_id in member_ids if member_id != agent.id]
-    rows = {row.id: row for row in await Models.get_models_by_ids(lookup, db=db)} if lookup else {}
+    rows = {row.id: row for row in await models.get_models_by_ids(lookup, db=db)} if lookup else {}
     findings = [_member_finding(caller_id, agent, member_id, rows.get(member_id)) for member_id in member_ids]
     return [finding for finding in findings if finding]
 
@@ -182,6 +185,32 @@ async def _skill_findings(caller_id: str, agent, db: AsyncSession | None) -> lis
     return findings
 
 
+class _PayloadModels:
+    """A sync payload read as the model table it becomes: the last row of each id is the one stored."""
+
+    def __init__(self, rows: list):
+        self._rows = {row.id: row for row in rows}
+
+    async def get_model_by_id(self, model_id: str, db=None):
+        return self._rows.get(model_id)
+
+    async def get_models_by_ids(self, ids: list[str], db=None) -> list:
+        return [self._rows[model_id] for model_id in ids if model_id in self._rows]
+
+
+def _published(model, grants) -> bool:
+    return bool(model.base_model_id) and has_public_read_access_grant(grants)
+
+
+async def _missing(caller_id: str, model, models, db: AsyncSession | None) -> list[dict]:
+    """The five rules in order; ``models`` is where the chain and the members are looked up."""
+    missing = await _llm_chain_findings(caller_id, model, models, db)
+    missing += await _member_findings(caller_id, model, models, db)
+    missing += await _skill_findings(caller_id, model, db)
+    missing += await _stored_findings(caller_id, model, _KNOWLEDGE, _knowledge_ids(model), db)
+    return missing
+
+
 async def filter_publish_grants(
     user, model, access_grants: list | None, db: AsyncSession | None = None, *, stored_grants: list | None = None
 ) -> list | None:
@@ -203,11 +232,24 @@ async def filter_publish_grants(
         'sharing.public_models',
     )
     kept = stored_grants if access_grants is None else grants
-    if not model.base_model_id or not has_public_read_access_grant(kept):
+    if not _published(model, kept):
         return grants
-    missing = await _llm_chain_findings(user.id, model, db) + await _member_findings(user.id, model, db)
-    missing += await _skill_findings(user.id, model, db)
-    missing += await _stored_findings(user.id, model, _KNOWLEDGE, _knowledge_ids(model), db)
+    missing = await _missing(user.id, model, Models, db)
     if missing:
         raise AgentPublishBlocked(missing)
     return grants
+
+
+async def check_sync_publish(user, models: list, db: AsyncSession | None = None) -> None:
+    """Raise the publish refusal at the first published row of a sync payload that breaks a rule.
+
+    Sync replaces the model table with ``models``, so the chain and the members are looked up in
+    the payload. Every published row is checked in payload order, an earlier row of a repeated id
+    included, because each row's grants are written when sync handles it. No grant filter runs:
+    the endpoint is for administrators, whom the filter lets through.
+    """
+    payload = _PayloadModels(models)
+    for model in models:
+        missing = await _missing(user.id, model, payload, db) if _published(model, model.access_grants) else []
+        if missing:
+            raise AgentPublishBlocked(missing)

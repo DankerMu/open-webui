@@ -576,3 +576,28 @@ async def test_knowledge_naming_no_collection_runs_no_lookup(rows, caller, value
     agent = await _team_agent(rows, caller, {'knowledge': value})
 
     assert await _lookups(caller, agent, 'knowledge', monkeypatch) == ([], [])
+
+
+def _payload_row(row_id, base=None, meta=None):
+    """A published ``ModelModel`` row as a sync payload carries it."""
+    from open_webui.models.models import ModelModel
+
+    grant = {'id': f'{row_id}-read', 'resource_type': 'model', 'resource_id': row_id, 'created_at': 0, **PUBLIC[0]}
+    row = {'user_id': 'sync-owner', 'name': row_id, 'params': {}, 'is_active': True, 'updated_at': 0, 'created_at': 0}
+    return ModelModel(id=row_id, base_model_id=base, meta=meta or {}, access_grants=[grant], **row)
+
+
+async def test_sync_reads_no_model_row(rows):
+    """The same rows are stored, so a check that read the model table would pass and show its SELECT."""
+    from open_webui.utils.agent_publish import check_sync_publish
+
+    owner = await rows.user()
+    llm, agent, member, team = (_unique('publish-sync') for _ in range(4))
+    for row_id, base in ((llm, None), (agent, llm), (member, llm)):
+        await rows.model(owner, base=base, grants=PUBLIC, row_id=row_id)
+    payload = [_payload_row(llm), _payload_row(agent, llm), _payload_row(member, llm)]
+
+    with _SelectRecorder() as recorder:
+        assert await check_sync_publish(owner, [*payload, _payload_row(team, agent, _team(member))]) is None
+    selects = [s for s in recorder.statements if re.match(r'\s*SELECT\b', s, re.I)]
+    assert not [s for s in selects if 'model' in re.findall(r'\bFROM\s+(\w+)', s, re.I)], selects
