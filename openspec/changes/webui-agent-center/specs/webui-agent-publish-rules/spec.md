@@ -1,0 +1,174 @@
+## ADDED Requirements
+
+### Requirement: Published means readable by everyone
+
+An agent is a model row whose `base_model_id` is set. An agent SHALL count as published exactly when its access grants hold a read grant for the user wildcard (`user:*:read`). A grant to a named user or group SHALL NOT make an agent published.
+
+#### Scenario: A wildcard read grant
+
+- **WHEN** an agent is saved with the grants `user:*:read`
+- **THEN** it is published
+
+#### Scenario: A grant to a group only
+
+- **WHEN** an agent is saved with a read grant for one group and no wildcard grant
+- **THEN** it is not published and no publish rule is checked
+
+### Requirement: A published agent's dependencies are readable by everyone
+
+A write that leaves an agent published SHALL be refused unless all of the following hold for the values the write would store:
+
+- every model on the agent's `base_model_id` chain has a row with `user:*:read`;
+- when `meta.team.members` is a list, every entry names an existing agent that is published, and no entry is the agent's own id;
+- every id in `meta.skillIds` names a native Skill with `user:*:read`;
+- every name in `meta.ocuSkills` names an uploaded Skill with `user:*:read`;
+- every item of `meta.knowledge` whose type is `collection` names a knowledge base with `user:*:read`.
+
+Items of `meta.knowledge` of another type SHALL NOT be checked. `meta.knowledgeMode` SHALL NOT change the outcome. A `meta.team` whose `members` is not a list SHALL be treated as no member list.
+
+#### Scenario: All dependencies are public
+
+- **WHEN** an employee saves an agent as published whose LLM, one native Skill and one knowledge base each hold `user:*:read`
+- **THEN** the save succeeds and the agent is published
+
+#### Scenario: A private native Skill
+
+- **WHEN** an agent is saved as published and `meta.skillIds` holds a Skill without `user:*:read`
+- **THEN** the save is refused and the refusal names that Skill with kind `skill` and reason `unpublished`
+
+#### Scenario: A private uploaded Skill
+
+- **WHEN** an agent is saved as published and `meta.ocuSkills` holds the name of an uploaded Skill without `user:*:read`
+- **THEN** the save is refused and the refusal names it with kind `uploaded_skill` and reason `unpublished`
+
+#### Scenario: An unknown dependency
+
+- **WHEN** an agent is saved as published and `meta.ocuSkills` holds a name no uploaded Skill has
+- **THEN** the save is refused and the refusal names it with reason `not_found`
+
+#### Scenario: An unpublished member
+
+- **WHEN** an agent is saved as published and `meta.team.members` holds the id of an agent that is not published
+- **THEN** the save is refused and the refusal names that agent with kind `agent` and reason `unpublished`
+
+#### Scenario: The agent lists itself
+
+- **WHEN** an agent is saved as published and `meta.team.members` holds its own id
+- **THEN** the save is refused and the refusal names it with kind `agent` and reason `self`
+
+#### Scenario: A private knowledge base
+
+- **WHEN** an agent is saved as published and `meta.knowledge` holds a `collection` item whose knowledge base lacks `user:*:read`
+- **THEN** the save is refused and the refusal names it with kind `knowledge` and reason `unpublished`
+
+#### Scenario: The knowledge mode does not exempt
+
+- **WHEN** the same agent is saved as published with `meta.knowledgeMode` set to `user`
+- **THEN** the save is refused in the same way
+
+#### Scenario: A file item is not checked
+
+- **WHEN** an agent is saved as published and `meta.knowledge` holds only an item of type `file` that the saver may read
+- **THEN** the knowledge rule refuses nothing
+
+#### Scenario: An LLM that is not public
+
+- **WHEN** an agent is saved as published and its `base_model_id` names a model whose row has no `user:*:read`
+- **THEN** the save is refused and the refusal names that model with kind `llm` and reason `unpublished`
+
+#### Scenario: An LLM without a row
+
+- **WHEN** an agent is saved as published and its `base_model_id` names a model that has no row
+- **THEN** the save is refused and the refusal names that model with kind `llm` and reason `not_found`
+
+#### Scenario: Several dependencies fail
+
+- **WHEN** an agent is saved as published with a private native Skill and a private knowledge base
+- **THEN** the refusal lists both
+
+### Requirement: The rules apply to every caller and only to published agents
+
+The rules SHALL apply to administrators as to every other caller. They SHALL NOT be checked for a write that leaves an agent unpublished, nor for a row without `base_model_id`. The existing permission that lets a caller store a wildcard grant at all (`sharing.public_models`, or the administrator role) SHALL be evaluated first and unchanged: a caller without it has the wildcard grant removed, the agent is saved unpublished and no rule is checked.
+
+#### Scenario: An administrator is bound
+
+- **WHEN** an administrator saves an agent as published with a private native Skill
+- **THEN** the save is refused
+
+#### Scenario: A private agent with private dependencies
+
+- **WHEN** an employee saves an agent without a wildcard grant whose Skill and knowledge base are private
+- **THEN** the save succeeds
+
+#### Scenario: An LLM row is made public
+
+- **WHEN** an administrator stores `user:*:read` on a row without `base_model_id`
+- **THEN** the write succeeds and no rule is checked
+
+#### Scenario: A caller without the public-sharing permission
+
+- **WHEN** an ordinary user without `sharing.public_models` saves an agent with `user:*:read` and a private Skill
+- **THEN** the save succeeds, the stored grants hold no wildcard grant, and the agent is not published
+
+### Requirement: Every write path is guarded
+
+The rules SHALL be checked on each path that stores a model row or its grants: create, update, access update, import and sync. They SHALL be checked against the result of the write, so an update that changes only `meta` of an already published agent is checked, and so is an import that updates a published agent without carrying grants. An import or a sync SHALL check every agent it would leave published before it writes anything.
+
+#### Scenario: Create
+
+- **WHEN** an agent is created as published with a private native Skill
+- **THEN** the request is refused and no row exists afterwards
+
+#### Scenario: An update that changes only the Skills
+
+- **WHEN** a published agent is updated with the same grants and a `meta.skillIds` that now holds a private Skill
+- **THEN** the update is refused and the stored row is unchanged
+
+#### Scenario: Access update
+
+- **WHEN** the access-update endpoint is called with `user:*:read` for an agent that binds a private knowledge base
+- **THEN** the request is refused and the stored grants are unchanged
+
+#### Scenario: Import of a new published agent
+
+- **WHEN** an import carries a new agent with `user:*:read` and a private native Skill
+- **THEN** the import is refused with status 400 and no model of that import is stored
+
+#### Scenario: Import that updates a published agent without grants
+
+- **WHEN** an import carries no grants for an existing published agent and sets its `meta.skillIds` to a private Skill
+- **THEN** the import is refused with status 400 and the stored row is unchanged
+
+#### Scenario: Sync
+
+- **WHEN** an administrator calls sync with a published agent whose member is not published
+- **THEN** the sync is refused and no row is changed or removed
+
+#### Scenario: An existing violator is edited
+
+- **WHEN** an agent that was published before this change with a private knowledge base is saved again, still published, with only its description changed
+- **THEN** the save is refused and the refusal names the knowledge base
+
+#### Scenario: An existing violator is left alone
+
+- **WHEN** nobody saves that agent
+- **THEN** it stays published and usable as before
+
+### Requirement: The refusal is a structured 400
+
+A refusal SHALL have status 400 and a `detail` object with `code` equal to `agent_publish_blocked`, a human-readable `message`, and `missing`, a list with one entry per failed dependency. Each entry SHALL carry `agent_id` (the agent being saved), `kind` (`llm`, `agent`, `skill`, `uploaded_skill` or `knowledge`), `id`, `reason` (`unpublished`, `not_found` or `self`) and `owned` (whether the caller owns the dependency). An entry SHALL carry the dependency's `name` only when `owned` is true. A refused write SHALL store nothing.
+
+#### Scenario: The caller owns the dependency
+
+- **WHEN** an employee's publish is refused because of a knowledge base the employee owns
+- **THEN** the entry has `owned` true and the knowledge base's name
+
+#### Scenario: Someone else owns the dependency
+
+- **WHEN** an employee's publish is refused because of a private Skill another user owns
+- **THEN** the entry has `owned` false, the Skill's id, and no name
+
+#### Scenario: An unauthenticated or unauthorised caller
+
+- **WHEN** a caller without a session, or a caller who may not write the agent, sends the same request
+- **THEN** the answer is the one that path gave before this change, and no dependency is revealed
