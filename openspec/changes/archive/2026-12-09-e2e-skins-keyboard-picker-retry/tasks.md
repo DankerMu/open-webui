@@ -1,7 +1,7 @@
 ## 1. Keyboard picker case
 
-- [ ] 1.1 In `e2e/skins.e2e.ts` "the picker works from the keyboard", move `Enter` on the Skin trigger and the menu-visible assertion (short timeout) into the `toPass()` attempt with the focus walk; each attempt first ensures the menu is closed (`Escape` + hidden) so a retry cannot toggle an open menu closed. No `click()` on the trigger or a tile.
-- [ ] 1.2 `make verify-ui` passes locally with `e2e/skins.e2e.ts` included; the CI shard running it passes on the PR.
+- [x] 1.1 In `e2e/skins.e2e.ts` "the picker works from the keyboard", move `Enter` on the Skin trigger and the menu-visible assertion (short timeout) into the `toPass()` attempt with the focus walk; each attempt first ensures the menu is closed (`Escape` + hidden) so a retry cannot toggle an open menu closed. No `click()` on the trigger or a tile.
+- [x] 1.2 `make verify-ui` passes locally with `e2e/skins.e2e.ts` included; the CI shard running it passes on the PR.
 
 ## Risk packs
 
