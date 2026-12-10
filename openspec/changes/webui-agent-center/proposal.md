@@ -47,7 +47,7 @@ No migration, no new endpoint, no dependency change. Binding uploaded Skills in 
 One change, one epic and one sub-issue per task group of `tasks.md`. Each group's fixture level, risk packs and evidence floor are in `tasks.md` under that group.
 
 ```text
-Issue type: feature (groups 1-9, 12, 15-18, 20-30), refactor (19, 32), test (10, 11, 14, 31), docs (13)
+Issue type: feature (groups 1-9, 12, 15-18, 20-30), refactor (19, 31), test (10, 11, 14), docs (13)
 Fixture level: per group in tasks.md
 Blast radius: every write of a model row (publish rules), every employee's model list (bypass removal), the agents tab of the Workspace
 Selected risk packs: per group in tasks.md

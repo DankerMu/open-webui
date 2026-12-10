@@ -6,8 +6,9 @@ Rules that hold for every group:
 
 - **Files that may not grow.** `backend/open_webui/routers/models.py` (988 lines), `src/lib/components/workspace/Models.svelte` (940), `src/lib/components/workspace/Models/ModelEditor.svelte` (1074), `src/lib/components/admin/Settings/Models.svelte` and `src/lib/components/chat/ModelSelector/Selector.svelte` (1363). A group that edits one shows its line count before and after.
 - **Diff gate.** Added plus removed lines stay within 400, tests and documents included; `src/lib/i18n/` and `openspec/changes/` do not count. Each group states its estimate; a group that finds itself above the gate stops and reports instead of asking for a label.
-- **Same files.** Groups 1 to 9 edit `utils/agent_publish.py` or `routers/models.py`; groups 15 to 18, 21, 22, 26, 27, 30, 31 and 32 touch `workspace/Models.svelte`; groups 19, 20, 23, 25 and 28 edit `ModelEditor.svelte`. On a conflict, rebase; regenerate `src/lib/i18n/` with `npm run i18n:parse`, never merge locale files by hand.
-- **Browser specs share one stack and run in parallel.** A spec creates rows only through `e2e/agent-fixtures.ts` (group 14), under its run prefix, and narrows the page by that prefix before it counts anything. It collects console and page errors through the same fixtures and ends with none, apart from the refusals it declares (group 23).
+- **Same files.** Groups 1 to 9 edit `utils/agent_publish.py` or `routers/models.py`; groups 15 to 18, 21, 22, 26, 27, 30 and 31 touch `workspace/Models.svelte`; groups 19, 20, 23, 25 and 28 edit `ModelEditor.svelte`. On a conflict, rebase; regenerate `src/lib/i18n/` with `npm run i18n:parse`, never merge locale files by hand.
+- **Browser specs share one stack and run in parallel.** A spec creates rows only through `e2e/agent-fixtures.ts` (group 14), under its run prefix, and narrows the page by that prefix before it counts anything. It collects console and page errors through the same fixtures and ends with none, apart from the refusals it declares (group 23). The two specs of the OCU run (groups 19 and 28) create no row that another spec counts; they use the fixtures of that run and its collector.
+- **Last caller.** A group that removes the last caller of a helper or a client removes the helper in the same pull request. `getFullModel` of `workspace/Models.svelte` is shared by groups 15 and 17: whichever merges second deletes it. `make typecheck` and `make anti-drift` show what is left.
 - **`AGENTS.md` size.** A group that edits it shows `LC_ALL=C wc -c AGENTS.md` and the longest line in bytes, within 32768 and 307.
 
 ## 1. Publish rule module and the LLM rule on access update
@@ -286,7 +287,7 @@ Minimal mergeable slice: atomic - the decision record explains the step the docu
 
 Depends on: none.
 
-- [ ] 14.1 Add `e2e/agent-fixtures.ts`: a run prefix; making an LLM row public through access update; creating and deleting an agent with given `meta` and grants; the ordinary-user creation and sign-in and the console and page error collector, both moved out of `e2e/workspace-tabs.e2e.ts`, which now imports them. In `workspace-tabs.e2e.ts`, replace the exact custom-model total by an assertion that its own two rows are listed and a poll until the tab count equals the total the API reports.
+- [ ] 14.1 Add `e2e/agent-fixtures.ts`: a run prefix; making an LLM row public through access update; creating and deleting an agent with given `meta` and grants; the ordinary-user creation and sign-in, moved out of `e2e/workspace-tabs.e2e.ts`; and the one error collector, which is the existing `collectErrors` of `e2e/ocu-skill-fixtures.ts`: import it, or move it here and repoint its importers if that module cannot load in the baseline run. The local collector of `e2e/workspace-tabs.e2e.ts` is deleted, and that spec imports both. In `workspace-tabs.e2e.ts`, replace the exact custom-model total by an assertion that its own two rows are listed and a poll until the tab count equals the total the API reports.
 - [ ] 14.2 Add `e2e/agent-center.e2e.ts` to the baseline walk as a characterisation of what stays: as the administrator, two agents created through the fixtures are found by searching the run prefix on `/workspace/models`, each can be opened for editing, and one can be deleted; the spec ends with no console or page error. Screenshot under `.run/ui-evidence/`.
 - [ ] 14.3 Add "Agent center" to the `make verify-ui` row of the `AGENTS.md` Verification Matrix and the matching entry to `docs/agents/verification-matrix.md`.
 
@@ -392,7 +393,7 @@ Minimal mergeable slice: atomic - the tabs replace one control, and the texts ar
 Depends on: none.
 
 - [ ] 19.1 Add `e2e/ocu-agent-editor-bindings.e2e.ts` and register it in the spec list of `playwright.ocu.config.ts` and in `REQUIRED_SPECS` of `scripts/verify-ui-ocu.py`, as a characterisation that is green before the move. Agent editor: an agent created through the API with one knowledge base, one tool, one native Skill and one filter is opened and saved unchanged, and the stored `meta` holds the same four bindings; then the tool is removed and a second native Skill added, and the stored `meta` holds exactly that. LLM settings page: an administrator opens the stub LLM, adds one native Skill, saves, opens it again, and the Skill is shown and stored. Clean up in `finally`.
-- [ ] 19.2 Move the bindings block of `ModelEditor.svelte` (knowledge, tools, native Skills, filters, default filters, actions) into `workspace/Models/AgentBindings.svelte` with its Vitest file: it shows the given selections and reports a change of each. `ModelEditor.svelte` ends at 1032 lines or fewer: the block (53 lines) and five of its six imports go, and one import and the component with its bindings come back in at most 13 lines.
+- [ ] 19.2 Move the bindings block of `ModelEditor.svelte` (knowledge, tools, native Skills, filters, default filters, actions) into `workspace/Models/AgentBindings.svelte` with its Vitest file: it shows the given selections and reports a change of each. `ModelEditor.svelte` ends at 1032 lines or fewer: the block (49 lines) and its six imports go, and one import and the component with its bindings come back in at most 13 lines.
 - [ ] 19.3 Add "Agent editor bindings" to the `make verify-ui-ocu` row of the Verification Matrix that begins "Video switch" and its entry in `docs/agents/verification-matrix.md`.
 
 Estimated diff: about 330 lines.
@@ -478,10 +479,10 @@ Minimal mergeable slice: atomic - the controls move from the slot in one step; a
 
 Depends on: 2, 20.
 
-- [ ] 23.1 Add to `agent-publish.ts`, test first, a reader that turns a thrown error into the `missing` entries or nothing. It accepts both shapes the model clients throw: the body with `detail`, and `detail` itself; an error that is not this refusal gives nothing.
+- [ ] 23.1 Add to `agent-publish.ts`, test first, a reader that turns a thrown error into the `missing` entries or nothing. It accepts both shapes the model clients throw: the body with `detail`, and `detail` itself; an error that is not this refusal gives nothing. The message text is not this reader's business: callers show it with the existing `getErrorMessage` of `src/lib/apis/openai/index.ts`, which reads both shapes.
 - [ ] 23.2 Add `workspace/Models/PublishBlockedDialog.svelte` with its Vitest file first: it lists every entry with its kind and reason; the shown name is the refusal's `name`, else the name supplied for that id, else the id; it reports closing.
 - [ ] 23.3 Add `workspace/Models/AgentPublishFlow.svelte` with its Vitest file first: it runs a request given as a function; on this refusal it opens the dialog and resolves without a result when the dialog is closed; any other error is thrown on. Use it in `ModelEditor.svelte` (at most 10 more lines) and let the two route pages under `src/routes/(app)/workspace/models/` pass the refusal to the editor instead of showing a toast. Run `npm run i18n:parse`. This task owns the keys of the dialog's title and of the kind and reason labels it adds (`LLM` and `Agent` exist).
-- [ ] 23.4 Add to `e2e/agent-fixtures.ts` a way for a spec to declare the refusals it expects (status and address); the error collector then leaves out the browser's failed-request line and the client's logged error for exactly those requests. Extend `e2e/agent-publish.e2e.ts`: a user creates an agent with the switch on whose LLM row is not public, and the dialog names the LLM on the create page while no agent exists; the same on the edit page, where the agent stays unpublished.
+- [ ] 23.4 Add to `e2e/agent-fixtures.ts` a way for a spec to declare the refusals it expects (status and address); the error collector then leaves out the browser's failed-request line and the client's logged error for exactly those requests. This extends the one collector, which today allows a 400 from one address; its existing callers keep passing. Extend `e2e/agent-publish.e2e.ts`: a user creates an agent with the switch on whose LLM row is not public, and the dialog names the LLM on the create page while no agent exists; the same on the edit page, where the agent stays unpublished.
 
 Estimated diff: about 390 lines; if the estimate is exceeded, 23.2 with its test is the part that can merge first as its own pull request only together with a caller, so stop and report.
 
@@ -609,16 +610,16 @@ Minimal mergeable slice: atomic - a half-renamed editor is the state this group 
 
 Depends on: 6, 8.
 
-- [ ] 29.1 In the import handler of `src/lib/components/admin/Settings/Models.svelte` and in the delete handler of `src/lib/components/chat/ModelSelector/Selector.svelte`, show the `message` of a refusal when the thrown value carries one, and what is shown today otherwise. Each is an edit of the existing line that builds the toast: no import, no new function, no added line. No confirmation flow is added to either. Both components are inherited and too large to render in a unit test, and neither path has a browser check; the pull request says that this group is review-only for that reason and shows the two lines before and after and both files' line counts.
+- [ ] 29.1 In the delete handler of `src/lib/components/chat/ModelSelector/Selector.svelte`, pass the thrown value through `getErrorMessage`, which the file already imports, before it goes into the toast. In the import handler of `src/lib/components/admin/Settings/Models.svelte`, which does not import it and may not grow, read `detail.message` before `detail` in the expression that builds the toast. Each is an edit of one existing line: no import, no new function, no added line, and no confirmation flow. The pull request shows the two lines before and after and both files' line counts. It states what is not tested: no spec scenario drives either refusal through these two pages, so the text of the toast on a refusal is checked by review only; the two pages themselves are covered by `make verify-ui`.
 
 Estimated diff: about 10 lines.
 
-Verify with `make typecheck`, `make lint-scoped`, `make test-frontend`.
+Verify with `make verify-ui`, `make typecheck`, `make lint-scoped`, `make test-frontend`.
 
 Risk packs:
 
-- Error handling — selected: two callers print what the clients throw, and a refusal is an object. Covered by review of the two lines, which the pull request quotes; no automated check.
-- Legacy compatibility — selected: other errors show as before. Covered by the fallback in the same expression, under the same review.
+- Error handling — selected: two callers print what the clients throw, and a refusal is an object. Covered by review of the two lines, which the pull request quotes; no automated check of the refusal text.
+- Legacy compatibility — selected: other errors show as before, and both pages still load without console errors. Covered by the fallback in the same expression and `make verify-ui`.
 - Every other pack — not selected.
 
 Suggested fixture level: compact - two one-line edits in place.
@@ -644,40 +645,25 @@ Risk packs:
 Suggested fixture level: compact - one deleted component and the controls of one page.
 Minimal mergeable slice: atomic - the menu component can be deleted only when edit and delete have moved to the entry and hide is gone; the three happen in the same markup.
 
-## 31. Agent center: page test
+## 31. Agent center: page test and rename
 
 Depends on: 27.
 
-- [ ] 31.1 Add a Vitest file for `workspace/Models.svelte` with the API clients replaced: the list renders one card per returned agent; 全部 requests without `view_option` and 我的 with `created`; typing in the search box requests with the query; the pagination control requests the next page; delete asks for confirmation and then calls the client and removes the card; the enable switch calls the toggle client; the publish switch runs the access update through the flow. The file reaches 80% line coverage of the page, shown in the pull request. No production code changes, apart from what a test needs to reach a branch and the pull request names.
+- [ ] 31.1 Move `workspace/Models.svelte` to `workspace/AgentCenter.svelte` and change the import in `src/routes/(app)/workspace/models/+page.svelte`. From here the gates treat the page as a file the fork added (`scripts/change-scope.sh` reports a renamed path as added): 80% line coverage, no lint finding, at most 800 lines. If the page is above 800 lines when this group starts, stop and report.
+- [ ] 31.2 Add its Vitest file with the API clients replaced: the list renders one card per returned agent; 全部 requests without `view_option` and 我的 with `created`; typing in the search box requests with the query; the pagination control requests the next page; delete asks for confirmation and then calls the client and removes the card; the enable switch calls the toggle client; the publish switch runs the access update through the flow. `make coverage-gate PART=frontend` passes for the new path.
+- [ ] 31.3 Clear the lint findings that `make lint-scoped` reports for the new path. The page has seven today (four unused variables, one constant condition, one `any`, and the line ceiling); the groups before this one remove most of them with the code they delete. Fix what is left in place; if a finding needs more than a local edit, stop and report it.
+- [ ] 31.4 Correct the paths in `AGENTS.md`, `docs/agents/` and the decision record of group 18 where they name the old file.
 
-Estimated diff: about 300 lines.
+Estimated diff: about 350 lines once git pairs the old and the new path (about 300 of test, 20 for the move, 30 for lint and documents); show `git diff --stat -M` in the pull request. A test that needs more than the gate allows is a reason to stop and report, not to lower the coverage.
 
-Verify with `make test-frontend`, `make typecheck`, `make lint-scoped`.
-
-Risk packs:
-
-- Legacy compatibility — selected: the test pins the page as groups 15 to 27 left it. Covered by 31.1 being green without a production change.
-- Every other pack — not selected: a test file.
-
-Suggested fixture level: compact - one test file.
-Minimal mergeable slice: atomic - one test file for one page.
-
-## 32. Agent center: rename the page file
-
-Depends on: 31.
-
-- [ ] 32.1 Move `workspace/Models.svelte` to `workspace/AgentCenter.svelte` and its test with it, and change the import in `src/routes/(app)/workspace/models/+page.svelte`. Nothing else changes in the file. Show `bash scripts/change-scope.sh --status` for the new path, `make coverage-gate PART=frontend` and `make lint-scoped`. The gates treat the new path as a file the fork added; if `make lint-scoped` reports findings in it that need more than a rename, stop and report them instead of fixing inherited code in this pull request. Correct the paths in `AGENTS.md`, `docs/agents/` and the decision record of group 18 where they name the old file.
-
-Estimated diff: about 20 lines once git pairs the old and the new path; show `git diff --stat -M` for the pull request.
-
-Verify with `make test-frontend`, `make coverage-gate PART=frontend`, `make typecheck`, `make lint-scoped`, `make anti-drift`, `make verify-ui`, `make doc-gate`.
+Verify with `make test-frontend`, `make coverage-gate PART=frontend`, `make typecheck`, `make lint-scoped`, `make anti-drift`, `make verify-ui`, `make doc-gate`, `make decisions-verify`.
 
 Risk packs:
 
-- Config / project setup — selected: the coverage and lint scope of a renamed file. Covered by the three outputs of 32.1.
-- Legacy compatibility — selected: the page behaves as before. Covered by the moved test and `make verify-ui`.
-- Documentation — selected: paths in documents. Covered by `make doc-gate`.
+- Config / project setup — selected: the coverage and lint scope of a renamed file. Covered by `bash scripts/change-scope.sh --status` for the new path, `make coverage-gate PART=frontend` and `make lint-scoped`, all shown in the pull request.
+- Legacy compatibility — selected: the page behaves as groups 15 to 27 and 30 left it. Covered by 31.2 and `make verify-ui`.
+- Documentation — selected: paths in documents and in a decision record. Covered by `make doc-gate` and `make decisions-verify`.
 - Every other pack — not selected.
 
-Suggested fixture level: compact - a file move and one import.
-Minimal mergeable slice: atomic - a move cannot be split.
+Suggested fixture level: compact - a file move, its test and local lint fixes.
+Minimal mergeable slice: atomic - the coverage gate measures the page only once it is a file the fork added, so the test and the move have to be in one pull request for the 80% to be a checked number.

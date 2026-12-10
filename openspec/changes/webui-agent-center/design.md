@@ -65,11 +65,10 @@ Facts read from the code at `5f3ba617cd`:
 | Reverse check                                      | Members only. Unpublishing or deleting an agent that a published team lists answers with the teams; anyone who may do the action may confirm and continue. |
 | Existing violators                                 | No migration. Refused at the next save, with the list of what is missing.                                                                                  |
 | Hidden                                             | An agent has no hidden state. The server does not send the key for agents and drops it on save. LLMs keep theirs.                                          |
-
-| Bulk paths | Answered after the review: import, sync and delete-all do not run the reverse check. |
-| A writer who may not publish | Answered after the review: the grant filter is unchanged and still unpublishes on save; the switch says so beforehand and cannot be turned on again. |
-| Wording scope | Answered after the review: only text shown directly in the agent editor; tooltips and the shared parameter and capability components stay. |
-| Page file | Answered after the review: the list page changes in place and is renamed `AgentCenter.svelte` at the end. |
+| Bulk paths                                         | Answered after the review: import, sync and delete-all do not run the reverse check.                                                                       |
+| A writer who may not publish                       | Answered after the review: the grant filter is unchanged and still unpublishes on save; the switch says so beforehand and cannot be turned on again.       |
+| Wording scope                                      | Answered after the review: only text shown directly in the agent editor; tooltips and the shared parameter and capability components stay.                 |
+| Page file                                          | Answered after the review: the list page changes in place and is renamed `AgentCenter.svelte` at the end.                                                  |
 
 ### Publish rules
 
@@ -113,18 +112,18 @@ Alternative rejected: only the kinds the WP2 interface can set. The other `meta`
 ### Agent center
 
 - The list page changes in place. Four groups remove features, each within the diff gate: the toolbar level, the Shift-key quick mode, five items of the entry menu, and last the menu itself (`ModelMenu.svelte`) together with the hide handler, which has callers in both the quick mode and the menu. API clients in `src/lib/apis/models/index.ts` that lose their last caller are deleted in the same group.
-- The file is renamed `workspace/AgentCenter.svelte` at the very end, as the owner decided. `scripts/change-scope.sh` compares with the upstream base through `git diff --name-status`, so a file that no longer resembles the upstream one counts as added by the fork: it then needs 80% line coverage and the full lint rules. A page test therefore comes first (group 31), and the rename is a pull request that moves the file and changes its one import (group 32).
+- The file is renamed `workspace/AgentCenter.svelte` at the very end, as the owner decided. `scripts/change-scope.sh` reports a renamed path as added, so the gates then hold the page to what they ask of a file the fork added: 80% line coverage (`scripts/coverage-gate.sh` measures only added files), no lint finding and at most 800 lines (`scripts/lint-scoped.sh`). The page has seven lint findings today, one of them the line ceiling. The move, the page test and the remaining lint fixes are therefore one pull request (group 31), so that the coverage is a number a gate checked.
 - New `workspace/Models/AgentCard.svelte` replaces the row markup in two steps. First the identity: avatar, name, description, author, the kind badge from `modelKind` (called with `{ preset: true, info: row }`), for a team up to five member avatars and a count of the rest, an 未发布 mark when the grants lack `user:*:read`, and an 已禁用 mark (the existing key `Disabled`) when the agent is inactive. Then the actions.
 - Actions: 召唤 for everyone, not offered on an inactive agent, goes to `/?models=<id>` with the id URL-encoded; 编辑, 删除 and the enable switch for a caller with `write_access`. Clicking the card body does nothing; the orchestrator chose this over opening the editor or a chat, because the two would differ by role.
 - 全部 sends no `view_option`; 我的 sends `created`. Search and pagination keep their current behaviour.
 - Page texts use agent wording: `Agent Center` 智能体中心, `Search Agents` 搜索智能体, `No agents found` 未找到智能体, `Mine` 我的.
-- Browser specs share one stack and run in parallel. New `e2e/agent-fixtures.ts` holds what they share: a run prefix for every row a spec creates, a public LLM row made through access update (it works before and after the publish rules), agent creation, the ordinary-user sign-in and the console and page error collector, both moved out of `e2e/workspace-tabs.e2e.ts`, and a way for a spec to declare the refusals it expects, so that the collector leaves out the failed-request line and the client's logged error for exactly those. Every new spec ends with no other console or page error. A spec searches by its prefix before it counts cards. `workspace-tabs.e2e.ts` stops asserting an exact total: it asserts that its own rows are listed and polls until the tab count equals the total the API reports.
+- Browser specs share one stack and run in parallel. New `e2e/agent-fixtures.ts` holds what they share: a run prefix for every row a spec creates, a public LLM row made through access update (it works before and after the publish rules), agent creation, the ordinary-user sign-in moved out of `e2e/workspace-tabs.e2e.ts`, the one error collector (the existing `collectErrors` of `e2e/ocu-skill-fixtures.ts`, which replaces the local one of `workspace-tabs.e2e.ts`), and a way for a spec to declare the refusals it expects, so that the collector leaves out the failed-request line and the client's logged error for exactly those. Every new spec ends with no other console or page error. A spec searches by its prefix before it counts cards. `workspace-tabs.e2e.ts` stops asserting an exact total: it asserts that its own rows are listed and polls until the tab count equals the total the API reports.
 
 Alternative rejected: build a new page beside the old one and swap. `AGENTS.md` § Code Canonicality forbids a parallel page and a component without a caller, and deleting 940 lines in one pull request breaks the diff gate.
 
 ### Publish controls
 
-- New module `src/lib/utils/agent-publish.ts`: `isPublished(grants)`, `setPublished(grants, on)` (on adds `user:*:read`; off removes every `user:*` and `anyone:*` grant, as the visibility dialog does; named grants are kept), `mayPublish(user, kind)` for agents, knowledge bases and Skills (both sharing permissions of that kind, or administrator), and readers for the two refusal bodies. A reader accepts both shapes the clients throw: the body with `detail`, and `detail` itself.
+- New module `src/lib/utils/agent-publish.ts`: `isPublished(grants)`, `setPublished(grants, on)` (on adds `user:*:read`; off removes every `user:*` and `anyone:*` grant, as the visibility dialog does; named grants are kept), `mayPublish(user, kind)` for agents, knowledge bases and Skills (both sharing permissions of that kind, or administrator), and readers for the two refusal bodies. A reader accepts both shapes the clients throw: the body with `detail`, and `detail` itself. The message text is shown with the existing `getErrorMessage` (`src/lib/apis/openai/index.ts`), which already reads both.
 - New `Models/PublishSwitch.svelte` holds the 发布 switch and its rule, so the rule can be tested with props and the editor and the cards share it: shown when the caller may publish agents or the agent is already published; a caller who may not publish cannot turn it on, and an on switch tells such a caller that saving unpublishes the agent.
 - Editor, agent mode only: the switch beside the name. An employee no longer gets the `AccessButton`; an administrator gets both.
 - To make room, the bindings block of `ModelEditor.svelte` moves to `Models/AgentBindings.svelte` first, as a behaviour-preserving extraction that leaves the editor at 1032 lines or fewer.
@@ -133,7 +132,7 @@ Alternative rejected: build a new page beside the old one and swap. `AGENTS.md` 
   - on `agent_has_dependents` opens the existing `ConfirmDialog` with the team names and repeats the request with the confirmation on agreement.
 - The two route pages pass a refusal to the editor instead of showing a toast. The clients `updateModelById`, `updateModelAccessGrants` and `deleteModelById` gain the optional confirmation argument.
 - Cards of agents the caller may edit carry the same switch, which calls access update through the same flow; delete on a card uses it too. A closed refusal dialog leaves the switch off.
-- The administrator's import and the chat selector's delete read `message` from the thrown value in the line that builds their toast; neither file can take an import, because neither may grow.
+- The chat selector's delete shows the refusal through `getErrorMessage`, which it already imports. The administrator's import page does not import it and may not grow, so it reads `detail.message` in the expression that builds its toast.
 - Line budget of `ModelEditor.svelte`: at most 1032 after the extraction, then at most 10 for the switch, 10 for the refusal flow, 3 for the dependents confirmation and 9 for the wording, which ends at 1064 or fewer, ten below the ceiling.
 
 ### Editor wording
@@ -175,5 +174,5 @@ None. Of the five items Plan 3 § Assumptions leaves for the fixture stage, the 
 - **A writer who may not publish unpublishes by saving.** That is the inherited filter; the switch's note is the only warning.
 - **Removed page functions have no replacement in the interface.** Import and export remain reachable through the API.
 - **Dropping `hidden` on save is silent.** An administrator who hid an agent finds it visible after this change; unpublishing or disabling it is the replacement.
-- **The renamed page is a fork-added file to the gates.** If the full lint rules find more in it than a rename can carry, group 32 stops and reports instead of fixing inherited code in passing.
+- **The renamed page is a fork-added file to the gates.** Group 31 has to reach 80% coverage of an inherited page within the diff gate and clear its lint findings; it stops and reports if either needs more than a test file and local edits.
 - **Parallel browser specs share one database.** Isolation rests on the run prefix; a spec that counts without searching by it will be flaky.
