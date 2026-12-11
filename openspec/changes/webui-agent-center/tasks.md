@@ -871,3 +871,27 @@ Review focus: the readers of the merged ids after the changed line (`metadata['s
 
 Suggested fixture level: expanded - `process_chat_payload` handles every chat request, and the change is on the Auth and Legacy packs.
 Minimal mergeable slice: atomic - the rename, the call and the test that holds the call.
+
+## 35. File items on a published agent: the accepted risk (follow-up #1104)
+
+Depends on: 5.
+
+- [ ] 35.1 Record the owner's decision of 2026-12-10 (#1104, option A): a `file` item of `meta.knowledge` stays unchecked by the publish rules, and what follows is an accepted risk. No code changes.
+  - **`design.md` § Risks / Trade-offs** gains the entry. It names the download through `GET /api/v1/files/{id}/content` and not only chat retrieval, the case of a file the saver reads through someone else's knowledge base, and the limit of the decision (a file item filled in by `models.default_metadata` is not covered, #1116).
+  - **`docs/agent-platform-permissions.md`** gains a subsection in the operator's words, placed before the check: which editor controls attach a file to an agent, who can then read it and how, whose files can be attached, and that nothing in the system stops or warns.
+  - **`docs/decisions/implemented/feature/2026-12-10-agent-publish-rules.md`** gains the decision, the two options not taken and the consequence.
+  - **Labels read from the code.** The editor's 「知识库」, 「选择知识」 and 「上传文件」 are quoted as `src/lib/i18n/locales/zh-CN/translation.json` renders the keys of `src/lib/components/workspace/Models/Knowledge.svelte`.
+  - **Not changed.** The spec scenario "A file item is not checked" already states the behaviour.
+
+Estimated diff: about 15 lines outside this change.
+
+Verify with `make doc-gate`, `make decisions-verify`.
+
+Risk packs:
+
+- Documentation — selected: the three texts are the deliverable. Covered by the claims quoted in the pull request, each with the code line it rests on, and `make doc-gate`.
+- Auth / permissions — not selected: no behaviour changes; the texts describe the inherited access check.
+- Every other pack — not selected: Markdown only.
+
+Suggested fixture level: none - documentation only.
+Minimal mergeable slice: atomic - one decision, recorded in the three places that state the publish rules.
