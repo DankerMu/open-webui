@@ -63,6 +63,15 @@ describe('agent card: avatar', () => {
 		flushSync();
 		expect(avatar().getAttribute('src')).toBe('/favicon.png');
 	});
+
+	it('dims the avatar of an inactive agent only', () => {
+		render({ ...writer, is_active: false });
+		expect(avatar().parentElement!.classList).toContain('opacity-50');
+		unmount(component!);
+		document.body.innerHTML = '';
+		render(writer);
+		expect(avatar().parentElement!.classList).not.toContain('opacity-50');
+	});
 });
 
 describe('agent card: text', () => {

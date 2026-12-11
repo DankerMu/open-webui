@@ -323,6 +323,30 @@ test('agent center: a member sees 全部 and 我的 in agent wording, finds by a
 			await memberPage.locator('a[data-workspace-tab="models"]').click();
 			await expect(memberPage).toHaveURL(`${BASE_URL}/workspace/models`);
 			await expect(tab('全部')).toHaveAttribute('aria-selected', 'true');
+
+			// The name is no link (task 21.1): a reader's click on it does nothing, a writer's opens the editor.
+			await expectListed(memberPage, prefix, [published.id, granted.id, own.id]);
+			const nameOf = (agent: { id: string; name: string }) =>
+				row(memberPage, agent.id).getByText(agent.name, { exact: true });
+			await expect(nameOf(published)).toBeVisible();
+			// Any navigation within 3 s settles this with the address, a trip to the editor and back too.
+			const left = memberPage
+				.waitForURL((url) => url.pathname !== '/workspace/models', { timeout: 3_000 })
+				.then(
+					() => memberPage.url(),
+					() => null
+				);
+			await nameOf(published).click();
+			expect(await left, "the address after a reader's click on the name").toBeNull();
+			await expect(memberPage).toHaveURL(`${BASE_URL}/workspace/models`);
+			await expect(row(memberPage, published.id)).toBeVisible();
+			await expect(searchBox(memberPage)).toHaveValue(prefix);
+			await expect(nameOf(own)).toBeVisible();
+			await nameOf(own).click();
+			await expect(memberPage).toHaveURL(
+				`${BASE_URL}/workspace/models/edit?id=${encodeURIComponent(own.id)}`
+			);
+			await expect(memberPage.getByPlaceholder('模型名称')).toHaveValue(own.name);
 			memberCheck(0);
 		} finally {
 			await context.close();
