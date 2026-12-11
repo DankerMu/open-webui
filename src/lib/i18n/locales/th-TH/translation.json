@@ -1753,7 +1753,6 @@
 	"Model '{{modelTag}}' is already in queue for downloading.": "โมเดล '{{modelTag}}' อยู่ในคิวสำหรับการดาวน์โหลดแล้ว",
 	"Model {{modelName}} deleted successfully": "",
 	"Model {{modelName}} is not vision capable": "โมเดล {{modelName}} ไม่รองรับฟีเจอร์ Vision",
-	"Model {{name}} is now {{status}}": "โมเดล {{name}} ขณะนี้ {{status}}",
 	"Model {{name}} is now hidden": "โมเดล {{name}} ถูกซ่อนแล้ว",
 	"Model {{name}} is now visible": "โมเดล {{name}} มองเห็นได้แล้ว",
 	"Model accepts file inputs": "โมเดลรองรับการป้อนข้อมูลจากไฟล์",

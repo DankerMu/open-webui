@@ -15,7 +15,6 @@
 		mobile,
 		models as _models,
 		settings,
-		user,
 		workspaceActions,
 		workspaceCounts
 	} from '$lib/stores';
@@ -23,8 +22,7 @@
 	import {
 		deleteModelById,
 		getModelItems as getWorkspaceModels,
-		toggleModelById,
-		updateModelById
+		toggleModelById
 	} from '$lib/apis/models';
 
 	import { getModels } from '$lib/apis';
@@ -32,8 +30,8 @@
 
 	import { capitalizeFirstLetter } from '$lib/utils';
 
-	import EllipsisHorizontal from '../icons/EllipsisHorizontal.svelte';
-	import ModelMenu from './Models/ModelMenu.svelte';
+	import GarbageBin from '../icons/GarbageBin.svelte';
+	import Pencil from '../icons/Pencil.svelte';
 	import ModelDeleteConfirmDialog from '../common/ConfirmDialog.svelte';
 	import Tooltip from '../common/Tooltip.svelte';
 	import Search from '../icons/Search.svelte';
@@ -124,38 +122,6 @@
 
 			page = 1;
 			getModelList();
-		}
-
-		await _models.set(
-			await getModels(
-				localStorage.token,
-				$config?.features?.enable_direct_connections && ($settings?.directConnections ?? null)
-			)
-		);
-	};
-
-	const hideModelHandler = async (model) => {
-		const updatedModel = {
-			...model,
-			meta: {
-				...model.meta,
-				hidden: !(model?.meta?.hidden ?? false)
-			}
-		};
-
-		const res = await updateModelById(localStorage.token, updatedModel.id, updatedModel);
-
-		if (res) {
-			models = models.map((model) => (model.id === updatedModel.id ? updatedModel : model));
-			toast.success(
-				$i18n.t(`Model {{name}} is now {{status}}`, {
-					name: updatedModel.id,
-					status: updatedModel.meta.hidden ? 'hidden' : 'visible'
-				})
-			);
-
-			page = 1;
-			await getModelList();
 		}
 
 		await _models.set(
@@ -266,7 +232,7 @@
 							<div
 								class="group flex min-h-8 w-full items-center gap-2 overflow-hidden rounded-xl px-2 py-1 text-left {model.write_access
 									? 'cursor-pointer'
-									: ''} {model?.meta?.hidden ? 'opacity-50 dark:opacity-50' : ''}"
+									: ''}"
 								id="model-item-{model.id}"
 								role="button"
 								tabindex={model.write_access ? 0 : -1}
@@ -370,28 +336,36 @@
 								<div class="ml-2 flex shrink-0 flex-row items-center self-center">
 									<div class="flex shrink-0 flex-row items-center gap-1.5 self-center">
 										{#if model.write_access}
-											<ModelMenu
-												user={$user}
-												{model}
-												writeAccess={model.write_access}
-												editHandler={() => {
-													goto(`/workspace/models/edit?id=${encodeURIComponent(model.id)}`);
-												}}
-												hideHandler={() => {
-													hideModelHandler(model);
-												}}
-												deleteHandler={() => {
-													selectedModel = model;
-													showModelDeleteConfirm = true;
-												}}
-												onClose={() => {}}
-											>
-												<div
+											<Tooltip content={$i18n.t('Edit')}>
+												<button
 													class="flex size-6 items-center justify-center rounded-lg text-gray-400 transition dark:text-gray-500"
+													type="button"
+													aria-label={$i18n.t('Edit')}
+													on:click={(e) => {
+														e.preventDefault();
+														e.stopPropagation();
+														openModel(model);
+													}}
 												>
-													<EllipsisHorizontal className="size-4" />
-												</div>
-											</ModelMenu>
+													<Pencil className="size-4" />
+												</button>
+											</Tooltip>
+
+											<Tooltip content={$i18n.t('Delete')}>
+												<button
+													class="flex size-6 items-center justify-center rounded-lg text-gray-400 transition dark:text-gray-500"
+													type="button"
+													aria-label={$i18n.t('Delete')}
+													on:click={(e) => {
+														e.preventDefault();
+														e.stopPropagation();
+														selectedModel = model;
+														showModelDeleteConfirm = true;
+													}}
+												>
+													<GarbageBin className="size-4" />
+												</button>
+											</Tooltip>
 
 											<button
 												class="flex h-6 items-center"

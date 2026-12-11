@@ -14,8 +14,8 @@ import {
 
 // Agent center, characterised as it stands (openspec/changes/webui-agent-center, task 14.2).
 // The seeded admin finds two fixture agents by the run prefix on /workspace/models, opens each
-// for editing through the row menu and deletes one through the confirmation dialog, in zh-CN.
-// The row menu offers no clone, export, share, pin or copy link, and a reader's row has none (17.1).
+// for editing through the row's 编辑 and deletes one through its 删除 and the confirmation dialog,
+// in zh-CN. A writer's row has no menu and no hide or show; a reader's row has no 编辑 or 删除 (30.1).
 process.env.SEED_EMAIL ??= 'admin@harness.local';
 process.env.SEED_PASSWORD ??= 'harness-admin-pw';
 const BASE_URL = process.env.BASE_URL ?? 'http://localhost:5173';
@@ -24,13 +24,8 @@ fs.mkdirSync(evidence, { recursive: true });
 
 const row = (page: Page, id: string) => page.locator(`[id="model-item-${id}"]`);
 
-// The trigger is the row's first button and has no accessible name; the menu renders apart.
-async function openMenu(page: Page, id: string) {
-	await row(page, id).locator('button').first().click();
-}
-
-const menuItem = (page: Page, name: string) =>
-	page.getByRole('menu').getByRole('button', { name, exact: true });
+const rowButton = (page: Page, id: string, name: string) =>
+	row(page, id).getByRole('button', { name, exact: true });
 
 test('agent center: two agents found by the run prefix, each opened for editing, one deleted', async ({
 	page,
@@ -71,7 +66,7 @@ test('agent center: two agents found by the run prefix, each opened for editing,
 		await createAgent(api, { ...published, published: true });
 		rows.agents.push(published.id);
 
-		// The editor requests tags too: the collection is read before any row menu is opened.
+		// The editor requests tags too: the collection is read before any agent is opened.
 		const tagRequests: string[] = [];
 		page.on('request', (request) => {
 			if (new URL(request.url()).pathname === '/api/v1/models/tags')
@@ -102,19 +97,25 @@ test('agent center: two agents found by the run prefix, each opened for editing,
 		await expect(page.getByRole('button', { name: '创建', exact: true })).toBeVisible();
 		expect.soft(tagRequests, 'tag requests of the list page').toEqual([]);
 		await page.screenshot({ path: `${evidence}/agent-center.png` });
-		// The Shift-key quick mode is gone: held, each row keeps its menu trigger and shows no quick
-		// hide or delete. Nothing is clicked meanwhile: a quick delete would skip the dialog.
+		// A writer's row offers 编辑 and 删除 directly and has no menu. Its four buttons are 编辑, 删除,
+		// the switch's wrapper and the switch: a direct hide or show would make five.
+		for (const id of [draft.id, published.id]) {
+			for (const name of ['编辑', '删除'])
+				await expect.soft(rowButton(page, id, name)).toHaveCount(1, { timeout: 5_000 });
+			await expect
+				.soft(row(page, id).locator('[aria-haspopup="true"] button'))
+				.toHaveCount(0, { timeout: 5_000 });
+			await expect.soft(row(page, id).locator('button')).toHaveCount(4, { timeout: 5_000 });
+		}
+		// The Shift-key quick mode is gone: held, each row keeps its 编辑 and shows no quick hide.
 		await page.keyboard.down('Shift');
 		try {
 			for (const id of [draft.id, published.id]) {
 				// Present first: an absence check alone could pass before a Shift re-render lands.
+				await expect.soft(rowButton(page, id, '编辑')).toHaveCount(1, { timeout: 5_000 });
 				await expect
-					.soft(row(page, id).locator('[aria-haspopup="true"] button'))
-					.toHaveCount(1, { timeout: 5_000 });
-				for (const name of ['隐藏', '删除'])
-					await expect
-						.soft(row(page, id).locator(`button[aria-label="${name}"]`))
-						.toHaveCount(0, { timeout: 5_000 });
+					.soft(row(page, id).locator('button[aria-label="隐藏"]'))
+					.toHaveCount(0, { timeout: 5_000 });
 			}
 		} finally {
 			await page.keyboard.up('Shift');
@@ -123,15 +124,9 @@ test('agent center: two agents found by the run prefix, each opened for editing,
 		await expectListed(page, published.name, [published.id]);
 
 		for (const agent of [published, draft]) {
-			await openMenu(page, agent.id);
-			if (agent === published) {
-				// Checked in this menu: a second click on the trigger would close it. The anchor first, so
-				// the absences below cannot pass on a menu that never opened. Exact keeps 复制 and 复制链接 apart.
-				await expect(menuItem(page, '编辑')).toHaveCount(1);
-				for (const name of ['复制', '导出', '分享', '保留在侧边栏', '复制链接'])
-					await expect.soft(menuItem(page, name)).toHaveCount(0, { timeout: 5_000 });
-			}
-			await menuItem(page, '编辑').click();
+			// Hard: no action timeout is set, so a click on a missing button would outlast the test.
+			await expect(rowButton(page, agent.id, '编辑')).toBeVisible();
+			await rowButton(page, agent.id, '编辑').click();
 			// The edit page sends a missing or unwritable row back to the list: the name proves it opened.
 			await expect(page).toHaveURL(
 				`${BASE_URL}/workspace/models/edit?id=${encodeURIComponent(agent.id)}`
@@ -141,8 +136,7 @@ test('agent center: two agents found by the run prefix, each opened for editing,
 			await expectListed(page, prefix, [draft.id, published.id]);
 		}
 
-		await openMenu(page, draft.id);
-		await menuItem(page, '删除').click();
+		await rowButton(page, draft.id, '删除').click();
 		const dialog = page.getByRole('dialog', { name: '确认要继续吗？' });
 		await dialog.getByRole('button', { name: '确认', exact: true }).click();
 		await expect(dialog).toBeHidden();
@@ -154,7 +148,7 @@ test('agent center: two agents found by the run prefix, each opened for editing,
 		await expect(page.locator('[id^="model-item-"]')).toHaveCount(1);
 		await expect(row(page, published.id)).toBeVisible();
 
-		// A member may read the published agent but not write it: its row has no menu at all.
+		// A member may read the published agent but not write it: its row has no menu, 编辑 or 删除.
 		const member = await addMember(api, prefix);
 		rows.userId = member.id;
 		const context = await openMemberContext(browser, member);
@@ -168,6 +162,10 @@ test('agent center: two agents found by the run prefix, each opened for editing,
 			await expect
 				.soft(row(memberPage, published.id).locator('[aria-haspopup="true"] button'))
 				.toHaveCount(0, { timeout: 5_000 });
+			for (const name of ['编辑', '删除'])
+				await expect
+					.soft(rowButton(memberPage, published.id, name))
+					.toHaveCount(0, { timeout: 5_000 });
 			memberCheck(0);
 		} finally {
 			await context.close();

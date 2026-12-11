@@ -1763,7 +1763,6 @@
 	"Model '{{modelTag}}' is already in queue for downloading.": "ماڈل '{{modelTag}}' پہلے ہی ڈاؤن لوڈ کے لیے قطار میں ہے",
 	"Model {{modelName}} deleted successfully": "",
 	"Model {{modelName}} is not vision capable": "ماڈل {{modelName}} بصری صلاحیت نہیں رکھتا",
-	"Model {{name}} is now {{status}}": "ماڈل {{name}} اب {{status}} ہے",
 	"Model {{name}} is now hidden": "",
 	"Model {{name}} is now visible": "",
 	"Model accepts file inputs": "",

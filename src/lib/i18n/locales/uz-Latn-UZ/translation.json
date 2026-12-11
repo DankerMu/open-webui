@@ -1763,7 +1763,6 @@
 	"Model '{{modelTag}}' is already in queue for downloading.": "“{{modelTag}}” modeli allaqachon yuklab olish uchun navbatda turibdi.",
 	"Model {{modelName}} deleted successfully": "",
 	"Model {{modelName}} is not vision capable": "{{modelName}} modeli ko'rish qobiliyatiga ega emas",
-	"Model {{name}} is now {{status}}": "{{name}} modeli endi {{status}}",
 	"Model {{name}} is now hidden": "{{name}} modeli endi yashirin",
 	"Model {{name}} is now visible": "{{name}} modeli endi koʻrinadi",
 	"Model accepts file inputs": "Model fayl kirishlarini qabul qiladi",

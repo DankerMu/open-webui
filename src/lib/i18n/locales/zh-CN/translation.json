@@ -1763,7 +1763,6 @@
 	"Model '{{modelTag}}' is already in queue for downloading.": "模型“{{modelTag}}”已在下载队列中",
 	"Model {{modelName}} deleted successfully": "成功删除模型：{{modelName}}",
 	"Model {{modelName}} is not vision capable": "模型 {{modelName}} 不支持视觉能力",
-	"Model {{name}} is now {{status}}": "模型 {{name}} 现在是 {{status}}",
 	"Model {{name}} is now hidden": "模型 {{name}} 已隐藏",
 	"Model {{name}} is now visible": "模型 {{name}} 已可见",
 	"Model accepts file inputs": "模型支持文件输入",

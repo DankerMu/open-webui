@@ -18,3 +18,4 @@ Every entry above points at a tool that actually runs. If a tool is not wired, t
 - Coverage gate proves lines ran, not that assertions are meaningful; per-file ratchet on modified upstream files accepts pre-existing violations — "no worse" is not "clean".
 - Scoped jscpd compares fork-changed files with each other only; duplication between new code and untouched upstream code is invisible — reviewer greps before accepting a new helper.
 - doc-gate checks target and file existence, not that a documented command does what the prose says. CI and the local `make check` overlap but are not identical: only CI runs the runtime layer on a clean Ubuntu runner.
+- No gate checks the `LICENSE covers` markers of the inherited interface. A change that removes or alters a marked line is reported to the owner before merge ([decision](../decisions/implemented/process/2026-12-11-agent-list-community-surfaces-removed.md)); the reviewer greps the diff for the marker.

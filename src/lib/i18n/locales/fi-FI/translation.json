@@ -1763,7 +1763,6 @@
 	"Model '{{modelTag}}' is already in queue for downloading.": "Malli '{{modelTag}}' on jo jonossa ladattavaksi.",
 	"Model {{modelName}} deleted successfully": "Malli {{modelName}} poistettu onnistuneesti",
 	"Model {{modelName}} is not vision capable": "Malli {{modelName}} ei kykene näkökykyyn",
-	"Model {{name}} is now {{status}}": "Malli {{name}} on nyt {{status}}",
 	"Model {{name}} is now hidden": "Malli {{name}} on nyt piilotettu",
 	"Model {{name}} is now visible": "Malli {{name}} on nyt näkyvissä",
 	"Model accepts file inputs": "Malli hyväksyy tiedostosyötteet",

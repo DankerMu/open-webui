@@ -1763,7 +1763,6 @@
 	"Model '{{modelTag}}' is already in queue for downloading.": "'{{modelTag}}' zaten indirme sırasında.",
 	"Model {{modelName}} deleted successfully": "{{modelName}} modeli başarıyla silindi",
 	"Model {{modelName}} is not vision capable": "Model {{modelName}} görüntü yeteneğine sahip değil",
-	"Model {{name}} is now {{status}}": "{{name}} modeli artık {{status}}",
 	"Model {{name}} is now hidden": "Model {{name}} artık gizli",
 	"Model {{name}} is now visible": "Model {{name}} artık görünür",
 	"Model accepts file inputs": "Model dosya girdilerini kabul eder",

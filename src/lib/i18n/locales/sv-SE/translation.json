@@ -1763,7 +1763,6 @@
 	"Model '{{modelTag}}' is already in queue for downloading.": "Modellen '{{modelTag}}' är redan i kö för nedladdning.",
 	"Model {{modelName}} deleted successfully": "Modellen {{modelName}} togs bort",
 	"Model {{modelName}} is not vision capable": "Modellen {{modelName}} har inte  stöd för vision/syn",
-	"Model {{name}} is now {{status}}": "Modellen {{name}} är nu {{status}}",
 	"Model {{name}} is now hidden": "Modellen {{name}} är nu dold",
 	"Model {{name}} is now visible": "Modellen {{name}} är nu synlig",
 	"Model accepts file inputs": "Modellen accepterar filinmatningar",

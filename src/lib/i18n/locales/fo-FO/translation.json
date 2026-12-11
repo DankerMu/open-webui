@@ -1763,7 +1763,6 @@
 	"Model '{{modelTag}}' is already in queue for downloading.": "Modellið '{{modelTag}}' stendur longu í kø til niðurtøku.",
 	"Model {{modelName}} deleted successfully": "Modellið {{modelName}} varð strikað",
 	"Model {{modelName}} is not vision capable": "Modellið {{modelName}} kann ikki viðgera myndir",
-	"Model {{name}} is now {{status}}": "Modellið {{name}} er nú {{status}}",
 	"Model {{name}} is now hidden": "Modellið {{name}} er nú fjalt",
 	"Model {{name}} is now visible": "Modellið {{name}} er nú sjónligt",
 	"Model accepts file inputs": "Modellið tekur ímóti fílum",

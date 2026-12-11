@@ -1763,7 +1763,6 @@
 	"Model '{{modelTag}}' is already in queue for downloading.": "“{{modelTag}}” модели аллақачон юклаб олиш учун навбатда турибди.",
 	"Model {{modelName}} deleted successfully": "",
 	"Model {{modelName}} is not vision capable": "{{modelName}} модели кўриш қобилиятига эга эмас",
-	"Model {{name}} is now {{status}}": "{{name}} модели энди {{status}}",
 	"Model {{name}} is now hidden": "{{name}} модели энди яширин",
 	"Model {{name}} is now visible": "{{name}} модели энди кўринади",
 	"Model accepts file inputs": "Модел файл киришларини қабул қилади",

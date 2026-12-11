@@ -1753,7 +1753,6 @@
 	"Model '{{modelTag}}' is already in queue for downloading.": "モデル '{{modelTag}}' はすでにダウンロード待機中です。",
 	"Model {{modelName}} deleted successfully": "",
 	"Model {{modelName}} is not vision capable": "モデル {{modelName}} は視覚に対応していません",
-	"Model {{name}} is now {{status}}": "モデル {{name}} は {{status}} になりました。",
 	"Model {{name}} is now hidden": "モデル {{name}} は非表示になりました。",
 	"Model {{name}} is now visible": "モデル {{name}} は表示されました。",
 	"Model accepts file inputs": "モデルはファイル入力を受け入れます",
