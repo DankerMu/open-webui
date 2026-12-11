@@ -4,9 +4,6 @@
 	import { toast } from 'svelte-sonner';
 	import Sortable from 'sortablejs';
 
-	import fileSaver from 'file-saver';
-	const { saveAs } = fileSaver;
-
 	import { onMount, getContext, tick } from 'svelte';
 	import { goto } from '$app/navigation';
 	const i18n = getContext('i18n');
@@ -17,7 +14,6 @@
 		config,
 		mobile,
 		models as _models,
-		pinnedModels,
 		settings,
 		user,
 		workspaceActions,
@@ -26,7 +22,6 @@
 	import { WEBUI_API_BASE_URL } from '$lib/constants';
 	import {
 		deleteModelById,
-		getModelById,
 		getModelItems as getWorkspaceModels,
 		toggleModelById,
 		updateModelById
@@ -34,9 +29,8 @@
 
 	import { getModels } from '$lib/apis';
 	import { getGroups } from '$lib/apis/groups';
-	import { updateUserSettings } from '$lib/apis/users';
 
-	import { capitalizeFirstLetter, copyToClipboard } from '$lib/utils';
+	import { capitalizeFirstLetter } from '$lib/utils';
 
 	import EllipsisHorizontal from '../icons/EllipsisHorizontal.svelte';
 	import ModelMenu from './Models/ModelMenu.svelte';
@@ -140,41 +134,6 @@
 		);
 	};
 
-	const getFullModel = async (model: any) =>
-		(await getModelById(localStorage.token, model.id).catch(() => null)) ?? model;
-
-	const cloneModelHandler = async (model) => {
-		model = await getFullModel(model);
-		sessionStorage.model = JSON.stringify({
-			...model,
-			id: `${model.id}-clone`,
-			name: `${model.name} (Clone)`
-		});
-		goto('/workspace/models/create');
-	};
-
-	const shareModelHandler = async (model) => {
-		// LICENSE covers this Open WebUI Community wordmark.
-		// Do not alter, remove, obscure, or replace it except as LICENSE permits:
-		// https://docs.openwebui.com/license.
-		toast.success($i18n.t('Redirecting you to Open WebUI Community'));
-
-		const url = 'https://openwebui.com';
-		const fullModel = getFullModel(model);
-
-		const tab = await window.open(`${url}/post?type=model`, '_blank');
-
-		const messageHandler = async (event) => {
-			if (event.origin !== url) return;
-			if (event.data === 'loaded') {
-				tab.postMessage(JSON.stringify(await fullModel), '*');
-				window.removeEventListener('message', messageHandler);
-			}
-		};
-
-		window.addEventListener('message', messageHandler, false);
-	};
-
 	const hideModelHandler = async (model) => {
 		const updatedModel = {
 			...model,
@@ -205,35 +164,6 @@
 				$config?.features?.enable_direct_connections && ($settings?.directConnections ?? null)
 			)
 		);
-	};
-
-	const copyLinkHandler = async (model) => {
-		const baseUrl = window.location.origin;
-		const res = await copyToClipboard(`${baseUrl}/?model=${encodeURIComponent(model.id)}`);
-
-		if (res) {
-			toast.success($i18n.t('Copied link to clipboard'));
-		} else {
-			toast.error($i18n.t('Failed to copy link'));
-		}
-	};
-
-	const exportModelHandler = async (model) => {
-		model = await getFullModel(model);
-		let blob = new Blob([JSON.stringify([model])], {
-			type: 'application/json'
-		});
-		saveAs(blob, `${model.id}-${Date.now()}.json`);
-	};
-
-	const pinModelHandler = async (modelId) => {
-		settings.set({
-			...$settings,
-			pinnedModels: $pinnedModels.includes(modelId)
-				? $pinnedModels.filter((id) => id !== modelId)
-				: [...$pinnedModels, modelId]
-		});
-		await updateUserSettings(localStorage.token, { ui: $settings });
 	};
 
 	onMount(async () => {
@@ -439,45 +369,30 @@
 
 								<div class="ml-2 flex shrink-0 flex-row items-center self-center">
 									<div class="flex shrink-0 flex-row items-center gap-1.5 self-center">
-										<ModelMenu
-											user={$user}
-											{model}
-											writeAccess={model.write_access}
-											editHandler={() => {
-												goto(`/workspace/models/edit?id=${encodeURIComponent(model.id)}`);
-											}}
-											shareHandler={() => {
-												shareModelHandler(model);
-											}}
-											cloneHandler={() => {
-												cloneModelHandler(model);
-											}}
-											exportHandler={() => {
-												exportModelHandler(model);
-											}}
-											hideHandler={() => {
-												hideModelHandler(model);
-											}}
-											pinModelHandler={() => {
-												pinModelHandler(model.id);
-											}}
-											copyLinkHandler={() => {
-												copyLinkHandler(model);
-											}}
-											deleteHandler={() => {
-												selectedModel = model;
-												showModelDeleteConfirm = true;
-											}}
-											onClose={() => {}}
-										>
-											<div
-												class="flex size-6 items-center justify-center rounded-lg text-gray-400 transition dark:text-gray-500"
-											>
-												<EllipsisHorizontal className="size-4" />
-											</div>
-										</ModelMenu>
-
 										{#if model.write_access}
+											<ModelMenu
+												user={$user}
+												{model}
+												writeAccess={model.write_access}
+												editHandler={() => {
+													goto(`/workspace/models/edit?id=${encodeURIComponent(model.id)}`);
+												}}
+												hideHandler={() => {
+													hideModelHandler(model);
+												}}
+												deleteHandler={() => {
+													selectedModel = model;
+													showModelDeleteConfirm = true;
+												}}
+												onClose={() => {}}
+											>
+												<div
+													class="flex size-6 items-center justify-center rounded-lg text-gray-400 transition dark:text-gray-500"
+												>
+													<EllipsisHorizontal className="size-4" />
+												</div>
+											</ModelMenu>
+
 											<button
 												class="flex h-6 items-center"
 												type="button"
