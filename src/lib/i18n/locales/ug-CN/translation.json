@@ -1763,7 +1763,6 @@
 	"Model '{{modelTag}}' is already in queue for downloading.": "مودېل '{{modelTag}}' ئاللىقاچان چۈشۈرۈش قاتارىغا قوشۇلغان.",
 	"Model {{modelName}} deleted successfully": "",
 	"Model {{modelName}} is not vision capable": "مودېل {{modelName}} كۆرۈنۈش ئىقتىدارى يوق",
-	"Model {{name}} is now {{status}}": "مودېل {{name}} ھازىر {{status}}",
 	"Model {{name}} is now hidden": "مودېل {{name}} ھازىر يوشۇرۇلدى",
 	"Model {{name}} is now visible": "مودېل {{name}} ھازىر كۆرۈنىدۇ",
 	"Model accepts file inputs": "مودېل ھۆججەت كىرگۈزۈشنى قوبۇل قىلىدۇ",

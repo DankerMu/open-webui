@@ -1763,7 +1763,6 @@
 	"Model '{{modelTag}}' is already in queue for downloading.": "மாடல் '{{modelTag}}' ஏற்கனவே பதிவிறக்குவதற்கு வரிசையில் உள்ளது.",
 	"Model {{modelName}} deleted successfully": "மாதிரி {{modelName}} வெற்றிகரமாக நீக்கப்பட்டது",
 	"Model {{modelName}} is not vision capable": "மாதிரி {{modelName}} பார்வை திறன் இல்லை",
-	"Model {{name}} is now {{status}}": "மாடல் {{name}} இப்போது {{status}}",
 	"Model {{name}} is now hidden": "மாடல் {{name}} இப்போது மறைக்கப்பட்டுள்ளது",
 	"Model {{name}} is now visible": "மாடல் {{name}} இப்போது தெரியும்",
 	"Model accepts file inputs": "மாதிரி கோப்பு உள்ளீடுகளை ஏற்றுக்கொள்கிறது",

@@ -1763,7 +1763,6 @@
 	"Model '{{modelTag}}' is already in queue for downloading.": "Tamudemt '{{modelTag}}' ha-t-an yakan deg tebdart n usader.",
 	"Model {{modelName}} deleted successfully": "",
 	"Model {{modelName}} is not vision capable": "Mudel Isem}} mačči d tamuɣli izemren ad tili",
-	"Model {{name}} is now {{status}}": "Tamudemt {{name}} tura {{status}}",
 	"Model {{name}} is now hidden": "Tamudemt {{name}} tettwaffer tura",
 	"Model {{name}} is now visible": "Tamudemt {{name}} tettbin-d tura",
 	"Model accepts file inputs": "Mudell iqebbel inekcamen n yifuyla",

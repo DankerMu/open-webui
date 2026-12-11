@@ -1773,7 +1773,6 @@
 	"Model '{{modelTag}}' is already in queue for downloading.": "Il modello '{{modelTag}}' è già in coda per il download.",
 	"Model {{modelName}} deleted successfully": "",
 	"Model {{modelName}} is not vision capable": "Il modello {{modelName}} non è in grado di vedere",
-	"Model {{name}} is now {{status}}": "Il modello {{name}} è ora {{status}}",
 	"Model {{name}} is now hidden": "Il modello {{name}} è ora nascosto",
 	"Model {{name}} is now visible": "Il modello {{name}} è ora visibile",
 	"Model accepts file inputs": "Tipo ti file accettati dal modello",

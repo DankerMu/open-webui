@@ -1763,7 +1763,6 @@
 	"Model '{{modelTag}}' is already in queue for downloading.": "Tá samhail '{{modelTag}}' sa scuaine cheana féin le híoslódáil.",
 	"Model {{modelName}} deleted successfully": "Scriosadh an tsamhail {{modelName}} go rathúil",
 	"Model {{modelName}} is not vision capable": "Níl samhail {{modelName}} in ann amharc",
-	"Model {{name}} is now {{status}}": "Tá samhail {{name}} {{status}} anois",
 	"Model {{name}} is now hidden": "Tá an tsamhail {{name}} i bhfolach anois",
 	"Model {{name}} is now visible": "Tá an tsamhail {{name}} le feiceáil anois",
 	"Model accepts file inputs": "Glacann an tsamhail le hionchuir chomhaid",

@@ -1763,7 +1763,6 @@
 	"Model '{{modelTag}}' is already in queue for downloading.": "Model '{{modelTag}}' er allerede i kø til download.",
 	"Model {{modelName}} deleted successfully": "",
 	"Model {{modelName}} is not vision capable": "Model {{modelName}} understøtter ikke billeder",
-	"Model {{name}} is now {{status}}": "Model {{name}} er nu {{status}}",
 	"Model {{name}} is now hidden": "Model {{name}} er nu skjult",
 	"Model {{name}} is now visible": "Model {{name}} er nu synlig",
 	"Model accepts file inputs": "Model accepterer fil inputs",

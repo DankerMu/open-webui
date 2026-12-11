@@ -1763,7 +1763,6 @@
 	"Model '{{modelTag}}' is already in queue for downloading.": "Моделът '{{modelTag}}' е вече в очакване за сваляне.",
 	"Model {{modelName}} deleted successfully": "",
 	"Model {{modelName}} is not vision capable": "Моделът {{modelName}} не поддържа визуални възможности",
-	"Model {{name}} is now {{status}}": "Моделът {{name}} сега е {{status}}",
 	"Model {{name}} is now hidden": "",
 	"Model {{name}} is now visible": "",
 	"Model accepts file inputs": "",

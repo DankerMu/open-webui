@@ -1763,7 +1763,6 @@
 	"Model '{{modelTag}}' is already in queue for downloading.": "A '{{modelTag}}' modell már a letöltési sorban van.",
 	"Model {{modelName}} deleted successfully": "A(z) {{modelName}} modell sikeresen törölve",
 	"Model {{modelName}} is not vision capable": "A {{modelName}} modell nem képes képfeldolgozásra",
-	"Model {{name}} is now {{status}}": "A {{name}} modell most {{status}} állapotban van",
 	"Model {{name}} is now hidden": "A {{name}} modell most elrejtve",
 	"Model {{name}} is now visible": "A {{name}} modell most látható",
 	"Model accepts file inputs": "A modell elfogad fájlbemeneteket",

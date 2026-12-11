@@ -1773,7 +1773,6 @@
 	"Model '{{modelTag}}' is already in queue for downloading.": "Модел „{{modelTag}}“ је већ у реду за преузимање.",
 	"Model {{modelName}} deleted successfully": "",
 	"Model {{modelName}} is not vision capable": "Модел {{моделНаме}} није способан за вид",
-	"Model {{name}} is now {{status}}": "Модел {{наме}} је сада {{статус}}",
 	"Model {{name}} is now hidden": "",
 	"Model {{name}} is now visible": "",
 	"Model accepts file inputs": "",

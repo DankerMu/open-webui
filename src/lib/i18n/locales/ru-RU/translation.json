@@ -1783,7 +1783,6 @@
 	"Model '{{modelTag}}' is already in queue for downloading.": "Модель '{{modelTag}}' уже находится в очереди на загрузку.",
 	"Model {{modelName}} deleted successfully": "Модель {{modelName}} успешно удалена",
 	"Model {{modelName}} is not vision capable": "Модель {{modelName}} не поддерживает зрение",
-	"Model {{name}} is now {{status}}": "Модель {{name}} теперь {{status}}",
 	"Model {{name}} is now hidden": "Модель {{name}} теперь скрыта",
 	"Model {{name}} is now visible": "Модель {{name}} теперь видна",
 	"Model accepts file inputs": "Модель принимает входные данные файла",

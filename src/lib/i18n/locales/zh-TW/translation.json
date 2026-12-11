@@ -1753,7 +1753,6 @@
 	"Model '{{modelTag}}' is already in queue for downloading.": "模型「{{modelTag}}」已在下載佇列中。",
 	"Model {{modelName}} deleted successfully": "模型 {{modelName}} 已成功刪除",
 	"Model {{modelName}} is not vision capable": "模型 {{modelName}} 不具備視覺能力",
-	"Model {{name}} is now {{status}}": "模型 {{name}} 現在狀態為 {{status}}",
 	"Model {{name}} is now hidden": "模型 {{name}} 已隱藏",
 	"Model {{name}} is now visible": "模型 {{name}} 已顯示",
 	"Model accepts file inputs": "模型支援檔案輸入",
