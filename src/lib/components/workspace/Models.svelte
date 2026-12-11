@@ -5,8 +5,10 @@
 	import Sortable from 'sortablejs';
 
 	import { onMount, getContext, tick } from 'svelte';
+	import type { Writable } from 'svelte/store';
+	import type { i18n as i18nType } from 'i18next';
 	import { goto } from '$app/navigation';
-	const i18n = getContext('i18n');
+	const i18n = getContext<Writable<i18nType>>('i18n');
 	dayjs.extend(relativeTime);
 
 	import {
@@ -39,7 +41,6 @@
 	import Spinner from '../common/Spinner.svelte';
 	import XMark from '../icons/XMark.svelte';
 
-	import ViewSelector from './common/ViewSelector.svelte';
 	import Pagination from '../common/Pagination.svelte';
 	import Badge from '$lib/components/common/Badge.svelte';
 
@@ -133,7 +134,6 @@
 	};
 
 	onMount(async () => {
-		viewOption = localStorage.workspaceViewOption ?? '';
 		page = 1;
 
 		let groups = await getGroups(localStorage.token);
@@ -149,7 +149,7 @@
 	Do not alter, remove, obscure, or replace it except as LICENSE permits:
 	https://docs.openwebui.com/license. -->
 	<title>
-		{$i18n.t('Models')} / {$WEBUI_NAME}
+		{$i18n.t('Agent Center')} / {$WEBUI_NAME}
 	</title>
 </svelte:head>
 
@@ -170,8 +170,8 @@
 				<input
 					class=" w-full text-sm py-1 rounded-r-xl outline-hidden bg-transparent"
 					bind:value={query}
-					aria-label={$i18n.t('Search Models')}
-					placeholder={$i18n.t('Search Models')}
+					aria-label={$i18n.t('Search Agents')}
+					placeholder={$i18n.t('Search Agents')}
 					maxlength="500"
 					on:input={() => {
 						clearTimeout(searchDebounceTimer);
@@ -210,16 +210,19 @@
 			>
 				<div
 					class="flex w-fit gap-0.5 text-center text-sm rounded-full bg-transparent whitespace-nowrap"
+					role="tablist"
 				>
-					<ViewSelector
-						bind:value={viewOption}
-						align="end"
-						onChange={async (value) => {
-							localStorage.workspaceViewOption = value;
-							page = 1;
-							await tick();
-						}}
-					/>
+					{#each [['', $i18n.t('All')], ['created', $i18n.t('Mine')]] as [value, label]}
+						<button
+							type="button"
+							role="tab"
+							aria-selected={viewOption === value}
+							class="rounded-full px-2.5 py-1 {viewOption === value
+								? 'bg-gray-100 text-gray-900 dark:bg-gray-850 dark:text-gray-100'
+								: 'text-gray-500 hover:text-gray-900 dark:hover:text-gray-100'}"
+							on:click={() => ([viewOption, page] = [value, 1])}>{label}</button
+						>
+					{/each}
 				</div>
 			</div>
 		</div>
@@ -407,7 +410,7 @@
 			{:else}
 				<div class="flex w-full flex-col items-center justify-center py-16 pb-24">
 					<div class="max-w-sm text-center text-gray-900 dark:text-gray-100">
-						<div class="mb-1.5 text-sm">{$i18n.t('No models found')}</div>
+						<div class="mb-1.5 text-sm">{$i18n.t('No agents found')}</div>
 						<div class="text-center text-xs leading-5 text-gray-500">
 							{$i18n.t('Try adjusting your search or filter to find what you are looking for.')}
 						</div>

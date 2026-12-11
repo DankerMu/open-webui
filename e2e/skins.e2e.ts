@@ -35,9 +35,9 @@ const SKINS = [
 ] as const;
 // Non-chat routes per skin: path, a content element that proves the page rendered, screenshot name.
 const CONTENT_SHOTS: Record<string, [string, string, string][]> = {
-	'olive-ops': [['/workspace', 'Search Models', 'workspace']],
+	'olive-ops': [['/workspace', 'Search Agents', 'workspace']],
 	'snow-plateau': [
-		['/workspace', 'Search Models', 'workspace'],
+		['/workspace', 'Search Agents', 'workspace'],
 		['/admin/users', 'Search', 'admin-users']
 	]
 };
