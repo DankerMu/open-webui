@@ -1,6 +1,7 @@
 import * as path from 'node:path';
 import { expect, type Page } from '@playwright/test';
 import { admin, openAuthenticatedPage, post, test } from './ocu-auth';
+import { collectErrors } from './agent-fixtures';
 import { evidence } from './ocu-fixtures';
 import {
 	DEEP_LINK,
@@ -12,7 +13,6 @@ import {
 	STUB_REPLY,
 	UPLOAD_PATH,
 	byCy,
-	collectErrors,
 	enableStubProvider,
 	openInChinese,
 	removeQuietly,
