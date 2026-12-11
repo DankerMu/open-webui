@@ -28,6 +28,8 @@
 	import TTSVoiceInput from './TTSVoiceInput.svelte';
 	import AccessControlModal from '../common/AccessControlModal.svelte';
 	import AccessButton from '$lib/components/common/AccessButton.svelte';
+	import PublishSwitch from '$lib/components/workspace/Models/PublishSwitch.svelte';
+	import type { AccessGrant } from '$lib/utils/agent-publish';
 	import { extractInputVariables } from '$lib/utils';
 
 	const i18n = getContext('i18n');
@@ -106,7 +108,7 @@
 	let builtinTools = {};
 
 	let actionIds = [];
-	let accessGrants = [];
+	let accessGrants: AccessGrant[] = [];
 	let terminalId = '';
 	let tts = { voice: '' };
 	export let suggestionTags: { name: string }[] = [];
@@ -678,6 +680,9 @@
 												required
 											/>
 
+											{#if preset}
+												<PublishSwitch bind:grants={accessGrants} user={$user} />
+											{/if}
 											<AccessButton
 												on:click={() => {
 													showAccessControlModal = true;
