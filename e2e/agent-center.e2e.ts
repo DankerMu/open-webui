@@ -43,16 +43,23 @@ test('agent center: two agents found by the run prefix, each opened for editing,
 	const llm = `${prefix}-llm`;
 	const draft = { id: `${prefix}-draft`, name: `${prefix} draft`, baseModelId: llm };
 	const published = { id: `${prefix}-public`, name: `${prefix} public`, baseModelId: llm };
+	// Only rows that exist are cleaned up: a missing one answers 401, accepted for `deleted` only.
+	const rows = { agents: [] as string[], llms: [] as string[], deleted: [draft.id] };
 	try {
 		await publishLlm(api, llm);
+		rows.llms.push(llm);
 		await createAgent(api, draft);
+		rows.agents.push(draft.id);
 		await createAgent(api, { ...published, published: true });
+		rows.agents.push(published.id);
 
 		await page.goto('/workspace/models');
 		await expectListed(page, prefix, [draft.id, published.id]);
 		await page.screenshot({ path: `${evidence}/agent-center.png` });
+		// On a fresh database the two agents can be the only rows: the full name shows the search narrows.
+		await expectListed(page, published.name, [published.id]);
 
-		for (const agent of [draft, published]) {
+		for (const agent of [published, draft]) {
 			await chooseFromMenu(page, agent.id, '编辑');
 			// The edit page sends a missing or unwritable row back to the list: the name proves it opened.
 			await expect(page).toHaveURL(
@@ -75,7 +82,7 @@ test('agent center: two agents found by the run prefix, each opened for editing,
 		await expect(page.locator('[id^="model-item-"]')).toHaveCount(1);
 		await expect(row(page, published.id)).toBeVisible();
 	} finally {
-		await cleanUp(api, { agents: [draft.id, published.id], llms: [llm] });
+		await cleanUp(api, rows);
 	}
 	check(0);
 });

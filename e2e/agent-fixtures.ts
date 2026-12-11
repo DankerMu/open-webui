@@ -88,7 +88,10 @@ export async function openMemberContext(
 	const signin = await context.request.post('/api/v1/auths/signin', {
 		data: { email: member.email, password: member.password }
 	});
-	expect(signin.status(), member.email).toBe(200);
+	if (signin.status() !== 200) {
+		await context.close();
+		expect(signin.status(), member.email).toBe(200);
+	}
 	await context.addInitScript(
 		(value) => localStorage.setItem('token', value),
 		(await signin.json()).token
@@ -98,18 +101,19 @@ export async function openMemberContext(
 
 /**
  * Deletes in order: agents, then LLM rows, then the user; one failure does not stop the rest.
- * A model row already gone answers 401 (routers/models.py, delete_model_by_id), which is accepted.
+ * The delete route answers 401 for a missing row, an unwritable one and a failed sign-in, so 401
+ * is accepted only for the ids in `deleted`, which the spec already deleted through the page.
  */
 export async function cleanUp(
 	api: Admin,
-	rows: { agents?: string[]; llms?: string[]; userId?: string }
+	rows: { agents?: string[]; llms?: string[]; userId?: string; deleted?: string[] }
 ) {
 	const outcomes: { row: string; status: number | string; ok: number[] }[] = [];
 	for (const id of [...(rows.agents ?? []), ...(rows.llms ?? [])]) {
 		const status = await api.request
 			.post('/api/v1/models/model/delete', { headers: api.headers, data: { id } })
 			.then((response) => response.status(), String);
-		outcomes.push({ row: id, status, ok: [200, 401] });
+		outcomes.push({ row: id, status, ok: rows.deleted?.includes(id) ? [200, 401] : [200] });
 	}
 	if (rows.userId) {
 		const status = await api.request
@@ -121,14 +125,19 @@ export async function cleanUp(
 	expect(failed, 'cleanup of the agents, LLM rows and user').toEqual([]);
 }
 
-/** Searches /workspace/models by the prefix and expects exactly the rows of `ids`. */
-export async function expectListed(page: Page, prefix: string, ids: string[]) {
+/**
+ * Searches /workspace/models by `query` and expects exactly the rows of `ids`. The page applies
+ * list answers in arrival order, so it types only once the unfiltered list has landed: a late
+ * unfiltered answer would put every row back. The rows of `ids` exist, so that list is not empty.
+ */
+export async function expectListed(page: Page, query: string, ids: string[]) {
+	await expect(page.locator('#model-list')).toBeVisible();
 	const listed = page.waitForResponse(
 		(response) =>
 			response.url().includes('/api/v1/models/list') &&
-			new URL(response.url()).searchParams.get('query') === prefix
+			new URL(response.url()).searchParams.get('query') === query
 	);
-	await page.getByRole('textbox', { name: '搜索模型' }).fill(prefix);
+	await page.getByRole('textbox', { name: '搜索模型' }).fill(query);
 	expect((await listed).status()).toBe(200);
 	await expect(page.locator('[id^="model-item-"]')).toHaveCount(ids.length);
 	for (const id of ids) await expect(page.locator(`[id="model-item-${id}"]`)).toBeVisible();
