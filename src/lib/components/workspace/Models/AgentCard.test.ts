@@ -183,6 +183,19 @@ describe('agent card: actions', () => {
 		await vi.waitFor(() => expect(callbacks.onActiveChange).toHaveBeenCalledWith(false));
 		expect(calls()).toEqual([1, 1, 1]);
 	});
+
+	it('switches an inactive agent on, the tooltip reading Disabled, then Enabled', async () => {
+		const toggle = () => document.body.querySelector<HTMLButtonElement>('[role="switch"]')!;
+		// The card's tooltip wraps Switch's own (empty) tooltip, which wraps the switch's row.
+		const tooltip = () => tooltipOf(toggle().parentElement!.parentElement!);
+		render({ ...writer, is_active: false });
+		expect(tooltip()).toBe('Disabled');
+		toggle().click();
+		await vi.waitFor(() => expect(callbacks.onActiveChange).toHaveBeenCalledWith(true));
+		expect(calls()).toEqual([0, 0, 1]);
+		remount(writer);
+		expect(tooltip()).toBe('Enabled');
+	});
 });
 
 describe('agent card: kind, members and marks', () => {
