@@ -88,7 +88,7 @@ async def _llm_chain_findings(caller_id: str, agent, models, db: AsyncSession | 
     return findings
 
 
-def _distinct_ids(values) -> list[str]:
+def distinct_ids(values) -> list[str]:
     """The distinct non-empty strings of ``values``, in order of first appearance; a non-list names nothing."""
     if not isinstance(values, list):
         return []
@@ -102,7 +102,7 @@ def _member_ids(agent) -> list[str]:
     that is not an object, or ``members`` that is not a list, is no member list.
     """
     team = getattr(agent.meta, 'team', None)
-    return _distinct_ids(team.get('members') if isinstance(team, dict) else None)
+    return distinct_ids(team.get('members') if isinstance(team, dict) else None)
 
 
 def _member_finding(caller_id: str, agent, member_id: str, row) -> dict | None:
@@ -161,7 +161,7 @@ def _knowledge_ids(agent) -> list[str]:
     items = getattr(agent.meta, 'knowledge', None)
     if not isinstance(items, list):
         return []
-    return _distinct_ids(
+    return distinct_ids(
         [item.get('id') for item in items if isinstance(item, dict) and item.get('type') == 'collection']
     )
 
@@ -192,7 +192,7 @@ async def _skill_findings(caller_id: str, agent, db: AsyncSession | None) -> lis
     """Native Skills by id in ``meta.skillIds``, then uploaded Skills by name in ``meta.ocuSkills``."""
     findings = []
     for meta_key, stored in _SKILL_KINDS:
-        ids = _distinct_ids(getattr(agent.meta, meta_key, None))
+        ids = distinct_ids(getattr(agent.meta, meta_key, None))
         findings += await _stored_findings(caller_id, agent, stored, ids, db)
     return findings
 

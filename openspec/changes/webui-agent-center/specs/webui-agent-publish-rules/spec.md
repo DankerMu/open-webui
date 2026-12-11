@@ -118,6 +118,30 @@ Every hop of the chain SHALL be reported with kind `llm`, whatever the row is, a
 - **WHEN** an agent is saved as published with a private native Skill and a private knowledge base
 - **THEN** the refusal lists both
 
+### Requirement: The server reads an agent's native Skills as the publish rule does
+
+When the server handles a chat request, it SHALL read the model's stored `meta.skillIds` as the publish rule reads it: a value that is not a list names nothing, and only the entries that are non-empty strings count. A value the publish rule ignores SHALL add no Skill id to the ones the request itself names and SHALL NOT fail the request. The ids a request names in `skill_ids` and in message mentions, and a `skillIds` that `models.default_metadata` fills in for a model that stores none, are outside this requirement; every Skill is loaded under the reader's own read permission.
+
+#### Scenario: A dict in place of the list
+
+- **WHEN** an agent's `meta.skillIds` is a dict whose key is the id of a Skill the reader may read, and a chat request for the agent does not itself name that id
+- **THEN** the server asks for no Skill by that id
+
+#### Scenario: A string in place of the list
+
+- **WHEN** an agent's `meta.skillIds` is a string, a Skill exists whose id is one of its characters, and a chat request for the agent does not itself name that id
+- **THEN** the server asks for no Skill by that id
+
+#### Scenario: Entries that are not ids
+
+- **WHEN** an agent's `meta.skillIds` is a list that holds a Skill id together with `null`, a number, an empty string and a nested list
+- **THEN** the server asks for that one Skill besides the ones the request names, and the request does not fail
+
+#### Scenario: A list of ids
+
+- **WHEN** an agent's `meta.skillIds` is a list of two Skill ids, one of them named twice
+- **THEN** the server asks for the two Skills besides the ones the request names, as before
+
 ### Requirement: The rules apply to every caller and only to published agents
 
 The rules SHALL apply to administrators as to every other caller. They SHALL NOT be checked for a write that leaves an agent unpublished, nor for a row without `base_model_id`. The existing permission that lets a caller store a wildcard grant at all (`sharing.public_models`, or the administrator role) SHALL be evaluated first and unchanged: a caller without it has the wildcard grant removed, the agent is saved unpublished and no rule is checked.
