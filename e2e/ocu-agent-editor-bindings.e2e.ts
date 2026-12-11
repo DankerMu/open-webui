@@ -136,6 +136,7 @@ async function openAgentEditor(page: Page, rows: Rows) {
 async function agentEditor(page: Page, api: Admin, rows: Rows) {
 	const [first, second] = rows.skills;
 	await openAgentEditor(page, rows);
+	await expect(page.getByRole('switch', { name: '发布', exact: true })).toHaveCount(1);
 	await expect(checked(page, rows.tool.name)).toBeVisible();
 	await expect(checked(page, first.name)).toBeVisible();
 	await expect(page.getByRole('checkbox', { name: second.name, exact: true })).toHaveCount(0);
@@ -174,6 +175,8 @@ async function openStubLlm(page: Page) {
 async function llmSettings(page: Page, api: Admin, skill: Row, saved: () => void) {
 	await page.goto(LLM_SETTINGS);
 	await openStubLlm(page);
+	await expect(page.getByRole('button', { name: '访问', exact: true })).toBeVisible();
+	await expect(page.getByRole('switch', { name: '发布', exact: true })).toHaveCount(0);
 	await addSkill(page, skill);
 	const created = answered(page, CREATE_PATH);
 	await page.getByRole('button', { name: SAVE, exact: true }).click();

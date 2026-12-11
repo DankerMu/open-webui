@@ -2,6 +2,7 @@ import { expect, type Page } from '@playwright/test';
 import * as fs from 'node:fs';
 import { admin, openAuthenticatedPage, test, type Admin } from './ocu-auth';
 import {
+	addGroup,
 	addMember,
 	cleanUp,
 	collectErrors,
@@ -12,8 +13,9 @@ import {
 	searchBox
 } from './agent-fixtures';
 
-// The publish switch of the agent editor (openspec/changes/webui-agent-center, task 20.3, 20A).
-// A member publishes their own agent on a public LLM row from its editor, in zh-CN.
+// The publish switch of the agent editor (openspec/changes/webui-agent-center, task 20.3).
+// A member publishes their own agent on a public LLM row from its editor, in zh-CN; on a second
+// agent shared with a group, the switch and the 访问 dialog write the same grants (20B).
 process.env.SEED_EMAIL ??= 'admin@harness.local';
 process.env.SEED_PASSWORD ??= 'harness-admin-pw';
 const BASE_URL = process.env.BASE_URL ?? 'http://localhost:5173';
@@ -54,7 +56,7 @@ async function save(page: Page) {
 	await expect(page).toHaveURL(`${BASE_URL}/workspace/models`);
 }
 
-test('agent publish: a member publishes their own agent from the editor', async ({
+test('agent publish: a member publishes from the editor, beside the access dialog', async ({
 	page,
 	browser
 }) => {
@@ -70,12 +72,23 @@ test('agent publish: a member publishes their own agent from the editor', async 
 	const rows = {
 		agents: [] as string[],
 		llms: [] as string[],
+		groups: [] as string[],
 		userId: undefined as string | undefined
 	};
 	try {
 		// The baseline stack serves no model: the public row alone satisfies the publish rule.
 		await publishLlm(api, llm);
 		rows.llms.push(llm);
+		const groupId = await addGroup(api, prefix);
+		rows.groups.push(groupId);
+		const groupRead = `group:${groupId}:read`;
+		// The member need not belong to the group: the grant filter checks only allow_groups.
+		const grouped = {
+			id: `${prefix}-grouped`,
+			name: `${prefix} grouped`,
+			baseModelId: llm,
+			grants: [{ principal_type: 'group', principal_id: groupId, permission: 'read' }]
+		};
 		const member = await addMember(api, prefix);
 		rows.userId = member.id;
 		const context = await openMemberContext(browser, member);
@@ -89,11 +102,15 @@ test('agent publish: a member publishes their own agent from the editor', async 
 			const own = await admin(memberPage);
 			await createAgent(own, agent);
 			rows.agents.push(agent.id);
+			await createAgent(own, grouped);
+			rows.agents.push(grouped.id);
 
 			const toggle = memberPage.getByRole('switch', { name: '发布', exact: true });
+			const access = memberPage.getByRole('button', { name: '访问', exact: true });
 			await openEditor(memberPage, agent);
 			// Hard: the red run stops here, before any click on a switch that may not exist.
 			await expect(toggle).toBeVisible();
+			await expect(access).toBeVisible();
 			await expect(toggle).toHaveAttribute('aria-checked', 'false');
 			await toggle.click();
 			await expect(toggle).toHaveAttribute('aria-checked', 'true');
@@ -111,6 +128,46 @@ test('agent publish: a member publishes their own agent from the editor', async 
 			await expect(toggle).toHaveAttribute('aria-checked', 'false');
 			await save(memberPage);
 			expect(await storedGrants(own, agent.id)).toEqual([]);
+
+			// (1) The group grant alone: not published.
+			await openEditor(memberPage, grouped);
+			await expect(access).toBeVisible();
+			await expect(toggle).toHaveAttribute('aria-checked', 'false');
+			// (2) 公共 in the dialog; a missing option fails here rather than waiting out the test.
+			// The dialog has no save button: a choice is written to the editor's grants at once.
+			const dialog = memberPage.getByRole('dialog');
+			const visibility = dialog.locator('select#models');
+			await access.click();
+			await expect(visibility.locator('option[value="public"]')).toHaveCount(1);
+			await visibility.selectOption('public');
+			await expect(visibility).toHaveValue('public');
+			await memberPage.screenshot({
+				path: `${evidence}/agent-publish-dialog.png`,
+				animations: 'disabled'
+			});
+			// (3) Closed: the switch follows the grants the dialog wrote.
+			await memberPage.keyboard.press('Escape');
+			await expect(dialog).toBeHidden();
+			await expect(toggle).toHaveAttribute('aria-checked', 'true');
+			// (4) The dialog renders only while open: reopened, it shows what the switch wrote.
+			await toggle.click();
+			await expect(toggle).toHaveAttribute('aria-checked', 'false');
+			await access.click();
+			await expect(visibility).toHaveValue('private');
+			await memberPage.keyboard.press('Escape');
+			await expect(dialog).toBeHidden();
+			// (5) On and saved: the group grant is kept beside the wildcard.
+			await toggle.click();
+			await expect(toggle).toHaveAttribute('aria-checked', 'true');
+			await save(memberPage);
+			expect(await storedGrants(own, grouped.id)).toEqual([groupRead, 'user:*:read'].sort());
+			// (6) Off and saved: the group grant alone is left.
+			await openEditor(memberPage, grouped);
+			await expect(toggle).toHaveAttribute('aria-checked', 'true');
+			await toggle.click();
+			await expect(toggle).toHaveAttribute('aria-checked', 'false');
+			await save(memberPage);
+			expect(await storedGrants(own, grouped.id)).toEqual([groupRead]);
 			memberCheck(0);
 		} finally {
 			await context.close();
