@@ -24,7 +24,7 @@ The owner decision "Page functions" of the `webui-agent-center` change keeps sea
 - Owner decision of 2026-12-11: both surfaces are removed from the agent list. The removal of (#1078) stands, and (#1080) removes the 分享 item with its handler and the comment it held.
 - Basis the owner was given: the LAN deployment serves about 20 employees (`AGENTS.md` § Project Identity), inside exception (i). The repository `DankerMu/open-webui` is a public fork; whether a public source repository counts as a distribution beyond the exception was stated to the owner as not settled by the agents. The owner accepts that risk.
 - Scope: these two surfaces of the agent list only. Every other marked surface stays as upstream has it: the logos, the name, the splash screen, the chat share dialog's community option, the community blocks of the prompts and tools pages and of the administrator's Functions page, and the administrator's other pages. The component file `src/lib/components/workspace/common/CommunityDiscover.svelte` is unchanged; the agent list no longer uses it.
-- From now on a change that removes or alters a line marked "LICENSE covers" is reported to the owner before it is merged, with the clause and the user count, and the pull request names the marker.
+- From now on a change that removes or alters a line marked "LICENSE covers" is reported to the owner before it is merged, with the clause and the user count, and the pull request names the marker. Narrowed on the same day by `2026-12-11-agent-center-in-place`: other text of a marked line may change without a report when the identifier and the comment stay unchanged.
 
 ## Alternatives considered
 

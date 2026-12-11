@@ -46,11 +46,22 @@ export async function publishLlm(api: Admin, id: string) {
 	expect(response.status(), id).toBe(200);
 }
 
-/** An agent row on `baseModelId`; `published` adds the wildcard grant, so the publish rules run. */
+/**
+ * An agent row on `baseModelId`; `published` adds the wildcard grant, so the publish rules run.
+ * `grants` are sent beside it; a grant to one user does not run them.
+ */
 export async function createAgent(
 	api: Admin,
-	agent: { id: string; name: string; baseModelId: string; meta?: object; published?: boolean }
+	agent: {
+		id: string;
+		name: string;
+		baseModelId: string;
+		meta?: object;
+		published?: boolean;
+		grants?: object[];
+	}
 ) {
+	const grants = [...(agent.published ? [WILDCARD_READ] : []), ...(agent.grants ?? [])];
 	const response = await api.request.post('/api/v1/models/create', {
 		headers: api.headers,
 		data: {
@@ -59,18 +70,18 @@ export async function createAgent(
 			base_model_id: agent.baseModelId,
 			meta: agent.meta ?? {},
 			params: {},
-			...(agent.published ? { access_grants: [WILDCARD_READ] } : {})
+			...(grants.length ? { access_grants: grants } : {})
 		}
 	});
 	expect(response.status(), agent.id).toBe(200);
 }
 
 /** A role-`user` account added by the administrator, its address derived from the prefix. */
-export async function addMember(api: Admin, prefix: string) {
+export async function addMember(api: Admin, prefix: string, name = prefix) {
 	const member = { email: `${prefix}@harness.local`, password: `${prefix}-pw` };
 	const response = await api.request.post('/api/v1/auths/add', {
 		headers: api.headers,
-		data: { name: prefix, role: 'user', ...member }
+		data: { name, role: 'user', ...member }
 	});
 	expect(response.status(), member.email).toBe(200);
 	return { id: (await response.json()).id as string, ...member };
@@ -125,6 +136,9 @@ export async function cleanUp(
 	expect(failed, 'cleanup of the agents, LLM rows and user').toEqual([]);
 }
 
+/** The list's search box, by its zh-CN name. */
+export const searchBox = (page: Page) => page.getByRole('textbox', { name: '搜索智能体' });
+
 /**
  * Searches /workspace/models by `query` and expects exactly the rows of `ids`. The page applies
  * list answers in arrival order, so it types only once the unfiltered list has landed: a late
@@ -137,7 +151,7 @@ export async function expectListed(page: Page, query: string, ids: string[]) {
 			response.url().includes('/api/v1/models/list') &&
 			new URL(response.url()).searchParams.get('query') === query
 	);
-	await page.getByRole('textbox', { name: '搜索模型' }).fill(query);
+	await searchBox(page).fill(query);
 	expect((await listed).status()).toBe(200);
 	await expect(page.locator('[id^="model-item-"]')).toHaveCount(ids.length);
 	for (const id of ids) await expect(page.locator(`[id="model-item-${id}"]`)).toBeVisible();

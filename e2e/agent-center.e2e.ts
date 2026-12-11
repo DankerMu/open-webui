@@ -9,7 +9,8 @@ import {
 	expectListed,
 	openMemberContext,
 	publishLlm,
-	runPrefix
+	runPrefix,
+	searchBox
 } from './agent-fixtures';
 
 // Agent center, characterised as it stands (openspec/changes/webui-agent-center, task 14.2).
@@ -26,6 +27,32 @@ const row = (page: Page, id: string) => page.locator(`[id="model-item-${id}"]`);
 
 const rowButton = (page: Page, id: string, name: string) =>
 	row(page, id).getByRole('button', { name, exact: true });
+
+// The page's own list requests carry the order; the layout's count request carries none.
+const isPageList = (url: string) =>
+	url.includes('/api/v1/models/list') && new URL(url).searchParams.get('order_by') === 'updated_at';
+
+const pageListAnswer = (page: Page, query: string) =>
+	page.waitForResponse(
+		(response) =>
+			isPageList(response.url()) && new URL(response.url()).searchParams.get('query') === query
+	);
+
+// The page's text, labels and title with 大模型 removed. Without the list, its rows (other specs'
+// names) are left out; a list text that is not found stays in, so the scan fails closed.
+const pageText = (page: Page, withList: boolean) =>
+	page.evaluate((withList) => {
+		const root = document.querySelector<HTMLElement>('#workspace-container');
+		if (!root?.innerText.trim()) throw new Error('#workspace-container has not rendered');
+		const list = withList ? null : root.querySelector<HTMLElement>('#model-list');
+		const labels = [...root.querySelectorAll('[placeholder], [aria-label], [title]')]
+			.filter((element) => !list?.contains(element))
+			.flatMap((element) =>
+				['placeholder', 'aria-label', 'title'].map((name) => element.getAttribute(name) ?? '')
+			);
+		const text = list ? root.innerText.replace(list.innerText, '') : root.innerText;
+		return [text, ...labels, document.title].join('\n').replaceAll('大模型', '');
+	}, withList);
 
 test('agent center: two agents found by the run prefix, each opened for editing, one deleted', async ({
 	page,
@@ -172,6 +199,177 @@ test('agent center: two agents found by the run prefix, each opened for editing,
 		}
 	} finally {
 		await cleanUp(api, rows);
+	}
+	check(0);
+});
+
+test('agent center: a member sees 全部 and 我的 in agent wording, finds by author, arrives from the tab', async ({
+	page,
+	browser
+}) => {
+	test.setTimeout(120_000);
+	const check = collectErrors(page);
+	await openAuthenticatedPage(page);
+	const api = await admin(page);
+	const prefix = runPrefix('agent-center-member');
+	console.log(`run prefix: ${prefix}`);
+	const llm = `${prefix}-llm`;
+	const [published, draft, granted, own] = ['public', 'draft', 'granted', 'own'].map((tag) => ({
+		id: `${prefix}-${tag}`,
+		name: `${prefix} ${tag}`,
+		baseModelId: llm
+	}));
+	const rows = {
+		agents: [] as string[],
+		llms: [] as string[],
+		userId: undefined as string | undefined
+	};
+	const soft = { timeout: 5_000 };
+	try {
+		await publishLlm(api, llm);
+		rows.llms.push(llm);
+		await createAgent(api, { ...published, published: true });
+		rows.agents.push(published.id);
+		await createAgent(api, draft);
+		rows.agents.push(draft.id);
+		// No agent name or id contains the member's name, so the author search matches the owner only.
+		const member = await addMember(api, prefix, `${prefix}-author`);
+		rows.userId = member.id;
+		console.log(`member: ${member.id}`);
+		const grant = { principal_type: 'user', principal_id: member.id, permission: 'read' };
+		await createAgent(api, { ...granted, grants: [grant] });
+		rows.agents.push(granted.id);
+		const context = await openMemberContext(browser, member);
+		try {
+			// The old view selector stored its choice under this key, which five other pages share.
+			await context.addInitScript(() => {
+				localStorage.setItem('locale', 'zh-CN');
+				localStorage.setItem('workspaceViewOption', 'created');
+			});
+			const memberPage = await context.newPage();
+			const memberCheck = collectErrors(memberPage);
+			const tab = (name: string) => memberPage.getByRole('tab', { name, exact: true });
+			// admin() reads the token from a page at the app's origin.
+			await memberPage.goto('/workspace/skills');
+			await expect(memberPage.locator('a[data-workspace-tab="models"]')).toBeVisible();
+			await createAgent(await admin(memberPage), own);
+			rows.agents.push(own.id);
+			const listRequests: URL[] = [];
+			memberPage.on('request', (request) => {
+				if (isPageList(request.url())) listRequests.push(new URL(request.url()));
+			});
+			const firstList = memberPage.waitForResponse((response) => isPageList(response.url()));
+			await memberPage.goto('/workspace/models');
+
+			await expect.soft(memberPage).toHaveTitle(/^智能体中心 \/ /, soft);
+			await expect
+				.soft(memberPage.getByRole('textbox', { name: '搜索智能体' }))
+				.toHaveCount(1, soft);
+			await expect.soft(tab('全部')).toHaveAttribute('aria-selected', 'true', soft);
+			await expect.soft(tab('我的')).toHaveCount(1, soft);
+			await firstList;
+			expect.soft(listRequests[0].searchParams.get('view_option'), 'first list request').toBeNull();
+			await expect(memberPage.locator('#model-list')).toBeVisible();
+			expect.soft(await pageText(memberPage, false), 'text on arrival').not.toContain('模型');
+
+			// The first answer has landed, so no late unfiltered answer replaces the search (#1122).
+			const none = pageListAnswer(memberPage, `${prefix}-none`);
+			await searchBox(memberPage).fill(`${prefix}-none`);
+			await none;
+			await expect.soft(memberPage.getByText('未找到智能体', { exact: true })).toBeVisible(soft);
+			await expect(memberPage.locator('[id^="model-item-"]')).toHaveCount(0);
+			expect
+				.soft(await pageText(memberPage, true), 'text of the empty state')
+				.not.toContain('模型');
+			// expectListed waits for #model-list, which the empty state does not render.
+			await memberPage.getByRole('button', { name: '清空搜索内容' }).click();
+
+			// The list endpoint decides: published, granted and own, not the administrator's draft.
+			await expectListed(memberPage, prefix, [published.id, granted.id, own.id]);
+			expect.soft(await pageText(memberPage, true), 'text with the list').not.toContain('模型');
+
+			// Still searched by the prefix: 我的 takes the list from three rows to one, 全部 back to three.
+			const mine = memberPage.waitForRequest((request) => isPageList(request.url()));
+			await tab('我的').click();
+			expect(new URL((await mine).url()).searchParams.get('view_option')).toBe('created');
+			await expect(tab('我的')).toHaveAttribute('aria-selected', 'true');
+			await expect(tab('全部')).toHaveAttribute('aria-selected', 'false');
+			await expect(memberPage.locator('[id^="model-item-"]')).toHaveCount(1);
+			await expect(row(memberPage, own.id)).toBeVisible();
+			const all = memberPage.waitForResponse((response) => isPageList(response.url()));
+			await tab('全部').click();
+			expect(new URL((await all).url()).searchParams.get('view_option')).toBeNull();
+			await expect(memberPage.locator('[id^="model-item-"]')).toHaveCount(3);
+			await expectListed(memberPage, `${prefix}-author`, [own.id]);
+
+			await rowButton(memberPage, own.id, '删除').click();
+			const dialog = memberPage.getByRole('dialog');
+			await expect(dialog).toBeVisible();
+			expect.soft(await dialog.innerText(), 'the delete dialog').not.toContain('模型');
+			await dialog.getByRole('button', { name: '取消', exact: true }).click();
+			await expect(dialog).toBeHidden();
+			await expect(row(memberPage, own.id)).toBeVisible();
+
+			await memberPage.goto('/workspace/skills');
+			await memberPage.locator('a[data-workspace-tab="models"]').click();
+			await expect(memberPage).toHaveURL(`${BASE_URL}/workspace/models`);
+			await expect(tab('全部')).toHaveAttribute('aria-selected', 'true');
+			memberCheck(0);
+		} finally {
+			await context.close();
+		}
+	} finally {
+		await cleanUp(api, rows);
+	}
+	check(0);
+});
+
+test('agent center: 31 agents under the prefix fill page 1 with 30 and page 2 with one', async ({
+	page
+}) => {
+	test.setTimeout(120_000);
+	const check = collectErrors(page);
+	await openAuthenticatedPage(page);
+	await page.evaluate(() => localStorage.setItem('locale', 'zh-CN'));
+	const api = await admin(page);
+	const prefix = runPrefix('agent-center-pages');
+	console.log(`run prefix: ${prefix}`);
+	const ids = Array.from({ length: 31 }, (_, index) => `${prefix}-${index}`);
+	const created: string[] = [];
+	try {
+		const results = await Promise.allSettled(
+			ids.map(async (id) => {
+				await createAgent(api, { id, name: id, baseModelId: `${prefix}-base` });
+				created.push(id);
+			})
+		);
+		expect(results.filter((result) => result.status === 'rejected')).toEqual([]);
+		await page.goto('/workspace/models');
+		await expect(page.locator('#model-list')).toBeVisible();
+		const searched = pageListAnswer(page, prefix);
+		await searchBox(page).fill(prefix);
+		await searched;
+		const items = page.locator('[id^="model-item-"]');
+		await expect(items).toHaveCount(30);
+		// The 30 are of the filtered list: no listed row lies outside the prefix.
+		await expect(page.locator(`[id^="model-item-"]:not([id^="model-item-${prefix}"])`)).toHaveCount(
+			0
+		);
+		const first = await items.evaluateAll((elements) => elements.map((element) => element.id));
+		const second = page.waitForRequest(
+			(request) =>
+				isPageList(request.url()) && new URL(request.url()).searchParams.get('page') === '2'
+		);
+		// The pagination component's own English label.
+		await page.getByRole('button', { name: 'Page 2', exact: true }).click();
+		await second;
+		await expect(items).toHaveCount(1);
+		// updated_at has a one-second resolution and no tiebreak: which id lands where is open.
+		const last = (await items.getAttribute('id')) ?? '';
+		expect(ids.map((id) => `model-item-${id}`)).toContain(last);
+		expect(first).not.toContain(last);
+	} finally {
+		await cleanUp(api, { agents: created });
 	}
 	check(0);
 });
