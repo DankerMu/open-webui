@@ -1,6 +1,4 @@
 <script lang="ts">
-	import dayjs from 'dayjs';
-	import relativeTime from 'dayjs/plugin/relativeTime';
 	import { toast } from 'svelte-sonner';
 	import Sortable from 'sortablejs';
 
@@ -9,7 +7,6 @@
 	import type { i18n as i18nType } from 'i18next';
 	import { goto } from '$app/navigation';
 	const i18n = getContext<Writable<i18nType>>('i18n');
-	dayjs.extend(relativeTime);
 
 	import {
 		WEBUI_NAME,
@@ -20,7 +17,6 @@
 		workspaceActions,
 		workspaceCounts
 	} from '$lib/stores';
-	import { WEBUI_API_BASE_URL } from '$lib/constants';
 	import {
 		deleteModelById,
 		getModelItems as getWorkspaceModels,
@@ -29,8 +25,6 @@
 
 	import { getModels } from '$lib/apis';
 	import { getGroups } from '$lib/apis/groups';
-
-	import { capitalizeFirstLetter } from '$lib/utils';
 
 	import GarbageBin from '../icons/GarbageBin.svelte';
 	import Pencil from '../icons/Pencil.svelte';
@@ -42,7 +36,7 @@
 	import XMark from '../icons/XMark.svelte';
 
 	import Pagination from '../common/Pagination.svelte';
-	import Badge from '$lib/components/common/Badge.svelte';
+	import AgentCard from './Models/AgentCard.svelte';
 
 	let loaded = false;
 
@@ -251,154 +245,71 @@
 									}
 								}}
 							>
-								<div class="mr-1 shrink-0 self-center">
-									<div class="{model.is_active ? '' : 'opacity-50 dark:opacity-50'} bg-transparent">
-										<img
-											src={`${WEBUI_API_BASE_URL}/models/model/profile/image?id=${model.id}&lang=${$i18n.language}`}
-											alt=""
-											class="size-7 rounded-lg object-cover"
-											loading="lazy"
-											decoding="async"
-											on:error={(e) => {
-												// LICENSE covers this Open WebUI fallback logo.
-												// Do not alter, remove, obscure, or replace it except as LICENSE permits:
-												// https://docs.openwebui.com/license.
-												e.target.src = '/favicon.png';
-											}}
-										/>
-									</div>
-								</div>
-
-								<div class="flex min-w-0 flex-1 items-center gap-1 overflow-hidden">
-									<div class="flex min-w-0 flex-1 flex-col overflow-hidden">
-										<div class="flex min-w-0 items-center gap-2 overflow-hidden">
-											<div class="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
-												<Tooltip content={model.name} className="min-w-0" placement="top-start">
-													<a
-														href={`/?model=${encodeURIComponent(model.id)}`}
-														class="block truncate text-[0.8125rem] leading-5 text-gray-800 group-hover:underline dark:text-gray-200"
-													>
-														{model.name}
-													</a>
-												</Tooltip>
-
-												<div
-													class="hidden min-w-0 max-w-[40%] shrink-0 truncate text-[0.6875rem] leading-5 text-gray-500 sm:block"
-												>
-													{model.id}
-												</div>
-
-												<Tooltip content={dayjs(model.updated_at * 1000).format('LLLL')}>
-													<div
-														class="shrink-0 truncate text-[0.6875rem] leading-5 text-gray-400 dark:text-gray-600"
-													>
-														{dayjs(model.updated_at * 1000).fromNow()}
-													</div>
-												</Tooltip>
-
-												{#if !model.write_access}
-													<Badge type="muted" content={$i18n.t('Read Only')} />
-												{/if}
-											</div>
-										</div>
-
-										<Tooltip
-											content={(model?.meta?.description ?? '').trim() ||
-												model.base_model_id ||
-												$i18n.t('No description')}
-											className="min-w-0"
-											placement="top-start"
-										>
-											<div
-												class="truncate text-[0.6875rem] leading-4 text-gray-400 dark:text-gray-600"
-											>
-												{(model?.meta?.description ?? '').trim() ||
-													model.base_model_id ||
-													$i18n.t('No description')}
-											</div>
-										</Tooltip>
-									</div>
-								</div>
-
-								<div
-									class="hidden max-w-44 shrink-0 self-center truncate text-right text-[0.6875rem] leading-5 text-gray-500 dark:text-gray-500 md:block"
-								>
-									<Tooltip
-										content={model?.user?.email ?? $i18n.t('Deleted User')}
-										className="min-w-0"
-										placement="top-start"
-									>
-										<div class="truncate">
-											{capitalizeFirstLetter(
-												model?.user?.name ?? model?.user?.email ?? $i18n.t('Deleted User')
-											)}
-										</div>
-									</Tooltip>
-								</div>
-
-								<div class="ml-2 flex shrink-0 flex-row items-center self-center">
-									<div class="flex shrink-0 flex-row items-center gap-1.5 self-center">
-										{#if model.write_access}
-											<Tooltip content={$i18n.t('Edit')}>
-												<button
-													class="flex size-6 items-center justify-center rounded-lg text-gray-400 transition dark:text-gray-500"
-													type="button"
-													aria-label={$i18n.t('Edit')}
-													on:click={(e) => {
-														e.preventDefault();
-														e.stopPropagation();
-														openModel(model);
-													}}
-												>
-													<Pencil className="size-4" />
-												</button>
-											</Tooltip>
-
-											<Tooltip content={$i18n.t('Delete')}>
-												<button
-													class="flex size-6 items-center justify-center rounded-lg text-gray-400 transition dark:text-gray-500"
-													type="button"
-													aria-label={$i18n.t('Delete')}
-													on:click={(e) => {
-														e.preventDefault();
-														e.stopPropagation();
-														selectedModel = model;
-														showModelDeleteConfirm = true;
-													}}
-												>
-													<GarbageBin className="size-4" />
-												</button>
-											</Tooltip>
-
-											<button
-												class="flex h-6 items-center"
-												type="button"
-												on:click={(e) => {
-													e.stopPropagation();
-													e.preventDefault();
-												}}
-											>
-												<Tooltip
-													content={model.is_active ? $i18n.t('Enabled') : $i18n.t('Disabled')}
-												>
-													<Switch
-														bind:state={model.is_active}
-														on:change={async () => {
-															toggleModelById(localStorage.token, model.id);
-															_models.set(
-																await getModels(
-																	localStorage.token,
-																	$config?.features?.enable_direct_connections &&
-																		($settings?.directConnections ?? null)
-																)
-															);
+								<AgentCard {model}>
+									<div class="ml-2 flex shrink-0 flex-row items-center self-center">
+										<div class="flex shrink-0 flex-row items-center gap-1.5 self-center">
+											{#if model.write_access}
+												<Tooltip content={$i18n.t('Edit')}>
+													<button
+														class="flex size-6 items-center justify-center rounded-lg text-gray-400 transition dark:text-gray-500"
+														type="button"
+														aria-label={$i18n.t('Edit')}
+														on:click={(e) => {
+															e.preventDefault();
+															e.stopPropagation();
+															openModel(model);
 														}}
-													/>
+													>
+														<Pencil className="size-4" />
+													</button>
 												</Tooltip>
-											</button>
-										{/if}
+
+												<Tooltip content={$i18n.t('Delete')}>
+													<button
+														class="flex size-6 items-center justify-center rounded-lg text-gray-400 transition dark:text-gray-500"
+														type="button"
+														aria-label={$i18n.t('Delete')}
+														on:click={(e) => {
+															e.preventDefault();
+															e.stopPropagation();
+															selectedModel = model;
+															showModelDeleteConfirm = true;
+														}}
+													>
+														<GarbageBin className="size-4" />
+													</button>
+												</Tooltip>
+
+												<button
+													class="flex h-6 items-center"
+													type="button"
+													on:click={(e) => {
+														e.stopPropagation();
+														e.preventDefault();
+													}}
+												>
+													<Tooltip
+														content={model.is_active ? $i18n.t('Enabled') : $i18n.t('Disabled')}
+													>
+														<Switch
+															bind:state={model.is_active}
+															on:change={async () => {
+																toggleModelById(localStorage.token, model.id);
+																_models.set(
+																	await getModels(
+																		localStorage.token,
+																		$config?.features?.enable_direct_connections &&
+																			($settings?.directConnections ?? null)
+																	)
+																);
+															}}
+														/>
+													</Tooltip>
+												</button>
+											{/if}
+										</div>
 									</div>
-								</div>
+								</AgentCard>
 							</div>
 						{/each}
 					</div>

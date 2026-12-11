@@ -287,6 +287,15 @@ test('agent center: a member sees 全部 and 我的 in agent wording, finds by a
 			// The list endpoint decides: published, granted and own, not the administrator's draft.
 			await expectListed(memberPage, prefix, [published.id, granted.id, own.id]);
 			expect.soft(await pageText(memberPage, true), 'text with the list').not.toContain('模型');
+			// The cards hold no link, and the author as capitalizeFirstLetter writes it (task 21.1).
+			await expect.soft(memberPage.locator('#model-list a')).toHaveCount(0, soft);
+			const self = await api.request.get('/api/v1/auths/', { headers: api.headers });
+			expect(self.status(), 'the administrator').toBe(200);
+			const name: string = (await self.json()).name;
+			await expect
+				.soft(row(memberPage, published.id))
+				.toContainText(name.charAt(0).toUpperCase() + name.slice(1), soft);
+			await memberPage.screenshot({ path: `${evidence}/agent-center-cards.png` });
 
 			// Still searched by the prefix: 我的 takes the list from three rows to one, 全部 back to three.
 			const mine = memberPage.waitForRequest((request) => isPageList(request.url()));
