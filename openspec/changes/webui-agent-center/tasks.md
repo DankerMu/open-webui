@@ -759,7 +759,7 @@ Verify with `make test-frontend`, `make coverage-gate PART=frontend`, `make type
 Risk packs:
 
 - Auth / permissions — selected: the switch writes the wildcard grant beside a dialog that writes the same grants, and a caller who may not publish must be told what saving does. Covered by 20.1 (the permission rule as a pure function), the cases of 20.2 for a caller who may not publish, which no browser check covers, and 20.3.
-- Legacy compatibility — selected: named grants survive; the LLM settings page is unchanged. Covered by 20.1 and 20.3.
+- Legacy compatibility — selected: named grants survive; the LLM settings page is unchanged. Named grants are covered by 20.1 and 20.3. That the LLM settings page shows no switch is read in 20A (`{#if preset}` and that page's `preset={false}`); 20B adds the browser check.
 - Config / project setup — selected: two new keys. Covered by the locale diff and the switch's zh-CN name in 20.3.
 - Documentation — selected: the matrix row, the guide, the record. Covered by `make doc-gate` and `make decisions-verify`.
 - Every other pack — not selected.
