@@ -41,7 +41,14 @@ test('agent center: two agents found by the run prefix, each opened for editing,
 	const prefix = runPrefix('agent-center');
 	// The baseline stack serves no model: the LLM row exists only to be made public.
 	const llm = `${prefix}-llm`;
-	const draft = { id: `${prefix}-draft`, name: `${prefix} draft`, baseModelId: llm };
+	// The tag makes the inherited tag filter render: its absence below is then a real check.
+	const tags = [{ name: `${prefix}-tag` }];
+	const draft = {
+		id: `${prefix}-draft`,
+		name: `${prefix} draft`,
+		baseModelId: llm,
+		meta: { tags }
+	};
 	const published = { id: `${prefix}-public`, name: `${prefix} public`, baseModelId: llm };
 	// Only rows that exist are cleaned up: a missing one answers 401, accepted for `deleted` only.
 	const rows = { agents: [] as string[], llms: [] as string[], deleted: [draft.id] };
@@ -53,8 +60,36 @@ test('agent center: two agents found by the run prefix, each opened for editing,
 		await createAgent(api, { ...published, published: true });
 		rows.agents.push(published.id);
 
+		// The editor requests tags too: the collection is read before any row menu is opened.
+		const tagRequests: string[] = [];
+		page.on('request', (request) => {
+			if (new URL(request.url()).pathname === '/api/v1/models/tags')
+				tagRequests.push(request.url());
+		});
 		await page.goto('/workspace/models');
+		const searched = page.waitForRequest(
+			(request) =>
+				request.url().includes('/api/v1/models/list') &&
+				new URL(request.url()).searchParams.get('query') === prefix
+		);
 		await expectListed(page, prefix, [draft.id, published.id]);
+		// The server sorts only when asked: the list keeps sending its default order.
+		const order = new URL((await searched).url()).searchParams;
+		expect([order.get('order_by'), order.get('direction')]).toEqual(['updated_at', 'desc']);
+		// The toolbar functions are gone: import, export, bulk actions, sort headers, community, tags.
+		for (const absent of [
+			page.getByRole('button', { name: '操作', exact: true }),
+			page.getByRole('button', { name: '打开创建菜单' }),
+			page.locator('#models-import-input'),
+			page.locator('#model-list').getByRole('button', { name: '标题', exact: true }),
+			page.locator('#model-list').getByRole('button', { name: '更新于', exact: true }),
+			page.locator('a[href="https://openwebui.com/models"]'),
+			page.getByRole('button', { name: '标签', exact: true })
+		])
+			// Absent passes at once; present ones at the default 20 s each would outlast the test.
+			await expect.soft(absent).toHaveCount(0, { timeout: 5_000 });
+		await expect(page.getByRole('button', { name: '创建', exact: true })).toBeVisible();
+		expect.soft(tagRequests, 'tag requests of the list page').toEqual([]);
 		await page.screenshot({ path: `${evidence}/agent-center.png` });
 		// On a fresh database the two agents can be the only rows: the full name shows the search narrows.
 		await expectListed(page, published.name, [published.id]);

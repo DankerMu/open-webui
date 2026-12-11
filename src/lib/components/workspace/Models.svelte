@@ -25,11 +25,9 @@
 	} from '$lib/stores';
 	import { WEBUI_API_BASE_URL } from '$lib/constants';
 	import {
-		createNewModel,
 		deleteModelById,
 		getModelById,
 		getModelItems as getWorkspaceModels,
-		getModelTags,
 		toggleModelById,
 		updateModelById
 	} from '$lib/apis/models';
@@ -41,8 +39,6 @@
 	import { capitalizeFirstLetter, copyToClipboard } from '$lib/utils';
 
 	import EllipsisHorizontal from '../icons/EllipsisHorizontal.svelte';
-	import CheckCircle from '../icons/CheckCircle.svelte';
-	import Minus from '../icons/Minus.svelte';
 	import ModelMenu from './Models/ModelMenu.svelte';
 	import ModelDeleteConfirmDialog from '../common/ConfirmDialog.svelte';
 	import Tooltip from '../common/Tooltip.svelte';
@@ -53,22 +49,12 @@
 	import XMark from '../icons/XMark.svelte';
 	import EyeSlash from '../icons/EyeSlash.svelte';
 	import Eye from '../icons/Eye.svelte';
-	import ChevronDown from '../icons/ChevronDown.svelte';
-	import ChevronUp from '../icons/ChevronUp.svelte';
 
-	import Dropdown from '$lib/components/common/Dropdown.svelte';
-	import DropdownMenu from '$lib/components/common/DropdownMenu.svelte';
 	import ViewSelector from './common/ViewSelector.svelte';
-	import TagSelector from './common/TagSelector.svelte';
-	import CommunityDiscover from './common/CommunityDiscover.svelte';
 	import Pagination from '../common/Pagination.svelte';
 	import Badge from '$lib/components/common/Badge.svelte';
 
 	let shiftKey = false;
-
-	let importFiles;
-	let modelsImportInputElement: HTMLInputElement;
-	let tagsContainerElement: HTMLDivElement;
 
 	let loaded = false;
 
@@ -78,13 +64,8 @@
 
 	let groupIds = [];
 
-	let tags = [];
-	let selectedTag = '';
-
 	let query = '';
 	let viewOption = '';
-	let sortKey = 'updated_at';
-	let sortDirection = 'desc';
 
 	let page = 1;
 	let models = null;
@@ -98,43 +79,13 @@
 				id: 'models-new',
 				label: $i18n.t('Create'),
 				href: '/workspace/models/create'
-			},
-			{
-				id: 'models-import',
-				label: $i18n.t('Import JSON'),
-				onClick: () => modelsImportInputElement?.click(),
-				visible: $user?.role === 'admin' || $user?.permissions?.workspace?.models_import
-			},
-			{
-				id: 'models-export',
-				label: $i18n.t('Export JSON'),
-				onClick: async () => {
-					await downloadModels(models);
-				},
-				visible: $user?.role === 'admin' || $user?.permissions?.workspace?.models_export
 			}
 		]);
 	}
 
-	$: if (
-		loaded &&
-		page !== undefined &&
-		selectedTag !== undefined &&
-		viewOption !== undefined &&
-		sortKey !== undefined &&
-		sortDirection !== undefined
-	) {
+	$: if (loaded && page !== undefined && viewOption !== undefined) {
 		getModelList();
 	}
-
-	const setSortKey = (key: string) => {
-		if (sortKey === key) {
-			sortDirection = sortDirection === 'asc' ? 'desc' : 'asc';
-		} else {
-			sortKey = key;
-			sortDirection = key === 'updated_at' ? 'desc' : 'asc';
-		}
-	};
 
 	const openModel = (model) => {
 		if (model.write_access) {
@@ -154,9 +105,9 @@
 				localStorage.token,
 				query,
 				viewOption,
-				selectedTag,
-				sortKey,
-				sortDirection,
+				null,
+				'updated_at',
+				'desc',
 				page
 			).catch((error) => {
 				toast.error(`${error}`);
@@ -167,12 +118,6 @@
 				models = res.items;
 				total = res.total;
 				workspaceCounts.update((counts) => ({ ...counts, models: total }));
-
-				// get tags
-				tags = await getModelTags(localStorage.token).catch((error) => {
-					toast.error(`${error}`);
-					return [];
-				});
 			}
 		} catch (err) {
 			console.error(err);
@@ -278,14 +223,6 @@
 		}
 	};
 
-	const downloadModels = async (models) => {
-		models = await Promise.all(models.map(getFullModel));
-		let blob = new Blob([JSON.stringify(models)], {
-			type: 'application/json'
-		});
-		saveAs(blob, `models-export-${Date.now()}.json`);
-	};
-
 	const exportModelHandler = async (model) => {
 		model = await getFullModel(model);
 		let blob = new Blob([JSON.stringify([model])], {
@@ -302,98 +239,6 @@
 				: [...$pinnedModels, modelId]
 		});
 		await updateUserSettings(localStorage.token, { ui: $settings });
-	};
-
-	const fetchAllWorkspaceModels = async () => {
-		// Fetch all workspace models across every page
-		const allModels = [];
-		let currentPage = 1;
-		let fetchedTotal = 0;
-
-		while (true) {
-			const res = await getWorkspaceModels(
-				localStorage.token,
-				query,
-				viewOption,
-				selectedTag,
-				null,
-				null,
-				currentPage
-			);
-			if (!res || !res.items || res.items.length === 0) break;
-			allModels.push(...res.items);
-			fetchedTotal = res.total;
-			if (allModels.length >= fetchedTotal) break;
-			currentPage++;
-		}
-
-		return allModels;
-	};
-
-	const enableAllHandler = async () => {
-		const allModels = await fetchAllWorkspaceModels();
-		const modelsToEnable = allModels.filter((m) => !(m.is_active ?? true));
-		if (modelsToEnable.length === 0) return;
-		// Optimistic UI update for current page
-		(models ?? []).forEach((m) => (m.is_active = true));
-		models = models;
-		// Sync with server
-		await Promise.all(modelsToEnable.map((model) => toggleModelById(localStorage.token, model.id)));
-		await getModelList();
-	};
-
-	const disableAllHandler = async () => {
-		const allModels = await fetchAllWorkspaceModels();
-		const modelsToDisable = allModels.filter((m) => m.is_active ?? true);
-		if (modelsToDisable.length === 0) return;
-		// Optimistic UI update for current page
-		(models ?? []).forEach((m) => (m.is_active = false));
-		models = models;
-		// Sync with server
-		await Promise.all(
-			modelsToDisable.map((model) => toggleModelById(localStorage.token, model.id))
-		);
-		await getModelList();
-	};
-
-	const showAllHandler = async () => {
-		const allModels = await fetchAllWorkspaceModels();
-		const modelsToShow = allModels.filter((m) => m?.meta?.hidden === true);
-		if (modelsToShow.length === 0) return;
-		// Optimistic UI update for current page
-		(models ?? []).forEach((m) => {
-			m.meta = { ...m.meta, hidden: false };
-		});
-		models = models;
-		// Sync with server
-		await Promise.all(
-			modelsToShow.map((model) => {
-				model.meta = { ...model.meta, hidden: false };
-				return updateModelById(localStorage.token, model.id, model);
-			})
-		);
-		await getModelList();
-		toast.success($i18n.t('All models are now visible'));
-	};
-
-	const hideAllHandler = async () => {
-		const allModels = await fetchAllWorkspaceModels();
-		const modelsToHide = allModels.filter((m) => !(m?.meta?.hidden ?? false));
-		if (modelsToHide.length === 0) return;
-		// Optimistic UI update for current page
-		(models ?? []).forEach((m) => {
-			m.meta = { ...m.meta, hidden: true };
-		});
-		models = models;
-		// Sync with server
-		await Promise.all(
-			modelsToHide.map((model) => {
-				model.meta = { ...model.meta, hidden: true };
-				return updateModelById(localStorage.token, model.id, model);
-			})
-		);
-		await getModelList();
-		toast.success($i18n.t('All models are now hidden'));
 	};
 
 	onMount(async () => {
@@ -451,65 +296,6 @@
 		}}
 	/>
 
-	<input
-		id="models-import-input"
-		bind:this={modelsImportInputElement}
-		bind:files={importFiles}
-		type="file"
-		accept=".json"
-		hidden
-		on:change={() => {
-			console.log(importFiles);
-
-			let reader = new FileReader();
-			reader.onload = async (event) => {
-				let savedModels = [];
-				try {
-					savedModels = JSON.parse(event.target.result);
-					console.log(savedModels);
-				} catch (e) {
-					toast.error($i18n.t('Invalid JSON file'));
-					return;
-				}
-
-				for (const model of savedModels) {
-					if (model?.info ?? false) {
-						if ($_models.find((m) => m.id === model.id)) {
-							await updateModelById(localStorage.token, model.id, model.info).catch((error) => {
-								toast.error(`${error}`);
-								return null;
-							});
-						} else {
-							await createNewModel(localStorage.token, model.info).catch((error) => {
-								toast.error(`${error}`);
-								return null;
-							});
-						}
-					} else {
-						if (model?.id && model?.name) {
-							await createNewModel(localStorage.token, model).catch((error) => {
-								toast.error(`${error}`);
-								return null;
-							});
-						}
-					}
-				}
-
-				await _models.set(
-					await getModels(
-						localStorage.token,
-						$config?.features?.enable_direct_connections && ($settings?.directConnections ?? null)
-					)
-				);
-
-				page = 1;
-				getModelList();
-			};
-
-			reader.readAsText(importFiles[0]);
-		}}
-	/>
-
 	<div class="space-y-1">
 		<div class="flex h-8 flex-1 items-center w-full gap-2">
 			<div class="flex min-w-0 flex-1 items-center">
@@ -550,7 +336,6 @@
 
 			<div
 				class="flex max-w-[60%] shrink-0 items-center gap-1 overflow-x-auto scrollbar-none"
-				bind:this={tagsContainerElement}
 				on:wheel={(e) => {
 					if (e.deltaY !== 0) {
 						e.preventDefault();
@@ -570,125 +355,13 @@
 							await tick();
 						}}
 					/>
-
-					{#if (tags ?? []).length > 0}
-						<TagSelector
-							bind:value={selectedTag}
-							align="end"
-							items={tags.map((tag) => {
-								return { value: tag, label: tag };
-							})}
-							onChange={async () => {
-								page = 1;
-								await tick();
-							}}
-						/>
-					{/if}
 				</div>
-
-				<Dropdown align="end">
-					<Tooltip content={$i18n.t('Actions')}>
-						<button
-							class="flex h-8 min-w-0 max-w-28 items-center gap-1.5 rounded-xl bg-transparent px-1.5 text-[0.8125rem] font-normal text-gray-700 transition hover:text-gray-900 dark:text-gray-200 dark:hover:text-gray-100"
-							type="button"
-						>
-							<span class="min-w-0 truncate">{$i18n.t('Actions')}</span>
-							<ChevronDown className="size-3" strokeWidth="2.5" />
-						</button>
-					</Tooltip>
-
-					<div slot="content">
-						<DropdownMenu className="w-[10.625rem] shadow-sm">
-							<button
-								class="flex h-[1.6875rem] w-full cursor-pointer select-none items-center gap-2 rounded-xl bg-transparent px-2 text-[0.8125rem] hover:text-gray-900 dark:hover:text-gray-100"
-								type="button"
-								on:click={() => {
-									enableAllHandler();
-								}}
-							>
-								<CheckCircle className="size-3.5" />
-								<div class="flex items-center">{$i18n.t('Enable All')}</div>
-							</button>
-
-							<button
-								class="flex h-[1.6875rem] w-full cursor-pointer select-none items-center gap-2 rounded-xl bg-transparent px-2 text-[0.8125rem] hover:text-gray-900 dark:hover:text-gray-100"
-								type="button"
-								on:click={() => {
-									disableAllHandler();
-								}}
-							>
-								<Minus className="size-3.5" />
-								<div class="flex items-center">{$i18n.t('Disable All')}</div>
-							</button>
-
-							<hr class="mx-1 my-0.5 border-gray-100 dark:border-gray-800" />
-
-							<button
-								class="flex h-[1.6875rem] w-full cursor-pointer select-none items-center gap-2 rounded-xl bg-transparent px-2 text-[0.8125rem] hover:text-gray-900 dark:hover:text-gray-100"
-								type="button"
-								on:click={() => {
-									showAllHandler();
-								}}
-							>
-								<Eye className="size-3.5" />
-								<div class="flex items-center">{$i18n.t('Show All')}</div>
-							</button>
-
-							<button
-								class="flex h-[1.6875rem] w-full cursor-pointer select-none items-center gap-2 rounded-xl bg-transparent px-2 text-[0.8125rem] hover:text-gray-900 dark:hover:text-gray-100"
-								type="button"
-								on:click={() => {
-									hideAllHandler();
-								}}
-							>
-								<EyeSlash className="size-3.5" />
-								<div class="flex items-center">{$i18n.t('Hide All')}</div>
-							</button>
-						</DropdownMenu>
-					</div>
-				</Dropdown>
 			</div>
 		</div>
 
 		{#if models !== null}
 			{#if (models ?? []).length !== 0}
 				<div class="my-1" id="model-list">
-					<div
-						class="flex w-full items-center gap-2 px-1.5 pb-0.5 text-xs text-gray-400 dark:text-gray-600"
-					>
-						<button
-							class="flex min-w-0 flex-1 items-center gap-1 py-0.5 text-left"
-							type="button"
-							on:click={() => setSortKey('name')}
-						>
-							{$i18n.t('Title')}
-							{#if sortKey === 'name'}
-								{#if sortDirection === 'asc'}
-									<ChevronUp className="size-2" />
-								{:else}
-									<ChevronDown className="size-2" />
-								{/if}
-							{/if}
-						</button>
-
-						<div class="hidden w-44 shrink-0 md:block"></div>
-
-						<button
-							class="flex w-36 shrink-0 items-center justify-end gap-1 py-0.5 text-right"
-							type="button"
-							on:click={() => setSortKey('updated_at')}
-						>
-							{$i18n.t('Updated at')}
-							{#if sortKey === 'updated_at'}
-								{#if sortDirection === 'asc'}
-									<ChevronUp className="size-2" />
-								{:else}
-									<ChevronDown className="size-2" />
-								{/if}
-							{/if}
-						</button>
-					</div>
-
 					<div class="grid gap-y-0.5">
 						{#each models as model (model.id)}
 							<div
@@ -925,14 +598,6 @@
 			</div>
 		{/if}
 	</div>
-
-	{#if $config?.features.enable_community_sharing}
-		<CommunityDiscover
-			href="https://openwebui.com/models"
-			title={$i18n.t('Discover a model')}
-			description={$i18n.t('Discover, download, and explore model presets')}
-		/>
-	{/if}
 {:else}
 	<div class="w-full h-full flex justify-center items-center">
 		<Spinner className="size-5" />
