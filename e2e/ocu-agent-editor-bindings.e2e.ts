@@ -188,7 +188,8 @@ async function llmSettings(page: Page, api: Admin, skill: Row, saved: () => void
 	await expect(checked(page, skill.name)).toBeVisible();
 	const stored = await storedMeta(api, STUB_MODEL);
 	expect(stored.skillIds).toEqual([skill.id]);
-	// The LLM page stores knowledge as null where the agent editor deletes the key.
+	// The page posts no knowledge key; the read route returns ModelMeta's default null for it.
+	// The other keys are not declared in ModelMeta (models/models.py) and stay absent.
 	expect(stored).toHaveProperty('knowledge', null);
 	for (const key of ['toolIds', 'filterIds', 'defaultFilterIds', 'actionIds']) {
 		expect(stored).not.toHaveProperty(key);
