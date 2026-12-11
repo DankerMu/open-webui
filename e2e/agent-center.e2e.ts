@@ -295,6 +295,15 @@ test('agent center: a member sees 全部 and 我的 in agent wording, finds by a
 			await expect
 				.soft(row(memberPage, published.id))
 				.toContainText(name.charAt(0).toUpperCase() + name.slice(1), soft);
+			// The kind badge and the mark 未发布 (task 21.2): the published agent carries no mark.
+			const unpublished = (id: string) =>
+				row(memberPage, id).locator('[data-cy="agent-card-unpublished"]');
+			await expect
+				.soft(row(memberPage, published.id).locator('[data-cy="model-kind-badge"]'))
+				.toHaveText('智能体', soft);
+			await expect.soft(unpublished(published.id)).toHaveCount(0, soft);
+			for (const id of [own.id, granted.id])
+				await expect.soft(unpublished(id)).toHaveText('未发布', soft);
 			await memberPage.screenshot({ path: `${evidence}/agent-center-cards.png` });
 
 			// Still searched by the prefix: 我的 takes the list from three rows to one, 全部 back to three.
@@ -372,7 +381,9 @@ test('agent center: 31 agents under the prefix fill page 1 with 30 and page 2 wi
 	try {
 		const results = await Promise.allSettled(
 			ids.map(async (id) => {
-				await createAgent(api, { id, name: id, baseModelId: `${prefix}-base` });
+				// The first is an unpublished team of seven: its members are not validated (task 21.2).
+				const meta = id === ids[0] ? { team: { members: ids.slice(1, 8) } } : undefined;
+				await createAgent(api, { id, name: id, baseModelId: `${prefix}-base`, meta });
 				created.push(id);
 			})
 		);
@@ -401,6 +412,18 @@ test('agent center: 31 agents under the prefix fill page 1 with 30 and page 2 wi
 		const last = (await items.getAttribute('id')) ?? '';
 		expect(ids.map((id) => `model-item-${id}`)).toContain(last);
 		expect(first).not.toContain(last);
+
+		// The team's card: 团队, five member avatars that have loaded, and +2 for the rest.
+		await expectListed(page, ids[0], [ids[0]]);
+		const team = page.locator(`[id="model-item-${ids[0]}"]`);
+		const soft = { timeout: 5_000 };
+		await expect.soft(team.locator('[data-cy="model-kind-badge"]')).toHaveText('团队', soft);
+		const members = team.locator('[data-cy="agent-card-member"]');
+		await expect.soft(members).toHaveCount(5, soft);
+		await expect.soft(team.locator('[data-cy="agent-card-members-rest"]')).toHaveText('+2', soft);
+		for (let index = 0; index < 5; index++)
+			await expect.soft(members.nth(index)).not.toHaveJSProperty('naturalWidth', 0, soft);
+		await page.screenshot({ path: `${evidence}/agent-center-team.png` });
 	} finally {
 		await cleanUp(api, { agents: created });
 	}

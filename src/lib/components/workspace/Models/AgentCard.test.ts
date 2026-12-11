@@ -134,3 +134,61 @@ describe('agent card: entry', () => {
 		expect(document.body.querySelectorAll('button, a, [id]')).toHaveLength(1);
 	});
 });
+
+describe('agent card: kind, members and marks', () => {
+	const team = (members: string[]): Model => ({ ...writer, meta: { team: { members } } });
+	const one = (cy: string) => document.body.querySelector(`[data-cy="${cy}"]`);
+	const members = () =>
+		[...document.body.querySelectorAll('[data-cy="agent-card-member"]')].map((image) =>
+			image.getAttribute('src')
+		);
+	const remount = (model: Model) => {
+		if (component) unmount(component);
+		document.body.innerHTML = '';
+		render(model);
+	};
+
+	it('reads Agent for an agent, with no member avatar and no rest', () => {
+		for (const model of [writer, team([])]) {
+			remount(model);
+			expect(one('model-kind-badge')?.textContent?.trim()).toBe('Agent');
+			expect(one('agent-card-members')).toBeNull();
+			expect(members()).toEqual([]);
+			expect(one('agent-card-members-rest')).toBeNull();
+		}
+	});
+
+	it('reads Team for seven members: the first five in order, encoded, and +2', () => {
+		const seven = ['a b', 'm2', 'm3', 'm4', 'm5', 'm6', 'm7'];
+		render(team(seven), 'zh-CN');
+		expect(one('model-kind-badge')?.textContent?.trim()).toBe('Team');
+		expect(members()).toEqual(
+			['a%20b', 'm2', 'm3', 'm4', 'm5'].map(
+				(id) => `/api/v1/models/model/profile/image?id=${id}&lang=zh-CN`
+			)
+		);
+		expect(one('agent-card-members-rest')?.textContent?.trim()).toBe('+2');
+	});
+
+	it('shows five members, a repeated id twice, and no rest', () => {
+		render(team(['dup', 'dup', 'm3', 'm4', 'm5']));
+		expect(members()).toHaveLength(5);
+		expect(members()[1]).toBe(members()[0]);
+		expect(one('agent-card-members-rest')).toBeNull();
+	});
+
+	it('marks Unpublished without user:*:read and not with it', () => {
+		const member = { principal_type: 'user', principal_id: 'u1', permission: 'read' } as const;
+		render({ ...writer, access_grants: [member] });
+		expect(one('agent-card-unpublished')?.textContent?.trim()).toBe('Unpublished');
+		remount({ ...writer, access_grants: [member, { ...member, principal_id: '*' }] });
+		expect(one('agent-card-unpublished')).toBeNull();
+	});
+
+	it('marks Disabled when inactive and not when active', () => {
+		render({ ...writer, is_active: false });
+		expect(one('agent-card-disabled')?.textContent?.trim()).toBe('Disabled');
+		remount(writer);
+		expect(one('agent-card-disabled')).toBeNull();
+	});
+});

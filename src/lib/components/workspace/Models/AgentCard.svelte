@@ -7,7 +7,8 @@
 
 	import { WEBUI_API_BASE_URL } from '$lib/constants';
 	import { capitalizeFirstLetter } from '$lib/utils';
-	import type { AccessGrant } from '$lib/utils/agent-publish';
+	import { modelKind } from '$lib/utils/agent-kind';
+	import { isPublished, type AccessGrant } from '$lib/utils/agent-publish';
 	import Badge from '$lib/components/common/Badge.svelte';
 	import Tooltip from '$lib/components/common/Tooltip.svelte';
 
@@ -26,6 +27,12 @@
 		access_grants: AccessGrant[];
 		meta: { description?: string | null; team?: { members?: string[] } };
 	};
+
+	// The chat selector's kind badge (ModelItem.svelte), worn by the badge and both marks.
+	const markClass =
+		'shrink-0 rounded-sm bg-gray-500/20 px-1 text-[0.6875rem] font-normal text-gray-700 dark:text-gray-200';
+	$: kind = modelKind({ preset: true, info: model });
+	$: members = model.meta?.team?.members ?? [];
 </script>
 
 <!-- No root element: the page's entry is a flex row, and these blocks and the slot are its children. -->
@@ -56,6 +63,36 @@
 						{model.name}
 					</div>
 				</Tooltip>
+
+				<span data-cy="model-kind-badge" class={markClass}>
+					{kind === 'team' ? $i18n.t('Team') : $i18n.t('Agent')}
+				</span>
+				{#if !isPublished(model.access_grants ?? [])}
+					<span data-cy="agent-card-unpublished" class={markClass}>{$i18n.t('Unpublished')}</span>
+				{/if}
+				{#if !model.is_active}
+					<span data-cy="agent-card-disabled" class={markClass}>{$i18n.t('Disabled')}</span>
+				{/if}
+				{#if kind === 'team'}
+					<!-- Stored ids may repeat: the each block has no key. -->
+					<div data-cy="agent-card-members" class="flex shrink-0 items-center -space-x-1">
+						{#each members.slice(0, 5) as member}
+							<img
+								data-cy="agent-card-member"
+								src={`${WEBUI_API_BASE_URL}/models/model/profile/image?id=${encodeURIComponent(member)}&lang=${$i18n.language}`}
+								alt=""
+								class="size-4 rounded-full object-cover ring-1 ring-white dark:ring-gray-900"
+								loading="lazy"
+								decoding="async"
+							/>
+						{/each}
+					</div>
+					{#if members.length > 5}
+						<span data-cy="agent-card-members-rest" class="shrink-0 text-[0.6875rem] text-gray-500">
+							+{members.length - 5}
+						</span>
+					{/if}
+				{/if}
 
 				<div
 					class="hidden min-w-0 max-w-[40%] shrink-0 truncate text-[0.6875rem] leading-5 text-gray-500 sm:block"
