@@ -110,14 +110,32 @@ export async function openMemberContext(
 	return context;
 }
 
+/** A group under the run prefix; only the administrator may create one. Returns its id. */
+export async function addGroup(api: Admin, prefix: string) {
+	const name = `${prefix}-group`;
+	const response = await api.request.post('/api/v1/groups/create', {
+		headers: api.headers,
+		data: { name, description: '' }
+	});
+	expect(response.status(), name).toBe(200);
+	return (await response.json()).id as string;
+}
+
 /**
- * Deletes in order: agents, then LLM rows, then the user; one failure does not stop the rest.
+ * Deletes in order: agents, then LLM rows, then groups, then the user; one failure does not stop
+ * the rest. Deleting a model removes its grants, deleting a group does not: the agents go first.
  * The delete route answers 401 for a missing row, an unwritable one and a failed sign-in, so 401
  * is accepted only for the ids in `deleted`, which the spec already deleted through the page.
  */
 export async function cleanUp(
 	api: Admin,
-	rows: { agents?: string[]; llms?: string[]; userId?: string; deleted?: string[] }
+	rows: {
+		agents?: string[];
+		llms?: string[];
+		groups?: string[];
+		userId?: string;
+		deleted?: string[];
+	}
 ) {
 	const outcomes: { row: string; status: number | string; ok: number[] }[] = [];
 	for (const id of [...(rows.agents ?? []), ...(rows.llms ?? [])]) {
@@ -126,14 +144,15 @@ export async function cleanUp(
 			.then((response) => response.status(), String);
 		outcomes.push({ row: id, status, ok: rows.deleted?.includes(id) ? [200, 401] : [200] });
 	}
-	if (rows.userId) {
-		const status = await api.request
-			.delete(`/api/v1/users/${rows.userId}`, { headers: api.headers })
-			.then((response) => response.status(), String);
-		outcomes.push({ row: rows.userId, status, ok: [200] });
-	}
+	const remove = (row: string, path: string) =>
+		api.request
+			.delete(path, { headers: api.headers })
+			.then((response) => response.status(), String)
+			.then((status) => outcomes.push({ row, status, ok: [200] }));
+	for (const id of rows.groups ?? []) await remove(id, `/api/v1/groups/id/${id}/delete`);
+	if (rows.userId) await remove(rows.userId, `/api/v1/users/${rows.userId}`);
 	const failed = outcomes.filter((outcome) => !outcome.ok.includes(outcome.status as number));
-	expect(failed, 'cleanup of the agents, LLM rows and user').toEqual([]);
+	expect(failed, 'cleanup of the agents, LLM rows, groups and user').toEqual([]);
 }
 
 /** The list's search box, by its zh-CN name. */
