@@ -538,14 +538,31 @@ Minimal mergeable slice: atomic - deletion only; each control's removal is prove
 Depends on: 14.
 
 - [ ] 16.1 Extend the spec: with the Shift key held, an entry shows no hide control and no quick delete. Then remove the Shift-key listeners, the `shiftKey` state, and the quick hide and quick delete buttons from `workspace/Models.svelte`, and run `npm run i18n:parse`. The hide handler stays: the entry menu still calls it until group 30.
+  - **What goes** (`workspace/Models.svelte`, 605 lines before this group). `let shiftKey = false;` (`:57`). The listener block at the end of `onMount` (`:253-278`): `onKeyDown`, `onKeyUp`, `onBlur`, the three `window.addEventListener` calls and the returned cleanup. The callback is `async`, so Svelte never called that cleanup and the three listeners leaked on every visit; the removal ends that. The file has no `onDestroy`; `onMount` then ends with `await tick(); loaded = true;`. In the markup, `{#if shiftKey && model.write_access}` with its whole branch (`:472-506`): the quick hide button (accessible name 显示 or 隐藏, calls `hideModelHandler` directly) and the quick delete button (accessible name 删除, calls `deleteModelHandler` directly, with no confirmation), and the matching `{/if}` (`:575`). The `{:else}` content (`:507-574`) becomes unconditional and is kept as it is, only dedented: the wrapper, `ModelMenu` with its trigger, and the enable switch under its own `{#if model.write_access}`.
+  - **Imports and handlers.** `Eye`, `EyeSlash` and `GarbageBin` lose their last use and are removed here (`Models/ModelMenu.svelte` has its own imports). `Tooltip` stays. `hideModelHandler` and `updateModelById` stay, because the menu calls the handler until group 30. `deleteModelHandler` stays, because the confirmation dialog calls it. No API client loses a caller. The names group 17 owns are untouched: `fileSaver`/`saveAs`, `getModelById`/`getFullModel`, and the clone, share, export, pin and copy-link handlers.
+  - **The spec.** In `e2e/agent-center.e2e.ts`, after the toolbar absence loop and before the one-agent search, while both rows are listed: `page.keyboard.down('Shift')` inside `try { … } finally { await page.keyboard.up('Shift'); }`. Nothing is clicked while Shift is held: on the unchanged page the row's first button is then the quick hide, and the quick delete skips the dialog.
+    - Positive check first, for each of the two rows: the menu trigger is still there, `row.locator('[aria-haspopup="true"] button')` has count 1 (`common/Dropdown.svelte:333-337` wraps the trigger of `Models/ModelMenu.svelte:55-62`). On the unchanged page this waits its 5 s and fails, which also gives the re-render time to land; an immediate absence check could otherwise pass before the re-render.
+    - Then, for each row, absent: `row.locator('button[aria-label="隐藏"]')` and `row.locator('button[aria-label="删除"]')`. Every locator is scoped to the row: the row itself has the role of a button (`:372`), and other parts of the layout have Shift modes of their own.
+    - Each is an `expect.soft` with a 5 s bound, as in group 15. The 显示 variant is not exercised: no fixture row is hidden.
+    - The listener is on `window` and is registered right after the page has loaded, so it is live once `#model-list` is visible; a Shift keydown in the focused search box reaches it and changes no input.
+  - **Red first.** The extended spec is run once against the unchanged page. The pull request shows the three soft failures of each row: the trigger, 隐藏 and 删除.
+  - **i18n.** No key loses its last use (`Show`, `Hide` and `Delete` are used elsewhere). `npm run i18n:parse` is run on the untouched branch first and after the removal; both diffs are expected to be empty, and the pull request carries no locale change. A non-empty diff stops the group.
+  - **Type-check ceiling.** When `make typecheck` reports a count below 7712, `baseline.counts.typecheck_errors` in `constraints.yaml` is lowered to it in this pull request.
+  - **Only the agent list loses its quick mode.** The prompts, Skills and tools pages and the administrator's pages keep theirs.
 
-Estimated diff: about 90 lines.
+Estimated diff: about 90 lines as CI counts them (`git diff --ignore-all-space`): about 67 removed from the page, 15 to 20 added to the spec, 2 in `constraints.yaml`. The dedented block of about 68 lines shows in a plain `git diff --numstat` and is not counted by the gate.
 
-Verify with `make verify-ui`, `make typecheck`, `make lint-scoped`, `make anti-drift`.
+Verify with:
+
+- the red run against the unchanged page;
+- `make verify-ui` (exit code, the lines of `agent-center` and `workspace-tabs`);
+- `wc -l src/lib/components/workspace/Models.svelte` before and after (605, then about 538), and the page's finding count of `make lint-scoped` before and after (4, expected to stay 4);
+- `make typecheck`, `make lint-scoped`, `make anti-drift`, `make fmt-check`.
 
 Risk packs:
 
-- Legacy compatibility — selected: delete through the entry's normal control still works. Covered by the characterisation of group 14.
+- Legacy compatibility — selected: delete through the entry's menu and the dialog still works, and the menu trigger and the enable switch are still there for a row the caller may write. Covered by the characterisation of group 14 and the positive check above.
+- Config / project setup — selected when the type-check ceiling moves. Covered by `make typecheck`.
 - Every other pack — not selected.
 
 Suggested fixture level: compact - controls removed from one page.

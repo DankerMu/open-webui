@@ -91,6 +91,23 @@ test('agent center: two agents found by the run prefix, each opened for editing,
 		await expect(page.getByRole('button', { name: '创建', exact: true })).toBeVisible();
 		expect.soft(tagRequests, 'tag requests of the list page').toEqual([]);
 		await page.screenshot({ path: `${evidence}/agent-center.png` });
+		// The Shift-key quick mode is gone: held, each row keeps its menu trigger and shows no quick
+		// hide or delete. Nothing is clicked meanwhile: a quick delete would skip the dialog.
+		await page.keyboard.down('Shift');
+		try {
+			for (const id of [draft.id, published.id]) {
+				// Present first: an absence check alone could pass before a Shift re-render lands.
+				await expect
+					.soft(row(page, id).locator('[aria-haspopup="true"] button'))
+					.toHaveCount(1, { timeout: 5_000 });
+				for (const name of ['隐藏', '删除'])
+					await expect
+						.soft(row(page, id).locator(`button[aria-label="${name}"]`))
+						.toHaveCount(0, { timeout: 5_000 });
+			}
+		} finally {
+			await page.keyboard.up('Shift');
+		}
 		// On a fresh database the two agents can be the only rows: the full name shows the search narrows.
 		await expectListed(page, published.name, [published.id]);
 

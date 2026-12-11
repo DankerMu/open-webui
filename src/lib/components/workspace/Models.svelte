@@ -42,19 +42,14 @@
 	import ModelMenu from './Models/ModelMenu.svelte';
 	import ModelDeleteConfirmDialog from '../common/ConfirmDialog.svelte';
 	import Tooltip from '../common/Tooltip.svelte';
-	import GarbageBin from '../icons/GarbageBin.svelte';
 	import Search from '../icons/Search.svelte';
 	import Switch from '../common/Switch.svelte';
 	import Spinner from '../common/Spinner.svelte';
 	import XMark from '../icons/XMark.svelte';
-	import EyeSlash from '../icons/EyeSlash.svelte';
-	import Eye from '../icons/Eye.svelte';
 
 	import ViewSelector from './common/ViewSelector.svelte';
 	import Pagination from '../common/Pagination.svelte';
 	import Badge from '$lib/components/common/Badge.svelte';
-
-	let shiftKey = false;
 
 	let loaded = false;
 
@@ -250,32 +245,6 @@
 
 		await tick();
 		loaded = true;
-
-		const onKeyDown = (event) => {
-			if (event.key === 'Shift') {
-				shiftKey = true;
-			}
-		};
-
-		const onKeyUp = (event) => {
-			if (event.key === 'Shift') {
-				shiftKey = false;
-			}
-		};
-
-		const onBlur = () => {
-			shiftKey = false;
-		};
-
-		window.addEventListener('keydown', onKeyDown);
-		window.addEventListener('keyup', onKeyUp);
-		window.addEventListener('blur', onBlur);
-
-		return () => {
-			window.removeEventListener('keydown', onKeyDown);
-			window.removeEventListener('keyup', onKeyUp);
-			window.removeEventListener('blur', onBlur);
-		};
 	});
 </script>
 
@@ -469,110 +438,74 @@
 								</div>
 
 								<div class="ml-2 flex shrink-0 flex-row items-center self-center">
-									{#if shiftKey && model.write_access}
-										<Tooltip content={model?.meta?.hidden ? $i18n.t('Show') : $i18n.t('Hide')}>
-											<button
+									<div class="flex shrink-0 flex-row items-center gap-1.5 self-center">
+										<ModelMenu
+											user={$user}
+											{model}
+											writeAccess={model.write_access}
+											editHandler={() => {
+												goto(`/workspace/models/edit?id=${encodeURIComponent(model.id)}`);
+											}}
+											shareHandler={() => {
+												shareModelHandler(model);
+											}}
+											cloneHandler={() => {
+												cloneModelHandler(model);
+											}}
+											exportHandler={() => {
+												exportModelHandler(model);
+											}}
+											hideHandler={() => {
+												hideModelHandler(model);
+											}}
+											pinModelHandler={() => {
+												pinModelHandler(model.id);
+											}}
+											copyLinkHandler={() => {
+												copyLinkHandler(model);
+											}}
+											deleteHandler={() => {
+												selectedModel = model;
+												showModelDeleteConfirm = true;
+											}}
+											onClose={() => {}}
+										>
+											<div
 												class="flex size-6 items-center justify-center rounded-lg text-gray-400 transition dark:text-gray-500"
-												type="button"
-												aria-label={model?.meta?.hidden ? $i18n.t('Show') : $i18n.t('Hide')}
-												on:click={(e) => {
-													e.preventDefault();
-													e.stopPropagation();
-													hideModelHandler(model);
-												}}
 											>
-												{#if model?.meta?.hidden}
-													<EyeSlash className="size-4" />
-												{:else}
-													<Eye className="size-4" />
-												{/if}
-											</button>
-										</Tooltip>
+												<EllipsisHorizontal className="size-4" />
+											</div>
+										</ModelMenu>
 
-										<Tooltip content={$i18n.t('Delete')}>
+										{#if model.write_access}
 											<button
-												class="ml-0.5 flex size-6 items-center justify-center rounded-lg text-gray-400 transition dark:text-gray-500"
+												class="flex h-6 items-center"
 												type="button"
-												aria-label={$i18n.t('Delete')}
 												on:click={(e) => {
-													e.preventDefault();
 													e.stopPropagation();
-													deleteModelHandler(model);
+													e.preventDefault();
 												}}
 											>
-												<GarbageBin className="size-4" />
+												<Tooltip
+													content={model.is_active ? $i18n.t('Enabled') : $i18n.t('Disabled')}
+												>
+													<Switch
+														bind:state={model.is_active}
+														on:change={async () => {
+															toggleModelById(localStorage.token, model.id);
+															_models.set(
+																await getModels(
+																	localStorage.token,
+																	$config?.features?.enable_direct_connections &&
+																		($settings?.directConnections ?? null)
+																)
+															);
+														}}
+													/>
+												</Tooltip>
 											</button>
-										</Tooltip>
-									{:else}
-										<div class="flex shrink-0 flex-row items-center gap-1.5 self-center">
-											<ModelMenu
-												user={$user}
-												{model}
-												writeAccess={model.write_access}
-												editHandler={() => {
-													goto(`/workspace/models/edit?id=${encodeURIComponent(model.id)}`);
-												}}
-												shareHandler={() => {
-													shareModelHandler(model);
-												}}
-												cloneHandler={() => {
-													cloneModelHandler(model);
-												}}
-												exportHandler={() => {
-													exportModelHandler(model);
-												}}
-												hideHandler={() => {
-													hideModelHandler(model);
-												}}
-												pinModelHandler={() => {
-													pinModelHandler(model.id);
-												}}
-												copyLinkHandler={() => {
-													copyLinkHandler(model);
-												}}
-												deleteHandler={() => {
-													selectedModel = model;
-													showModelDeleteConfirm = true;
-												}}
-												onClose={() => {}}
-											>
-												<div
-													class="flex size-6 items-center justify-center rounded-lg text-gray-400 transition dark:text-gray-500"
-												>
-													<EllipsisHorizontal className="size-4" />
-												</div>
-											</ModelMenu>
-
-											{#if model.write_access}
-												<button
-													class="flex h-6 items-center"
-													type="button"
-													on:click={(e) => {
-														e.stopPropagation();
-														e.preventDefault();
-													}}
-												>
-													<Tooltip
-														content={model.is_active ? $i18n.t('Enabled') : $i18n.t('Disabled')}
-													>
-														<Switch
-															bind:state={model.is_active}
-															on:change={async () => {
-																toggleModelById(localStorage.token, model.id);
-																_models.set(
-																	await getModels(
-																		localStorage.token,
-																		$config?.features?.enable_direct_connections &&
-																			($settings?.directConnections ?? null)
-																	)
-																);
-															}}
-														/>
-													</Tooltip>
-												</button>
-											{/if}
-										</div>
-									{/if}
+										{/if}
+									</div>
 								</div>
 							</div>
 						{/each}
