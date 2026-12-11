@@ -561,7 +561,7 @@ Verify with:
 
 Risk packs:
 
-- Legacy compatibility — selected: delete through the entry's menu and the dialog still works, and the menu trigger and the enable switch are still there for a row the caller may write. Covered by the characterisation of group 14 and the positive check above.
+- Legacy compatibility — selected: delete through the entry's menu and the dialog still works, and the menu trigger and the enable switch are still there for a row the caller may write. The menu trigger is covered by the positive check above and delete by the characterisation of group 14; the enable switch is covered only by the kept block being equal byte for byte, not by a browser assertion.
 - Config / project setup — selected when the type-check ceiling moves. Covered by `make typecheck`.
 - Every other pack — not selected.
 
@@ -573,16 +573,38 @@ Minimal mergeable slice: atomic - the quick buttons exist only under the Shift s
 Depends on: 14.
 
 - [ ] 17.1 Extend the spec: the entry menu offers none of clone, export, share, pin and copy link; edit and delete still work from it.
+  - **Where the checks run.** Inside the menu that the first edit step opens, before 编辑 is clicked: `chooseFromMenu` of `e2e/agent-center.e2e.ts` is split into opening the menu and choosing an item. The menu is not opened separately first, because a second click on the trigger closes it (`Models/ModelMenu.svelte:57-60`).
+  - **Anchor first.** `page.getByRole('menu').getByRole('button', { name: '编辑', exact: true })` has count 1; on a menu that never opened, the absence checks would pass for nothing.
+  - **Absence checks**, each `expect.soft(…).toHaveCount(0, { timeout: 5_000 })` on `page.getByRole('menu').getByRole('button', { name, exact: true })`: 复制 (clone), 导出 (export), 分享 (share), 保留在侧边栏 (pin) and 复制链接 (copy link). `exact` keeps 复制 and 复制链接 apart.
+  - **Red first.** On the unchanged page all five render for the seeded administrator on his own agent: pin and copy link have no condition, clone needs write access, export the administrator role, share `enable_community_sharing` (on by default, `config.py:2110`). The red run shows five soft failures from the one opened menu. Four failures with share missing mean the local `.run/data` has community sharing off: stop and report.
+  - **A row the caller may not write has no menu.** One more case, as an ordinary user created with the helpers of group 14: the published fixture agent is listed for that user under the run prefix, and its row has no menu trigger (`[aria-haspopup="true"] button`, count 0). Red on the unchanged page, where a reader's menu offers pin and copy link. The case runs inside the same test (its signature gains `browser`) while the published agent still exists: `addMember(api, prefix)`, with the id put into the rows that `cleanUp` deletes; `openMemberContext(browser, member)`, and before the member's first page `context.addInitScript(() => localStorage.setItem('locale', 'zh-CN'))`, because `expectListed` uses the Chinese name of the search box and the helper sets only the token; `collectErrors(memberPage)`; `memberPage.goto('/workspace/models')`; `expectListed(memberPage, prefix, [published.id])` as the anchor (the draft is not listed for the member); the trigger at count 0; the member's `check(0)`; the context closed in a `finally`, as `workspace-tabs.e2e.ts:100-112` does.
+  - **Proven by reading only.** The pinned variant 从侧边栏隐藏 (no fixture row is pinned). The hide item is not asserted: the end state forbids it and group 30 removes it.
 - [ ] 17.2 Remove those five items from `workspace/Models/ModelMenu.svelte` and their handlers and props from `workspace/Models.svelte`, delete the clients that lose their last caller, and run `npm run i18n:parse`. The menu keeps edit, hide or show, and delete.
+  - **`ModelMenu.svelte`** (207 lines, then about 132). Go: the imports `Share`, `DocumentDuplicate`, `Download`, `Pin`, `PinSlash`, `Link` (`:10-19`) and the whole store import (`:18`: `config` is used only by share, `currentUser` only by export, `pinnedModels` only by pin, `settings` by nothing); the props `shareHandler`, `cloneHandler`, `exportHandler`, `copyLinkHandler` (`:27-30`) and `pinModelHandler` (`:33`); the markup `:130-193` (pin, clone, the first divider, copy link, export, share). The first divider (`:160-162`) goes with them: it would otherwise sit directly above the divider before delete. Result for a writer: 编辑, 隐藏模型 or 显示模型, one divider, 删除. Kept as they are: the unused `Tags`, `ArchiveBox`, `ArrowUpCircle` and the prop `user`.
+  - **`Models.svelte`** (538 lines, then about 453). Go: the imports `fileSaver`/`saveAs`, `pinnedModels`, `getModelById`, `updateUserSettings`, and `copyToClipboard` out of its import line (`capitalizeFirstLetter` stays); the handlers `getFullModel`, `cloneModelHandler`, `shareModelHandler`, `copyLinkHandler`, `exportModelHandler`, `pinModelHandler` (`:143-237`, apart from `hideModelHandler` between them); the props `shareHandler`, `cloneHandler`, `exportHandler`, `pinModelHandler`, `copyLinkHandler` of `<ModelMenu>` (`:449-466`, apart from `hideHandler`). `getFullModel` is deleted here: group 15 merged first. Kept: `toast`, `goto`, `config`, `settings`, `user`, `hideModelHandler` and `updateModelById` (until group 30), `deleteModelHandler`, `toggleModelById`, the switch, the row click and the name link. Unused before and kept: `Sortable`, `mobile`, `groupIds`/`getGroups`.
+  - **The menu is rendered only for a row the caller may write.** After the removal every item left is under `writeAccess`, so a reader's trigger would open an empty menu. The existing `{#if model.write_access}` around the enable switch moves up to wrap `<ModelMenu>` and the switch together. This matches the requirement that edit, delete and enable are for callers who may write.
+  - **No client, store, utility or component loses its last user.** `getModelById`, `updateUserSettings`, `copyToClipboard`, `file-saver`, `pinnedModels` and the six icons all keep other importers. `src/lib/apis/models/index.ts` is not touched. The administrator's `getFullModel` is a separate function and stays.
+  - **The licence marker goes with the share handler.** `shareModelHandler` holds the upstream comment "LICENSE covers this Open WebUI Community wordmark…" (`:157-159`). The owner decided on 2026-12-11 that the share item and the discovery block removed by group 15 both go; `docs/decisions/implemented/process/2026-12-11-agent-list-community-surfaces-removed.md` records the decision and its basis. The pull request names the marker.
+  - **i18n.** Every key of the removed code keeps another use (`Clone`, `Export`, `Share`, `Keep in Sidebar`, `Hide from Sidebar`, `Copy Link`, `Redirecting you to Open WebUI Community`, `Copied link to clipboard`, `Failed to copy link`). `npm run i18n:parse` is run on the untouched branch first and after the removal; both diffs are expected to be empty. A non-empty diff stops the group.
+  - **Type-check ceiling.** When `make typecheck` reports a count below 7703, `baseline.counts.typecheck_errors` in `constraints.yaml` is lowered to it in this pull request.
+  - **What the removal means for a user, named in the pull request.** Clone: the create page's prefill keeps a writer, the administrator's clone. Pin: unpinning stays possible from the sidebar and the chat selector. Copy link: stays in the chat selector. Export and share: no replacement in the interface. `workspace.models_export` loses its last reader in the interface and then gates only `GET /api/v1/models/export`.
 
-Estimated diff: about 230 lines (about 110 in `ModelMenu.svelte`, 90 in `Models.svelte`, 30 in the spec).
+Estimated diff: about 215 lines as CI counts them (`git diff --ignore-all-space`): about 77 in `ModelMenu.svelte`, about 89 in `Models.svelte`, about 35 in the spec, 2 in `constraints.yaml`; the decision record is a new file of about 35 lines on top.
 
-Verify with `make verify-ui`, `make test-frontend`, `make typecheck`, `make lint-scoped`, `make anti-drift`.
+Verify with:
+
+- the red run against the unchanged page and menu (five soft failures in the menu, one for the reader's row);
+- `make verify-ui` (exit code, the lines of `agent-center` and `workspace-tabs`);
+- `wc -l` of both files before and after, and each file's finding count of the lint before and after (`Models.svelte` 4, expected 4 or fewer; `ModelMenu.svelte` enters the change scope with its own count as the baseline and may only fall);
+- `make typecheck`, `make lint-scoped`, `make anti-drift`, `make fmt-check`, `make decisions-verify`, `make doc-gate`;
+- `make test-frontend` as a regression run only: no Vitest file covers these files.
 
 Risk packs:
 
-- Legacy compatibility — selected: edit and delete must still work. Covered by 17.1 and the characterisation of group 14.
-- Config / project setup — selected: `npm run i18n:parse`. Covered by `make verify-ui`.
+- Legacy compatibility — selected: edit and delete must still work, and a reader's row must not offer an empty menu. Covered by 17.1 and the characterisation of group 14.
+- Config / project setup — selected: `npm run i18n:parse` and the type-check ceiling. Covered by the expected empty locale diff and `make typecheck`.
+- Documentation — selected: the decision record on the community surfaces. Covered by `make decisions-verify`.
+- Auth / permissions — not selected: no endpoint and no permission check changes; one permission toggle loses its last effect in the interface, which the pull request names.
 - Every other pack — not selected.
 
 Suggested fixture level: compact - items removed from one menu component and their handlers from one page.

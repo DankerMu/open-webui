@@ -181,6 +181,7 @@ None. Of the five items Plan 3 § Assumptions leaves for the fixture stage, the 
 - **Co-publish can stop half way.** A published dependency stays published when a later step fails; the state is consistent, only more public than before.
 - **A writer who may not publish unpublishes by saving.** That is the inherited filter; the switch's note is the only warning.
 - **Removed page functions have no replacement in the interface.** Import and export remain reachable through the API.
+- **Two removed functions carried Open WebUI Community identifiers that `LICENSE` clause 4 protects.** The discovery block (group 15) and the share item of the entry menu (group 17). Owner decision of 2026-12-11: both go, on the basis of exception (i), a deployment of about 20 end users; the public fork is a risk the owner accepts. `docs/decisions/implemented/process/2026-12-11-agent-list-community-surfaces-removed.md`.
 - **Dropping `hidden` on save is silent.** An administrator who hid an agent finds it visible after this change; unpublishing or disabling it is the replacement.
 - **The renamed page is a fork-added file to the gates.** Groups 31 and 32 have to reach 80% coverage of an inherited page; group 33 may add cases, and stops and reports if a lint finding needs more than a local edit.
 - **Parallel browser specs share one database.** Isolation rests on the run prefix; a spec that counts without searching by it will be flaky.
