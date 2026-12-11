@@ -104,7 +104,7 @@ All commands route through `Makefile`. Do not invent ad-hoc commands; if a workf
 | Uploaded-skill internal registry (user-config, download) | `make smoke` |
 | Employee workspace permissions | `make smoke` |
 | Agent publish rules | `make smoke` |
-| Web page / UI; Wallpaper skins; Workspace tabs; Agent center | `make verify-ui` (`ROUTE="/auth"` for one route) |
+| Web page / UI; Wallpaper skins; Workspace tabs; Agent center; Agent publish | `make verify-ui` (`ROUTE="/auth"` for one route) |
 | DB migration | `make db-verify` |
 | Guardrails | `make test-guardrails` |
 | Docs | `make doc-gate` |

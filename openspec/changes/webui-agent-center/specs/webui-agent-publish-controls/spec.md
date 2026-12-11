@@ -2,9 +2,9 @@
 
 ### Requirement: The agent editor has a publish switch
 
-When it edits or creates an agent, the editor SHALL show a switch labelled with the key `Publish` (zh-CN 发布) beside the agent's name, on when the agent's grants hold `user:*:read`. Turning it on SHALL add `user:*:read` to the grants that are saved; turning it off SHALL remove every user-wildcard and anyone-wildcard grant; grants to named users and groups SHALL be kept in both cases. A caller may publish agents when the caller holds both `sharing.models` and `sharing.public_models`, or is an administrator. The switch SHALL be shown when the caller may publish agents or the agent is already published. A caller who may not publish SHALL NOT be able to turn it on; for such a caller an on switch SHALL carry a note that saving unpublishes the agent, because the server removes the wildcard grant from whatever that caller saves.
+When it edits or creates an agent, the editor SHALL show a switch labelled with the key `Publish` (zh-CN 发布) beside the agent's name, on when the agent's grants hold `user:*:read`. Turning it on SHALL add `user:*:read` to the grants that are saved; turning it off SHALL remove every user-wildcard and anyone-wildcard grant; grants to named users and groups SHALL be kept in both cases. A caller may publish agents when the caller holds both `sharing.models` and `sharing.public_models`, or is an administrator. The switch SHALL be shown when the caller may publish agents or the agent is already published. A caller who may not publish SHALL NOT be able to turn it on. For a caller without `sharing.public_models` who is not an administrator, an on switch SHALL carry a note that saving unpublishes the agent, because the server removes the wildcard grant from whatever that caller saves; a caller who holds `sharing.public_models` without `sharing.models` keeps a published agent on save and SHALL see no note.
 
-A caller who is not an administrator SHALL NOT be offered the access dialog in the agent editor. An administrator SHALL be offered the access dialog as before, next to the switch, and the two SHALL show the same grants.
+The access dialog SHALL be offered in the agent editor as before, next to the switch, to every caller, and the two SHALL show the same grants.
 
 #### Scenario: An employee publishes
 
@@ -16,19 +16,19 @@ A caller who is not an administrator SHALL NOT be offered the access dialog in t
 - **WHEN** the agent also holds a read grant for one group and the employee turns the switch off and saves
 - **THEN** the stored grants hold the group grant and no wildcard grant
 
-#### Scenario: An employee sees no access dialog
+#### Scenario: An employee keeps the access dialog
 
 - **WHEN** an employee opens the agent editor
-- **THEN** there is the 发布 switch and no control that opens the access dialog
+- **THEN** there are the 发布 switch and the control that opens the access dialog
 
-#### Scenario: An administrator sees both
+#### Scenario: The switch follows the access dialog
 
-- **WHEN** an administrator opens the agent editor and chooses Public in the access dialog
+- **WHEN** a caller who may publish opens the agent editor and chooses Public in the access dialog
 - **THEN** the 发布 switch is on
 
-#### Scenario: The switch follows the access dialog both ways
+#### Scenario: The access dialog follows the switch
 
-- **WHEN** the administrator then turns the 发布 switch off and opens the access dialog
+- **WHEN** the caller then turns the 发布 switch off and opens the access dialog
 - **THEN** the dialog shows Private
 
 #### Scenario: A writer who may not publish edits a published agent
