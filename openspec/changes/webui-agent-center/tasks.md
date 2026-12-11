@@ -493,17 +493,42 @@ Minimal mergeable slice: atomic - the fixtures need a spec that uses them, and t
 Depends on: 14.
 
 - [ ] 15.1 Extend the spec: none of these is present on the page: the import control, the export control, the actions menu with enable all, disable all, show all and hide all, the tag filter, the sortable column headers, the community discovery link.
+  - **What can be asserted.** A menu's items are not in the document while the menu is closed (`common/Dropdown.svelte:343`), so the spec asserts the triggers and elements that are always rendered. Each is an `expect.soft`, placed after the first `expectListed` and before the editor is opened, so that one run shows every failure:
+    - no button named 操作 (exact): the actions menu;
+    - no button named 打开创建菜单, and the button 创建 is visible: import and export are entries of the layout's split create button (`common/SplitCreateButton.svelte:51-77`), which becomes a single button when one action is left;
+    - no `#models-import-input`: the hidden file input of the import;
+    - inside `#model-list`, no button named 标题 and none named 更新于 (exact): the sortable headers;
+    - no `a[href="https://openwebui.com/models"]`: the community link;
+    - no button named 标签 (exact), and the list page sends no request to `/api/v1/models/tags`: the tag filter. The filter renders only when a tag exists (`workspace/Models.svelte:574`), after a second request that follows the list (`:172`), so one of the two existing fixture agents is created with `meta: { tags: [{ name: '<prefix>-tag' }] }` (no third agent: it would change every id list of `expectListed` and the final count). The requests whose path is `/api/v1/models/tags` are collected with `page.on('request')`, registered before `page.goto('/workspace/models')`, and the collection is asserted empty before the first row menu is opened: the editor requests tags too (`Models/ModelEditor.svelte:198`).
+  - **Red first.** The extended spec is run once against the unchanged page, and the pull request shows that every one of these soft assertions failed in that run.
+  - **Order, a characterisation.** The spec also asserts that the list request carries `order_by=updated_at` and `direction=desc`. It registers `page.waitForRequest` for a `/api/v1/models/list` request whose `query` is the run prefix, immediately before the first `expectListed`, and asserts the two parameters on it. The layout's count request (`workspace/+layout.svelte:68`) carries no order and is not matched. This is green before and after.
+  - **Size.** The spec changes by at most 40 lines, added plus removed; see the diff budget below. The absence checks fit as one array of locators and one loop of `expect.soft(…).toHaveCount(0)`.
 - [ ] 15.2 Remove those controls, their handlers and state from `workspace/Models.svelte`. The list keeps its current default order. Delete every client in `src/lib/apis/models/index.ts` that loses its last caller, and run `npm run i18n:parse`.
+  - **The order stays in the request.** `getModelList` (`Models.svelte:153-160`) passes `null` for the tag and the literals `'updated_at'` and `'desc'`. They are not dropped: the server sorts only when `order_by` is given (`backend/open_webui/models/models.py:397-414`) and falls back to `created_at desc` only for an empty filter (`:416-417`), which a query or a non-administrator never has (`routers/models.py:171-175`). The signature of `getModelItems` is unchanged; the workspace layout calls it by position (`src/routes/(app)/workspace/+layout.svelte:68`).
+  - **What goes, beyond the controls 15.1 names.** The hidden `#models-import-input` with its `FileReader` handler (`:454-511`) and `importFiles`/`modelsImportInputElement` (`:69-70`); the `models-import` and `models-export` entries of `workspaceActions` (`:102-115`; `models-new` stays); the tags request (`:171-175`) with `tags` and `selectedTag` (`:81-82`); `sortKey`, `sortDirection`, `setSortKey` (`:86-87`, `:130-137`) and their conditions in the reactive block (`:122`, `:124-125`); `fetchAllWorkspaceModels` and the four bulk handlers (`:307-397`); `downloadModels` (`:281-287`); the whole header row (`:656-690`), labels included, since cards replace the rows later; `tagsContainerElement` (`:71`, `:553`); the community block (`:929-935`).
+  - **No client and no file is deleted.** Every client the removed code called keeps a caller: `getModelTags` (`Models/ModelEditor.svelte`), `createNewModel` (the create page and the administrator's settings), `updateModelById` and `toggleModelById` (this page and others). The page only loses its imports of `createNewModel` and `getModelTags`. `TagSelector`, `CommunityDiscover`, `Dropdown`, `DropdownMenu` and the icons keep other importers. `src/lib/apis/models/index.ts` is not touched.
+  - **Names shared with groups 16 and 17 stay until their last use goes** (the Last-caller rule: whichever group merges second removes the import): `fileSaver`/`saveAs` (`:7-8`; group 17 removes `exportModelHandler`), `Eye`/`EyeSlash` (`:54-55`; group 16 removes the quick hide), `getModelById` (`:30`, with `getFullModel`).
+  - **Kept.** `hideModelHandler` and `updateModelById` (until group 30); `toggleModelById` and the row's enable switch; `tick`; the wrapper with `ViewSelector`, `viewOption` and `localStorage.workspaceViewOption` (`:551-563`, group 18 owns them); the `#model-list` element (`:655`), which the browser fixtures wait for. Unused names that were unused before and are not part of the toolbar stay as they are: `Sortable`, `mobile`, `groupIds`/`getGroups`.
+  - **i18n.** `npm run i18n:parse` is run on the untouched branch first; its diff must be empty, otherwise the group stops and reports the drift. After the removal the expected locale diff is two keys deleted from every `translation.json`: `Discover a model` and `Discover, download, and explore model presets`. Every other key of the removed controls keeps a use elsewhere (the prompts and Skills pages, the archived chats, the administrator's settings). The pull request shows `git diff --stat src/lib/i18n/`.
+  - **Type-check ceiling.** When `make typecheck` reports a lower count, `baseline.counts.typecheck_errors` in `constraints.yaml` is lowered to it in this pull request, as (#1039) did.
 
-Estimated diff: about 330 lines, nearly all removed.
+Estimated diff: about 385 lines: the page about 340 (331 removed), the spec at most 40, `constraints.yaml` 2. The gate is 400; a group that finds itself above it stops and reports. The "Agent center" row of the Verification Matrix is not changed by this group: it stays true, and its cell is at the column width.
 
-Verify with `make verify-ui`, `make test-frontend`, `make typecheck`, `make lint-scoped`, `make anti-drift`.
+Verify with:
+
+- the red run of 15.1 against the unchanged page;
+- `make verify-ui` (the whole run, exit code and the lines of `agent-center` and `workspace-tabs`), with a screenshot of the page after the change under `.run/ui-evidence/`;
+- `wc -l src/lib/components/workspace/Models.svelte` before and after (940, then about 612), and the page's finding count of `make lint-scoped` before and after;
+- `make typecheck`, `make lint-scoped`, `make anti-drift`, `make fmt-check`;
+- `make test-frontend` as a regression run only: no Vitest file covers this page or `apis/models`. `make coverage-gate` does not apply to an inherited page.
+
+Not proven by this group: pagination, and that the single 创建 button still opens the create page (the spec asserts only that it is visible).
 
 Risk packs:
 
-- Legacy compatibility — selected: the list, search, pagination and the entry menu must still work. Covered by the characterisation of group 14 and the rest of the baseline walk.
-- Config / project setup — selected: `npm run i18n:parse` rewrites the locales. Covered by `make verify-ui`.
-- Public API, Auth, File IO, Schema, Concurrency, Error handling, Release — not selected: controls are removed; no endpoint, permission or data changes.
+- Legacy compatibility — selected: the list, search, pagination, the order and the entry menu must still work. Covered by the characterisation of group 14, the order assertion of 15.1 and the rest of the baseline walk.
+- Config / project setup — selected: `npm run i18n:parse` rewrites the locales, and the type-check ceiling moves. Covered by the expected two-key locale diff and `make typecheck`.
+- Public API, Auth, File IO, Schema, Concurrency, Error handling, Release — not selected: controls are removed; no endpoint, permission or data changes. Import and export stay reachable through the API (`routers/models.py:337`, `:369`).
 
 Suggested fixture level: compact - controls removed from one page.
 Minimal mergeable slice: atomic - deletion only; each control's removal is proven by the same absence assertion and gives the user nothing on its own, and the page is not deployed between work packages.
