@@ -287,18 +287,20 @@ test('agent center: a member sees 全部 and 我的 in agent wording, finds by a
 			// The list endpoint decides: published, granted and own, not the administrator's draft.
 			await expectListed(memberPage, prefix, [published.id, granted.id, own.id]);
 			expect.soft(await pageText(memberPage, true), 'text with the list').not.toContain('模型');
-			await expectListed(memberPage, `${prefix}-author`, [own.id]);
 
+			// Still searched by the prefix: 我的 takes the list from three rows to one, 全部 back to three.
 			const mine = memberPage.waitForRequest((request) => isPageList(request.url()));
 			await tab('我的').click();
 			expect(new URL((await mine).url()).searchParams.get('view_option')).toBe('created');
 			await expect(tab('我的')).toHaveAttribute('aria-selected', 'true');
 			await expect(tab('全部')).toHaveAttribute('aria-selected', 'false');
-			await expectListed(memberPage, prefix, [own.id]);
+			await expect(memberPage.locator('[id^="model-item-"]')).toHaveCount(1);
+			await expect(row(memberPage, own.id)).toBeVisible();
 			const all = memberPage.waitForResponse((response) => isPageList(response.url()));
 			await tab('全部').click();
 			expect(new URL((await all).url()).searchParams.get('view_option')).toBeNull();
 			await expect(memberPage.locator('[id^="model-item-"]')).toHaveCount(3);
+			await expectListed(memberPage, `${prefix}-author`, [own.id]);
 
 			await rowButton(memberPage, own.id, '删除').click();
 			const dialog = memberPage.getByRole('dialog');
@@ -349,6 +351,10 @@ test('agent center: 31 agents under the prefix fill page 1 with 30 and page 2 wi
 		await searched;
 		const items = page.locator('[id^="model-item-"]');
 		await expect(items).toHaveCount(30);
+		// The 30 are of the filtered list: no listed row lies outside the prefix.
+		await expect(page.locator(`[id^="model-item-"]:not([id^="model-item-${prefix}"])`)).toHaveCount(
+			0
+		);
 		const first = await items.evaluateAll((elements) => elements.map((element) => element.id));
 		const second = page.waitForRequest(
 			(request) =>
