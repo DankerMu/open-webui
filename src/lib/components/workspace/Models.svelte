@@ -2,7 +2,7 @@
 	import { toast } from 'svelte-sonner';
 	import Sortable from 'sortablejs';
 
-	import { onMount, getContext, tick } from 'svelte';
+	import { onMount, getContext, tick, type ComponentProps } from 'svelte';
 	import type { Writable } from 'svelte/store';
 	import type { i18n as i18nType } from 'i18next';
 	import { goto } from '$app/navigation';
@@ -26,12 +26,8 @@
 	import { getModels } from '$lib/apis';
 	import { getGroups } from '$lib/apis/groups';
 
-	import GarbageBin from '../icons/GarbageBin.svelte';
-	import Pencil from '../icons/Pencil.svelte';
 	import ModelDeleteConfirmDialog from '../common/ConfirmDialog.svelte';
-	import Tooltip from '../common/Tooltip.svelte';
 	import Search from '../icons/Search.svelte';
-	import Switch from '../common/Switch.svelte';
 	import Spinner from '../common/Spinner.svelte';
 	import XMark from '../icons/XMark.svelte';
 
@@ -50,7 +46,7 @@
 	let viewOption = '';
 
 	let page = 1;
-	let models = null;
+	let models: ComponentProps<typeof AgentCard>['model'][] | null = null;
 	let total = null;
 
 	let searchDebounceTimer;
@@ -75,8 +71,16 @@
 		}
 	};
 
-	const shouldIgnoreRowClick = (target: EventTarget | null) => {
-		return target instanceof Element && !!target.closest('button, a, input, [role="menu"]');
+	// The card shows 已禁用 and drops 召唤 at once; the list is not read again.
+	const toggleAgent = async (model: { id: string }, isActive: boolean) => {
+		if (models) models = models.map((m) => (m.id === model.id ? { ...m, is_active: isActive } : m));
+		toggleModelById(localStorage.token, model.id);
+		_models.set(
+			await getModels(
+				localStorage.token,
+				$config?.features?.enable_direct_connections && ($settings?.directConnections ?? null)
+			)
+		);
 	};
 
 	const getModelList = async () => {
@@ -227,89 +231,18 @@
 					<div class="grid gap-y-0.5">
 						{#each models as model (model.id)}
 							<div
-								class="group flex min-h-8 w-full items-center gap-2 overflow-hidden rounded-xl px-2 py-1 text-left {model.write_access
-									? 'cursor-pointer'
-									: ''}"
+								class="group flex min-h-8 w-full items-center gap-2 overflow-hidden rounded-xl px-2 py-1 text-left"
 								id="model-item-{model.id}"
-								role="button"
-								tabindex={model.write_access ? 0 : -1}
-								on:click={(e) => {
-									if (shouldIgnoreRowClick(e.target)) return;
-									openModel(model);
-								}}
-								on:keydown={(e) => {
-									if (e.currentTarget !== e.target) return;
-									if (e.key === 'Enter' || e.key === ' ') {
-										e.preventDefault();
-										openModel(model);
-									}
-								}}
 							>
-								<AgentCard {model}>
-									<div class="ml-2 flex shrink-0 flex-row items-center self-center">
-										<div class="flex shrink-0 flex-row items-center gap-1.5 self-center">
-											{#if model.write_access}
-												<Tooltip content={$i18n.t('Edit')}>
-													<button
-														class="flex size-6 items-center justify-center rounded-lg text-gray-400 transition dark:text-gray-500"
-														type="button"
-														aria-label={$i18n.t('Edit')}
-														on:click={(e) => {
-															e.preventDefault();
-															e.stopPropagation();
-															openModel(model);
-														}}
-													>
-														<Pencil className="size-4" />
-													</button>
-												</Tooltip>
-
-												<Tooltip content={$i18n.t('Delete')}>
-													<button
-														class="flex size-6 items-center justify-center rounded-lg text-gray-400 transition dark:text-gray-500"
-														type="button"
-														aria-label={$i18n.t('Delete')}
-														on:click={(e) => {
-															e.preventDefault();
-															e.stopPropagation();
-															selectedModel = model;
-															showModelDeleteConfirm = true;
-														}}
-													>
-														<GarbageBin className="size-4" />
-													</button>
-												</Tooltip>
-
-												<button
-													class="flex h-6 items-center"
-													type="button"
-													on:click={(e) => {
-														e.stopPropagation();
-														e.preventDefault();
-													}}
-												>
-													<Tooltip
-														content={model.is_active ? $i18n.t('Enabled') : $i18n.t('Disabled')}
-													>
-														<Switch
-															bind:state={model.is_active}
-															on:change={async () => {
-																toggleModelById(localStorage.token, model.id);
-																_models.set(
-																	await getModels(
-																		localStorage.token,
-																		$config?.features?.enable_direct_connections &&
-																			($settings?.directConnections ?? null)
-																	)
-																);
-															}}
-														/>
-													</Tooltip>
-												</button>
-											{/if}
-										</div>
-									</div>
-								</AgentCard>
+								<AgentCard
+									{model}
+									onEdit={() => openModel(model)}
+									onDelete={() => {
+										selectedModel = model;
+										showModelDeleteConfirm = true;
+									}}
+									onActiveChange={(isActive) => toggleAgent(model, isActive)}
+								/>
 							</div>
 						{/each}
 					</div>
