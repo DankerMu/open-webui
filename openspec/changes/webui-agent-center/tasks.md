@@ -345,7 +345,7 @@ Estimated diff: about 300 lines (the check file about 300, with 22 requests).
 
 Verify with `make smoke` run twice in a row without a reset (both runs in the pull request), the two red runs above, `make doc-gate`, `npx prettier --check AGENTS.md docs/agents/verification-matrix.md`.
 
-What a pass proves: the two refusal bodies as an HTTP client signed in as an ordinary user receives them, for a native Skill and a member, and that the file removes its rows. What it does not prove: the LLM, uploaded-Skill and knowledge rules, import, sync, delete with dependents and the interface; pytest and the browser groups cover those.
+What a pass proves: the two refusal bodies as an HTTP client signed in as an ordinary user receives them, for a native Skill and a member, and that the file removes its rows. What it does not prove: the LLM, uploaded-Skill and knowledge rules, a refused member (the team in the file passes the member rule), import, sync, deleting a member and the interface. Pytest alone covers the rules and paths in that list; the browser groups cover the interface. The matrix entry says "pytest only" for them.
 
 Risk packs:
 
