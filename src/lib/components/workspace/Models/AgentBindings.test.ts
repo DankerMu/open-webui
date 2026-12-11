@@ -1,0 +1,195 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { flushSync, mount, unmount } from 'svelte';
+import type { Writable } from 'svelte/store';
+import { functions, tools } from '$lib/stores';
+import { i18n } from '../../../../../test/ocu-workspace-fixtures';
+import AgentBindings from './AgentBindings.svelte';
+
+// The real Knowledge imports the file viewers and fetches on mount; the double shows the bound list.
+vi.mock(
+	'$lib/components/workspace/Models/Knowledge.svelte',
+	() => import('../../../../../test/KnowledgeDouble.svelte')
+);
+
+type Item = { id: string; name: string; type?: string; is_global?: boolean; meta?: object };
+type Bindings = {
+	knowledge: Item[];
+	toolIds: string[];
+	skillIds: string[];
+	filterIds: string[];
+	defaultFilterIds: string[];
+	actionIds: string[];
+};
+
+// Both stores are declared `writable(null)`; the editor's onMount fills them with these lists.
+const fill = <T>(store: Writable<T>, value: Item[] | null) => store.set(value as T);
+const plain: Item = { id: 'filter_plain', name: 'Plain Filter', type: 'filter' };
+const toggleA: Item = { id: 'filter_a', name: 'Toggle A', type: 'filter', meta: { toggle: true } };
+const toggleB: Item = { id: 'filter_b', name: 'Toggle B', type: 'filter', meta: { toggle: true } };
+const actionA: Item = { id: 'action_a', name: 'Action A', type: 'action' };
+const actionB: Item = { id: 'action_b', name: 'Action B', type: 'action' };
+const allFunctions = [plain, toggleA, toggleB, actionA, actionB];
+const kbA: Item = { id: 'kb_a', name: 'KB A', type: 'collection' };
+const kbB: Item = { id: 'kb_b', name: 'KB B', type: 'collection' };
+const skills = [
+	{ id: 'skill_a', name: 'Skill A' },
+	{ id: 'skill_b', name: 'Skill B' },
+	{ id: 'skill_c', name: 'Skill C' }
+];
+const given = (): Bindings => ({
+	knowledge: [kbA, kbB],
+	toolIds: ['tool_a', 'tool_b'],
+	skillIds: ['skill_a', 'skill_b'],
+	filterIds: ['filter_plain', 'filter_a', 'filter_b'],
+	defaultFilterIds: ['filter_a', 'filter_b'],
+	actionIds: ['action_a', 'action_b']
+});
+
+let component: Record<string, unknown> | undefined;
+
+function render(bindings: Bindings, functionList: Item[] | null = allFunctions) {
+	fill(tools, [
+		{ id: 'tool_a', name: 'Tool A' },
+		{ id: 'tool_b', name: 'Tool B' },
+		{ id: 'tool_c', name: 'Tool C' }
+	]);
+	fill(functions, functionList);
+	const state = { ...bindings };
+	const target = document.createElement('div');
+	document.body.append(target);
+	component = mount(AgentBindings, {
+		target,
+		props: {
+			get knowledge() {
+				return state.knowledge;
+			},
+			set knowledge(value: Item[]) {
+				state.knowledge = value;
+			},
+			get toolIds() {
+				return state.toolIds;
+			},
+			set toolIds(value: string[]) {
+				state.toolIds = value;
+			},
+			get skillIds() {
+				return state.skillIds;
+			},
+			set skillIds(value: string[]) {
+				state.skillIds = value;
+			},
+			get filterIds() {
+				return state.filterIds;
+			},
+			set filterIds(value: string[]) {
+				state.filterIds = value;
+			},
+			get defaultFilterIds() {
+				return state.defaultFilterIds;
+			},
+			set defaultFilterIds(value: string[]) {
+				state.defaultFilterIds = value;
+			},
+			get actionIds() {
+				return state.actionIds;
+			},
+			set actionIds(value: string[]) {
+				state.actionIds = value;
+			},
+			skills
+		},
+		context: new Map<unknown, unknown>([['i18n', i18n]])
+	});
+	flushSync();
+	return state;
+}
+
+// A selector's root, found by its heading: the toggle filter's checkbox appears under two headings.
+function section(title: string) {
+	const heading = [...document.querySelectorAll('div.text-gray-500')].find(
+		(node) => node.textContent?.trim() === title
+	);
+	return heading?.parentElement?.parentElement ?? null;
+}
+const checkbox = (title: string, name: string) =>
+	section(title)?.querySelector<HTMLButtonElement>(`[role="checkbox"][aria-label="${name}"]`) ??
+	null;
+const checkedNames = (title: string) =>
+	[...(section(title)?.querySelectorAll('[role="checkbox"][aria-checked="true"]') ?? [])].map(
+		(node) => node.getAttribute('aria-label')
+	);
+const knowledgeShown = () =>
+	[...document.querySelectorAll('[data-knowledge-double]')].map((node) => node.textContent);
+
+afterEach(async () => {
+	if (component) await unmount(component);
+	component = undefined;
+	document.body.replaceChildren();
+	fill(tools, null);
+	fill(functions, null);
+});
+
+describe('agent bindings', () => {
+	it('shows each given selection, and only those', () => {
+		render(given());
+		expect(knowledgeShown()).toEqual(['KB A', 'KB B']);
+		expect(checkedNames('Tools')).toEqual(['Tool A', 'Tool B']);
+		expect(checkedNames('Skills')).toEqual(['Skill A', 'Skill B']);
+		expect(checkedNames('Filters')).toEqual(['Plain Filter', 'Toggle A', 'Toggle B']);
+		expect(checkedNames('Default Filters')).toEqual(['Toggle A', 'Toggle B']);
+		expect(checkedNames('Actions')).toEqual(['Action A', 'Action B']);
+		expect(document.querySelectorAll('hr')).toHaveLength(1);
+	});
+
+	it('reports the knowledge list without an unchecked item through the setter', () => {
+		const state = render(given());
+		document.querySelector<HTMLButtonElement>('[data-knowledge-double="kb_a"]')!.click();
+		flushSync();
+		expect(state).toEqual({ ...given(), knowledge: [kbB] });
+	});
+
+	it.each([
+		['toolIds', 'Tools', 'Tool A', ['tool_b']],
+		['skillIds', 'Skills', 'Skill B', ['skill_a']],
+		['filterIds', 'Filters', 'Plain Filter', ['filter_a', 'filter_b']],
+		['defaultFilterIds', 'Default Filters', 'Toggle A', ['filter_b']],
+		['actionIds', 'Actions', 'Action B', ['action_a']]
+	] as const)('reports %s without the item unchecked under %s', (key, title, name, rest) => {
+		const state = render(given());
+		checkbox(title, name)!.click();
+		flushSync();
+		expect(state).toEqual({ ...given(), [key]: rest });
+	});
+
+	it.each([
+		['a toggle filter neither selected nor global', false, [plain, toggleA], ['filter_plain']],
+		['a selected toggle filter', true, [plain, toggleA], ['filter_a']],
+		['a global toggle filter', true, [plain, { ...toggleA, is_global: true }], []],
+		['a selected filter without toggle', false, [plain, actionA], ['filter_plain']]
+	])('given %s, the default-filter selector shows: %s', (_case, shown, list, filterIds) => {
+		render({ ...given(), filterIds, defaultFilterIds: [] }, list);
+		expect(section('Filters')).not.toBeNull();
+		expect(section('Default Filters') !== null).toBe(shown);
+	});
+
+	it.each([
+		['no function', null],
+		['only a pipe function', [{ id: 'pipe_a', name: 'Pipe A', type: 'pipe' }]]
+	])('with %s renders neither filters nor actions nor the divider', (_case, list) => {
+		render(given(), list);
+		expect(section('Tools')).not.toBeNull();
+		expect(section('Skills')).not.toBeNull();
+		expect(section('Filters')).toBeNull();
+		expect(section('Default Filters')).toBeNull();
+		expect(section('Actions')).toBeNull();
+		expect(document.querySelector('hr')).toBeNull();
+	});
+
+	it('with an action and no filter renders the divider and the actions only', () => {
+		render(given(), [actionA]);
+		expect(section('Filters')).toBeNull();
+		expect(checkedNames('Actions')).toEqual(['Action A']);
+		expect(document.querySelectorAll('hr')).toHaveLength(1);
+	});
+});
