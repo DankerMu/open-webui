@@ -1,11 +1,10 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { flushSync, mount, unmount, type ComponentProps } from 'svelte';
 import { get, writable } from 'svelte/store';
 import type { ReferenceElement } from 'tippy.js';
 import { i18n } from '../../../../../test/ocu-workspace-fixtures';
-import AgentCardHost from '../../../../../test/AgentCardHost.svelte';
-import type AgentCard from './AgentCard.svelte';
+import AgentCard from './AgentCard.svelte';
 
 type Model = ComponentProps<typeof AgentCard>['model'];
 
@@ -23,16 +22,29 @@ const writer: Model = {
 const reader: Model = { ...writer, write_access: false };
 
 let component: Record<string, unknown> | undefined;
+const mocks = () => ({
+	onEdit: vi.fn<[], void>(),
+	onDelete: vi.fn<[], void>(),
+	onActiveChange: vi.fn<[boolean], void>()
+});
+let callbacks = mocks();
 
 function render(model: Model, language?: string) {
 	const context = language ? writable({ ...get(i18n), language }) : i18n;
-	component = mount(AgentCardHost, {
+	callbacks = mocks();
+	component = mount(AgentCard, {
 		target: document.body,
-		props: { model },
+		props: { model, ...callbacks },
 		context: new Map<unknown, unknown>([['i18n', context]])
 	});
 	flushSync();
 }
+
+const remount = (model: Model) => {
+	if (component) unmount(component);
+	document.body.innerHTML = '';
+	render(model);
+};
 
 // The innermost element showing `text`, and the content of the tooltip around it.
 const byText = (text: string) =>
@@ -42,6 +54,8 @@ const byText = (text: string) =>
 const tooltipOf = (element: Element | undefined) =>
 	(element?.parentElement as ReferenceElement | null)?._tippy?.props.content;
 const avatar = () => document.body.querySelector('img')!;
+const summon = () => document.body.querySelector('a');
+const calls = () => Object.values(callbacks).map((callback) => callback.mock.calls.length);
 
 afterEach(() => {
 	if (component) unmount(component);
@@ -75,10 +89,10 @@ describe('agent card: avatar', () => {
 });
 
 describe('agent card: text', () => {
-	it('shows the name as text, no link, and the id', () => {
+	it('shows the name as text outside any link, and the id', () => {
 		render(writer);
 		expect(tooltipOf(byText('Helper'))).toBe('Helper');
-		expect(document.body.querySelector('a')).toBeNull();
+		expect(byText('Helper')?.closest('a')).toBeNull();
 		expect(byText('helper')).toBeDefined();
 	});
 
@@ -117,21 +131,70 @@ describe('agent card: author', () => {
 
 describe('agent card: entry', () => {
 	it('renders the same for a hidden agent', () => {
+		// bits-ui gives the switch's thumb an id per mount: the only difference between two mounts.
+		const html = () => document.body.innerHTML.replace(/id="bits-[^"]*"/g, 'id="bits"');
 		render(writer);
-		const shown = document.body.innerHTML;
+		const shown = html();
 		unmount(component!);
 		document.body.innerHTML = '';
 		const hiddenMeta = { description: 'Writes reports', hidden: true };
 		render({ ...writer, meta: hiddenMeta });
-		expect(document.body.innerHTML).toBe(shown);
+		expect(html()).toBe(shown);
 	});
 
-	it('has no root: avatar, text, author, then the slot control', () => {
+	it('has no root: avatar, text, author, then the controls', () => {
 		render(writer);
 		const children = [...document.body.children];
 		expect(children).toHaveLength(4);
-		expect(children[3].outerHTML).toBe('<button type="button">slot control</button>');
-		expect(document.body.querySelectorAll('button, a, [id]')).toHaveLength(1);
+		const controls = [...children[3].querySelectorAll('a, button')].map((node) => node.tagName);
+		expect(controls).toEqual(['A', 'BUTTON', 'BUTTON', 'BUTTON']);
+		expect(document.body.querySelectorAll('a, button')).toHaveLength(4);
+		expect(document.body.querySelector('[id^="model-item-"]')).toBeNull();
+	});
+
+	it('calls nothing on a click on the name, the description, the author or the avatar', () => {
+		render(writer);
+		for (const text of ['Helper', 'Writes reports', 'Ada']) byText(text)!.click();
+		avatar().click();
+		expect(calls()).toEqual([0, 0, 0]);
+	});
+});
+
+describe('agent card: actions', () => {
+	it('links Summon to the chat with the id encoded, only while active', () => {
+		render({ ...writer, id: 'team/a b' });
+		expect(summon()?.getAttribute('href')).toBe('/?models=team%2Fa%20b');
+		expect(summon()?.textContent?.trim()).toBe('Summon');
+		remount({ ...writer, is_active: false });
+		expect(summon()).toBeNull();
+	});
+
+	it('gives a reader Summon and no button', () => {
+		render(reader);
+		expect(summon()?.getAttribute('href')).toBe('/?models=helper');
+		expect(document.body.querySelectorAll('button')).toHaveLength(0);
+	});
+
+	it("calls each of a writer's controls once, the switch with the new state", async () => {
+		render(writer);
+		for (const label of ['Edit', 'Delete'])
+			document.body.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!.click();
+		document.body.querySelector<HTMLButtonElement>('[role="switch"]')!.click();
+		await vi.waitFor(() => expect(callbacks.onActiveChange).toHaveBeenCalledWith(false));
+		expect(calls()).toEqual([1, 1, 1]);
+	});
+
+	it('switches an inactive agent on, the tooltip reading Disabled, then Enabled', async () => {
+		const toggle = () => document.body.querySelector<HTMLButtonElement>('[role="switch"]')!;
+		// The card's tooltip wraps Switch's own (empty) tooltip, which wraps the switch's row.
+		const tooltip = () => tooltipOf(toggle().parentElement!.parentElement!);
+		render({ ...writer, is_active: false });
+		expect(tooltip()).toBe('Disabled');
+		toggle().click();
+		await vi.waitFor(() => expect(callbacks.onActiveChange).toHaveBeenCalledWith(true));
+		expect(calls()).toEqual([0, 0, 1]);
+		remount(writer);
+		expect(tooltip()).toBe('Enabled');
 	});
 });
 
@@ -142,12 +205,6 @@ describe('agent card: kind, members and marks', () => {
 		[...document.body.querySelectorAll('[data-cy="agent-card-member"]')].map((image) =>
 			image.getAttribute('src')
 		);
-	const remount = (model: Model) => {
-		if (component) unmount(component);
-		document.body.innerHTML = '';
-		render(model);
-	};
-
 	it('reads Agent for an agent, with no member avatar and no rest', () => {
 		for (const model of [writer, team([])]) {
 			remount(model);

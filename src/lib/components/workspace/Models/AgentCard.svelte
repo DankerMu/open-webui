@@ -10,7 +10,10 @@
 	import { modelKind } from '$lib/utils/agent-kind';
 	import { isPublished, type AccessGrant } from '$lib/utils/agent-publish';
 	import Badge from '$lib/components/common/Badge.svelte';
+	import Switch from '$lib/components/common/Switch.svelte';
 	import Tooltip from '$lib/components/common/Tooltip.svelte';
+	import GarbageBin from '$lib/components/icons/GarbageBin.svelte';
+	import Pencil from '$lib/components/icons/Pencil.svelte';
 
 	const i18n = getContext<Writable<i18nType>>('i18n');
 	dayjs.extend(relativeTime);
@@ -27,6 +30,10 @@
 		access_grants: AccessGrant[];
 		meta: { description?: string | null; team?: { members?: string[] } };
 	};
+	// The page acts on the agent; the card writes nothing into `model`.
+	export let onEdit: () => void;
+	export let onDelete: () => void;
+	export let onActiveChange: (isActive: boolean) => void;
 
 	// The chat selector's kind badge (ModelItem.svelte), worn by the badge and both marks.
 	const markClass =
@@ -35,7 +42,7 @@
 	$: members = model.meta?.team?.members ?? [];
 </script>
 
-<!-- No root element: the page's entry is a flex row, and these blocks and the slot are its children. -->
+<!-- No root element: the page's entry is a flex row, and these four blocks are its children. -->
 <div class="mr-1 shrink-0 self-center">
 	<div class="{model.is_active ? '' : 'opacity-50 dark:opacity-50'} bg-transparent">
 		<img
@@ -140,4 +147,39 @@
 	</Tooltip>
 </div>
 
-<slot />
+<div class="ml-2 flex shrink-0 items-center gap-1.5 self-center">
+	{#if model.is_active}
+		<a
+			href={`/?models=${encodeURIComponent(model.id)}`}
+			class="shrink-0 text-[0.6875rem] leading-5 text-gray-500 hover:underline"
+			>{$i18n.t('Summon')}</a
+		>
+	{/if}
+	{#if model.write_access}
+		<Tooltip content={$i18n.t('Edit')}>
+			<button
+				class="flex size-6 items-center justify-center rounded-lg text-gray-400 transition dark:text-gray-500"
+				type="button"
+				aria-label={$i18n.t('Edit')}
+				on:click={onEdit}
+			>
+				<Pencil className="size-4" />
+			</button>
+		</Tooltip>
+
+		<Tooltip content={$i18n.t('Delete')}>
+			<button
+				class="flex size-6 items-center justify-center rounded-lg text-gray-400 transition dark:text-gray-500"
+				type="button"
+				aria-label={$i18n.t('Delete')}
+				on:click={onDelete}
+			>
+				<GarbageBin className="size-4" />
+			</button>
+		</Tooltip>
+
+		<Tooltip content={model.is_active ? $i18n.t('Enabled') : $i18n.t('Disabled')}>
+			<Switch state={model.is_active} on:change={(e) => onActiveChange(e.detail)} />
+		</Tooltip>
+	{/if}
+</div>

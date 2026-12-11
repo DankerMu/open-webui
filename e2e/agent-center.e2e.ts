@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import * as fs from 'node:fs';
 import { admin, openAuthenticatedPage, test } from './ocu-auth';
 import {
@@ -27,6 +27,22 @@ const row = (page: Page, id: string) => page.locator(`[id="model-item-${id}"]`);
 
 const rowButton = (page: Page, id: string, name: string) =>
 	row(page, id).getByRole('button', { name, exact: true });
+
+const summonOf = (page: Page, id: string) =>
+	row(page, id).getByRole('link', { name: '召唤', exact: true });
+
+// Any navigation within 3 s settles this with the address, a trip to the editor and back too.
+const staysOnList = async (page: Page, target: Locator, what: string) => {
+	const left = page
+		.waitForURL((url) => url.pathname !== '/workspace/models', { timeout: 3_000 })
+		.then(
+			() => page.url(),
+			() => null
+		);
+	await target.click();
+	expect(await left, what).toBeNull();
+	await expect(page).toHaveURL(`${BASE_URL}/workspace/models`);
+};
 
 // The page's own list requests carry the order; the layout's count request carries none.
 const isPageList = (url: string) =>
@@ -124,15 +140,16 @@ test('agent center: two agents found by the run prefix, each opened for editing,
 		await expect(page.getByRole('button', { name: '创建', exact: true })).toBeVisible();
 		expect.soft(tagRequests, 'tag requests of the list page').toEqual([]);
 		await page.screenshot({ path: `${evidence}/agent-center.png` });
-		// A writer's row offers 编辑 and 删除 directly and has no menu. Its four buttons are 编辑, 删除,
-		// the switch's wrapper and the switch: a direct hide or show would make five.
+		// A writer's row offers 编辑 and 删除 directly and has no menu. Its three buttons are 编辑, 删除
+		// and the switch, its one link 召唤: a direct hide or show would make four buttons.
 		for (const id of [draft.id, published.id]) {
 			for (const name of ['编辑', '删除'])
 				await expect.soft(rowButton(page, id, name)).toHaveCount(1, { timeout: 5_000 });
 			await expect
 				.soft(row(page, id).locator('[aria-haspopup="true"] button'))
 				.toHaveCount(0, { timeout: 5_000 });
-			await expect.soft(row(page, id).locator('button')).toHaveCount(4, { timeout: 5_000 });
+			await expect.soft(row(page, id).locator('button')).toHaveCount(3, { timeout: 5_000 });
+			await expect.soft(summonOf(page, id)).toHaveCount(1, { timeout: 5_000 });
 		}
 		// The Shift-key quick mode is gone: held, each row keeps its 编辑 and shows no quick hide.
 		await page.keyboard.down('Shift');
@@ -175,7 +192,7 @@ test('agent center: two agents found by the run prefix, each opened for editing,
 		await expect(page.locator('[id^="model-item-"]')).toHaveCount(1);
 		await expect(row(page, published.id)).toBeVisible();
 
-		// A member may read the published agent but not write it: its row has no menu, 编辑 or 删除.
+		// A member may read the published agent but not write it: no button in its row, but 召唤.
 		const member = await addMember(api, prefix);
 		rows.userId = member.id;
 		const context = await openMemberContext(browser, member);
@@ -193,6 +210,13 @@ test('agent center: two agents found by the run prefix, each opened for editing,
 				await expect
 					.soft(rowButton(memberPage, published.id, name))
 					.toHaveCount(0, { timeout: 5_000 });
+			const readerRow = row(memberPage, published.id);
+			await expect.soft(readerRow.locator('button')).toHaveCount(0, { timeout: 5_000 });
+			await expect
+				.soft(summonOf(memberPage, published.id))
+				.toHaveAttribute('href', `/?models=${encodeURIComponent(published.id)}`, {
+					timeout: 5_000
+				});
 			memberCheck(0);
 		} finally {
 			await context.close();
@@ -214,7 +238,8 @@ test('agent center: a member sees 全部 and 我的 in agent wording, finds by a
 	const prefix = runPrefix('agent-center-member');
 	console.log(`run prefix: ${prefix}`);
 	const llm = `${prefix}-llm`;
-	const [published, draft, granted, own] = ['public', 'draft', 'granted', 'own'].map((tag) => ({
+	// The published agent's id holds a slash and a space: 召唤 sends it encoded (task 22.3).
+	const [published, draft, granted, own] = ['team/a b', 'draft', 'granted', 'own'].map((tag) => ({
 		id: `${prefix}-${tag}`,
 		name: `${prefix} ${tag}`,
 		baseModelId: llm
@@ -252,7 +277,8 @@ test('agent center: a member sees 全部 and 我的 in agent wording, finds by a
 			// admin() reads the token from a page at the app's origin.
 			await memberPage.goto('/workspace/skills');
 			await expect(memberPage.locator('a[data-workspace-tab="models"]')).toBeVisible();
-			await createAgent(await admin(memberPage), own);
+			const memberApi = await admin(memberPage);
+			await createAgent(memberApi, own);
 			rows.agents.push(own.id);
 			const listRequests: URL[] = [];
 			memberPage.on('request', (request) => {
@@ -287,8 +313,13 @@ test('agent center: a member sees 全部 and 我的 in agent wording, finds by a
 			// The list endpoint decides: published, granted and own, not the administrator's draft.
 			await expectListed(memberPage, prefix, [published.id, granted.id, own.id]);
 			expect.soft(await pageText(memberPage, true), 'text with the list').not.toContain('模型');
-			// The cards hold no link, and the author as capitalizeFirstLetter writes it (task 21.1).
-			await expect.soft(memberPage.locator('#model-list a')).toHaveCount(0, soft);
+			// Each card's only link is 召唤, to the chat with its id encoded (task 22.1), and the author
+			// as capitalizeFirstLetter writes it (task 21.1).
+			await expect.soft(memberPage.locator('#model-list a')).toHaveCount(3, soft);
+			for (const id of [published.id, granted.id, own.id])
+				await expect
+					.soft(row(memberPage, id).locator('a'))
+					.toHaveAttribute('href', `/?models=${encodeURIComponent(id)}`, soft);
 			const self = await api.request.get('/api/v1/auths/', { headers: api.headers });
 			expect(self.status(), 'the administrator').toBe(200);
 			const name: string = (await self.json()).name;
@@ -333,29 +364,51 @@ test('agent center: a member sees 全部 and 我的 in agent wording, finds by a
 			await expect(memberPage).toHaveURL(`${BASE_URL}/workspace/models`);
 			await expect(tab('全部')).toHaveAttribute('aria-selected', 'true');
 
-			// The name is no link (task 21.1): a reader's click on it does nothing, a writer's opens the editor.
+			// No click on a card's body navigates (task 22.2), a reader's or a writer's.
 			await expectListed(memberPage, prefix, [published.id, granted.id, own.id]);
 			const nameOf = (agent: { id: string; name: string }) =>
 				row(memberPage, agent.id).getByText(agent.name, { exact: true });
 			await expect(nameOf(published)).toBeVisible();
-			// Any navigation within 3 s settles this with the address, a trip to the editor and back too.
-			const left = memberPage
-				.waitForURL((url) => url.pathname !== '/workspace/models', { timeout: 3_000 })
-				.then(
-					() => memberPage.url(),
-					() => null
-				);
-			await nameOf(published).click();
-			expect(await left, "the address after a reader's click on the name").toBeNull();
-			await expect(memberPage).toHaveURL(`${BASE_URL}/workspace/models`);
+			await staysOnList(memberPage, nameOf(published), "a reader's click on the name");
 			await expect(row(memberPage, published.id)).toBeVisible();
 			await expect(searchBox(memberPage)).toHaveValue(prefix);
 			await expect(nameOf(own)).toBeVisible();
-			await nameOf(own).click();
-			await expect(memberPage).toHaveURL(
-				`${BASE_URL}/workspace/models/edit?id=${encodeURIComponent(own.id)}`
+			await staysOnList(memberPage, nameOf(own), "a writer's click on the name");
+			const ownRow = row(memberPage, own.id);
+			await staysOnList(
+				memberPage,
+				ownRow.getByText('无描述', { exact: true }),
+				"a writer's click on 无描述"
 			);
-			await expect(memberPage.getByPlaceholder('模型名称')).toHaveValue(own.name);
+
+			// Disabling the member's own agent marks it 已禁用 and drops its 召唤 in place.
+			await expect.soft(summonOf(memberPage, own.id)).toHaveCount(1, soft);
+			await expect(ownRow.getByRole('switch')).toBeVisible();
+			const toggled = memberPage.waitForResponse(
+				(response) => new URL(response.url()).pathname === '/api/v1/models/model/toggle'
+			);
+			await ownRow.getByRole('switch').click();
+			expect((await toggled).status(), 'the toggle').toBe(200);
+			await expect
+				.soft(ownRow.locator('[data-cy="agent-card-disabled"]'))
+				.toHaveText('已禁用', soft);
+			await expect.soft(ownRow.locator('a')).toHaveCount(0, soft);
+			const stored = await memberApi.request.get(`/api/v1/models/model?id=${own.id}`, {
+				headers: memberApi.headers
+			});
+			expect(stored.status(), 'the own agent').toBe(200);
+			expect.soft((await stored.json()).is_active, 'the stored is_active').toBe(false);
+			// The switch's 150 ms transition would still show it on: the screenshot ends transitions.
+			await memberPage.screenshot({
+				path: `${evidence}/agent-center-actions.png`,
+				animations: 'disabled'
+			});
+
+			// Last: 召唤 opens the chat, whose start-up runs after the address has changed.
+			await expect(summonOf(memberPage, published.id)).toBeVisible();
+			await summonOf(memberPage, published.id).click();
+			await expect(memberPage).toHaveURL(`${BASE_URL}/?models=${encodeURIComponent(published.id)}`);
+			await expect(memberPage.locator('#chat-input')).toBeVisible();
 			memberCheck(0);
 		} finally {
 			await context.close();
