@@ -19,28 +19,6 @@ export const STUB_REPLY = 'Stub reply. Saw: no OCU system prompt.';
 
 export const byCy = (page: Page, cy: string) => page.locator(`[data-cy="${cy}"]`);
 
-/**
- * Page errors and console errors. A 400 resource line from `rejectedPath` is the expected trace of
- * a rejection the case provokes; the returned check takes how many of them must have appeared.
- */
-export function collectErrors(page: Page, rejectedPath: string) {
-	const errors: { text: string; url: string }[] = [];
-	page.on('pageerror', (error) => errors.push({ text: String(error), url: '' }));
-	page.on('console', (message) => {
-		if (message.type() === 'error')
-			errors.push({ text: message.text(), url: message.location().url });
-	});
-	return (expectedRejections: number) => {
-		const rejected = (error: { text: string; url: string }) =>
-			new URL(error.url || 'about:blank').pathname === rejectedPath &&
-			/^Failed to load resource: the server responded with a status of 400(?:\b|\s|\()/.test(
-				error.text
-			);
-		expect(errors.filter(rejected)).toHaveLength(expectedRejections);
-		expect(errors.filter((error) => !rejected(error))).toEqual([]);
-	};
-}
-
 /** Sign in, switch to Chinese on `/` and reload; a deep link must come after the reload. */
 export async function openInChinese(page: Page) {
 	await openAuthenticatedPage(page);

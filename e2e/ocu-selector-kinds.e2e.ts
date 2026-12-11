@@ -1,7 +1,8 @@
 import { expect, type Page } from '@playwright/test';
 import { admin, openAuthenticatedPage, post, test, type Admin } from './ocu-auth';
 import { evidence } from './ocu-fixtures';
-import { STUB_MODEL, collectErrors, enableStubProvider, openInChinese } from './ocu-skill-fixtures';
+import { collectErrors } from './agent-fixtures';
+import { STUB_MODEL, enableStubProvider, openInChinese } from './ocu-skill-fixtures';
 
 // Kinds and badge texts: openspec/specs/webui-selector-kinds/spec.md.
 const AGENT = { id: 'e2e-selector-agent', name: 'Selector Kinds Agent' };
