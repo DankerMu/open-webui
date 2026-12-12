@@ -67,7 +67,7 @@ A card of an agent the caller may write SHALL carry the same switch, under the s
 
 ### Requirement: A refused publish lists what is missing and can publish the caller's own dependencies
 
-When a save from the editor or a toggle on a card is refused with `agent_publish_blocked`, a dialog SHALL open that lists every entry of `missing` with its kind and reason, using the name the refusal gives or else the name the agent's own data carries or else the id. The agent SHALL stay as it was stored before. An entry that is the caller's own knowledge base or native Skill with reason `unpublished` SHALL be selectable when the caller may publish that kind of resource: an administrator, or a caller holding `sharing.knowledge` and `sharing.public_knowledge` for a knowledge base, `sharing.skills` and `sharing.public_skills` for a Skill. The action 一并发布 (key `Publish together`) SHALL give each selected dependency `user:*:read` while keeping its other grants, and then repeat the refused request. A step SHALL count as failed when its request fails or when the dependency still lacks `user:*:read` afterwards. When a step fails, the dialog SHALL stop, show the error, not repeat the refused request, and leave what was already published as it is. Entries of another kind, or not owned by the caller, SHALL be listed without a selection control.
+When a save from the editor or a toggle on a card is refused with `agent_publish_blocked`, a dialog SHALL open that lists every entry of `missing` with its kind and reason, using the name the refusal gives or else the name the agent's own data carries or else the id. The agent SHALL stay as it was stored before. An entry that is the caller's own knowledge base or native Skill with reason `unpublished` SHALL be selectable when the caller may publish that kind of resource: an administrator, or a caller holding `sharing.knowledge` and `sharing.public_knowledge` for a knowledge base, `sharing.skills` and `sharing.public_skills` for a Skill. The action 一并发布 (key `Publish together`) SHALL give each selected dependency `user:*:read` while keeping its other grants, and then repeat the refused request. A step SHALL count as failed when its request fails or when the dependency still lacks `user:*:read` afterwards. When a step fails, the dialog SHALL stop, name, inside the dialog, the dependency it could not make public, without the server's text, not repeat the refused request, and leave what was already published as it is. Entries of another kind, or not owned by the caller, SHALL be listed without a selection control.
 
 #### Scenario: The caller's own knowledge base
 
@@ -82,7 +82,7 @@ When a save from the editor or a toggle on a card is refused with `agent_publish
 #### Scenario: A step fails half way
 
 - **WHEN** the employee selects a knowledge base and a Skill, the knowledge base is published and the request for the Skill fails
-- **THEN** the dialog shows the error, the knowledge base holds `user:*:read`, the Skill does not, and the agent is still unpublished
+- **THEN** the dialog names the Skill it could not make public, the knowledge base holds `user:*:read`, the Skill does not, and the agent is still unpublished
 
 #### Scenario: The caller may not publish knowledge bases
 
