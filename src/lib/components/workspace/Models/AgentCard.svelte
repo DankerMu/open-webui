@@ -9,6 +9,8 @@
 	import { capitalizeFirstLetter } from '$lib/utils';
 	import { modelKind } from '$lib/utils/agent-kind';
 	import { isPublished, type AccessGrant } from '$lib/utils/agent-publish';
+	import { user } from '$lib/stores';
+	import PublishSwitch from './PublishSwitch.svelte';
 	import Badge from '$lib/components/common/Badge.svelte';
 	import Switch from '$lib/components/common/Switch.svelte';
 	import Tooltip from '$lib/components/common/Tooltip.svelte';
@@ -28,18 +30,25 @@
 		base_model_id: string | null;
 		user: { name: string; email: string } | null;
 		access_grants: AccessGrant[];
-		meta: { description?: string | null; team?: { members?: string[] } };
+		meta: { description?: string | null; team?: { members?: string[] }; knowledge?: unknown };
 	};
 	// The page acts on the agent; the card writes nothing into `model`.
 	export let onEdit: () => void;
 	export let onDelete: () => void;
 	export let onActiveChange: (isActive: boolean) => void;
+	export let onPublishChange: (published: boolean) => void;
+	// The page's toggle is under way: the fieldset stops a pointer, not a key on a focused switch.
+	export let publishBusy = false;
 
 	// The chat selector's kind badge (ModelItem.svelte), worn by the badge and both marks.
 	const markClass =
 		'shrink-0 rounded-sm bg-gray-500/20 px-1 text-[0.6875rem] font-normal text-gray-700 dark:text-gray-200';
 	$: kind = modelKind({ preset: true, info: model });
 	$: members = model.meta?.team?.members ?? [];
+	// The switch writes this copy; the row passed again resets it, so a report is made once.
+	$: grants = model.access_grants ?? [];
+	$: if (isPublished(grants) !== isPublished(model.access_grants ?? []))
+		onPublishChange(isPublished(grants));
 </script>
 
 <!-- No root element: the page's entry is a flex row, and these four blocks are its children. -->
@@ -177,6 +186,10 @@
 				<GarbageBin className="size-4" />
 			</button>
 		</Tooltip>
+
+		<fieldset disabled={publishBusy} class="contents">
+			<PublishSwitch bind:grants user={$user} note={false} />
+		</fieldset>
 
 		<Tooltip content={model.is_active ? $i18n.t('Enabled') : $i18n.t('Disabled')}>
 			<Switch state={model.is_active} on:change={(e) => onActiveChange(e.detail)} />

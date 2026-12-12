@@ -48,7 +48,7 @@ The access dialog SHALL be offered in the agent editor as before, next to the sw
 
 ### Requirement: Cards of editable agents have the same switch
 
-A card of an agent the caller may write SHALL carry the same switch, under the same rule for showing it and for turning it on. Toggling it SHALL store the grants at once through the access-update endpoint and update the card's 未发布 mark. When the request is refused and the user closes the dialog without publishing, the agent SHALL stay unpublished and the switch SHALL return to off.
+A card of an agent the caller may write SHALL carry the same switch, under the same rule for showing it and for turning it on. Toggling it SHALL store the grants at once through the access-update endpoint and update the card's 未发布 mark. When the request is refused and the user closes the dialog without publishing, the agent SHALL stay unpublished and the switch SHALL return to off. A card has no save, so its switch SHALL NOT carry the note that saving unpublishes the agent. While one toggle of the page is under way, the switches of its cards SHALL NOT accept another. A request that fails for another reason SHALL be shown as an error and SHALL return the switch to the stored state.
 
 #### Scenario: Publishing from a card
 
@@ -64,6 +64,21 @@ A card of an agent the caller may write SHALL carry the same switch, under the s
 
 - **WHEN** B looks at A's published agent, which B may not write
 - **THEN** the card has no switch
+
+#### Scenario: A writer who may not publish looks at the card of a published agent
+
+- **WHEN** a writer without the permission to publish agents looks at the card of a published agent
+- **THEN** the switch is on and the card carries no note about saving
+
+#### Scenario: A second toggle while one is under way
+
+- **WHEN** the access update of one card has not been answered yet
+- **THEN** the switches of the page's cards are disabled until it is
+
+#### Scenario: The access update fails
+
+- **WHEN** the access update of a toggle is answered with a server error
+- **THEN** an error is shown, the switch shows the stored state and the switches accept a toggle again
 
 ### Requirement: A refused publish lists what is missing and can publish the caller's own dependencies
 

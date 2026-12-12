@@ -18,6 +18,8 @@
 	// The switch's only way to write: the editor binds these grants and saves them.
 	export let grants: AccessGrant[];
 	export let user: SessionUser | undefined;
+	// The sentence about saving; a card, which has no save, passes false.
+	export let note = true;
 
 	$: on = isPublished(grants);
 </script>
@@ -34,7 +36,7 @@
 			/>
 		</div>
 		<!-- The server removes the wildcard grant from whatever such a caller saves. -->
-		{#if !keepsPublished(user, 'model')}
+		{#if note && !keepsPublished(user, 'model')}
 			<p class="max-w-40 text-right text-[0.6875rem] leading-tight text-gray-500">
 				{$i18n.t('You may not publish agents. Saving will unpublish this agent.')}
 			</p>

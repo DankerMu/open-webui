@@ -1,7 +1,8 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 import * as fs from 'node:fs';
-import { admin, openAuthenticatedPage, test } from './ocu-auth';
+import { admin, openAuthenticatedPage, test, type Admin } from './ocu-auth';
 import {
+	addKnowledge,
 	addMember,
 	cleanUp,
 	collectErrors,
@@ -17,6 +18,7 @@ import {
 // The seeded admin finds two fixture agents by the run prefix on /workspace/models, opens each
 // for editing through the row's 编辑 and deletes one through its 删除 and the confirmation dialog,
 // in zh-CN. A writer's row has no menu and no hide or show; a reader's row has no 编辑 or 删除 (30.1).
+// A member publishes and unpublishes from the cards' 发布 switches, one toggle at a time (26.3).
 process.env.SEED_EMAIL ??= 'admin@harness.local';
 process.env.SEED_PASSWORD ??= 'harness-admin-pw';
 const BASE_URL = process.env.BASE_URL ?? 'http://localhost:5173';
@@ -140,15 +142,15 @@ test('agent center: two agents found by the run prefix, each opened for editing,
 		await expect(page.getByRole('button', { name: '创建', exact: true })).toBeVisible();
 		expect.soft(tagRequests, 'tag requests of the list page').toEqual([]);
 		await page.screenshot({ path: `${evidence}/agent-center.png` });
-		// A writer's row offers 编辑 and 删除 directly and has no menu. Its three buttons are 编辑, 删除
-		// and the switch, its one link 召唤: a direct hide or show would make four buttons.
+		// A writer's row offers 编辑 and 删除 directly and has no menu. Its four buttons are 编辑, 删除,
+		// 发布 and the enable switch, its one link 召唤: a direct hide or show would make five buttons.
 		for (const id of [draft.id, published.id]) {
 			for (const name of ['编辑', '删除'])
 				await expect.soft(rowButton(page, id, name)).toHaveCount(1, { timeout: 5_000 });
 			await expect
 				.soft(row(page, id).locator('[aria-haspopup="true"] button'))
 				.toHaveCount(0, { timeout: 5_000 });
-			await expect.soft(row(page, id).locator('button')).toHaveCount(3, { timeout: 5_000 });
+			await expect.soft(row(page, id).locator('button')).toHaveCount(4, { timeout: 5_000 });
 			await expect.soft(summonOf(page, id)).toHaveCount(1, { timeout: 5_000 });
 		}
 		// The Shift-key quick mode is gone: held, each row keeps its 编辑 and shows no quick hide.
@@ -383,11 +385,11 @@ test('agent center: a member sees 全部 and 我的 in agent wording, finds by a
 
 			// Disabling the member's own agent marks it 已禁用 and drops its 召唤 in place.
 			await expect.soft(summonOf(memberPage, own.id)).toHaveCount(1, soft);
-			await expect(ownRow.getByRole('switch')).toBeVisible();
+			await expect(ownRow.locator('[role="switch"]:not([aria-label])')).toBeVisible();
 			const toggled = memberPage.waitForResponse(
 				(response) => new URL(response.url()).pathname === '/api/v1/models/model/toggle'
 			);
-			await ownRow.getByRole('switch').click();
+			await ownRow.locator('[role="switch"]:not([aria-label])').click();
 			expect((await toggled).status(), 'the toggle').toBe(200);
 			await expect
 				.soft(ownRow.locator('[data-cy="agent-card-disabled"]'))
@@ -479,6 +481,207 @@ test('agent center: 31 agents under the prefix fill page 1 with 30 and page 2 wi
 		await page.screenshot({ path: `${evidence}/agent-center-team.png` });
 	} finally {
 		await cleanUp(api, { agents: created });
+	}
+	check(0);
+});
+
+const ACCESS = '/api/v1/models/model/access/update';
+
+// The stored grants as `api` reads them, as sorted triples: rows carry more fields.
+async function storedGrants(api: Admin, path: string) {
+	const response = await api.request.get(path, { headers: api.headers });
+	expect(response.status(), path).toBe(200);
+	const grants: Record<string, string>[] = (await response.json()).access_grants ?? [];
+	return grants.map((g) => `${g.principal_type}:${g.principal_id}:${g.permission}`).sort();
+}
+
+test('agent center: a member publishes from the cards, one toggle at a time', async ({
+	page,
+	browser
+}) => {
+	test.setTimeout(120_000);
+	const check = collectErrors(page);
+	await openAuthenticatedPage(page);
+	const api = await admin(page);
+	const prefix = runPrefix('agent-center-publish');
+	console.log(`run prefix: ${prefix}`);
+	const llm = `${prefix}-llm`;
+	const [plain, bound, foreign, listed, team, others] = [
+		'plain',
+		'bound',
+		'foreign',
+		'listed',
+		'team',
+		'others'
+	].map((tag) => ({ id: `${prefix}-${tag}`, name: `${prefix} ${tag}`, baseModelId: llm }));
+	const rows = {
+		agents: [] as string[],
+		llms: [] as string[],
+		knowledge: [] as string[],
+		userId: undefined as string | undefined
+	};
+	try {
+		await publishLlm(api, llm);
+		rows.llms.push(llm);
+		// The administrator's private knowledge base; the member's agent names it otherwise.
+		const theirs = await addKnowledge(api, `${prefix} admin kb`);
+		rows.knowledge.push(theirs);
+		await createAgent(api, { ...others, published: true });
+		rows.agents.push(others.id);
+		const member = await addMember(api, prefix);
+		rows.userId = member.id;
+		const context = await openMemberContext(browser, member);
+		try {
+			await context.addInitScript(() => localStorage.setItem('locale', 'zh-CN'));
+			const memberPage = await context.newPage();
+			const memberCheck = collectErrors(memberPage, [
+				{ status: 400, path: ACCESS, times: 2 },
+				{ status: 409, path: ACCESS, times: 2 },
+				{ status: 500, path: ACCESS, times: 1 }
+			]);
+			// admin() reads the token from a page at the app's origin.
+			await memberPage.goto('/workspace/models');
+			await expect(searchBox(memberPage)).toBeVisible();
+			const own = await admin(memberPage);
+			const kb = await addKnowledge(own, `${prefix} kb`);
+			rows.knowledge.push(kb);
+			const item = (id: string, name: string) => ({
+				knowledge: [{ id, name, type: 'collection' }]
+			});
+			await createAgent(own, plain);
+			rows.agents.push(plain.id);
+			await createAgent(own, { ...bound, meta: item(kb, `${prefix} kb`) });
+			rows.agents.push(bound.id);
+			await createAgent(own, { ...foreign, meta: item(theirs, `${prefix} theirs`) });
+			rows.agents.push(foreign.id);
+			await createAgent(own, { ...listed, published: true });
+			rows.agents.push(listed.id);
+			await createAgent(own, {
+				...team,
+				meta: { team: { members: [listed.id] } },
+				published: true
+			});
+			rows.agents.push(team.id);
+			await memberPage.reload();
+			const ids = [plain, bound, foreign, listed, team, others].map((agent) => agent.id);
+			await expectListed(memberPage, prefix, ids);
+
+			const toggle = (id: string) =>
+				row(memberPage, id).getByRole('switch', { name: '发布', exact: true });
+			const mark = (id: string) =>
+				row(memberPage, id).locator('[data-cy="agent-card-unpublished"]');
+			const grants = (id: string) =>
+				storedGrants(own, `/api/v1/models/model?id=${encodeURIComponent(id)}`);
+			// The status of the access update `click` sends; bounded, so that the cleanup runs in time.
+			const access = async (click: () => Promise<void>) => {
+				const answer = memberPage.waitForResponse(
+					(response) => new URL(response.url()).pathname === ACCESS,
+					{ timeout: 15_000 }
+				);
+				await click();
+				return (await answer).status();
+			};
+			const flip = (id: string) => access(() => toggle(id).click());
+
+			// Present first: the absence below could pass before the cards render.
+			await expect(toggle(plain.id)).toBeVisible();
+			await expect(toggle(others.id)).toHaveCount(0);
+
+			await expect(toggle(plain.id)).toHaveAttribute('aria-checked', 'false');
+			await expect(mark(plain.id)).toHaveText('未发布');
+			expect(await flip(plain.id), 'plain on').toBe(200);
+			await expect(mark(plain.id)).toHaveCount(0);
+			expect(await grants(plain.id)).toEqual(['user:*:read']);
+			expect(await flip(plain.id), 'plain off').toBe(200);
+			await expect(mark(plain.id)).toHaveText('未发布');
+			expect(await grants(plain.id)).toEqual([]);
+
+			// One at a time: the held update of plain disables every 发布 switch of the page.
+			const isAccess = (url: URL) => url.pathname === ACCESS;
+			let release!: () => void;
+			const released = new Promise<void>((done) => (release = done));
+			let held!: () => void;
+			const holding = new Promise<void>((done) => (held = done));
+			await memberPage.route(isAccess, async (route) => {
+				held();
+				await released;
+				await route.continue();
+			});
+			const heldAnswer = flip(plain.id);
+			await holding;
+			for (const id of [plain.id, bound.id]) await expect(toggle(id), id).toBeDisabled();
+			release();
+			expect(await heldAnswer, 'plain on, held').toBe(200);
+			await memberPage.unroute(isAccess);
+			for (const id of [plain.id, bound.id]) await expect(toggle(id), id).toBeEnabled();
+			expect(await grants(plain.id)).toEqual(['user:*:read']);
+
+			// A failed request: its message shown, the switch back to the stored state.
+			await memberPage.route(isAccess, (route) =>
+				route.fulfill({ status: 500, json: { detail: { message: `${prefix} failure` } } })
+			);
+			expect(await flip(plain.id), 'plain off, failing').toBe(500);
+			const toast = (text: string) => memberPage.locator('[data-sonner-toast]', { hasText: text });
+			await expect(toast(`${prefix} failure`)).toHaveCount(1);
+			await expect(toast('[object Object]')).toHaveCount(0);
+			await expect(toggle(plain.id)).toHaveAttribute('aria-checked', 'true');
+			for (const id of [plain.id, bound.id]) await expect(toggle(id), id).toBeEnabled();
+			expect(await grants(plain.id)).toEqual(['user:*:read']);
+			await memberPage.unroute(isAccess);
+
+			// The refusal dialog: another's knowledge base by the agent's own name, nothing to select.
+			const refusal = memberPage.getByRole('dialog');
+			const entry = refusal.locator('[data-cy="publish-blocked-entry"]');
+			const field = (key: string) => entry.locator(`[data-cy="publish-blocked-${key}"]`);
+			const together = refusal.getByRole('button', { name: '一并发布', exact: true });
+			expect(await flip(foreign.id), 'foreign on').toBe(400);
+			await expect(entry).toHaveCount(1);
+			await expect(field('kind')).toHaveText('知识库');
+			await expect(field('name')).toHaveText(`${prefix} theirs`);
+			await expect(field('reason')).toHaveText('未发布');
+			await expect(refusal.getByRole('checkbox')).toHaveCount(0);
+			await expect(together).toHaveCount(0);
+			await memberPage.locator('[data-cy="publish-blocked-close"]').click();
+			await expect(memberPage.locator('[data-cy="publish-blocked-list"]')).toHaveCount(0);
+			await expect(toggle(foreign.id)).toHaveAttribute('aria-checked', 'false');
+			await expect(mark(foreign.id)).toHaveText('未发布');
+			expect(await grants(foreign.id)).toEqual([]);
+
+			// The member's own knowledge base: 一并发布 publishes it, then the agent.
+			expect(await flip(bound.id), 'bound on').toBe(400);
+			const box = refusal.getByRole('checkbox', { name: `${prefix} kb`, exact: true });
+			await box.click();
+			await expect(box).toHaveAttribute('aria-checked', 'true');
+			await memberPage.screenshot({
+				path: `${evidence}/agent-center-publish.png`,
+				animations: 'disabled'
+			});
+			expect(await access(() => together.click()), 'bound, together').toBe(200);
+			await expect(memberPage.locator('[data-cy="publish-blocked-list"]')).toHaveCount(0);
+			await expect(mark(bound.id)).toHaveCount(0);
+			expect(await grants(bound.id)).toEqual(['user:*:read']);
+			expect(await storedGrants(api, `/api/v1/knowledge/${kb}`)).toEqual(['user:*:read']);
+
+			// A member of a published team: 保持发布 keeps it, 取消发布 confirms the unpublish.
+			const confirm = memberPage.getByRole('dialog', { name: '取消发布此智能体？', exact: true });
+			await expect(toggle(listed.id)).toHaveAttribute('aria-checked', 'true');
+			expect(await flip(listed.id), 'listed off').toBe(409);
+			await expect(confirm.locator('[data-cy="publish-dependents"] li')).toHaveText([team.name]);
+			await confirm.getByRole('button', { name: '保持发布', exact: true }).click();
+			await expect(confirm).toHaveCount(0);
+			await expect(toggle(listed.id)).toHaveAttribute('aria-checked', 'true');
+			expect(await grants(listed.id)).toEqual(['user:*:read']);
+			expect(await flip(listed.id), 'listed off again').toBe(409);
+			const agree = confirm.getByRole('button', { name: '取消发布', exact: true });
+			expect(await access(() => agree.click()), 'listed, agreed').toBe(200);
+			await expect(mark(listed.id)).toHaveText('未发布');
+			expect(await grants(listed.id)).toEqual([]);
+			memberCheck();
+		} finally {
+			await context.close();
+		}
+	} finally {
+		await cleanUp(api, rows);
 	}
 	check(0);
 });

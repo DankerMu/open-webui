@@ -334,11 +334,13 @@ export const updateModelAccessGrants = async (
 	token: string,
 	id: string,
 	name: string,
-	accessGrants: any[]
+	accessGrants: any[],
+	confirmDependents = false
 ) => {
 	let error = null;
+	const query = confirmDependents ? '?confirm_dependents=true' : '';
 
-	const res = await fetch(`${WEBUI_API_BASE_URL}/models/model/access/update`, {
+	const res = await fetch(`${WEBUI_API_BASE_URL}/models/model/access/update${query}`, {
 		method: 'POST',
 		headers: {
 			Accept: 'application/json',

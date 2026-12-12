@@ -46,6 +46,19 @@
 			throw new Error(`${entry.kind} ${entry.id}: not public`);
 	}
 
+	// The items the server reads knowledge ids from (`_knowledge_ids`); an empty name falls back to
+	// the id, as the server's own label does.
+	function namesOf(knowledge: unknown) {
+		const named: Record<string, string> = {};
+		for (const item of Array.isArray(knowledge) ? knowledge : []) {
+			if (typeof item !== 'object' || item === null) continue;
+			const { id, name, type } = item as Record<string, unknown>;
+			if (type === 'collection' && typeof id === 'string' && typeof name === 'string' && name)
+				named[id] = name;
+		}
+		return named;
+	}
+
 	// One outcome per dialog instance: the first wins, a later call is a no-op.
 	const ask = (open: () => void) =>
 		new Promise<Outcome>((resolve) => {
@@ -58,20 +71,16 @@
 	 * refusal opens its dialog: closed, it resolves undefined; 一并发布 repeats the request. A
 	 * dependents refusal opens the confirmation: agreement repeats the request with true, a decline
 	 * calls `declined` and resolves undefined. Any other error, a dependents refusal after agreement
-	 * among them, is rethrown as the same object. `knowledge` is the agent's `meta.knowledge`: its
-	 * collection items name the knowledge entries the refusal leaves without a name.
+	 * among them, is rethrown as the same object. `knowledge` is the agent's `meta.knowledge` as
+	 * stored, null or any items: its collection items name the knowledge entries the refusal leaves
+	 * without a name; a value that is not an array, and an item that is not an object, are skipped.
 	 */
 	export async function run<T>(
 		request: (confirm: boolean) => Promise<T>,
-		knowledge: Array<Record<string, unknown>> = [],
+		knowledge: unknown = [],
 		declined: () => void = () => {}
 	): Promise<T | undefined> {
-		const named: Record<string, string> = {};
-		// The items the server reads knowledge ids from (`_knowledge_ids`); an empty name falls
-		// back to the id, as the server's own label does.
-		for (const { id, name, type } of knowledge)
-			if (type === 'collection' && typeof id === 'string' && typeof name === 'string' && name)
-				named[id] = name;
+		const named = namesOf(knowledge);
 		let confirm = false;
 		try {
 			for (;;) {

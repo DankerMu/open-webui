@@ -20,8 +20,11 @@
 	import {
 		deleteModelById,
 		getModelItems as getWorkspaceModels,
-		toggleModelById
+		toggleModelById,
+		updateModelAccessGrants
 	} from '$lib/apis/models';
+	import { getErrorMessage } from '$lib/apis/openai';
+	import { setPublished } from '$lib/utils/agent-publish';
 
 	import { getModels } from '$lib/apis';
 	import { getGroups } from '$lib/apis/groups';
@@ -33,6 +36,7 @@
 
 	import Pagination from '../common/Pagination.svelte';
 	import AgentCard from './Models/AgentCard.svelte';
+	import AgentPublishFlow from './Models/AgentPublishFlow.svelte';
 
 	let loaded = false;
 
@@ -50,6 +54,10 @@
 	let total = null;
 
 	let searchDebounceTimer;
+
+	let publishFlow: AgentPublishFlow;
+	// One flow instance holds one pending outcome: one toggle of the page at a time.
+	let publishing = false;
 
 	$: if (loaded) {
 		workspaceActions.set([
@@ -81,6 +89,38 @@
 				$config?.features?.enable_direct_connections && ($settings?.directConnections ?? null)
 			)
 		);
+	};
+
+	// Every end passes the row again: with the answer's grants (the server drops the wildcard of a
+	// caller who may not publish, with 200), or unchanged, which returns the switch.
+	const publishAgent = async (model: NonNullable<typeof models>[number], published: boolean) => {
+		let stored: { access_grants?: typeof model.access_grants } | undefined;
+		// A key on a focused switch passes the fieldset; a second run would overwrite the first.
+		if (!publishing) {
+			publishing = true;
+			try {
+				stored = await publishFlow.run(
+					(confirm) =>
+						updateModelAccessGrants(
+							localStorage.token,
+							model.id,
+							model.name,
+							setPublished(model.access_grants ?? [], published),
+							confirm
+						),
+					model.meta?.knowledge
+				);
+			} catch (e) {
+				// A refusal after agreement is rethrown as an object.
+				toast.error(getErrorMessage(e));
+			} finally {
+				publishing = false;
+			}
+		}
+		if (models)
+			models = models.map((m) =>
+				m.id === model.id ? { ...m, access_grants: stored?.access_grants ?? m.access_grants } : m
+			);
 	};
 
 	const getModelList = async () => {
@@ -158,6 +198,7 @@
 			deleteModelHandler(selectedModel);
 		}}
 	/>
+	<AgentPublishFlow bind:this={publishFlow} />
 
 	<div class="space-y-1">
 		<div class="flex h-8 flex-1 items-center w-full gap-2">
@@ -242,6 +283,8 @@
 										showModelDeleteConfirm = true;
 									}}
 									onActiveChange={(isActive) => toggleAgent(model, isActive)}
+									publishBusy={publishing}
+									onPublishChange={(published) => publishAgent(model, published)}
 								/>
 							</div>
 						{/each}
