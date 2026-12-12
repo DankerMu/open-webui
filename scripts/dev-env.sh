@@ -86,6 +86,12 @@ export USER_PERMISSIONS_WORKSPACE_MODELS_ALLOW_PUBLIC_SHARING=true
 export USER_PERMISSIONS_WORKSPACE_KNOWLEDGE_ALLOW_PUBLIC_SHARING=true
 export USER_PERMISSIONS_WORKSPACE_SKILLS_ALLOW_PUBLIC_SHARING=true
 export RAG_EMBEDDING_ENGINE="${RAG_EMBEDDING_ENGINE:-openai}"
+# The code default endpoint (config.py:365, :1092) sends a knowledge base's name and description to
+# an outside host without a total timeout, and the key defaults to the parent's OPENAI_API_KEY
+# (:1093): embed against the closed local port instead. As with the permissions above, a stored
+# record (rag.openai.api_base_url) wins until `make db-reset`.
+export RAG_OPENAI_API_BASE_URL="${RAG_OPENAI_API_BASE_URL:-http://127.0.0.1:9/v1}"
+export RAG_OPENAI_API_KEY="${RAG_OPENAI_API_KEY:-}"
 export ENABLE_VERSION_UPDATE_CHECK="${ENABLE_VERSION_UPDATE_CHECK:-false}"
 export OFFLINE_MODE="${OFFLINE_MODE:-true}"
 if [[ -z "${CORS_ALLOW_ORIGIN:-}" ]]; then
