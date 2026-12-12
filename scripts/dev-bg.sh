@@ -11,11 +11,16 @@ set -u
 repo_root="$(git rev-parse --show-toplevel)" || exit 2
 cd "$repo_root" || exit 2
 source scripts/dev-env.sh || exit 2
+# A port's listeners come from netstat's socket table on macOS: a port-wide lsof reads every
+# open file of every process and hung for minutes behind one with files on a network share (#1139).
+case "$OSTYPE" in darwin*) port_scan=netstat ;; *) port_scan=lsof ;; esac
 case "${1:-}" in
   start|stop|status)
-    # Listener ownership comes from lsof. Without it every port reads as free, so stop
+    # Listener ownership comes from lsof (one process's working directory), the listeners of a
+    # port from lsof or, on macOS, netstat. Without either every port reads as free, so stop
     # would skip the harness and start/status would trust a foreign server (#667).
-    command -v lsof >/dev/null 2>&1 || { echo "dev-bg: '$1' requires lsof to tell this checkout's listeners from others; install lsof" >&2; exit 2; } ;;
+    command -v lsof >/dev/null 2>&1 || { echo "dev-bg: '$1' requires lsof to tell this checkout's listeners from others; install lsof" >&2; exit 2; }
+    [ "$port_scan" = lsof ] || command -v netstat >/dev/null 2>&1 || { echo "dev-bg: '$1' requires netstat to list a port's listeners on macOS" >&2; exit 2; } ;;
 esac
 mkdir -p "$DATA_DIR"
 # uvicorn binds 127.0.0.1; localhost may resolve to ::1 first and reach a different listener.
@@ -45,10 +50,32 @@ start_one() { # start_one NAME PIDFILE LOG CMD...
   set +m
 }
 
-# listeners PORT — pids listening on PORT. -w silences warnings, so any other output is an
-# lsof failure, which must not read as "port free".
+# listeners PORT — pids listening on PORT, digits and newlines only. A scan that cannot be read
+# must not read as "port free". netstat: the table is captured before it is parsed (no pipefail);
+# its LISTEN rows whose local address ends in .PORT, the pid after the last colon of the
+# name:pid field, which the header locates from the end of the row (a name may hold spaces).
+# lsof: -w silences warnings, so any other output is an lsof failure.
 listeners() {
-  local out
+  local out rc
+  if [ "$port_scan" = netstat ]; then
+    out="$(netstat -anv -p tcp 2>&1)"; rc=$?
+    [ "$rc" -eq 0 ] || { echo "dev-bg: netstat failed on port $1: exit $rc" >&2; return 2; }
+    out="$(printf '%s\n' "$out" | awk -v port="$1" '
+      $1 == "Proto" { k = 0; for (i = NF; i > 0; i--) if ($i == "process:pid") { k = NF - i; break }; hdr = (i > 0); next }
+      hdr && $1 ~ /^tcp/ && $6 == "LISTEN" {
+        a = $4; sub(/.*\./, "", a); if (a != port) next
+        f = $(NF - k); if (f !~ /:[0-9]+$/) { bad = 1; next }
+        sub(/.*:/, "", f); if (!seen[f]++) print f
+      }
+      END { if (!hdr) exit 3; if (bad) exit 4 }')"; rc=$?
+    case "$rc" in
+      0) printf '%s' "$out"; return 0 ;;
+      3) echo "dev-bg: netstat failed on port $1: no process:pid column" >&2 ;;
+      4) echo "dev-bg: netstat failed on port $1: unreadable pid in a LISTEN row" >&2 ;;
+      *) echo "dev-bg: netstat failed on port $1: awk exit $rc" >&2 ;;
+    esac
+    return 2
+  fi
   out="$(lsof -w -nP -tiTCP:"$1" -sTCP:LISTEN 2>&1)"
   case "$out" in *[!0-9$'\n']*) echo "dev-bg: lsof failed on port $1: $out" >&2; return 2 ;; esac
   printf '%s' "$out"
@@ -64,8 +91,8 @@ classify() { # classify PORT — sets owned_pids and foreign_pids (space-separat
 }
 
 # serving_owned PORT — only this checkout's listeners hold PORT. A curl that succeeds proves
-# nothing on its own: another worktree's server, or one lsof cannot attribute (another
-# user, root), answers just as well (#667). 2 when lsof fails.
+# nothing on its own: another worktree's server, or one the scan does not list (another
+# user or root, to lsof), answers just as well (#667). 2 when the scan fails.
 serving_owned() { classify "$1" || return 2; [ -n "$owned_pids" ] && [ -z "$foreign_pids" ]; }
 
 describe() { printf 'port %s, pid %s (%s)' "$1" "$2" "$(ps -o command= -p "$2" 2>/dev/null)"; }
@@ -135,7 +162,7 @@ case "${1:-}" in
       sleep 1
     done
     echo "frontend not ready after 60s; last log lines:" >&2; tail -n 20 .run/frontend.log >&2; exit 1 ;;
-  stop) # The worse outcome wins: 2 lsof failed, 1 an owned listener survived.
+  stop) # The worse outcome wins: 2 the scan failed, 1 an owned listener survived.
     stop_one frontend .run/frontend.pid "$FRONTEND_PORT"; frc=$?
     stop_one backend .run/backend.pid "$BACKEND_PORT"; brc=$?
     [ "$frc" -gt "$brc" ] && exit "$frc"; exit "$brc" ;;

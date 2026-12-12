@@ -129,6 +129,7 @@ All commands route through `Makefile`. Do not invent ad-hoc commands; if a workf
 - Reset harness DB (`.run/data` only): `make db-reset`; seed deterministic admin (`admin@harness.local`): `make seed`
 - Backend health at `http://localhost:8080/health`; frontend at `http://localhost:5173`. Verify only after `make dev-status` reports health OK.
 - dev-bg stops and trusts only processes this checkout started: their working directory resolves to this checkout's repository root. `make dev-stop` leaves any other listener on 8080 or 5173 running and names it. Such a listener makes `make dev-bg` refuse and `make dev-status` fail. `lsof` is required.
+  It needs `lsof` for the working directory, and on macOS `netstat -anv -p tcp` for the listeners of a port (#1139).
 - Never verify against a stale build — restart after dependency, schema, or config changes.
 - Never leave orphan dev processes — run `make dev-stop` when done.
 
@@ -151,6 +152,7 @@ Max 10 entries, dated, pruned at milestones. An undated note is unverifiable —
    Setting `FRONTEND_BUILD_DIR` alone does not protect the tracked tree: `scripts/dev-env.sh` also exports an owned `STATIC_DIR` under `.run/`, and `backend/conftest.py` pins every backend pytest process to owned `.run/` paths (`.run/pytest/` and `.run/data` by default).
    A bare `python -c 'import open_webui.config'` outside both still wipes the tracked tree; see the [static isolation decision](docs/decisions/implemented/testing/2026-11-05-backend-pytest-static-isolation.md) (#695).
 7. 2026-10-18 — 隔离 UI 验证使用本轮独占的 Vite optimizer cache；先停本轮服务，再清理其缓存，不动默认前端缓存。机制与证明边界见[缓存归属决策](docs/decisions/implemented/testing/2026-10-12-isolated-browser-optimizer-cache.md)。
+8. 2026-12-11 — On macOS dev-bg reads a port's listeners from `netstat -anv -p tcp`: a port-wide `lsof` reads every descriptor of every process and hung for minutes behind one holding files on a slow network share (#1139).
 
 ## Conventions
 

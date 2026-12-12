@@ -316,14 +316,47 @@ verdict() { # verdict NAME FAILURES (empty = pass)
   echo "FAIL  $1 —$2 (exit $rc, ${took}s):"; printf '%s\n' "$out" | sed 's/^/        /'; fail=$((fail + 1))
 }
 
+# On Darwin dev-bg reads a port's listeners from netstat's socket table, elsewhere from lsof (#1139).
+case "$OSTYPE" in darwin*) darwin=1 ;; *) darwin="" ;; esac
+darwin_only() { [ -n "$darwin" ] && return 0; skip "$1" "Darwin only: netstat lists a port's listeners on macOS"; return 1; }
+# Darwin fakes: an lsof that logs every call without -p to $portwide, then runs the real one; a
+# netstat printing the macOS title, its header plus one column (so a fixed offset misses), and the rows $netstat_table names.
+darwin_fakes() {
+  marker_lsof="$tmp/marker-lsof-bin"; fake_netstat="$tmp/fake-netstat-bin"; portwide="$tmp/portwide-lsof"
+  mkdir -p "$marker_lsof" "$fake_netstat"
+  cat > "$marker_lsof/lsof" <<SH
+#!/bin/sh
+for a in "\$@"; do [ "\$a" = "-p" ] && exec "$(command -v lsof)" "\$@"; done
+echo "lsof \$*" >> "$portwide"
+exec "$(command -v lsof)" "\$@"
+SH
+  cat > "$fake_netstat/netstat" <<'SH'
+#!/bin/sh
+row() { printf '%-10s 0      0  %-22s *.*                    LISTEN                 0            0  131072  131072 %20s  00100 00000106 00000000037abacc 00000000 00000800      1      0 000000 0\n' "$@"; }
+echo "Active Internet connections (including servers)"
+[ "${netstat_table:-}" = nopid ] && { echo "Proto Recv-Q Send-Q  Local Address          Foreign Address        (state)"; exit 0; }
+echo "Proto Recv-Q Send-Q  Local Address                                 Foreign Address                               (state)          rxbytes      txbytes  rhiwat  shiwat          process:pid    state  options           gencnt    flags   flags1 usecnt rtncnt fltrs added"
+case "${netstat_table:-}" in
+  canned) row tcp6 "::1.$table_port" "Code Helper (Plu:$table_pid"; row tcp4 "127.0.0.1.$table_port" "Code Helper (Plu:$table_pid"
+    row tcp4 "127.0.0.1.1$table_port" "decoy:$decoy_pid" ;;
+  garbled) row tcp4 "127.0.0.1.$garble_port" "garbled" ;;
+  failing) exit 1 ;;
+esac
+exit 0
+SH
+  chmod +x "$marker_lsof/lsof" "$fake_netstat/netstat"
+}
+[ -z "$darwin" ] || darwin_fakes
+
 foreign_dir="$wt-foreign" # shares the string prefix of $wt; not in any repository
 git init -q "$wt/.run/nested" || exit 1
 
 foreign_stop_case() { # foreign_stop_case NAME CWD
   local pid port scan t0 why=""
   start_standin "$2"; pid=$standin_pid; port=$standin_port
-  # One port-wide lsof scan is the unit of stop's cost; the 10 s sweep wait is what must vanish.
-  t0=$SECONDS; lsof -tiTCP:"$port" -sTCP:LISTEN >/dev/null 2>&1; scan=$((SECONDS - t0))
+  # One port-wide scan (netstat's table on Darwin) is the unit of stop's cost; the 10 s sweep wait is what must vanish.
+  t0=$SECONDS; if [ -n "$darwin" ]; then netstat -anv -p tcp; else lsof -tiTCP:"$port" -sTCP:LISTEN; fi >/dev/null 2>&1
+  scan=$((SECONDS - t0))
   devbg "$(idle_port "$port")" "$port" stop
   running "$pid" || why="$why listener killed;"
   [ "$rc" -eq 0 ] || why="$why exit not 0;"
@@ -411,6 +444,17 @@ has "lsof" || why="$why lsof not named;"
 running "$pid" || why="$why owned pid $pid signalled;"
 [ -f .run/backend.pid ] || why="$why pidfile removed;"
 verdict "dev-bg stop without lsof fails loud and signals nothing (10g)" "$why"
+if darwin_only "dev-bg stop without netstat fails loud and signals nothing (10g)"; then
+  no_netstat="$tmp/no-netstat-bin"; mkdir -p "$no_netstat"
+  for t in git ps cat mkdir rm cp tr seq sleep tail curl lsof awk; do ln -s "$(command -v "$t")" "$no_netstat/$t"; done
+  t0=$SECONDS; out="$( (unset DATA_DIR FRONTEND_BUILD_DIR STATIC_DIR; PATH="$no_netstat" BACKEND_PORT="$port" FRONTEND_PORT="$other" "$bash_abs" scripts/dev-bg.sh stop) 2>&1)"; rc=$?
+  took=$((SECONDS - t0)); why=""
+  [ "$rc" -eq 2 ] || why="$why exit not 2;"
+  has "requires netstat" || why="$why netstat not named;"
+  running "$pid" || why="$why owned pid $pid signalled;"
+  [ -f .run/backend.pid ] || why="$why pidfile removed;"
+  verdict "dev-bg stop without netstat fails loud and signals nothing (10g)" "$why"
+fi
 rm -rf .run/backend.pid .run/frontend-build
 t0=$SECONDS
 out="$( (unset DATA_DIR FRONTEND_BUILD_DIR STATIC_DIR; PATH="$no_lsof" "$bash_abs" scripts/dev-bg.sh stage) 2>&1)"; rc=$?
@@ -446,7 +490,8 @@ case " \$* " in *"TCP:\${garble_port:-none} "*) echo "lsof: unreadable kernel ta
 exit 0
 SH
 chmod +x "$fake_lsof/lsof"
-devbg_path="$fake_lsof:$PATH"
+# On Darwin the scan is netstat's table: 10i gets the header only, 10k a garbled row for $garble_port.
+if [ -n "$darwin" ]; then scan_tool=netstat; devbg_path="$fake_netstat:$PATH"; else scan_tool=lsof; devbg_path="$fake_lsof:$PATH"; fi
 
 start_standin "$foreign_dir"; port=$standin_port
 devbg "$port" "$(idle_port "$port")" status
@@ -459,13 +504,56 @@ stop_standins
 
 rm -f .run/backend.pid .run/frontend.pid
 frontend="$(idle_port 0)"
-export garble_port="$frontend"
+export garble_port="$frontend" netstat_table=garbled
 devbg "$(idle_port "$frontend")" "$frontend" stop
-unset garble_port
+unset garble_port netstat_table
 why=""
 [ "$rc" -eq 2 ] || why="$why exit not 2;"
-has "lsof failed on port $frontend" || why="$why frontend lsof failure not named;"
-verdict "dev-bg stop exits with the frontend's lsof failure (10k)" "$why"
+has "$scan_tool failed on port $frontend" || why="$why frontend $scan_tool failure not named;"
+verdict "dev-bg stop exits with the frontend's $scan_tool failure (10k)" "$why"
+
+netstat_fail_case() { # netstat_fail_case NAME TABLE CMD REQUIRED — a table that cannot be read is exit 2
+  darwin_only "$1" || return 0
+  local port; port="$(idle_port 0)"
+  export netstat_table="$2"; devbg "$(idle_port "$port")" "$port" "$3"; unset netstat_table
+  why=""; [ "$rc" -eq 2 ] || why="$why exit not 2;"
+  has "netstat failed on port" && has "$4" || why="$why no 'netstat failed on port' with '$4';"
+  has "health: OK" && why="$why reported health: OK;"
+  verdict "$1" "$why"
+}
+netstat_fail_case "dev-bg stop exits 2 when netstat exits 1 (10k)" failing stop ": exit 1"
+netstat_fail_case "dev-bg stop exits 2 on a table without process:pid (10k)" nopid stop "no process:pid column"
+netstat_fail_case "dev-bg status exits 2 on a table without process:pid (10k)" nopid status "no process:pid column"
+
+if darwin_only "dev-bg stop and status make no port-wide lsof call (10l)"; then
+  devbg_path="$marker_lsof:$PATH"; rm -f "$portwide"
+  start_standin "$foreign_dir"; pid=$standin_pid; port=$standin_port
+  devbg "$(idle_port "$port")" "$port" stop; why=""
+  running "$pid" || why="$why listener killed;"
+  [ "$rc" -eq 0 ] || why="$why stop exit not 0;"
+  names "$port" "$pid" || why="$why stop named no port $port, pid $pid and command;"
+  devbg "$port" "$(idle_port "$port")" status
+  [ "$rc" -eq 1 ] || why="$why status exit not 1;"
+  has "health: foreign listener on $port" || why="$why no 'health: foreign listener on $port';"
+  [ -s "$portwide" ] && why="$why port-wide: $(tr '\n' ';' < "$portwide")"
+  verdict "dev-bg stop and status make no port-wide lsof call (10l)" "$why"
+  stop_standins
+fi
+
+# The table names the stand-in on an idle port, so only a scan that reads it finds the stand-in there.
+if darwin_only "dev-bg reads a macOS table: two rows of one pid, a name with spaces, a suffix decoy (10m)"; then
+  start_standin "$foreign_dir"; decoy=$standin_pid
+  start_standin "$foreign_dir"; pid=$standin_pid; port="$(idle_port "$standin_port")"
+  export netstat_table=canned table_port="$port" table_pid="$pid" decoy_pid="$decoy"
+  devbg_path="$fake_netstat:$PATH"; devbg "$(idle_port "$port")" "$port" stop
+  unset netstat_table table_port table_pid decoy_pid; why=""
+  [ "$rc" -eq 0 ] || why="$why exit not 0;"
+  running "$pid" || why="$why listener killed;"
+  [ "$(printf '%s\n' "$out" | grep -cF "foreign listener on port $port, pid $pid ")" -eq 1 ] || why="$why pid $pid not named exactly once;"
+  has "pid $decoy " && why="$why decoy pid $decoy named;"
+  verdict "dev-bg reads a macOS table: two rows of one pid, a name with spaces, a suffix decoy (10m)" "$why"
+  stop_standins
+fi
 unset devbg_path
 
 # 11. Backend imports leave the tracked static tree and backend/data alone (#695). The probe
