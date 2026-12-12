@@ -42,7 +42,10 @@
 					<span data-cy="publish-blocked-kind" class="shrink-0 text-xs text-gray-500">
 						{kinds[entry.kind]}
 					</span>
-					<span data-cy="publish-blocked-name" class="min-w-0 flex-1 break-all dark:text-gray-200">
+					<span
+						data-cy="publish-blocked-name"
+						class="min-w-0 flex-1 break-words dark:text-gray-200"
+					>
 						{entry.name ?? entry.id}
 					</span>
 					<span data-cy="publish-blocked-reason" class="shrink-0 text-xs text-gray-500">
