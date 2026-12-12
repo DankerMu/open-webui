@@ -14,7 +14,7 @@ On Darwin, `scripts/dev-bg.sh` SHALL take the processes that listen on a port fr
 - **WHEN** a process whose working directory is outside this checkout listens on the port and `dev-bg.sh stop` runs on Darwin
 - **THEN** the process keeps running, the output names the port, its pid and its command, the exit code is 0, and no `lsof` call without `-p` was made
 
-#### Scenario: A listener on the IPv6 loopback, one process with two rows, a name with spaces
+#### Scenario: Listeners on IPv6 rows only: two rows of one process, a name with spaces
 
 - **WHEN** the table holds two `tcp6` rows, on `::1.<port>` and on `fe80::1%lo0.<port>`, for one process whose name holds spaces and a colon, a `tcp46` row on `*.<port>` for a second process, and no `tcp4` row for either
 - **THEN** each of the two pids is reported, once
