@@ -23,7 +23,9 @@ import {
 // agent shared with a group, the switch and the 访问 dialog write the same grants (20B). A
 // published create on a private LLM row is refused and stores nothing (23.1); so is a published save
 // on the edit page, whose dialog names a knowledge base by the agent's own data (23.3), and one
-// on the member's own and another's private Skill and the member's knowledge base (24.1).
+// on the member's own and another's private Skill and the member's knowledge base (24.1), where
+// 一并发布 publishes the member's own and the repeated save lists the other's alone; on the
+// member's own alone, 一并发布 publishes both and then the agent (24.2).
 process.env.SEED_EMAIL ??= 'admin@harness.local';
 process.env.SEED_PASSWORD ??= 'harness-admin-pw';
 const BASE_URL = process.env.BASE_URL ?? 'http://localhost:5173';
@@ -63,6 +65,15 @@ async function expectRefusal(page: Page, entries: [string, string, string][]) {
 	}
 }
 
+// The status of the agent update a click sends.
+async function updateStatus(page: Page, click: () => Promise<void>) {
+	const updated = page.waitForResponse(
+		(response) => new URL(response.url()).pathname === '/api/v1/models/model/update'
+	);
+	await click();
+	return (await updated).status();
+}
+
 // The editor refuses with a toast, and sends nothing, when it has lost the base model.
 async function save(page: Page) {
 	const updated = page.waitForResponse(
@@ -79,13 +90,7 @@ async function save(page: Page) {
 	await expect(page).toHaveURL(`${BASE_URL}/workspace/models`);
 }
 
-/**
- * (9) A published save on the member's own Skill, the administrator's private Skill and the
- * member's knowledge base: refused in the stored order; an owned entry by the server's name, the
- * other by its id; nothing selectable, nothing stored, and the group grant kept. Saved unpublished,
- * the editor keeps the Skill it cannot list.
- */
-async function refusedOnDependencies(run: {
+type Run = {
 	api: Admin;
 	own: Admin;
 	memberPage: Page;
@@ -93,7 +98,16 @@ async function refusedOnDependencies(run: {
 	llm: string;
 	groupId: string;
 	rows: { agents: string[]; knowledge: string[]; skills: string[] };
-}) {
+};
+
+/**
+ * (9) A published save on the member's own Skill, the administrator's private Skill and the
+ * member's knowledge base: refused in the stored order; an owned entry by the server's name, the
+ * other by its id. 一并发布 makes the member's own two public, the group grant kept; the repeated
+ * save is refused on the other's Skill alone. Saved unpublished, the editor keeps the Skill it
+ * cannot list.
+ */
+async function refusedOnDependencies(run: Run) {
 	const { api, own, memberPage, prefix, rows } = run;
 	const groupRead = { principal_type: 'group', principal_id: run.groupId, permission: 'read' };
 	const knowledgeId = await addKnowledge(own, `${prefix} kb`, [groupRead]);
@@ -130,15 +144,39 @@ async function refusedOnDependencies(run: {
 		['技能', foreign.id, '未发布'],
 		['知识库', `${prefix} kb`, '未发布']
 	]);
-	// Scoped: the editor behind the dialog renders the bound Skill as a checkbox.
+	// Scoped: the editor behind the dialog renders the bound Skill as a checkbox of the same name.
 	const refusal = memberPage.getByRole('dialog');
 	await expect(refusal.locator('[data-cy="publish-blocked-list"]')).toBeVisible();
+	const boxes = [skill.name, `${prefix} kb`].map((name) =>
+		refusal.getByRole('checkbox', { name, exact: true })
+	);
+	for (const box of boxes) await expect(box).toBeVisible();
+	await expect(refusal.getByRole('checkbox', { name: foreign.id, exact: true })).toHaveCount(0);
+	for (const box of boxes) {
+		await box.click();
+		await expect(box).toHaveAttribute('aria-checked', 'true');
+	}
+	await memberPage.screenshot({
+		path: `${evidence}/agent-publish-together.png`,
+		animations: 'disabled'
+	});
+	const publish = refusal.getByRole('button', { name: '一并发布', exact: true });
+	expect(await updateStatus(memberPage, () => publish.click())).toBe(400);
+	await expectRefusal(memberPage, [['技能', foreign.id, '未发布']]);
 	await expect(refusal.getByRole('checkbox')).toHaveCount(0);
+	await expect(publish).toHaveCount(0);
 	await memberPage.locator('[data-cy="publish-blocked-close"]').click();
 	await expect(memberPage.locator('[data-cy="publish-blocked-list"]')).toHaveCount(0);
 	expect(grantTriples((await stored(own, modelPath(together.id))).access_grants)).toEqual([]);
 	const knowledge = await stored(api, `/api/v1/knowledge/${knowledgeId}`);
-	expect(grantTriples(knowledge.access_grants)).toEqual([`group:${run.groupId}:read`]);
+	expect(grantTriples(knowledge.access_grants)).toEqual([
+		`group:${run.groupId}:read`,
+		'user:*:read'
+	]);
+	const skillGrants = async (id: string) =>
+		grantTriples((await stored(api, `/api/v1/skills/id/${id}`)).access_grants);
+	expect(await skillGrants(skill.id)).toEqual(['user:*:read']);
+	expect(await skillGrants(foreign.id)).toEqual([]);
 	// Hard: a click on a disabled button waits out the test's timeout and the cleanup with it.
 	await expect(update).toBeEnabled();
 	await toggle.click();
@@ -147,6 +185,58 @@ async function refusedOnDependencies(run: {
 	const { meta } = await stored(own, modelPath(together.id));
 	expect(meta.skillIds).toEqual([skill.id, foreign.id]);
 	expect(meta.knowledge).toEqual([bound]);
+}
+
+/**
+ * (10) A published save on the member's own private knowledge base and Skill alone: 一并发布 makes
+ * both public, the repeated save publishes the agent and the edit page returns to the list.
+ */
+async function publishedTogether(run: Run) {
+	const { api, own, memberPage, prefix, rows } = run;
+	const knowledgeId = await addKnowledge(own, `${prefix} kb two`);
+	rows.knowledge.push(knowledgeId);
+	const skill = { id: `${prefix}-skill-two`, name: `${prefix} skill two` };
+	await addSkill(own, skill);
+	rows.skills.push(skill.id);
+	const agent = {
+		id: `${prefix}-published`,
+		name: `${prefix} published`,
+		baseModelId: run.llm,
+		meta: {
+			skillIds: [skill.id],
+			knowledge: [{ id: knowledgeId, name: `${prefix} kb two`, type: 'collection' }]
+		}
+	};
+	await createAgent(own, agent);
+	rows.agents.push(agent.id);
+
+	const toggle = memberPage.getByRole('switch', { name: '发布', exact: true });
+	await openEditor(memberPage, agent);
+	await expect(toggle).toHaveAttribute('aria-checked', 'false');
+	await toggle.click();
+	await expect(toggle).toHaveAttribute('aria-checked', 'true');
+	const update = memberPage.getByRole('button', { name: '保存并更新', exact: true });
+	expect(await updateStatus(memberPage, () => update.click())).toBe(400);
+	await expectRefusal(memberPage, [
+		['技能', skill.name, '未发布'],
+		['知识库', `${prefix} kb two`, '未发布']
+	]);
+	const refusal = memberPage.getByRole('dialog');
+	for (const name of [skill.name, `${prefix} kb two`]) {
+		const box = refusal.getByRole('checkbox', { name, exact: true });
+		await box.click();
+		await expect(box).toHaveAttribute('aria-checked', 'true');
+	}
+	const publish = refusal.getByRole('button', { name: '一并发布', exact: true });
+	expect(await updateStatus(memberPage, () => publish.click())).toBe(200);
+	await expect(memberPage.locator('[data-cy="publish-blocked-list"]')).toHaveCount(0);
+	await expect(memberPage).toHaveURL(`${BASE_URL}/workspace/models`);
+	for (const [as, path] of [
+		[own, modelPath(agent.id)],
+		[api, `/api/v1/knowledge/${knowledgeId}`],
+		[api, `/api/v1/skills/id/${skill.id}`]
+	] as const)
+		expect(grantTriples((await stored(as, path)).access_grants), path).toEqual(['user:*:read']);
 }
 
 test('agent publish: a member publishes from the editor, beside the access dialog', async ({
@@ -196,7 +286,7 @@ test('agent publish: a member publishes from the editor, beside the access dialo
 			const memberPage = await context.newPage();
 			const memberCheck = collectErrors(memberPage, [
 				{ status: 400, path: '/api/v1/models/create', times: 1 },
-				{ status: 400, path: '/api/v1/models/model/update', times: 2 }
+				{ status: 400, path: '/api/v1/models/model/update', times: 4 }
 			]);
 			await offerLlms(memberPage, [privateLlm]);
 			// admin() reads the token from a page at the app's origin.
@@ -365,6 +455,7 @@ test('agent publish: a member publishes from the editor, beside the access dialo
 			await expect(toggle).toHaveAttribute('aria-checked', 'false');
 			await save(memberPage);
 			await refusedOnDependencies({ api, own, memberPage, prefix, llm, groupId, rows });
+			await publishedTogether({ api, own, memberPage, prefix, llm, groupId, rows });
 			// The list page's /api/models handler finishes before the close disposes its response.
 			await memberPage.unrouteAll({ behavior: 'wait' });
 			memberCheck();

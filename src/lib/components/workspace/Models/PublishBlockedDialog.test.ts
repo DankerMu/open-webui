@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { flushSync, mount, unmount } from 'svelte';
+import type { SessionUser } from '$lib/stores';
 import type { MissingEntry } from '$lib/utils/agent-publish';
 import { i18n } from '../../../../../test/ocu-workspace-fixtures';
 import PublishBlockedDialog from './PublishBlockedDialog.svelte';
@@ -27,11 +28,18 @@ const entry = (
 
 let component: Record<string, unknown> | undefined;
 
-function render(missing: MissingEntry[], names?: Record<string, string>) {
+type Run = {
+	user?: SessionUser;
+	onPublish?: (entry: MissingEntry) => Promise<void>;
+	onRetry?: () => void;
+};
+
+function render(missing: MissingEntry[], names?: Record<string, string>, run: Run = {}) {
 	const onClose = vi.fn();
+	const { user, onPublish = vi.fn(async () => {}), onRetry = vi.fn() } = run;
 	component = mount(PublishBlockedDialog, {
 		target: document.body,
-		props: { missing, onClose, ...(names ? { names } : {}) },
+		props: { missing, onClose, user, onPublish, onRetry, ...(names ? { names } : {}) },
 		context: new Map<unknown, unknown>([['i18n', i18n]])
 	});
 	flushSync();
@@ -118,5 +126,206 @@ describe('publish blocked dialog', () => {
 		flushSync();
 		expect(onClose).toHaveBeenCalledTimes(1);
 		expect(dialog()).toBeNull();
+	});
+});
+
+const admin = { role: 'admin', permissions: {} } as SessionUser;
+const member = (sharing: Record<string, boolean>) =>
+	({ role: 'user', permissions: { sharing } }) as SessionUser;
+const own = (
+	kind: MissingEntry['kind'],
+	id: string,
+	reason: MissingEntry['reason'] = 'unpublished'
+) => entry(kind, id, reason, `${id} name`);
+const boxes = () => [...document.querySelectorAll<HTMLButtonElement>('[role="checkbox"]')];
+const box = (label: string) =>
+	document.querySelector<HTMLButtonElement>(`[role="checkbox"][aria-label="${label}"]`)!;
+const together = () =>
+	document.querySelector<HTMLButtonElement>('[data-cy="publish-blocked-together"]');
+const alert = () => document.querySelector('[data-cy="publish-blocked-error"]');
+const tick = (label: string) => {
+	box(label).click();
+	flushSync();
+};
+const deferred = () => {
+	let resolve = () => {};
+	let reject: (error: unknown) => void = () => {};
+	const promise = new Promise<void>((yes, no) => {
+		resolve = yes;
+		reject = no;
+	});
+	return { promise, resolve, reject };
+};
+// A macrotask: every microtask of the run has settled.
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+describe('publish blocked dialog: publish together', () => {
+	it('offers no checkbox and no button for a member, an LLM or an uploaded Skill', () => {
+		render([own('llm', 'gpt'), own('agent', 'helper'), own('uploaded_skill', 'u1')], undefined, {
+			user: admin
+		});
+		expect(boxes()).toHaveLength(0);
+		expect(together()).toBeNull();
+	});
+
+	it.each([
+		["another user's Skill", entry('skill', 's1', 'unpublished')],
+		['a knowledge base not found', own('knowledge', 'k1', 'not_found')]
+	])('offers no checkbox for %s', (_case, refused) => {
+		render([refused], undefined, { user: admin });
+		expect(boxes()).toHaveLength(0);
+		expect(together()).toBeNull();
+	});
+
+	it('offers no checkbox for an own knowledge base without sharing.public_knowledge', () => {
+		const user = member({ knowledge: true, skills: true, public_skills: true });
+		render([own('knowledge', 'k1'), own('skill', 's1')], undefined, { user });
+		expect(boxes().map((checkbox) => checkbox.getAttribute('aria-label'))).toEqual(['s1 name']);
+	});
+
+	it('keeps the columns aligned with a spacer only beside a selectable entry', async () => {
+		const spacers = () => document.querySelectorAll('[data-cy="publish-blocked-spacer"]');
+		render([own('knowledge', 'k1'), entry('skill', 's9', 'unpublished')], undefined, {
+			user: admin
+		});
+		const [selectableRow, otherRow] = document.querySelectorAll(
+			'[data-cy="publish-blocked-entry"]'
+		);
+		expect(selectableRow.querySelector('[data-cy="publish-blocked-spacer"]')).toBeNull();
+		const spacer = otherRow.querySelector('[data-cy="publish-blocked-spacer"]');
+		expect(spacer?.getAttribute('aria-hidden')).toBe('true');
+		expect(spacer?.hasAttribute('role')).toBe(false);
+		expect(spacers()).toHaveLength(1);
+		await unmount(component!);
+		render([entry('skill', 's9', 'unpublished')], undefined, { user: admin });
+		expect(spacers()).toHaveLength(0);
+	});
+
+	it('gives an administrator unselected checkboxes named as shown, the button disabled', () => {
+		render([own('knowledge', 'k1'), own('skill', 's1')], undefined, { user: admin });
+		expect(boxes().map((checkbox) => checkbox.getAttribute('aria-label'))).toEqual([
+			'k1 name',
+			's1 name'
+		]);
+		expect(boxes().map((checkbox) => checkbox.getAttribute('aria-checked'))).toEqual([
+			'false',
+			'false'
+		]);
+		expect(together()?.textContent?.trim()).toBe('Publish together');
+		expect(together()?.disabled).toBe(true);
+		tick('s1 name');
+		expect(box('s1 name').getAttribute('aria-checked')).toBe('true');
+		expect(together()?.disabled).toBe(false);
+		tick('s1 name');
+		expect(box('s1 name').getAttribute('aria-checked')).toBe('false');
+		expect(together()?.disabled).toBe(true);
+	});
+
+	it('publishes the selected entries in list order, then retries', async () => {
+		const onPublish = vi.fn(async () => {});
+		const onRetry = vi.fn();
+		const refused = [own('skill', 's1'), own('skill', 's2'), own('knowledge', 'k1')];
+		const onClose = render(refused, undefined, { user: admin, onPublish, onRetry });
+		tick('k1 name');
+		tick('s1 name');
+		together()!.click();
+		await vi.waitFor(() => expect(onRetry).toHaveBeenCalledTimes(1));
+		expect(onPublish.mock.calls).toEqual([[refused[0]], [refused[2]]]);
+		expect(onPublish.mock.invocationCallOrder.at(-1)).toBeLessThan(
+			onRetry.mock.invocationCallOrder[0]
+		);
+		expect(onClose).not.toHaveBeenCalled();
+	});
+
+	it('disables the button and the checkboxes while a run is under way', async () => {
+		const step = deferred();
+		const onRetry = vi.fn();
+		render([own('knowledge', 'k1'), own('skill', 's1')], undefined, {
+			user: admin,
+			onPublish: () => step.promise,
+			onRetry
+		});
+		tick('k1 name');
+		together()!.click();
+		flushSync();
+		expect(together()?.disabled).toBe(true);
+		expect(boxes().map((checkbox) => checkbox.disabled)).toEqual([true, true]);
+		step.resolve();
+		await vi.waitFor(() => expect(onRetry).toHaveBeenCalledTimes(1));
+	});
+
+	it('stops at a step that throws, without onRetry, and names the entry', async () => {
+		const onRetry = vi.fn();
+		const onPublish = vi.fn(async (refused: MissingEntry) => {
+			if (refused.id === 's1') throw 'server text 9c1d';
+		});
+		const refused = [own('knowledge', 'k1'), own('skill', 's1'), own('skill', 's2')];
+		render(refused, undefined, { user: admin, onPublish, onRetry });
+		for (const label of ['k1 name', 's1 name', 's2 name']) tick(label);
+		expect(alert()).toBeNull();
+		together()!.click();
+		await vi.waitFor(() => expect(alert()).not.toBeNull());
+		await settle();
+		expect(onPublish.mock.calls).toEqual([[refused[0]], [refused[1]]]);
+		expect(onRetry).not.toHaveBeenCalled();
+		expect(alert()?.getAttribute('role')).toBe('alert');
+		expect(alert()?.textContent?.trim()).toBe('Could not make s1 name public');
+		expect(dialog()?.textContent).not.toContain('server text 9c1d');
+		expect(together()?.disabled).toBe(false);
+	});
+
+	it('clears the error when a new run starts', async () => {
+		const second = deferred();
+		const onPublish = vi
+			.fn<[MissingEntry], Promise<void>>()
+			.mockRejectedValueOnce(new Error('first'))
+			.mockReturnValueOnce(second.promise);
+		const onRetry = vi.fn();
+		render([own('knowledge', 'k1')], undefined, { user: admin, onPublish, onRetry });
+		tick('k1 name');
+		together()!.click();
+		await vi.waitFor(() => expect(alert()).not.toBeNull());
+		together()!.click();
+		flushSync();
+		expect(alert()).toBeNull();
+		second.resolve();
+		await vi.waitFor(() => expect(onRetry).toHaveBeenCalledTimes(1));
+	});
+
+	it('Escape during a step: no further step, no retry, onClose once', async () => {
+		const step = deferred();
+		const onPublish = vi.fn(() => step.promise);
+		const onRetry = vi.fn();
+		const refused = [own('knowledge', 'k1'), own('skill', 's1')];
+		const onClose = render(refused, undefined, { user: admin, onPublish, onRetry });
+		tick('k1 name');
+		tick('s1 name');
+		together()!.click();
+		flushSync();
+		expect(onPublish).toHaveBeenCalledTimes(1);
+		window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+		flushSync();
+		step.resolve();
+		await settle();
+		expect(onPublish.mock.calls).toEqual([[refused[0]]]);
+		expect(onRetry).not.toHaveBeenCalled();
+		expect(onClose).toHaveBeenCalledTimes(1);
+	});
+
+	it('Escape during the last step: no retry', async () => {
+		const step = deferred();
+		const onRetry = vi.fn();
+		render([own('knowledge', 'k1')], undefined, {
+			user: admin,
+			onPublish: () => step.promise,
+			onRetry
+		});
+		tick('k1 name');
+		together()!.click();
+		window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+		flushSync();
+		step.resolve();
+		await settle();
+		expect(onRetry).not.toHaveBeenCalled();
 	});
 });

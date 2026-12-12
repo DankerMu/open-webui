@@ -12,7 +12,11 @@ export type AccessGrant = {
 type Caller = { role: string; permissions?: { sharing?: Record<string, boolean> } } | undefined;
 
 // Per kind: the permission to share at all, then the one to share with every user.
-const SHARING = { model: ['models', 'public_models'] } as const;
+const SHARING = {
+	model: ['models', 'public_models'],
+	knowledge: ['knowledge', 'public_knowledge'],
+	skill: ['skills', 'public_skills']
+} as const;
 
 const isWildcard = (grant: AccessGrant) =>
 	grant.principal_id === '*' &&
