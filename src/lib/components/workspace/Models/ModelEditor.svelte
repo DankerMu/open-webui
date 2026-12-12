@@ -97,7 +97,7 @@
 		system: ''
 	};
 
-	let knowledge = [];
+	let knowledge: Array<Record<string, unknown>> = [];
 	let toolIds = [];
 	let skillIds = [];
 	let skillsList = [];
@@ -367,7 +367,7 @@
 			}
 		});
 
-		await publishFlow.run(() => onSubmit(info));
+		await publishFlow.run(() => onSubmit(info), knowledge);
 
 		loading = false;
 		success = false;
