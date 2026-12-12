@@ -32,6 +32,7 @@ No migration, no new endpoint, no dependency change. Binding uploaded Skills in 
 - `webui-workspace-tabs`: the agents tab opens the agent center instead of the custom-model list page.
 - `webui-selector-kinds`: two scenarios about hidden entries no longer presuppose a hidden agent or team.
 - `ocu-harness-computer-use-tool`: a provider model is visible to ordinary users once an administrator has made it public, not without per-model rows.
+- `harness-environment`: the harness's embedding endpoint is a closed loopback port, so that a knowledge base created by a check sends nothing to an outside host.
 
 ## Impact
 

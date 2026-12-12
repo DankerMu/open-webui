@@ -225,11 +225,10 @@ export async function cleanUp(
 	const remove = (row: string, path: string, checked = false) =>
 		api.request
 			.delete(path, { headers: api.headers })
-			.then(
-				async (response) =>
-					checked ? `${response.status()} ${await response.text()}` : response.status(),
-				String
+			.then(async (response) =>
+				checked ? `${response.status()} ${await response.text()}` : response.status()
 			)
+			.catch(String)
 			.then((status) => outcomes.push({ row, status, ok: [checked ? '200 true' : 200] }));
 	for (const id of rows.knowledge ?? [])
 		await remove(`knowledge base ${id}`, `/api/v1/knowledge/${id}/delete`, true);
