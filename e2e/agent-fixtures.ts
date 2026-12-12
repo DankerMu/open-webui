@@ -174,9 +174,32 @@ export async function addGroup(api: Admin, prefix: string) {
 }
 
 /**
- * Deletes in order: agents, then LLM rows, then groups, then the user; one failure does not stop
- * the rest. Deleting a model removes its grants, deleting a group does not: the agents go first.
- * The delete route answers 401 for a missing row, an unwritable one and a failed sign-in, so 401
+ * A knowledge base of the caller, created with `grants` in one call; returns its server id. The
+ * create route filters and stores the grants, and embeds the name against the harness's closed port.
+ */
+export async function addKnowledge(api: Admin, name: string, grants: object[] = []) {
+	const response = await api.request.post('/api/v1/knowledge/create', {
+		headers: api.headers,
+		data: { name, description: '', access_grants: grants }
+	});
+	expect(response.status(), name).toBe(200);
+	return (await response.json()).id as string;
+}
+
+/** A native Skill of the caller, active and without grants; `id` is already `[a-z0-9_-]+`. */
+export async function addSkill(api: Admin, skill: { id: string; name: string }) {
+	const response = await api.request.post('/api/v1/skills/create', {
+		headers: api.headers,
+		data: { ...skill, content: `${skill.name}: a Skill row of an e2e run.` }
+	});
+	expect(response.status(), skill.id).toBe(200);
+}
+
+/**
+ * Deletes in order: agents, then LLM rows, then knowledge bases and Skills, then groups, then the
+ * user; one failure does not stop the rest. Deleting a model removes its grants, deleting a group
+ * does not: the agents go first, which also keeps a knowledge delete from rewriting them.
+ * The model delete answers 401 for a missing row, an unwritable one and a failed sign-in, so 401
  * is accepted only for the ids in `deleted`, which the spec already deleted through the page.
  */
 export async function cleanUp(
@@ -184,27 +207,41 @@ export async function cleanUp(
 	rows: {
 		agents?: string[];
 		llms?: string[];
+		knowledge?: string[];
+		skills?: string[];
 		groups?: string[];
 		userId?: string;
 		deleted?: string[];
 	}
 ) {
-	const outcomes: { row: string; status: number | string; ok: number[] }[] = [];
+	const outcomes: { row: string; status: number | string; ok: (number | string)[] }[] = [];
 	for (const id of [...(rows.agents ?? []), ...(rows.llms ?? [])]) {
 		const status = await api.request
 			.post('/api/v1/models/model/delete', { headers: api.headers, data: { id } })
 			.then((response) => response.status(), String);
 		outcomes.push({ row: id, status, ok: rows.deleted?.includes(id) ? [200, 401] : [200] });
 	}
-	const remove = (row: string, path: string) =>
+	// `checked`: a knowledge base's and a Skill's delete answer 200 with `false` on a database failure.
+	const remove = (row: string, path: string, checked = false) =>
 		api.request
 			.delete(path, { headers: api.headers })
-			.then((response) => response.status(), String)
-			.then((status) => outcomes.push({ row, status, ok: [200] }));
+			.then(
+				async (response) =>
+					checked ? `${response.status()} ${await response.text()}` : response.status(),
+				String
+			)
+			.then((status) => outcomes.push({ row, status, ok: [checked ? '200 true' : 200] }));
+	for (const id of rows.knowledge ?? [])
+		await remove(`knowledge base ${id}`, `/api/v1/knowledge/${id}/delete`, true);
+	for (const id of rows.skills ?? [])
+		await remove(`Skill ${id}`, `/api/v1/skills/id/${id}/delete`, true);
 	for (const id of rows.groups ?? []) await remove(id, `/api/v1/groups/id/${id}/delete`);
 	if (rows.userId) await remove(rows.userId, `/api/v1/users/${rows.userId}`);
-	const failed = outcomes.filter((outcome) => !outcome.ok.includes(outcome.status as number));
-	expect(failed, 'cleanup of the agents, LLM rows, groups and user').toEqual([]);
+	const failed = outcomes.filter((outcome) => !outcome.ok.includes(outcome.status));
+	expect(
+		failed,
+		'cleanup of the agents, LLM rows, knowledge bases, Skills, groups and user'
+	).toEqual([]);
 }
 
 /** The list's search box, by its zh-CN name. */

@@ -3,8 +3,10 @@ import * as fs from 'node:fs';
 import { admin, openAuthenticatedPage, test, type Admin } from './ocu-auth';
 import {
 	addGroup,
+	addKnowledge,
 	addLlm,
 	addMember,
+	addSkill,
 	cleanUp,
 	collectErrors,
 	createAgent,
@@ -20,7 +22,8 @@ import {
 // A member publishes their own agent on a public LLM row from its editor, in zh-CN; on a second
 // agent shared with a group, the switch and the 访问 dialog write the same grants (20B). A
 // published create on a private LLM row is refused and stores nothing (23.1); so is a published save
-// on the edit page, whose dialog names a knowledge base by the agent's own data (23.3).
+// on the edit page, whose dialog names a knowledge base by the agent's own data (23.3), and one
+// on the member's own and another's private Skill and the member's knowledge base (24.1).
 process.env.SEED_EMAIL ??= 'admin@harness.local';
 process.env.SEED_PASSWORD ??= 'harness-admin-pw';
 const BASE_URL = process.env.BASE_URL ?? 'http://localhost:5173';
@@ -29,15 +32,18 @@ fs.mkdirSync(evidence, { recursive: true });
 
 type Grant = { principal_type: string; principal_id: string; permission: string };
 
-// Rows carry more fields than these three: compare sorted triples.
-async function storedGrants(api: Admin, id: string) {
-	const response = await api.request.get(`/api/v1/models/model?id=${encodeURIComponent(id)}`, {
-		headers: api.headers
-	});
-	expect(response.status(), id).toBe(200);
-	const grants: Grant[] = (await response.json()).access_grants ?? [];
-	return grants.map((g) => `${g.principal_type}:${g.principal_id}:${g.permission}`).sort();
+const modelPath = (id: string) => `/api/v1/models/model?id=${encodeURIComponent(id)}`;
+
+// A row as `api` reads it.
+async function stored(api: Admin, path: string) {
+	const response = await api.request.get(path, { headers: api.headers });
+	expect(response.status(), path).toBe(200);
+	return response.json();
 }
+
+// Rows carry more fields than these three: compare sorted triples.
+const grantTriples = (grants: Grant[] | undefined) =>
+	(grants ?? []).map((g) => `${g.principal_type}:${g.principal_id}:${g.permission}`).sort();
 
 async function openEditor(page: Page, agent: { id: string; name: string }) {
 	await page.goto(`/workspace/models/edit?id=${encodeURIComponent(agent.id)}`);
@@ -73,6 +79,76 @@ async function save(page: Page) {
 	await expect(page).toHaveURL(`${BASE_URL}/workspace/models`);
 }
 
+/**
+ * (9) A published save on the member's own Skill, the administrator's private Skill and the
+ * member's knowledge base: refused in the stored order; an owned entry by the server's name, the
+ * other by its id; nothing selectable, nothing stored, and the group grant kept. Saved unpublished,
+ * the editor keeps the Skill it cannot list.
+ */
+async function refusedOnDependencies(run: {
+	api: Admin;
+	own: Admin;
+	memberPage: Page;
+	prefix: string;
+	llm: string;
+	groupId: string;
+	rows: { agents: string[]; knowledge: string[]; skills: string[] };
+}) {
+	const { api, own, memberPage, prefix, rows } = run;
+	const groupRead = { principal_type: 'group', principal_id: run.groupId, permission: 'read' };
+	const knowledgeId = await addKnowledge(own, `${prefix} kb`, [groupRead]);
+	rows.knowledge.push(knowledgeId);
+	const skill = { id: `${prefix}-skill`, name: `${prefix} skill` };
+	await addSkill(own, skill);
+	rows.skills.push(skill.id);
+	const foreign = { id: `${prefix}-foreign`, name: `${prefix} foreign` };
+	await addSkill(api, foreign);
+	rows.skills.push(foreign.id);
+	const bound = { id: knowledgeId, name: `${prefix} kb bound`, type: 'collection' };
+	const together = {
+		id: `${prefix}-together`,
+		name: `${prefix} together`,
+		baseModelId: run.llm,
+		meta: { skillIds: [skill.id, foreign.id], knowledge: [bound] }
+	};
+	await createAgent(own, together);
+	rows.agents.push(together.id);
+
+	const toggle = memberPage.getByRole('switch', { name: '发布', exact: true });
+	await openEditor(memberPage, together);
+	await expect(toggle).toHaveAttribute('aria-checked', 'false');
+	await toggle.click();
+	await expect(toggle).toHaveAttribute('aria-checked', 'true');
+	const updated = memberPage.waitForResponse(
+		(response) => new URL(response.url()).pathname === '/api/v1/models/model/update'
+	);
+	const update = memberPage.getByRole('button', { name: '保存并更新', exact: true });
+	await update.click();
+	expect((await updated).status()).toBe(400);
+	await expectRefusal(memberPage, [
+		['技能', skill.name, '未发布'],
+		['技能', foreign.id, '未发布'],
+		['知识库', `${prefix} kb`, '未发布']
+	]);
+	// Scoped: the editor behind the dialog renders the bound Skill as a checkbox.
+	const refusal = memberPage.getByRole('dialog');
+	await expect(refusal.locator('[data-cy="publish-blocked-list"]')).toBeVisible();
+	await expect(refusal.getByRole('checkbox')).toHaveCount(0);
+	await memberPage.locator('[data-cy="publish-blocked-close"]').click();
+	await expect(memberPage.locator('[data-cy="publish-blocked-list"]')).toHaveCount(0);
+	expect(grantTriples((await stored(own, modelPath(together.id))).access_grants)).toEqual([]);
+	const knowledge = await stored(api, `/api/v1/knowledge/${knowledgeId}`);
+	expect(grantTriples(knowledge.access_grants)).toEqual([`group:${run.groupId}:read`]);
+	// Hard: a click on a disabled button waits out the test's timeout and the cleanup with it.
+	await expect(update).toBeEnabled();
+	await toggle.click();
+	await expect(toggle).toHaveAttribute('aria-checked', 'false');
+	await save(memberPage);
+	const { meta } = await stored(own, modelPath(together.id));
+	expect(meta.skillIds).toEqual([skill.id, foreign.id]);
+	expect(meta.knowledge).toEqual([bound]);
+}
+
 test('agent publish: a member publishes from the editor, beside the access dialog', async ({
 	page,
 	browser
@@ -90,6 +166,8 @@ test('agent publish: a member publishes from the editor, beside the access dialo
 	const rows = {
 		agents: [] as string[],
 		llms: [] as string[],
+		knowledge: [] as string[],
+		skills: [] as string[],
 		groups: [] as string[],
 		userId: undefined as string | undefined,
 		deleted: [] as string[]
@@ -118,7 +196,7 @@ test('agent publish: a member publishes from the editor, beside the access dialo
 			const memberPage = await context.newPage();
 			const memberCheck = collectErrors(memberPage, [
 				{ status: 400, path: '/api/v1/models/create', times: 1 },
-				{ status: 400, path: '/api/v1/models/model/update', times: 1 }
+				{ status: 400, path: '/api/v1/models/model/update', times: 2 }
 			]);
 			await offerLlms(memberPage, [privateLlm]);
 			// admin() reads the token from a page at the app's origin.
@@ -145,14 +223,16 @@ test('agent publish: a member publishes from the editor, beside the access dialo
 				animations: 'disabled'
 			});
 			await save(memberPage);
-			expect(await storedGrants(own, agent.id)).toEqual(['user:*:read']);
+			expect(grantTriples((await stored(own, modelPath(agent.id))).access_grants)).toEqual([
+				'user:*:read'
+			]);
 
 			await openEditor(memberPage, agent);
 			await expect(toggle).toHaveAttribute('aria-checked', 'true');
 			await toggle.click();
 			await expect(toggle).toHaveAttribute('aria-checked', 'false');
 			await save(memberPage);
-			expect(await storedGrants(own, agent.id)).toEqual([]);
+			expect(grantTriples((await stored(own, modelPath(agent.id))).access_grants)).toEqual([]);
 
 			// (1) The group grant alone: not published.
 			await openEditor(memberPage, grouped);
@@ -185,14 +265,18 @@ test('agent publish: a member publishes from the editor, beside the access dialo
 			await toggle.click();
 			await expect(toggle).toHaveAttribute('aria-checked', 'true');
 			await save(memberPage);
-			expect(await storedGrants(own, grouped.id)).toEqual([groupRead, 'user:*:read'].sort());
+			expect(grantTriples((await stored(own, modelPath(grouped.id))).access_grants)).toEqual(
+				[groupRead, 'user:*:read'].sort()
+			);
 			// (6) Off and saved: the group grant alone is left.
 			await openEditor(memberPage, grouped);
 			await expect(toggle).toHaveAttribute('aria-checked', 'true');
 			await toggle.click();
 			await expect(toggle).toHaveAttribute('aria-checked', 'false');
 			await save(memberPage);
-			expect(await storedGrants(own, grouped.id)).toEqual([groupRead]);
+			expect(grantTriples((await stored(own, modelPath(grouped.id))).access_grants)).toEqual([
+				groupRead
+			]);
 
 			// (7) A published create on the private row: refused, nothing stored; the dialog lists the
 			// row by its id (the member does not own it), and no raw [object Object] toast shows.
@@ -239,11 +323,8 @@ test('agent publish: a member publishes from the editor, beside the access dialo
 			await expect(
 				memberPage.getByRole('button', { name: '保存并创建', exact: true })
 			).toBeEnabled();
-			const stored = await api.request.get(
-				`/api/v1/models/model?id=${encodeURIComponent(refusedId)}`,
-				{ headers: api.headers }
-			);
-			expect(stored.status(), refusedId).toBe(404);
+			const absent = await api.request.get(modelPath(refusedId), { headers: api.headers });
+			expect(absent.status(), refusedId).toBe(404);
 
 			// (8) A published save of an existing agent on the private row: refused, grants kept; the
 			// dialog names the missing knowledge base by the agent's own data (the refusal has no name).
@@ -277,16 +358,23 @@ test('agent publish: a member publishes from the editor, beside the access dialo
 			await expect(memberPage).toHaveURL(
 				`${BASE_URL}/workspace/models/edit?id=${encodeURIComponent(edited.id)}`
 			);
-			expect(await storedGrants(own, edited.id)).toEqual([]);
+			expect(grantTriples((await stored(own, modelPath(edited.id))).access_grants)).toEqual([]);
 			// Hard: a click on a disabled button waits out the test's timeout and the cleanup with it.
 			await expect(update).toBeEnabled();
 			await toggle.click();
 			await expect(toggle).toHaveAttribute('aria-checked', 'false');
 			await save(memberPage);
+			await refusedOnDependencies({ api, own, memberPage, prefix, llm, groupId, rows });
 			// The list page's /api/models handler finishes before the close disposes its response.
 			await memberPage.unrouteAll({ behavior: 'wait' });
 			memberCheck();
 		} finally {
+			// A failure in mid-test skips the wait above. `ignoreErrors` makes a handler's error after the
+			// unroute silent, and `allSettled` swallows the rejection of a page already closed, which,
+			// thrown from a `finally`, would replace the test's own failure.
+			await Promise.allSettled(
+				context.pages().map((page) => page.unrouteAll({ behavior: 'ignoreErrors' }))
+			);
 			await context.close();
 		}
 	} finally {
