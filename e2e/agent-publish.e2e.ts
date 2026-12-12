@@ -283,6 +283,8 @@ test('agent publish: a member publishes from the editor, beside the access dialo
 			await toggle.click();
 			await expect(toggle).toHaveAttribute('aria-checked', 'false');
 			await save(memberPage);
+			// The list page's /api/models handler finishes before the close disposes its response.
+			await memberPage.unrouteAll({ behavior: 'wait' });
 			memberCheck();
 		} finally {
 			await context.close();
