@@ -8,24 +8,55 @@ const BASE_URL = process.env.BASE_URL ?? 'http://localhost:5173';
 const WILDCARD_READ = { principal_type: 'user', principal_id: '*', permission: 'read' };
 
 /**
+ * The models client's `console.error` of a refused body, as Playwright renders the argument's
+ * preview (probe of task 23.1 on the create page).
+ */
+export const MODEL_CLIENT_LOG = '{detail: Object}';
+
+/** A refusal the case provokes: `times` answers of `status` at the pathname `path`. */
+type DeclaredRefusal = { status: number; path: string; times: number };
+type Logged = { text: string; url: string };
+
+const failedLoad = (status: number, path?: string) => (error: Logged) =>
+	new URL(error.url || 'about:blank').pathname === path &&
+	new RegExp(
+		`^Failed to load resource: the server responded with a status of ${status}(?:\\b|\\s|\\()`
+	).test(error.text);
+
+/**
  * Page errors and console errors. A 400 resource line from `rejectedPath` is the expected trace of
  * a rejection the case provokes; the returned check takes how many of them must have appeared.
+ * With a list, the check takes no count: each declaration's resource lines, one client line
+ * `MODEL_CLIENT_LOG` per refusal, nothing else, and no page error.
  */
-export function collectErrors(page: Page, rejectedPath?: string) {
-	const errors: { text: string; url: string }[] = [];
+export function collectErrors(page: Page, rejectedPath?: string): (expected: number) => void;
+export function collectErrors(page: Page, rejected: DeclaredRefusal[]): () => void;
+export function collectErrors(page: Page, rejected?: string | DeclaredRefusal[]) {
+	const errors: Logged[] = [];
 	page.on('pageerror', (error) => errors.push({ text: String(error), url: '' }));
 	page.on('console', (message) => {
 		if (message.type() === 'error')
 			errors.push({ text: message.text(), url: message.location().url });
 	});
+	if (Array.isArray(rejected))
+		return () => {
+			// A page error is stored without a url: it is never the client line.
+			const client = (error: Logged) => error.url !== '' && error.text === MODEL_CLIENT_LOG;
+			const declared = (error: Logged) =>
+				client(error) ||
+				rejected.some((refusal) => failedLoad(refusal.status, refusal.path)(error));
+			for (const refusal of rejected)
+				expect(errors.filter(failedLoad(refusal.status, refusal.path)), refusal.path).toHaveLength(
+					refusal.times
+				);
+			const refusals = rejected.reduce((sum, refusal) => sum + refusal.times, 0);
+			expect(errors.filter(client), MODEL_CLIENT_LOG).toHaveLength(refusals);
+			expect(errors.filter((error) => !declared(error))).toEqual([]);
+		};
 	return (expectedRejections: number) => {
-		const rejected = (error: { text: string; url: string }) =>
-			new URL(error.url || 'about:blank').pathname === rejectedPath &&
-			/^Failed to load resource: the server responded with a status of 400(?:\b|\s|\()/.test(
-				error.text
-			);
-		expect(errors.filter(rejected)).toHaveLength(expectedRejections);
-		expect(errors.filter((error) => !rejected(error))).toEqual([]);
+		const isRejected = failedLoad(400, rejected);
+		expect(errors.filter(isRejected)).toHaveLength(expectedRejections);
+		expect(errors.filter((error) => !isRejected(error))).toEqual([]);
 	};
 }
 
@@ -37,13 +68,34 @@ export function runPrefix(tag: string) {
 	return `e2e-${tag}-${Date.now()}-${randomBytes(4).toString('hex')}`;
 }
 
-/** Access update inserts a row without base_model_id for an unknown id, public to every user. */
-export async function publishLlm(api: Admin, id: string) {
+/** Access update inserts a row without base_model_id for an unknown id, with `grants` only. */
+export async function addLlm(api: Admin, id: string, grants: object[]) {
 	const response = await api.request.post('/api/v1/models/model/access/update', {
 		headers: api.headers,
-		data: { id, name: id, access_grants: [WILDCARD_READ] }
+		data: { id, name: id, access_grants: grants }
 	});
 	expect(response.status(), id).toBe(200);
+}
+
+/** An LLM row public to every user. */
+export async function publishLlm(api: Admin, id: string) {
+	await addLlm(api, id, [WILDCARD_READ]);
+}
+
+/**
+ * The baseline stack serves no model, so the base-model selector is empty: the page's answer of
+ * `/api/models` gets `ids` appended. A stub of the list the page reads, never of a write.
+ */
+export async function offerLlms(page: Page, ids: string[]) {
+	const offered = ids.map((id) => ({ id, name: id, info: { meta: { capabilities: {} } } }));
+	await page.route(
+		(url) => url.pathname === '/api/models',
+		async (route) => {
+			const response = await route.fetch();
+			const body: { data: object[] } = await response.json();
+			await route.fulfill({ response, json: { ...body, data: [...body.data, ...offered] } });
+		}
+	);
 }
 
 /**

@@ -63,6 +63,7 @@ Facts read from the code at `5f3ba617cd`:
 | 全部 tab                                           | Everything the caller can read: published, granted to the caller, and the caller's own; unpublished ones are marked. 我的 holds the caller's own.          |
 | Publish switch                                     | In the editor and on the cards of agents the caller may edit; both use the same dependency dialog.                                                         |
 | Access dialog in the editor                        | Decided on 2026-12-11: every caller keeps it beside the switch, so that an employee can revoke or narrow named shares.                                     |
+| Refusal dialog texts                               | Decided on 2026-12-11: title 以下内容公开后，才能发布此智能体; labels 技能, 上传的技能, 不存在, 成员中包含自身; the server message is not shown.           |
 | Reverse check                                      | Members only. Unpublishing or deleting an agent that a published team lists answers with the teams; anyone who may do the action may confirm and continue. |
 | Existing violators                                 | No migration. Refused at the next save, with the list of what is missing.                                                                                  |
 | Hidden                                             | An agent has no hidden state. The server does not send the key for agents and drops it on save. LLMs keep theirs.                                          |
