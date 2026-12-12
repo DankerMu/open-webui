@@ -13,6 +13,8 @@
 	export let onClose: () => void;
 	// Names from the agent's own data, by id, for an entry the refusal leaves without a name.
 	export let names: Record<string, string> = {};
+	// Own keys only: an id such as `constructor` would otherwise read Object.prototype.
+	$: named = (id: string) => (Object.hasOwn(names, id) ? names[id] : undefined);
 
 	// Modal reports Escape and a backdrop mousedown only by setting the bound show to false.
 	let show = true;
@@ -48,7 +50,7 @@
 						data-cy="publish-blocked-name"
 						class="min-w-0 flex-1 break-words dark:text-gray-200"
 					>
-						{entry.name ?? names[entry.id] ?? entry.id}
+						{entry.name ?? named(entry.id) ?? entry.id}
 					</span>
 					<span data-cy="publish-blocked-reason" class="shrink-0 text-xs text-gray-500">
 						{reasons[entry.reason]}

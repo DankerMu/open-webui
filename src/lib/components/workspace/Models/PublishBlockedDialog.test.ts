@@ -95,6 +95,12 @@ describe('publish blocked dialog', () => {
 		expect(rows().map((row) => row[1])).toEqual(['GPT', 'Handbook', 'k9']);
 	});
 
+	// An id such as `constructor` is not an own key of a plain object: it is not inherited.
+	it('names an entry by its id when names holds it only by inheritance', () => {
+		render([entry('llm', 'constructor', 'unpublished')], {});
+		expect(rows().map((row) => row[1])).toEqual(['constructor']);
+	});
+
 	it.each([
 		[
 			'the close button',

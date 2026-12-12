@@ -89,9 +89,10 @@ describe('agent publish flow', () => {
 			{ id: 'k1', name: 'Handbook', type: 'collection' },
 			{ id: 'k2', name: 7, type: 'collection' },
 			{ name: 'Legacy', type: 'collection', collection_names: ['c'] },
-			{ id: 'k3', name: 'File', type: 'file' }
+			{ id: 'k3', name: 'File', type: 'file' },
+			{ id: 'k4', name: '', type: 'collection' }
 		];
-		const refused = ['k1', 'k2', 'k3'].map((id) => ({
+		const refused = ['k1', 'k2', 'k3', 'k4'].map((id) => ({
 			agent_id: 'a1',
 			kind: 'knowledge',
 			id,
@@ -103,7 +104,7 @@ describe('agent publish flow', () => {
 		}, knowledge);
 		await vi.waitFor(() => expect(list()).not.toBeNull());
 		const names = [...document.querySelectorAll('[data-cy="publish-blocked-name"]')];
-		expect(names.map((name) => name.textContent?.trim())).toEqual(['Handbook', 'k2', 'k3']);
+		expect(names.map((name) => name.textContent?.trim())).toEqual(['Handbook', 'k2', 'k3', 'k4']);
 		close();
 		await expect(result).resolves.toBeUndefined();
 	});
