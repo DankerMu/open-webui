@@ -287,13 +287,20 @@ export const toggleModelById = async (token: string, id: string) => {
 	return res;
 };
 
-export const updateModelById = async (token: string, id: string, model: object) => {
+// `confirmDependents` agrees to unpublish an agent that published teams list (409 otherwise).
+export const updateModelById = async (
+	token: string,
+	id: string,
+	model: object,
+	confirmDependents = false
+) => {
 	let error = null;
 
 	const { base_model_id, name, meta, params, access_grants, is_active } = model as any;
 	const payload = { id, base_model_id, name, meta, params, access_grants, is_active };
+	const query = confirmDependents ? '?confirm_dependents=true' : '';
 
-	const res = await fetch(`${WEBUI_API_BASE_URL}/models/model/update`, {
+	const res = await fetch(`${WEBUI_API_BASE_URL}/models/model/update${query}`, {
 		method: 'POST',
 		headers: {
 			Accept: 'application/json',

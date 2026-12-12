@@ -58,14 +58,28 @@ export type MissingEntry = {
 const isObject = (value: unknown): value is Record<string, unknown> =>
 	typeof value === 'object' && value !== null;
 
-/**
- * The entries of a publish refusal from either client shape: `createNewModel` throws `detail`,
- * `updateModelById` the body `{ detail }`. Null for any other error, the 409 among them.
- */
+// The refusal of either client shape: `createNewModel` throws `detail`, `updateModelById` the
+// body `{ detail }`.
+const refusalOf = (error: unknown): Record<string, unknown> =>
+	isObject(error) ? (isObject(error.detail) ? error.detail : error) : {};
+
+/** The entries of a publish refusal. Null for any other error, the 409 among them. */
 export function missingOf(error: unknown): MissingEntry[] | null {
-	if (!isObject(error)) return null;
-	const refusal = isObject(error.detail) ? error.detail : error;
+	const refusal = refusalOf(error);
 	return refusal.code === 'agent_publish_blocked' && Array.isArray(refusal.missing)
 		? (refusal.missing as MissingEntry[])
+		: null;
+}
+
+/** A published team that lists the agent: an entry of the 409 refusal `agent_has_dependents`. */
+export type Dependent = { id: string; name: string };
+
+/** The teams of a dependents refusal. Null for any other error and for an empty list. */
+export function dependentsOf(error: unknown): Dependent[] | null {
+	const refusal = refusalOf(error);
+	return refusal.code === 'agent_has_dependents' &&
+		Array.isArray(refusal.dependents) &&
+		refusal.dependents.length > 0
+		? (refusal.dependents as Dependent[])
 		: null;
 }

@@ -28,8 +28,9 @@ vi.mock('focus-trap', () => ({
 
 type Flow = {
 	run: <T>(
-		request: () => Promise<T>,
-		knowledge?: Array<Record<string, unknown>>
+		request: (confirm: boolean) => Promise<T>,
+		knowledge?: Array<Record<string, unknown>>,
+		declined?: () => void
 	) => Promise<T | undefined>;
 };
 
@@ -127,14 +128,12 @@ describe('agent publish flow', () => {
 
 	it('rethrows any other error as the same object, without a dialog', async () => {
 		const flow = render();
-		const conflict = {
-			detail: { code: 'agent_has_dependents', message: 'teams', dependents: [] }
-		};
+		const failure = { detail: 'Internal Server Error' };
 		await expect(
 			flow.run(async () => {
-				throw conflict;
+				throw failure;
 			})
-		).rejects.toBe(conflict);
+		).rejects.toBe(failure);
 		flushSync();
 		expect(list()).toBeNull();
 	});
@@ -278,16 +277,16 @@ describe('agent publish flow: publish together', () => {
 	it('rethrows another error of the retry as the same object', async () => {
 		vi.mocked(getKnowledgeById).mockResolvedValue({ access_grants: [] });
 		vi.mocked(updateKnowledgeAccessGrants).mockResolvedValue({ access_grants: [wildcard] });
-		const conflict = { detail: { code: 'agent_has_dependents', message: 'teams', dependents: [] } };
+		const failure = { detail: 'Internal Server Error' };
 		const request = vi
 			.fn<[], Promise<unknown>>()
 			.mockRejectedValueOnce(refusal([handbook]))
-			.mockRejectedValueOnce(conflict);
+			.mockRejectedValueOnce(failure);
 		const flow = render();
 		const result = flow.run(request);
 		await vi.waitFor(() => expect(checkboxes()).toHaveLength(1));
 		await publishTogether();
-		await expect(result).rejects.toBe(conflict);
+		await expect(result).rejects.toBe(failure);
 		flushSync();
 		expect(list()).toBeNull();
 	});
@@ -315,5 +314,202 @@ describe('agent publish flow: publish together', () => {
 		expect(settled).toBe(false);
 		close();
 		await expect(result).resolves.toBeUndefined();
+	});
+});
+
+// The confirmation of a refused unpublish (task 25.2): the real ConfirmDialog.
+const conflict = (...names: string[]) => ({
+	detail: {
+		code: 'agent_has_dependents',
+		message,
+		dependents: names.map((name, index) => ({ id: `t${index + 1}`, name }))
+	}
+});
+const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]');
+const button = (label: string) =>
+	[...(dialog()?.querySelectorAll<HTMLButtonElement>('button') ?? [])].find(
+		(element) => element.textContent?.trim() === label
+	);
+const declines = [
+	['the button', () => button('Keep published')!.click()],
+	['Escape', () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))],
+	[
+		'the backdrop',
+		() => dialog()!.parentElement!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+	]
+] as const;
+// Errors a Svelte flush or a listener reports to the window rather than to `run`'s caller.
+function watchErrors() {
+	const errors: unknown[] = [];
+	const onError = (event: ErrorEvent) => errors.push(event.error ?? event.message);
+	const onRejection = (event: PromiseRejectionEvent) => errors.push(event.reason);
+	window.addEventListener('error', onError);
+	window.addEventListener('unhandledrejection', onRejection);
+	return {
+		errors,
+		stop: () => {
+			window.removeEventListener('error', onError);
+			window.removeEventListener('unhandledrejection', onRejection);
+		}
+	};
+}
+
+describe('agent publish flow: dependents confirmation', () => {
+	// One mount, three openings: an instance left behind would hide or answer the next one.
+	it('mounts the confirmation per refusal and removes it on each way of declining', async () => {
+		const flow = render();
+		const watch = watchErrors();
+		try {
+			for (const [way, decline] of declines) {
+				const result = flow.run(async () => {
+					throw conflict('Team');
+				});
+				await vi.waitFor(() => expect(dialog(), way).not.toBeNull());
+				decline();
+				await expect(result, way).resolves.toBeUndefined();
+				expect(() => flushSync(), way).not.toThrow();
+				await settle();
+				expect(dialog(), way).toBeNull();
+				expect(watch.errors, way).toEqual([]);
+			}
+		} finally {
+			watch.stop();
+		}
+	});
+
+	it('calls the request with false first and returns its result', async () => {
+		const flow = render();
+		const request = vi.fn<[boolean], Promise<unknown>>().mockResolvedValue({ id: 'a1' });
+		await expect(flow.run(request)).resolves.toEqual({ id: 'a1' });
+		expect(request).toHaveBeenCalledTimes(1);
+		expect(request).toHaveBeenNthCalledWith(1, false);
+	});
+
+	it("shows the title, the sentence, the two labels and the teams' names as text", async () => {
+		const flow = render();
+		const name = '*a* _b_ <b>c</b>';
+		const declined = vi.fn();
+		const result = flow.run(
+			async () => {
+				throw conflict('Team one', name);
+			},
+			[],
+			declined
+		);
+		await vi.waitFor(() => expect(dialog()).not.toBeNull());
+		expect(dialog()!.getAttribute('aria-label')).toBe('Unpublish this agent?');
+		expect(dialog()!.textContent).toContain('Unpublish this agent?');
+		expect(dialog()!.textContent).toContain('These published teams list it as a member:');
+		// Through `message` marked and DOMPurify would format and strip the name.
+		expect(dialog()!.textContent).toContain(name);
+		expect(dialog()!.querySelector('em, b, strong')).toBeNull();
+		const teams = [...document.querySelectorAll('[data-cy="publish-dependents"] li')];
+		expect(teams.map((team) => team.textContent)).toEqual(['Team one', name]);
+		expect(document.body.textContent).not.toContain(message);
+		const labels = [...dialog()!.querySelectorAll('button')].map((b) => b.textContent?.trim());
+		expect(labels).toEqual(['Keep published', 'Unpublish']);
+		button('Keep published')!.click();
+		await expect(result).resolves.toBeUndefined();
+		expect(declined).toHaveBeenCalledTimes(1);
+	});
+
+	it('agreeing repeats the request with true and returns its result', async () => {
+		const flow = render();
+		const declined = vi.fn();
+		const request = vi
+			.fn<[boolean], Promise<unknown>>()
+			.mockRejectedValueOnce(conflict('Team'))
+			.mockResolvedValueOnce({ id: 'a1' });
+		const result = flow.run(request, [], declined);
+		await vi.waitFor(() => expect(dialog()).not.toBeNull());
+		button('Unpublish')!.click();
+		await expect(result).resolves.toEqual({ id: 'a1' });
+		expect(request).toHaveBeenCalledTimes(2);
+		expect(request).toHaveBeenNthCalledWith(1, false);
+		expect(request).toHaveBeenNthCalledWith(2, true);
+		expect(declined).not.toHaveBeenCalled();
+		flushSync();
+		expect(dialog()).toBeNull();
+	});
+
+	it.each(declines)(
+		'declining by %s calls declined once and resolves undefined without a repeat',
+		async (_way, decline) => {
+			const flow = render();
+			const declined = vi.fn();
+			const request = vi.fn<[boolean], Promise<unknown>>().mockRejectedValue(conflict('Team'));
+			let settled = false;
+			const result = flow.run(request, [], declined).finally(() => (settled = true));
+			await vi.waitFor(() => expect(dialog()).not.toBeNull());
+			await settle();
+			expect(settled).toBe(false);
+			expect(declined).not.toHaveBeenCalled();
+			decline();
+			await expect(result).resolves.toBeUndefined();
+			await settle();
+			expect(declined).toHaveBeenCalledTimes(1);
+			expect(request).toHaveBeenCalledTimes(1);
+			expect(request).toHaveBeenNthCalledWith(1, false);
+		}
+	);
+
+	it.each([
+		['a 409 after agreement', conflict('Team two')],
+		['another error after agreement', { detail: 'Internal Server Error' }]
+	])('rethrows %s as the same object, without a second confirmation', async (_case, error) => {
+		const flow = render();
+		const declined = vi.fn();
+		const request = vi
+			.fn<[boolean], Promise<unknown>>()
+			.mockRejectedValueOnce(conflict('Team'))
+			.mockRejectedValueOnce(error);
+		// Caught at once: the rejection lands before the assertions below look at it.
+		let thrown: unknown = 'nothing thrown';
+		const result = flow.run(request, [], declined).catch((caught: unknown) => (thrown = caught));
+		await vi.waitFor(() => expect(dialog()).not.toBeNull());
+		button('Unpublish')!.click();
+		await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(2));
+		await settle();
+		// A second confirmation would be open here, and `run` pending.
+		expect(dialog()).toBeNull();
+		await result;
+		expect(thrown).toBe(error);
+		expect(request).toHaveBeenNthCalledWith(2, true);
+		expect(declined).not.toHaveBeenCalled();
+	});
+
+	it('closing a refusal dialog does not call declined', async () => {
+		const flow = render();
+		const declined = vi.fn();
+		const result = flow.run(
+			async () => {
+				throw refusal([handbook]);
+			},
+			[],
+			declined
+		);
+		await vi.waitFor(() => expect(list()).not.toBeNull());
+		close();
+		await expect(result).resolves.toBeUndefined();
+		await settle();
+		expect(declined).not.toHaveBeenCalled();
+	});
+
+	it('一并发布 after agreement repeats the request with the flag still true', async () => {
+		vi.mocked(getKnowledgeById).mockResolvedValue({ access_grants: [] });
+		vi.mocked(updateKnowledgeAccessGrants).mockResolvedValue({ access_grants: [wildcard] });
+		const flow = render();
+		const request = vi
+			.fn<[boolean], Promise<unknown>>()
+			.mockRejectedValueOnce(conflict('Team'))
+			.mockRejectedValueOnce(refusal([handbook]))
+			.mockResolvedValueOnce({ id: 'a1' });
+		const result = flow.run(request);
+		await vi.waitFor(() => expect(dialog()).not.toBeNull());
+		button('Unpublish')!.click();
+		await vi.waitFor(() => expect(checkboxes()).toHaveLength(1));
+		await publishTogether();
+		await expect(result).resolves.toEqual({ id: 'a1' });
+		expect(request.mock.calls).toEqual([[false], [true], [true]]);
 	});
 });
