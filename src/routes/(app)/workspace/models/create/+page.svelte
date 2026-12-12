@@ -7,6 +7,7 @@
 	import { onMount, tick, getContext } from 'svelte';
 	import { createNewModel, getModelById } from '$lib/apis/models';
 	import { getModels } from '$lib/apis';
+	import { missingOf } from '$lib/utils/agent-publish';
 
 	import ModelEditor from '$lib/components/workspace/Models/ModelEditor.svelte';
 
@@ -44,6 +45,7 @@
 				},
 				params: { ...modelInfo.params }
 			}).catch((error) => {
+				if (missingOf(error)) throw error;
 				toast.error(`${error}`);
 				return null;
 			});

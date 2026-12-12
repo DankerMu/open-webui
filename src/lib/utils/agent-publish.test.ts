@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { isPublished, keepsPublished, mayPublish, setPublished } from './agent-publish';
-import type { AccessGrant } from './agent-publish';
+import { isPublished, keepsPublished, mayPublish, missingOf, setPublished } from './agent-publish';
+import type { AccessGrant, MissingEntry } from './agent-publish';
 
 const grant = (
 	principal_type: AccessGrant['principal_type'],
@@ -72,5 +72,40 @@ describe('mayPublish and keepsPublished', () => {
 	])('%s: may publish %s, keeps published %s', (_case, may, keeps, user) => {
 		expect(mayPublish(user, 'model')).toBe(may);
 		expect(keepsPublished(user, 'model')).toBe(keeps);
+	});
+});
+
+describe('missingOf', () => {
+	const missing: MissingEntry[] = [
+		{ agent_id: 'a1', kind: 'llm', id: 'gpt', reason: 'unpublished', owned: false },
+		{ agent_id: 'a1', kind: 'knowledge', id: 'k1', reason: 'not_found', owned: true, name: 'K' }
+	];
+	const refusal = { code: 'agent_publish_blocked', message: 'blocked', missing };
+	const dependents = {
+		code: 'agent_has_dependents',
+		message: 'teams',
+		dependents: [{ id: 't1', name: 'Team' }]
+	};
+
+	it.each([
+		['the body (updateModelById)', { detail: refusal }],
+		['the detail (createNewModel)', refusal]
+	])('%s gives the entries', (_case, error) => {
+		expect(missingOf(error)).toBe(missing);
+	});
+
+	it.each([
+		['a string', 'agent_publish_blocked'],
+		['a string detail', { detail: 'text' }],
+		['the 409 body', { detail: dependents }],
+		['the 409 detail', dependents],
+		['the code without missing', { detail: { code: 'agent_publish_blocked', message: 'x' } }],
+		['another code with an array missing', { detail: { code: 'other', missing } }],
+		['a missing that is not an array', { code: 'agent_publish_blocked', missing: {} }],
+		['a TypeError', new TypeError('Failed to fetch')],
+		['null', null],
+		['undefined', undefined]
+	])('%s gives null', (_case, error) => {
+		expect(missingOf(error)).toBeNull();
 	});
 });

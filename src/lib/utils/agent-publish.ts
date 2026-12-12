@@ -40,3 +40,28 @@ export const mayPublish = (user: Caller, kind: keyof typeof SHARING) =>
 /** The server's rule: without it, the grant filter removes the wildcard grant at save. */
 export const keepsPublished = (user: Caller, kind: keyof typeof SHARING) =>
 	user?.role === 'admin' || user?.permissions?.sharing?.[SHARING[kind][1]] === true;
+
+/** One dependency that blocks a publish: an entry of the 400 refusal `agent_publish_blocked`. */
+export type MissingEntry = {
+	agent_id: string;
+	kind: 'llm' | 'agent' | 'skill' | 'uploaded_skill' | 'knowledge';
+	id: string;
+	reason: 'unpublished' | 'not_found' | 'self';
+	owned: boolean;
+	name?: string;
+};
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+	typeof value === 'object' && value !== null;
+
+/**
+ * The entries of a publish refusal from either client shape: `createNewModel` throws `detail`,
+ * `updateModelById` the body `{ detail }`. Null for any other error, the 409 among them.
+ */
+export function missingOf(error: unknown): MissingEntry[] | null {
+	if (!isObject(error)) return null;
+	const refusal = isObject(error.detail) ? error.detail : error;
+	return refusal.code === 'agent_publish_blocked' && Array.isArray(refusal.missing)
+		? (refusal.missing as MissingEntry[])
+		: null;
+}
