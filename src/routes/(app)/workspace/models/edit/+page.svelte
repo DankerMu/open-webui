@@ -35,8 +35,8 @@
 		}
 	});
 
-	const onSubmit = async (modelInfo) => {
-		const res = await updateModelById(localStorage.token, modelInfo.id, modelInfo);
+	const onSubmit = async (modelInfo, confirm = false) => {
+		const res = await updateModelById(localStorage.token, modelInfo.id, modelInfo, confirm);
 
 		if (res) {
 			await models.set(

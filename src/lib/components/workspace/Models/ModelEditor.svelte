@@ -30,7 +30,7 @@
 	import AccessButton from '$lib/components/common/AccessButton.svelte';
 	import PublishSwitch from '$lib/components/workspace/Models/PublishSwitch.svelte';
 	import AgentPublishFlow from '$lib/components/workspace/Models/AgentPublishFlow.svelte';
-	import type { AccessGrant } from '$lib/utils/agent-publish';
+	import { setPublished, type AccessGrant } from '$lib/utils/agent-publish';
 	import { extractInputVariables } from '$lib/utils';
 
 	const i18n = getContext('i18n');
@@ -111,6 +111,7 @@
 
 	let actionIds = [];
 	let accessGrants: AccessGrant[] = [];
+	const keepPublished = () => (accessGrants = setPublished(accessGrants, true));
 	let terminalId = '';
 	let tts = { voice: '' };
 	export let suggestionTags: { name: string }[] = [];
@@ -367,7 +368,7 @@
 			}
 		});
 
-		await publishFlow.run(() => onSubmit(info), knowledge);
+		await publishFlow.run((confirm: boolean) => onSubmit(info, confirm), knowledge, keepPublished);
 
 		loading = false;
 		success = false;

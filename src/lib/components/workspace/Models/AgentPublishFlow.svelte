@@ -1,21 +1,29 @@
 <script lang="ts">
-	import { tick } from 'svelte';
+	import { getContext, tick } from 'svelte';
+	import type { Writable } from 'svelte/store';
+	import type { i18n as i18nType } from 'i18next';
 
 	import { getKnowledgeById, updateKnowledgeAccessGrants } from '$lib/apis/knowledge';
 	import { getSkillById, updateSkillAccessGrants } from '$lib/apis/skills';
+	import ConfirmDialog from '$lib/components/common/ConfirmDialog.svelte';
 	import { user } from '$lib/stores';
 	import {
+		dependentsOf,
 		isPublished,
 		missingOf,
 		setPublished,
+		type Dependent,
 		type MissingEntry
 	} from '$lib/utils/agent-publish';
 	import PublishBlockedDialog from './PublishBlockedDialog.svelte';
 
-	type Outcome = 'close' | 'retry';
+	const i18n = getContext<Writable<i18nType>>('i18n');
+
+	type Outcome = 'close' | 'retry' | 'agree' | 'decline';
 
 	let missing: MissingEntry[] | null = null;
 	let names: Record<string, string> = {};
+	let teams: Dependent[] | null = null;
 	let settle: (outcome: Outcome) => void = () => {};
 
 	// Per kind: the read and the access update; each throws the server's detail, or resolves null.
@@ -38,47 +46,61 @@
 			throw new Error(`${entry.kind} ${entry.id}: not public`);
 	}
 
+	// One outcome per dialog instance: the first wins, a later call is a no-op.
+	const ask = (open: () => void) =>
+		new Promise<Outcome>((resolve) => {
+			settle = resolve;
+			open();
+		});
+
 	/**
-	 * Runs a save. A publish refusal opens the dialog; closed, it resolves undefined. 一并发布 repeats
-	 * the request: its result is returned, a refusal opens a new dialog, and any other error is
-	 * rethrown as the same object. `knowledge` is the agent's `meta.knowledge`: its collection items
-	 * name the knowledge entries the refusal leaves without a name.
+	 * Runs a save; `request` gets the confirmation flag, false until the user agrees. A publish
+	 * refusal opens its dialog: closed, it resolves undefined; 一并发布 repeats the request. A
+	 * dependents refusal opens the confirmation: agreement repeats the request with true, a decline
+	 * calls `declined` and resolves undefined. Any other error, a dependents refusal after agreement
+	 * among them, is rethrown as the same object. `knowledge` is the agent's `meta.knowledge`: its
+	 * collection items name the knowledge entries the refusal leaves without a name.
 	 */
 	export async function run<T>(
-		request: () => Promise<T>,
-		knowledge: Array<Record<string, unknown>> = []
+		request: (confirm: boolean) => Promise<T>,
+		knowledge: Array<Record<string, unknown>> = [],
+		declined: () => void = () => {}
 	): Promise<T | undefined> {
-		let entries: MissingEntry[] | null;
-		try {
-			return await request();
-		} catch (error) {
-			entries = missingOf(error);
-			if (!entries) throw error;
-		}
 		const named: Record<string, string> = {};
 		// The items the server reads knowledge ids from (`_knowledge_ids`); an empty name falls
 		// back to the id, as the server's own label does.
 		for (const { id, name, type } of knowledge)
 			if (type === 'collection' && typeof id === 'string' && typeof name === 'string' && name)
 				named[id] = name;
+		let confirm = false;
 		try {
 			for (;;) {
-				// One outcome per dialog instance: the first wins, a later call is a no-op.
-				const outcome = await new Promise<Outcome>((resolve) => {
-					settle = resolve;
-					names = named;
-					missing = entries;
-				});
-				missing = null;
-				if (outcome === 'close') return undefined;
+				let error: unknown;
+				try {
+					return await request(confirm);
+				} catch (caught) {
+					error = caught;
+				}
+				const entries = missingOf(error);
+				const dependents = confirm ? null : dependentsOf(error);
+				if (entries) {
+					const outcome = await ask(() => {
+						names = named;
+						missing = entries;
+					});
+					missing = null;
+					if (outcome === 'close') return undefined;
+				} else if (dependents) {
+					const outcome = await ask(() => (teams = dependents));
+					teams = null;
+					if (outcome === 'decline') {
+						declined();
+						return undefined;
+					}
+					confirm = true;
+				} else throw error;
 				// The old instance is gone before a new refusal mounts the next one.
 				await tick();
-				try {
-					return await request();
-				} catch (error) {
-					entries = missingOf(error);
-					if (!entries) throw error;
-				}
 			}
 		} finally {
 			names = {};
@@ -95,4 +117,24 @@
 		onClose={() => settle('close')}
 		onRetry={() => settle('retry')}
 	/>
+{/if}
+
+{#if teams}
+	<ConfirmDialog
+		show={true}
+		title={$i18n.t('Unpublish this agent?')}
+		confirmLabel={$i18n.t('Unpublish')}
+		cancelLabel={$i18n.t('Keep published')}
+		on:confirm={() => settle('agree')}
+		on:cancel={() => settle('decline')}
+	>
+		<div class="text-sm text-gray-500">
+			<p>{$i18n.t('These published teams list it as a member:')}</p>
+			<ul data-cy="publish-dependents" class="mt-1">
+				{#each teams as team}
+					<li>{team.name}</li>
+				{/each}
+			</ul>
+		</div>
+	</ConfirmDialog>
 {/if}
