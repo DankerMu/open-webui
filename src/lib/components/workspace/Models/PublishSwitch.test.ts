@@ -27,7 +27,7 @@ const publicOnly = caller('user', false, true);
 
 let component: Record<string, unknown> | undefined;
 
-function render(grants: AccessGrant[], user: SessionUser) {
+function render(grants: AccessGrant[], user: SessionUser, shown?: { note: boolean }) {
 	// Reactive, as the editor's bind:grants is: the component re-reads the grants it wrote.
 	const source = new SvelteMap([['grants', grants]]);
 	const state = {
@@ -37,7 +37,8 @@ function render(grants: AccessGrant[], user: SessionUser) {
 		set grants(value: AccessGrant[]) {
 			source.set('grants', value);
 		},
-		user
+		user,
+		...shown
 	};
 	component = mount(PublishSwitch, {
 		target: document.body,
@@ -83,6 +84,12 @@ describe('publish switch', () => {
 	])('%s', (_case, user, grants, expected) => {
 		render(grants, user);
 		expect(shown()).toEqual(expected);
+	});
+
+	// A card has no save: it passes note={false}.
+	it('shows no note with note={false} to a caller who may not publish, on', () => {
+		render([userRead], mayNot, { note: false });
+		expect(shown()).toEqual({ checked: 'true', label: true, note: false });
 	});
 
 	it.each([

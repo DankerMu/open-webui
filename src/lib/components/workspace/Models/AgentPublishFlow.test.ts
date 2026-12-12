@@ -29,7 +29,7 @@ vi.mock('focus-trap', () => ({
 type Flow = {
 	run: <T>(
 		request: (confirm: boolean) => Promise<T>,
-		knowledge?: Array<Record<string, unknown>>,
+		knowledge?: unknown,
 		declined?: () => void
 	) => Promise<T | undefined>;
 };
@@ -125,6 +125,44 @@ describe('agent publish flow', () => {
 		close();
 		await expect(result).resolves.toBeUndefined();
 	});
+
+	// A list row's stored `meta.knowledge`: any items, or null for an agent without knowledge.
+	const refusedKnowledge = (id: string) => ({
+		code: 'agent_publish_blocked',
+		message,
+		missing: [{ agent_id: 'a1', kind: 'knowledge', id, reason: 'not_found', owned: false }]
+	});
+	it('skips knowledge items that are not objects and names the valid collection', async () => {
+		const flow = render();
+		const knowledge = [null, undefined, 7, 'x', { id: 'k1', name: 'Handbook', type: 'collection' }];
+		const result = flow.run(async () => {
+			throw refusedKnowledge('k1');
+		}, knowledge);
+		await vi.waitFor(() => expect(list()).not.toBeNull());
+		const names = [...document.querySelectorAll('[data-cy="publish-blocked-name"]')];
+		expect(names.map((name) => name.textContent?.trim())).toEqual(['Handbook']);
+		close();
+		await expect(result).resolves.toBeUndefined();
+	});
+
+	it.each([
+		['null', null],
+		['a string', 'k1'],
+		['an object', { id: 'k1', name: 'Handbook', type: 'collection' }]
+	])(
+		'takes %s as knowledge for an empty list: the id names the entry',
+		async (_case, knowledge) => {
+			const flow = render();
+			const result = flow.run(async () => {
+				throw refusedKnowledge('k1');
+			}, knowledge);
+			await vi.waitFor(() => expect(list()).not.toBeNull());
+			const names = [...document.querySelectorAll('[data-cy="publish-blocked-name"]')];
+			expect(names.map((name) => name.textContent?.trim())).toEqual(['k1']);
+			close();
+			await expect(result).resolves.toBeUndefined();
+		}
+	);
 
 	it('rethrows any other error as the same object, without a dialog', async () => {
 		const flow = render();

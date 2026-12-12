@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { updateModelById } from './index';
+import { updateModelAccessGrants, updateModelById } from './index';
 
 // The agent update client (openspec/changes/webui-agent-center, task 25.1): the confirmation of a
 // refused unpublish travels as a query argument; without it the request is what it always was.
@@ -55,6 +55,47 @@ describe('updateModelById', () => {
 			};
 			answer(409, refusal);
 			await expect(updateModelById('tok', 'a1', model, ...flag)).rejects.toEqual(refusal);
+			expect(console.error).toHaveBeenCalledWith(refusal);
+		}
+	);
+});
+
+// The access update client (task 26.1): the same query argument; without it, the same request.
+describe('updateModelAccessGrants', () => {
+	const grants = [{ principal_type: 'user', principal_id: '*', permission: 'read' }];
+	const accessBody =
+		'{"id":"a1","name":"Agent","access_grants":[{"principal_type":"user","principal_id":"*",' +
+		'"permission":"read"}]}';
+
+	afterEach(() => {
+		vi.unstubAllGlobals();
+		vi.restoreAllMocks();
+	});
+
+	it.each([
+		['without the flag', '/api/v1/models/model/access/update', []],
+		['with the flag false', '/api/v1/models/model/access/update', [false]],
+		['with the flag true', '/api/v1/models/model/access/update?confirm_dependents=true', [true]]
+	] as const)('%s posts to %s, method, headers and body unchanged', async (_case, url, flag) => {
+		const fetch = answer(200, { id: 'a1', access_grants: grants });
+		await expect(updateModelAccessGrants('tok', 'a1', 'Agent', grants, ...flag)).resolves.toEqual({
+			id: 'a1',
+			access_grants: grants
+		});
+		expect(fetch).toHaveBeenCalledTimes(1);
+		expect(fetch).toHaveBeenCalledWith(url, { method: 'POST', headers, body: accessBody });
+	});
+
+	it.each([[[]], [[true]]] as const)(
+		'a refused answer throws the parsed body (%j)',
+		async (flag) => {
+			const refusal = {
+				detail: { code: 'agent_has_dependents', message: 'teams', dependents: [] }
+			};
+			answer(409, refusal);
+			await expect(updateModelAccessGrants('tok', 'a1', 'Agent', grants, ...flag)).rejects.toEqual(
+				refusal
+			);
 			expect(console.error).toHaveBeenCalledWith(refusal);
 		}
 	);

@@ -2,6 +2,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { flushSync, mount, unmount, type ComponentProps } from 'svelte';
 import { get, writable } from 'svelte/store';
+import { SvelteMap } from 'svelte/reactivity';
+import { user, type SessionUser } from '$lib/stores';
 import type { ReferenceElement } from 'tippy.js';
 import { i18n } from '../../../../../test/ocu-workspace-fixtures';
 import AgentCard from './AgentCard.svelte';
@@ -28,13 +30,29 @@ const mocks = () => ({
 	onActiveChange: vi.fn<[boolean], void>()
 });
 let callbacks = mocks();
+// Apart from `callbacks`, whose counts the cases above compare as three.
+let onPublishChange = vi.fn<[boolean], void>();
+// Reactive, as the page's each block is: `pass` gives the mounted card a row again.
+const props = new SvelteMap<'model' | 'publishBusy', unknown>();
 
 function render(model: Model, language?: string) {
 	const context = language ? writable({ ...get(i18n), language }) : i18n;
 	callbacks = mocks();
+	onPublishChange = vi.fn<[boolean], void>();
+	props.set('model', model);
+	props.set('publishBusy', false);
 	component = mount(AgentCard, {
 		target: document.body,
-		props: { model, ...callbacks },
+		props: {
+			get model() {
+				return props.get('model') as Model;
+			},
+			get publishBusy() {
+				return props.get('publishBusy') as boolean;
+			},
+			...callbacks,
+			onPublishChange: (published: boolean) => onPublishChange(published)
+		},
 		context: new Map<unknown, unknown>([['i18n', context]])
 	});
 	flushSync();
@@ -61,6 +79,7 @@ afterEach(() => {
 	if (component) unmount(component);
 	component = undefined;
 	document.body.innerHTML = '';
+	user.set(undefined);
 });
 
 describe('agent card: avatar', () => {
@@ -179,13 +198,14 @@ describe('agent card: actions', () => {
 		render(writer);
 		for (const label of ['Edit', 'Delete'])
 			document.body.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!.click();
-		document.body.querySelector<HTMLButtonElement>('[role="switch"]')!.click();
+		document.body.querySelector<HTMLButtonElement>('[role="switch"]:not([aria-label])')!.click();
 		await vi.waitFor(() => expect(callbacks.onActiveChange).toHaveBeenCalledWith(false));
 		expect(calls()).toEqual([1, 1, 1]);
 	});
 
 	it('switches an inactive agent on, the tooltip reading Disabled, then Enabled', async () => {
-		const toggle = () => document.body.querySelector<HTMLButtonElement>('[role="switch"]')!;
+		const toggle = () =>
+			document.body.querySelector<HTMLButtonElement>('[role="switch"]:not([aria-label])')!;
 		// The card's tooltip wraps Switch's own (empty) tooltip, which wraps the switch's row.
 		const tooltip = () => tooltipOf(toggle().parentElement!.parentElement!);
 		render({ ...writer, is_active: false });
@@ -247,5 +267,132 @@ describe('agent card: kind, members and marks', () => {
 		expect(one('agent-card-disabled')?.textContent?.trim()).toBe('Disabled');
 		remount(writer);
 		expect(one('agent-card-disabled')).toBeNull();
+	});
+});
+
+const wildcard = { principal_type: 'user', principal_id: '*', permission: 'read' } as const;
+const published: Model = { ...writer, access_grants: [wildcard] };
+const caller = (role: string, models: boolean, public_models: boolean) =>
+	({
+		id: 'u0',
+		email: 'u0@example.com',
+		name: 'u0',
+		profile_image_url: '',
+		role,
+		permissions: { sharing: { models, public_models } }
+	}) as SessionUser;
+const NOTE = 'You may not publish agents. Saving will unpublish this agent.';
+// The test's i18n returns the key, so the switch's name is the key.
+const publish = () =>
+	document.body.querySelector<HTMLButtonElement>('[role="switch"][aria-label="Publish"]');
+const checked = () => publish()?.getAttribute('aria-checked') ?? null;
+const pass = (model: Model) => {
+	props.set('model', model);
+	flushSync();
+};
+const busy = (value: boolean) => {
+	props.set('publishBusy', value);
+	flushSync();
+};
+// A macrotask: every microtask of the switch's change has run.
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+describe('agent card: publish switch', () => {
+	it.each([
+		['an unpublished', writer, 'false'],
+		['a published', published, 'true']
+	])('shows a writer who may publish the switch of %s agent', (_case, model, state) => {
+		user.set(caller('user', true, true));
+		render(model);
+		expect(checked()).toBe(state);
+		expect(document.body.textContent).not.toContain(NOTE);
+	});
+
+	it('gives a reader none on a published row, for a caller who may publish', () => {
+		user.set(caller('admin', true, true));
+		render({ ...published, write_access: false });
+		expect(publish()).toBeNull();
+		expect(document.body.querySelectorAll('button')).toHaveLength(0);
+	});
+
+	it('gives a caller without the sharing permissions none when unpublished, no note when published', () => {
+		user.set(caller('user', false, false));
+		render(writer);
+		expect(publish()).toBeNull();
+		remount(published);
+		expect(checked()).toBe('true');
+		expect(document.body.textContent).not.toContain(NOTE);
+	});
+
+	it.each([
+		['on', writer, true],
+		['off', published, false]
+	] as const)('reports a click %s once', async (_case, model, state) => {
+		user.set(caller('user', true, true));
+		render(model);
+		publish()!.click();
+		await vi.waitFor(() => expect(onPublishChange).toHaveBeenCalledWith(state));
+		await settle();
+		expect(onPublishChange).toHaveBeenCalledTimes(1);
+		expect(calls()).toEqual([0, 0, 0]);
+	});
+
+	it('reports a Space keydown on the focused switch once', async () => {
+		user.set(caller('user', true, true));
+		render(writer);
+		publish()!.focus();
+		publish()!.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
+		await vi.waitFor(() => expect(onPublishChange).toHaveBeenCalledWith(true));
+		await settle();
+		expect(onPublishChange).toHaveBeenCalledTimes(1);
+	});
+
+	it('reports nothing on mount or when the same row is rendered again', async () => {
+		user.set(caller('user', true, true));
+		render(published);
+		await settle();
+		pass(published);
+		pass({ ...published });
+		busy(true);
+		busy(false);
+		await settle();
+		expect(checked()).toBe('true');
+		expect(onPublishChange).not.toHaveBeenCalled();
+	});
+
+	// The page's sequence: busy during the request, then the row again with the stored grants.
+	it('returns to the stored state when the row is passed again after a report', async () => {
+		user.set(caller('user', true, true));
+		render(writer);
+		publish()!.click();
+		await vi.waitFor(() => expect(onPublishChange).toHaveBeenCalledWith(true));
+		expect(checked()).toBe('true');
+		busy(true);
+		await settle();
+		pass({ ...writer, access_grants: [] });
+		busy(false);
+		await settle();
+		expect(checked()).toBe('false');
+		expect(onPublishChange).toHaveBeenCalledTimes(1);
+	});
+
+	it('follows the row passed again with other grants, reporting nothing', async () => {
+		user.set(caller('user', true, true));
+		render(writer);
+		pass(published);
+		await settle();
+		expect(checked()).toBe('true');
+		expect(document.body.querySelector('[data-cy="agent-card-unpublished"]')).toBeNull();
+		expect(onPublishChange).not.toHaveBeenCalled();
+	});
+
+	it('reports nothing on a click while publishBusy', async () => {
+		user.set(caller('user', true, true));
+		render(writer);
+		busy(true);
+		publish()!.click();
+		await settle();
+		expect(onPublishChange).not.toHaveBeenCalled();
+		expect(checked()).toBe('false');
 	});
 });
