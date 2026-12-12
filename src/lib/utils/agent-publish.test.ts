@@ -75,6 +75,25 @@ describe('mayPublish and keepsPublished', () => {
 	});
 });
 
+describe('mayPublish for knowledge bases and Skills', () => {
+	const sharing = (permissions: Record<string, boolean>) => ({
+		role: 'user',
+		permissions: { sharing: permissions }
+	});
+	it.each([
+		['knowledge', 'both permissions', true, sharing({ knowledge: true, public_knowledge: true })],
+		['knowledge', 'sharing.knowledge alone', false, sharing({ knowledge: true })],
+		['knowledge', 'sharing.public_knowledge alone', false, sharing({ public_knowledge: true })],
+		['knowledge', 'an administrator', true, { role: 'admin', permissions: {} }],
+		['skill', 'both permissions', true, sharing({ skills: true, public_skills: true })],
+		['skill', 'sharing.skills alone', false, sharing({ skills: true })],
+		['skill', 'sharing.public_skills alone', false, sharing({ public_skills: true })],
+		['skill', 'an administrator', true, { role: 'admin', permissions: {} }]
+	] as const)('%s, %s: %s', (kind, _case, may, user) => {
+		expect(mayPublish(user, kind)).toBe(may);
+	});
+});
+
 describe('missingOf', () => {
 	const missing: MissingEntry[] = [
 		{ agent_id: 'a1', kind: 'llm', id: 'gpt', reason: 'unpublished', owned: false },
