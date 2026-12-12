@@ -26,7 +26,7 @@ hdr && $1 ~ /^tcp/ && $6 == "LISTEN" {
 END { if (!hdr) exit 3; if (bad) exit 4 }
 ```
 
-**The shell contract.** The table is captured first (`out="$(netstat -anv -p tcp 2>&1)"`) and its exit code checked; `netstat` is never piped into `awk`, since the script has no `pipefail`. Each failure writes one line and returns 2, without echoing the table: `dev-bg: netstat failed on port <p>: exit <n>`, `…: no process:pid column`, `…: unreadable pid in a LISTEN row`, and for any other exit code of the parse (`awk` missing or crashing) `…: awk exit <n>`.
+**The shell contract.** The table is captured first (`out="$(netstat -anv -p tcp 2>&1)"`) and its exit code checked; `netstat` is never piped into `awk`, since the script has no `pipefail`. Each failure writes one `dev-bg:` line (after whatever `awk` itself printed, when it is `awk` that failed) and returns 2, without echoing the table: `dev-bg: netstat failed on port <p>: exit <n>`, `…: no process:pid column`, `…: unreadable pid in a LISTEN row`, and for any other exit code of the parse (`awk` missing or crashing) `…: awk exit <n>`.
 
 **The platform test** is bash's `$OSTYPE` (`darwin*`), decided once: no external tool whose absence could select the wrong scan. An exported `OSTYPE` overrides bash's own value. That fails safe both ways: on macOS another value selects the `lsof` scan, which is the behaviour before this change; elsewhere `darwin` selects `netstat`, whose table has no `process:pid` column there, which is exit 2. The guardrails use the override to run the `lsof` branch on macOS.
 
@@ -52,7 +52,7 @@ A row can also outlive its process for an instant. Right after `stop` kills its 
 
 ## Risks
 
-- Another macOS version may print other columns. The offset comes from the header, and a header without `process:pid` is an error, so a changed layout fails loudly.
+- Another macOS version may print other columns. Only the place of `name:pid` comes from the header; the protocol, the local address and the state are read at fixed fields 1, 4 and 6. A header without `process:pid` is an error. A column inserted before the state would not be: every row would fail the `LISTEN` test and the port would read as having no listener. Readiness and `status` still trust a port only when the scan lists an owned pid, so no foreign server is adopted; `stop`'s orphan sweep and `start`'s preflight would see nothing. Only macOS 26.6.2 was looked at.
 - The Darwin branch has no CI. Its evidence is the local `make test-guardrails`.
 
 ## Not in this change

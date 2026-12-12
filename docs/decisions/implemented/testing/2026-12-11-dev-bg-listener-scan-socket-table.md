@@ -40,5 +40,5 @@ Whether a listener belongs to this checkout is still decided per process from it
 - A row can outlive its process for an instant: right after `stop` kills its own servers the table may still name one, which then reads as foreign and is reported in a false `foreign listener` line, exit code 0. The `lsof` scan had the same race on the backend port at the same rate (4 of 10 back-to-back cycles each; `start` refused in none). The fix belongs in `stop`, not in the scan, and has its own issue (1143).
 - Listeners of other users appear with their pids and are named as foreign; `lsof` did not show them to an ordinary user.
 - The Darwin branch has no CI. Its evidence is `make test-guardrails` on a developer's machine, where a stand-in `lsof` shows that `stop` and `status` make no port-wide `lsof` call.
-- Another macOS version may print other columns; a header without `process:pid` stops the harness with a message rather than misreading the table.
+- Another macOS version may print other columns. A header without `process:pid` stops the harness with a message. A column inserted before the state column would not: the port would read as having no listener, so readiness and `status` would refuse to trust it, while `stop`'s orphan sweep and `start`'s preflight would see nothing.
 - macOS needs `netstat` beside `lsof`.
