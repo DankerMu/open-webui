@@ -65,6 +65,7 @@ Facts read from the code at `5f3ba617cd`:
 | Access dialog in the editor                        | Decided on 2026-12-11: every caller keeps it beside the switch, so that an employee can revoke or narrow named shares.                                     |
 | Refusal dialog texts                               | Decided on 2026-12-11: title 以下内容公开后，才能发布此智能体; labels 技能, 上传的技能, 不存在, 成员中包含自身; the server message is not shown.           |
 | Co-publish failure                                 | Decided on 2026-12-12: a failed step is shown inside the dialog, as 未能公开「<name>」; the server text is not shown.                                      |
+| Dependents confirmation texts                      | Decided on 2026-12-12: title 取消发布此智能体？; body 以下已发布的团队把它列为成员： and the names; buttons 取消发布, 保持发布.                            |
 | Reverse check                                      | Members only. Unpublishing or deleting an agent that a published team lists answers with the teams; anyone who may do the action may confirm and continue. |
 | Existing violators                                 | No migration. Refused at the next save, with the list of what is missing.                                                                                  |
 | Hidden                                             | An agent has no hidden state. The server does not send the key for agents and drops it on save. LLMs keep theirs.                                          |

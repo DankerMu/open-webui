@@ -217,7 +217,10 @@ export async function cleanUp(
 	const outcomes: { row: string; status: number | string; ok: (number | string)[] }[] = [];
 	for (const id of [...(rows.agents ?? []), ...(rows.llms ?? [])]) {
 		const status = await api.request
-			.post('/api/v1/models/model/delete', { headers: api.headers, data: { id } })
+			.post('/api/v1/models/model/delete?confirm_dependents=true', {
+				headers: api.headers,
+				data: { id }
+			})
 			.then((response) => response.status(), String);
 		outcomes.push({ row: id, status, ok: rows.deleted?.includes(id) ? [200, 401] : [200] });
 	}

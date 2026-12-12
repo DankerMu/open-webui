@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { isPublished, keepsPublished, mayPublish, missingOf, setPublished } from './agent-publish';
+import {
+	dependentsOf,
+	isPublished,
+	keepsPublished,
+	mayPublish,
+	missingOf,
+	setPublished
+} from './agent-publish';
 import type { AccessGrant, MissingEntry } from './agent-publish';
 
 const grant = (
@@ -126,5 +133,41 @@ describe('missingOf', () => {
 		['undefined', undefined]
 	])('%s gives null', (_case, error) => {
 		expect(missingOf(error)).toBeNull();
+	});
+});
+
+describe('dependentsOf', () => {
+	const dependents = [
+		{ id: 't1', name: 'Team' },
+		{ id: 't2', name: 'Other team' }
+	];
+	const conflict = { code: 'agent_has_dependents', message: 'teams', dependents };
+	const blocked = {
+		code: 'agent_publish_blocked',
+		message: 'blocked',
+		missing: [{ agent_id: 'a1', kind: 'llm', id: 'gpt', reason: 'unpublished', owned: false }]
+	};
+
+	it.each([
+		['the body (updateModelById)', { detail: conflict }],
+		['the detail', conflict]
+	])('%s gives the teams', (_case, error) => {
+		expect(dependentsOf(error)).toBe(dependents);
+	});
+
+	it.each([
+		['another code with an array dependents', { detail: { code: 'other', dependents } }],
+		['dependents that is not an array', { code: 'agent_has_dependents', dependents: {} }],
+		['an empty dependents', { detail: { ...conflict, dependents: [] } }],
+		['the code without dependents', { detail: { code: 'agent_has_dependents', message: 'x' } }],
+		['a string', 'agent_has_dependents'],
+		['a string detail', { detail: 'text' }],
+		['the publish refusal body', { detail: blocked }],
+		['the publish refusal detail', blocked],
+		['a TypeError', new TypeError('Failed to fetch')],
+		['null', null],
+		['undefined', undefined]
+	])('%s gives null', (_case, error) => {
+		expect(dependentsOf(error)).toBeNull();
 	});
 });

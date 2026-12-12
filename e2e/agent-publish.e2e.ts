@@ -25,7 +25,8 @@ import {
 // on the edit page, whose dialog names a knowledge base by the agent's own data (23.3), and one
 // on the member's own and another's private Skill and the member's knowledge base (24.1), where
 // 一并发布 publishes the member's own and the repeated save lists the other's alone; on the
-// member's own alone, 一并发布 publishes both and then the agent (24.2).
+// member's own alone, 一并发布 publishes both and then the agent (24.2). Unpublishing an agent a
+// published team lists asks first (25.3).
 process.env.SEED_EMAIL ??= 'admin@harness.local';
 process.env.SEED_PASSWORD ??= 'harness-admin-pw';
 const BASE_URL = process.env.BASE_URL ?? 'http://localhost:5173';
@@ -239,6 +240,61 @@ async function publishedTogether(run: Run) {
 		expect(grantTriples((await stored(as, path)).access_grants), path).toEqual(['user:*:read']);
 }
 
+/**
+ * (11) Unpublishing an agent that a published team of the member lists: the save answers 409 and
+ * the confirmation names the team as text. 保持发布 leaves the row published and the switch on;
+ * 取消发布 repeats the save with the confirmation, which unpublishes the agent alone.
+ */
+async function confirmedUnpublish(run: Run) {
+	const { own, memberPage, prefix, rows } = run;
+	const listed = { id: `${prefix}-listed`, name: `${prefix} listed`, baseModelId: run.llm };
+	await createAgent(own, { ...listed, published: true });
+	rows.agents.push(listed.id);
+	const team = { id: `${prefix}-team`, name: `${prefix} *team*` };
+	const members = { team: { members: [listed.id] } };
+	await createAgent(own, { ...team, baseModelId: run.llm, meta: members, published: true });
+	rows.agents.push(team.id);
+
+	const toggle = memberPage.getByRole('switch', { name: '发布', exact: true });
+	const update = memberPage.getByRole('button', { name: '保存并更新', exact: true });
+	const confirm = memberPage.getByRole('dialog', { name: '取消发布此智能体？', exact: true });
+	const unpublish = async () => {
+		await expect(toggle).toHaveAttribute('aria-checked', 'true');
+		await toggle.click();
+		await expect(toggle).toHaveAttribute('aria-checked', 'false');
+		expect(await updateStatus(memberPage, () => update.click())).toBe(409);
+		await expect(confirm).toBeVisible();
+	};
+	await openEditor(memberPage, listed);
+	await unpublish();
+	await expect(confirm.getByText('以下已发布的团队把它列为成员：', { exact: true })).toBeVisible();
+	// Literal: through the markdown message the asterisks would become emphasis.
+	expect(await confirm.textContent()).toContain(team.name);
+	await expect(confirm.locator('[data-cy="publish-dependents"] li')).toHaveText([team.name]);
+	const keep = confirm.getByRole('button', { name: '保持发布', exact: true });
+	const agree = confirm.getByRole('button', { name: '取消发布', exact: true });
+	await expect(keep).toBeVisible();
+	await expect(agree).toBeVisible();
+	await memberPage.screenshot({
+		path: `${evidence}/agent-publish-dependents.png`,
+		animations: 'disabled'
+	});
+	await keep.click();
+	await expect(confirm).toHaveCount(0);
+	await expect(toggle).toHaveAttribute('aria-checked', 'true');
+	const grants = async (id: string) =>
+		grantTriples((await stored(own, modelPath(id))).access_grants);
+	expect(await grants(listed.id)).toEqual(['user:*:read']);
+	// Hard: a click on a disabled button waits out the test's timeout and the cleanup with it.
+	await expect(update).toBeEnabled();
+	await unpublish();
+	expect(await updateStatus(memberPage, () => agree.click())).toBe(200);
+	await expect(memberPage).toHaveURL(`${BASE_URL}/workspace/models`);
+	expect(await grants(listed.id)).toEqual([]);
+	// Advisory: the server leaves the team published with a member no longer public.
+	expect(await grants(team.id)).toEqual(['user:*:read']);
+}
+
 test('agent publish: a member publishes from the editor, beside the access dialog', async ({
 	page,
 	browser
@@ -286,7 +342,8 @@ test('agent publish: a member publishes from the editor, beside the access dialo
 			const memberPage = await context.newPage();
 			const memberCheck = collectErrors(memberPage, [
 				{ status: 400, path: '/api/v1/models/create', times: 1 },
-				{ status: 400, path: '/api/v1/models/model/update', times: 4 }
+				{ status: 400, path: '/api/v1/models/model/update', times: 4 },
+				{ status: 409, path: '/api/v1/models/model/update', times: 2 }
 			]);
 			await offerLlms(memberPage, [privateLlm]);
 			// admin() reads the token from a page at the app's origin.
@@ -456,6 +513,7 @@ test('agent publish: a member publishes from the editor, beside the access dialo
 			await save(memberPage);
 			await refusedOnDependencies({ api, own, memberPage, prefix, llm, groupId, rows });
 			await publishedTogether({ api, own, memberPage, prefix, llm, groupId, rows });
+			await confirmedUnpublish({ api, own, memberPage, prefix, llm, groupId, rows });
 			// The list page's /api/models handler finishes before the close disposes its response.
 			await memberPage.unrouteAll({ behavior: 'wait' });
 			memberCheck();
