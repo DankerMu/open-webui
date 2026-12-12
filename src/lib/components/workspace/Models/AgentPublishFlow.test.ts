@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { flushSync, mount, unmount } from 'svelte';
+import { flushSync, mount, tick, unmount } from 'svelte';
 import { getKnowledgeById, updateKnowledgeAccessGrants } from '$lib/apis/knowledge';
 import { getSkillById, updateSkillAccessGrants } from '$lib/apis/skills';
 import { user, type SessionUser } from '$lib/stores';
@@ -162,10 +162,12 @@ const clients = {
 } as const;
 const checkboxes = () => [...document.querySelectorAll<HTMLButtonElement>('[role="checkbox"]')];
 const alert = () => document.querySelector('[data-cy="publish-blocked-error"]');
+const together = () =>
+	document.querySelector<HTMLButtonElement>('[data-cy="publish-blocked-together"]');
 async function publishTogether() {
 	for (const checkbox of checkboxes()) checkbox.click();
 	flushSync();
-	document.querySelector<HTMLButtonElement>('[data-cy="publish-blocked-together"]')!.click();
+	together()!.click();
 }
 describe('agent publish flow: publish together', () => {
 	it.each([
@@ -233,6 +235,7 @@ describe('agent publish flow: publish together', () => {
 		}
 	);
 
+	// The second refusal lists the ticked knowledge base again: a kept selection would show it ticked.
 	it('a refused retry opens a new dialog: selection reset, names from the same knowledge', async () => {
 		vi.mocked(getKnowledgeById).mockResolvedValue({ access_grants: [] });
 		vi.mocked(updateKnowledgeAccessGrants).mockResolvedValue({ access_grants: [wildcard] });
@@ -241,24 +244,32 @@ describe('agent publish flow: publish together', () => {
 		const request = vi
 			.fn<[], Promise<unknown>>()
 			.mockRejectedValueOnce(refusal([handbook, writer, unnamed]))
-			.mockRejectedValueOnce(refusal([writer, unnamed]));
+			.mockRejectedValueOnce(refusal([handbook, unnamed]));
 		vi.mocked(getSkillById).mockResolvedValue(null);
 		const flow = render();
-		const result = flow.run(request, knowledge);
+		let settled = false;
+		const result = flow.run(request, knowledge).finally(() => (settled = true));
 		await vi.waitFor(() => expect(checkboxes()).toHaveLength(2));
 		checkboxes()[0].click();
 		flushSync();
-		document.querySelector<HTMLButtonElement>('[data-cy="publish-blocked-together"]')!.click();
-		await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(2));
-		await vi.waitFor(() =>
-			expect(document.querySelectorAll('[data-cy="publish-blocked-entry"]')).toHaveLength(2)
-		);
+		expect(checkboxes()[0].getAttribute('aria-checked')).toBe('true');
+		together()!.click();
+		// The retry runs in microtasks: a timer set now fires once the new dialog is up.
+		await settle();
+		expect(request).toHaveBeenCalledTimes(2);
+		expect(document.querySelectorAll('[data-cy="publish-blocked-entry"]')).toHaveLength(2);
 		const names = [...document.querySelectorAll('[data-cy="publish-blocked-name"]')];
-		expect(names.map((name) => name.textContent?.trim())).toEqual(['Writer', 'Shared']);
+		expect(names.map((name) => name.textContent?.trim())).toEqual(['Handbook', 'Shared']);
 		expect(checkboxes().map((checkbox) => checkbox.getAttribute('aria-checked'))).toEqual([
 			'false'
 		]);
+		expect(together()?.disabled).toBe(true);
 		expect(alert()).toBeNull();
+		// A close reported late by the destroyed instance must not close the new one.
+		await settle();
+		await tick();
+		expect(list()).not.toBeNull();
+		expect(settled).toBe(false);
 		close();
 		await expect(result).resolves.toBeUndefined();
 		expect(getSkillById).not.toHaveBeenCalled();
