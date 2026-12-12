@@ -16,18 +16,18 @@ On Darwin, `scripts/dev-bg.sh` SHALL take the processes that listen on a port fr
 
 #### Scenario: A listener on the IPv6 loopback, one process with two rows, a name with spaces
 
-- **WHEN** the table holds a `tcp6` row on `::1.<port>` and a `tcp46` row on `*.<port>` for one process whose name holds spaces, and no `tcp4` row for it
-- **THEN** that pid is reported, once
+- **WHEN** the table holds two `tcp6` rows, on `::1.<port>` and on `fe80::1%lo0.<port>`, for one process whose name holds spaces and a colon, a `tcp46` row on `*.<port>` for a second process, and no `tcp4` row for either
+- **THEN** each of the two pids is reported, once
 
 #### Scenario: A row of the port that is not a listener
 
 - **WHEN** the table holds a row on `127.0.0.1.<port>` in state `TIME_WAIT`, as a server that was just stopped leaves behind
 - **THEN** its process is not reported for `<port>`
 
-#### Scenario: Another port that ends in the same digits
+#### Scenario: Another port that ends or begins with the same digits
 
-- **WHEN** the table holds a `LISTEN` row on `127.0.0.1.1<port>`
-- **THEN** its process is not reported for `<port>`
+- **WHEN** the table holds `LISTEN` rows on `127.0.0.1.1<port>` and on `127.0.0.1.<port>0`
+- **THEN** their process is not reported for `<port>`
 
 ### Requirement: A scan that cannot be read is a failure, never a free port
 

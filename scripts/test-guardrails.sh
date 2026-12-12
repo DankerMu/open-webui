@@ -337,8 +337,9 @@ echo "Active Internet connections (including servers)"
 [ "${netstat_table:-}" = nopid ] && { echo "Proto Recv-Q Send-Q  Local Address          Foreign Address        (state)"; exit 0; }
 echo "Proto Recv-Q Send-Q  Local Address                                 Foreign Address                               (state)          rxbytes      txbytes  rhiwat  shiwat          process:pid    state  options           gencnt    flags   flags1 usecnt rtncnt fltrs added"
 case "${netstat_table:-}" in
-  canned) row tcp6 "::1.$table_port" "Code Helper (Plu:$table_pid"; row tcp46 "*.$table_port" "Code Helper (Plu:$table_pid"
-    row tcp4 "127.0.0.1.1$table_port" "decoy:$decoy_pid"; row tcp4 "127.0.0.1.$table_port" "decoy:$decoy_pid" TIME_WAIT ;;
+  canned) row tcp6 "::1.$table_port" "Code Helper (P:u:$table_pid"; row tcp6 "fe80::1%lo0.$table_port" "Code Helper (P:u:$table_pid"
+    row tcp46 "*.$table_port" "node:$table_pid46"; row tcp4 "127.0.0.1.1$table_port" "decoy:$decoy_pid"; row tcp4 "127.0.0.1.${table_port}0" "decoy:$decoy_pid"
+    row tcp4 "127.0.0.1.$table_port" "decoy:$decoy_pid" TIME_WAIT ;;
   garbled) row tcp4 "127.0.0.1.$garble_port" "garbled" ;;
   failing) exit 1 ;;
 esac
@@ -541,17 +542,18 @@ if darwin_only "dev-bg stop and status make no port-wide lsof call (10l)"; then
 fi
 
 # The table names the stand-in on an idle port, so only a scan that reads it finds the stand-in there.
-if darwin_only "dev-bg reads a macOS table: two rows of one pid (tcp6, tcp46), a name with spaces, a suffix decoy, a row that is not LISTEN (10m)"; then
+if darwin_only "dev-bg reads a macOS table: one pid on two tcp6 rows (zone; spaces and colons in its name), one on tcp46; no suffix, prefix or non-LISTEN decoy (10m)"; then
   start_standin "$foreign_dir"; decoy=$standin_pid
+  start_standin "$foreign_dir"; pid46=$standin_pid
   start_standin "$foreign_dir"; pid=$standin_pid; port="$(idle_port "$standin_port")"
-  export netstat_table=canned table_port="$port" table_pid="$pid" decoy_pid="$decoy"
+  export netstat_table=canned table_port="$port" table_pid="$pid" table_pid46="$pid46" decoy_pid="$decoy"
   devbg_path="$fake_netstat:$PATH"; devbg "$(idle_port "$port")" "$port" stop
-  unset netstat_table table_port table_pid decoy_pid; why=""
+  unset netstat_table table_port table_pid table_pid46 decoy_pid; why=""
   [ "$rc" -eq 0 ] || why="$why exit not 0;"
-  running "$pid" || why="$why listener killed;"
-  [ "$(printf '%s\n' "$out" | grep -cF "foreign listener on port $port, pid $pid ")" -eq 1 ] || why="$why pid $pid not named exactly once;"
+  running "$pid" && running "$pid46" || why="$why listener killed;"
+  for p in "$pid" "$pid46"; do [ "$(printf '%s\n' "$out" | grep -cF "foreign listener on port $port, pid $p ")" -eq 1 ] || why="$why pid $p not named exactly once;"; done
   has "pid $decoy " && why="$why decoy pid $decoy named;"
-  verdict "dev-bg reads a macOS table: two rows of one pid (tcp6, tcp46), a name with spaces, a suffix decoy, a row that is not LISTEN (10m)" "$why"
+  verdict "dev-bg reads a macOS table: one pid on two tcp6 rows (zone; spaces and colons in its name), one on tcp46; no suffix, prefix or non-LISTEN decoy (10m)" "$why"
   stop_standins
 fi
 unset devbg_path
