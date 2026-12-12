@@ -93,7 +93,8 @@
 				} else if (dependents) {
 					const outcome = await ask(() => (teams = dependents));
 					teams = null;
-					if (outcome === 'decline') {
+					// Fail closed: only agreement unpublishes.
+					if (outcome !== 'agree') {
 						declined();
 						return undefined;
 					}

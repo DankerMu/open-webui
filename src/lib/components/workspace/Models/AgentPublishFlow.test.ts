@@ -478,6 +478,30 @@ describe('agent publish flow: dependents confirmation', () => {
 		expect(declined).not.toHaveBeenCalled();
 	});
 
+	// Fail closed. Both dialogs share one settle: a refusal dialog of an earlier run, still open,
+	// reports its close to the confirmation of a later run; only agreement may unpublish.
+	it('an outcome other than agreement declines the confirmation, without a repeat', async () => {
+		const flow = render();
+		void flow.run(async () => {
+			throw refusal([handbook]);
+		});
+		await vi.waitFor(() => expect(list()).not.toBeNull());
+		const declined = vi.fn();
+		const request = vi
+			.fn<[boolean], Promise<unknown>>()
+			.mockRejectedValueOnce(conflict('Team'))
+			.mockResolvedValueOnce({ id: 'a1' });
+		const result = flow.run(request, [], declined);
+		const confirmation = '[role="dialog"][aria-label="Unpublish this agent?"]';
+		await vi.waitFor(() => expect(document.querySelector(confirmation)).not.toBeNull());
+		close();
+		await expect(result).resolves.toBeUndefined();
+		expect(request).toHaveBeenCalledTimes(1);
+		expect(declined).toHaveBeenCalledTimes(1);
+		flushSync();
+		expect(document.querySelector(confirmation)).toBeNull();
+	});
+
 	it('closing a refusal dialog does not call declined', async () => {
 		const flow = render();
 		const declined = vi.fn();
