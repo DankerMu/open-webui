@@ -29,6 +29,7 @@
 	import AccessControlModal from '../common/AccessControlModal.svelte';
 	import AccessButton from '$lib/components/common/AccessButton.svelte';
 	import PublishSwitch from '$lib/components/workspace/Models/PublishSwitch.svelte';
+	import AgentPublishFlow from '$lib/components/workspace/Models/AgentPublishFlow.svelte';
 	import type { AccessGrant } from '$lib/utils/agent-publish';
 	import { extractInputVariables } from '$lib/utils';
 
@@ -43,6 +44,7 @@
 	export let preset = true;
 
 	let loading = false;
+	let publishFlow: AgentPublishFlow;
 	let success = false;
 
 	let filesInputElement;
@@ -365,7 +367,7 @@
 			}
 		});
 
-		await onSubmit(info);
+		await publishFlow.run(() => onSubmit(info));
 
 		loading = false;
 		success = false;
@@ -488,6 +490,7 @@
 	});
 </script>
 
+<AgentPublishFlow bind:this={publishFlow} />
 {#if loaded}
 	<AccessControlModal
 		bind:show={showAccessControlModal}

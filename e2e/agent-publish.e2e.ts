@@ -180,8 +180,8 @@ test('agent publish: a member publishes from the editor, beside the access dialo
 			await save(memberPage);
 			expect(await storedGrants(own, grouped.id)).toEqual([groupRead]);
 
-			// (7) A published create on the private row: refused, nothing stored. Today's toast reads
-			// [object Object], which 23B replaces with a dialog: not asserted either way.
+			// (7) A published create on the private row: refused, nothing stored; the dialog lists the
+			// row by its id (the member does not own it), and no raw [object Object] toast shows.
 			const refusedId = `${prefix}-new`;
 			rows.agents.push(refusedId);
 			rows.deleted.push(refusedId);
@@ -205,6 +205,20 @@ test('agent publish: a member publishes from the editor, beside the access dialo
 			await memberPage.getByRole('button', { name: '保存并创建', exact: true }).click();
 			expect((await created).status()).toBe(400);
 			await logged;
+			const entry = memberPage.locator('[data-cy="publish-blocked-entry"]');
+			await expect(entry).toHaveCount(1);
+			await expect(entry.locator('[data-cy="publish-blocked-kind"]')).toHaveText('大模型');
+			await expect(entry.locator('[data-cy="publish-blocked-name"]')).toHaveText(privateLlm);
+			await expect(entry.locator('[data-cy="publish-blocked-reason"]')).toHaveText('未发布');
+			await expect(memberPage.getByText('以下内容公开后，才能发布此智能体')).toBeVisible();
+			// svelte-sonner renders each toast as [data-sonner-toast]; the create page's catch ran.
+			const rawToast = memberPage.locator('[data-sonner-toast]', { hasText: '[object Object]' });
+			await expect(rawToast).toHaveCount(0);
+			await memberPage.screenshot({ path: `${evidence}/agent-publish-refused.png` });
+			const close = memberPage.locator('[data-cy="publish-blocked-close"]');
+			await expect(close).toBeVisible();
+			await close.click();
+			await expect(memberPage.locator('[data-cy="publish-blocked-list"]')).toHaveCount(0);
 			await expect(memberPage).toHaveURL(`${BASE_URL}/workspace/models/create`);
 			const stored = await api.request.get(
 				`/api/v1/models/model?id=${encodeURIComponent(refusedId)}`,
