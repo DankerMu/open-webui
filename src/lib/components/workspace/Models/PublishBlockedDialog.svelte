@@ -11,6 +11,8 @@
 	// The refusal's entries, in the server's order; the server's message is not shown.
 	export let missing: MissingEntry[];
 	export let onClose: () => void;
+	// Names from the agent's own data, by id, for an entry the refusal leaves without a name.
+	export let names: Record<string, string> = {};
 
 	// Modal reports Escape and a backdrop mousedown only by setting the bound show to false.
 	let show = true;
@@ -46,7 +48,7 @@
 						data-cy="publish-blocked-name"
 						class="min-w-0 flex-1 break-words dark:text-gray-200"
 					>
-						{entry.name ?? entry.id}
+						{entry.name ?? names[entry.id] ?? entry.id}
 					</span>
 					<span data-cy="publish-blocked-reason" class="shrink-0 text-xs text-gray-500">
 						{reasons[entry.reason]}

@@ -19,7 +19,8 @@ import {
 // The publish switch of the agent editor (openspec/changes/webui-agent-center, task 20.3).
 // A member publishes their own agent on a public LLM row from its editor, in zh-CN; on a second
 // agent shared with a group, the switch and the 访问 dialog write the same grants (20B). A
-// published create on a private LLM row is refused and stores nothing (23.1).
+// published create on a private LLM row is refused and stores nothing (23.1); so is a published save
+// on the edit page, whose dialog names a knowledge base by the agent's own data (23.3).
 process.env.SEED_EMAIL ??= 'admin@harness.local';
 process.env.SEED_PASSWORD ??= 'harness-admin-pw';
 const BASE_URL = process.env.BASE_URL ?? 'http://localhost:5173';
@@ -42,6 +43,18 @@ async function openEditor(page: Page, agent: { id: string; name: string }) {
 	await page.goto(`/workspace/models/edit?id=${encodeURIComponent(agent.id)}`);
 	// The edit page sends a missing or unwritable row back to the list: the name proves it opened.
 	await expect(page.getByPlaceholder('模型名称')).toHaveValue(agent.name);
+}
+
+// The refusal dialog's entries in order, each as its kind, name and reason.
+async function expectRefusal(page: Page, entries: [string, string, string][]) {
+	const entry = page.locator('[data-cy="publish-blocked-entry"]');
+	await expect(entry).toHaveCount(entries.length);
+	for (const [index, [kind, name, reason]] of entries.entries()) {
+		const field = (key: string) => entry.nth(index).locator(`[data-cy="publish-blocked-${key}"]`);
+		await expect(field('kind')).toHaveText(kind);
+		await expect(field('name')).toHaveText(name);
+		await expect(field('reason')).toHaveText(reason);
+	}
 }
 
 // The editor refuses with a toast, and sends nothing, when it has lost the base model.
@@ -104,7 +117,8 @@ test('agent publish: a member publishes from the editor, beside the access dialo
 			await context.addInitScript(() => localStorage.setItem('locale', 'zh-CN'));
 			const memberPage = await context.newPage();
 			const memberCheck = collectErrors(memberPage, [
-				{ status: 400, path: '/api/v1/models/create', times: 1 }
+				{ status: 400, path: '/api/v1/models/create', times: 1 },
+				{ status: 400, path: '/api/v1/models/model/update', times: 1 }
 			]);
 			await offerLlms(memberPage, [privateLlm]);
 			// admin() reads the token from a page at the app's origin.
@@ -203,14 +217,15 @@ test('agent publish: a member publishes from the editor, beside the access dialo
 				(message) => message.type() === 'error' && message.text() === MODEL_CLIENT_LOG
 			);
 			await memberPage.getByRole('button', { name: '保存并创建', exact: true }).click();
-			expect((await created).status()).toBe(400);
+			const response = await created;
+			expect(response.status()).toBe(400);
+			const { message } = (await response.json()).detail;
 			await logged;
-			const entry = memberPage.locator('[data-cy="publish-blocked-entry"]');
-			await expect(entry).toHaveCount(1);
-			await expect(entry.locator('[data-cy="publish-blocked-kind"]')).toHaveText('大模型');
-			await expect(entry.locator('[data-cy="publish-blocked-name"]')).toHaveText(privateLlm);
-			await expect(entry.locator('[data-cy="publish-blocked-reason"]')).toHaveText('未发布');
+			await expectRefusal(memberPage, [['大模型', privateLlm, '未发布']]);
 			await expect(memberPage.getByText('以下内容公开后，才能发布此智能体')).toBeVisible();
+			// The owner decided the dialog lists the entries and not the server's message.
+			expect(message).toMatch(/\S/);
+			await expect(dialog).not.toContainText(message);
 			// svelte-sonner renders each toast as [data-sonner-toast]; the create page's catch ran.
 			const rawToast = memberPage.locator('[data-sonner-toast]', { hasText: '[object Object]' });
 			await expect(rawToast).toHaveCount(0);
@@ -220,11 +235,54 @@ test('agent publish: a member publishes from the editor, beside the access dialo
 			await close.click();
 			await expect(memberPage.locator('[data-cy="publish-blocked-list"]')).toHaveCount(0);
 			await expect(memberPage).toHaveURL(`${BASE_URL}/workspace/models/create`);
+			await expect(memberPage.getByPlaceholder('模型名称')).toHaveValue(`${prefix} new`);
+			await expect(
+				memberPage.getByRole('button', { name: '保存并创建', exact: true })
+			).toBeEnabled();
 			const stored = await api.request.get(
 				`/api/v1/models/model?id=${encodeURIComponent(refusedId)}`,
 				{ headers: api.headers }
 			);
 			expect(stored.status(), refusedId).toBe(404);
+
+			// (8) A published save of an existing agent on the private row: refused, grants kept; the
+			// dialog names the missing knowledge base by the agent's own data (the refusal has no name).
+			// The knowledge item is a reference without a row: an unpublished create runs no rule.
+			const edited = {
+				id: `${prefix}-edited`,
+				name: `${prefix} edited`,
+				baseModelId: privateLlm,
+				meta: {
+					knowledge: [{ id: `${prefix}-kb`, name: `${prefix} handbook`, type: 'collection' }]
+				}
+			};
+			await createAgent(own, edited);
+			rows.agents.push(edited.id);
+			await openEditor(memberPage, edited);
+			await expect(toggle).toHaveAttribute('aria-checked', 'false');
+			await toggle.click();
+			await expect(toggle).toHaveAttribute('aria-checked', 'true');
+			const updated = memberPage.waitForResponse(
+				(response) => new URL(response.url()).pathname === '/api/v1/models/model/update'
+			);
+			const update = memberPage.getByRole('button', { name: '保存并更新', exact: true });
+			await update.click();
+			expect((await updated).status()).toBe(400);
+			await expectRefusal(memberPage, [
+				['大模型', privateLlm, '未发布'],
+				['知识库', `${prefix} handbook`, '不存在']
+			]);
+			await memberPage.keyboard.press('Escape');
+			await expect(memberPage.locator('[data-cy="publish-blocked-list"]')).toHaveCount(0);
+			await expect(memberPage).toHaveURL(
+				`${BASE_URL}/workspace/models/edit?id=${encodeURIComponent(edited.id)}`
+			);
+			expect(await storedGrants(own, edited.id)).toEqual([]);
+			// Hard: a click on a disabled button waits out the test's timeout and the cleanup with it.
+			await expect(update).toBeEnabled();
+			await toggle.click();
+			await expect(toggle).toHaveAttribute('aria-checked', 'false');
+			await save(memberPage);
 			memberCheck();
 		} finally {
 			await context.close();

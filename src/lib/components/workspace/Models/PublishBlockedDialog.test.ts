@@ -27,11 +27,11 @@ const entry = (
 
 let component: Record<string, unknown> | undefined;
 
-function render(missing: MissingEntry[]) {
+function render(missing: MissingEntry[], names?: Record<string, string>) {
 	const onClose = vi.fn();
 	component = mount(PublishBlockedDialog, {
 		target: document.body,
-		props: { missing, onClose },
+		props: { missing, onClose, ...(names ? { names } : {}) },
 		context: new Map<unknown, unknown>([['i18n', i18n]])
 	});
 	flushSync();
@@ -81,6 +81,18 @@ describe('publish blocked dialog', () => {
 	it('names an entry by the refusal name, else by its id', () => {
 		render([entry('llm', 'gpt-id', 'unpublished', 'GPT'), entry('knowledge', 'k1', 'not_found')]);
 		expect(rows().map((row) => row[1])).toEqual(['GPT', 'k1']);
+	});
+
+	it('names an entry without a refusal name by names, else by its id', () => {
+		render(
+			[
+				entry('llm', 'gpt-id', 'unpublished', 'GPT'),
+				entry('knowledge', 'k1', 'not_found'),
+				entry('knowledge', 'k9', 'not_found')
+			],
+			{ 'gpt-id': 'Other', k1: 'Handbook' }
+		);
+		expect(rows().map((row) => row[1])).toEqual(['GPT', 'Handbook', 'k9']);
 	});
 
 	it.each([
