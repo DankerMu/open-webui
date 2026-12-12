@@ -3,10 +3,13 @@ import * as fs from 'node:fs';
 import { admin, openAuthenticatedPage, test, type Admin } from './ocu-auth';
 import {
 	addGroup,
+	addLlm,
 	addMember,
 	cleanUp,
 	collectErrors,
 	createAgent,
+	MODEL_CLIENT_LOG,
+	offerLlms,
 	openMemberContext,
 	publishLlm,
 	runPrefix,
@@ -15,7 +18,8 @@ import {
 
 // The publish switch of the agent editor (openspec/changes/webui-agent-center, task 20.3).
 // A member publishes their own agent on a public LLM row from its editor, in zh-CN; on a second
-// agent shared with a group, the switch and the 访问 dialog write the same grants (20B).
+// agent shared with a group, the switch and the 访问 dialog write the same grants (20B). A
+// published create on a private LLM row is refused and stores nothing (23.1).
 process.env.SEED_EMAIL ??= 'admin@harness.local';
 process.env.SEED_PASSWORD ??= 'harness-admin-pw';
 const BASE_URL = process.env.BASE_URL ?? 'http://localhost:5173';
@@ -68,17 +72,21 @@ test('agent publish: a member publishes from the editor, beside the access dialo
 	const prefix = runPrefix('agent-publish');
 	console.log(`run prefix: ${prefix}`);
 	const llm = `${prefix}-llm`;
+	const privateLlm = `${prefix}-private`;
 	const agent = { id: `${prefix}-own`, name: `${prefix} own`, baseModelId: llm };
 	const rows = {
 		agents: [] as string[],
 		llms: [] as string[],
 		groups: [] as string[],
-		userId: undefined as string | undefined
+		userId: undefined as string | undefined,
+		deleted: [] as string[]
 	};
 	try {
 		// The baseline stack serves no model: the public row alone satisfies the publish rule.
 		await publishLlm(api, llm);
 		rows.llms.push(llm);
+		await addLlm(api, privateLlm, []);
+		rows.llms.push(privateLlm);
 		const groupId = await addGroup(api, prefix);
 		rows.groups.push(groupId);
 		const groupRead = `group:${groupId}:read`;
@@ -95,7 +103,10 @@ test('agent publish: a member publishes from the editor, beside the access dialo
 		try {
 			await context.addInitScript(() => localStorage.setItem('locale', 'zh-CN'));
 			const memberPage = await context.newPage();
-			const memberCheck = collectErrors(memberPage);
+			const memberCheck = collectErrors(memberPage, [
+				{ status: 400, path: '/api/v1/models/create', times: 1 }
+			]);
+			await offerLlms(memberPage, [privateLlm]);
 			// admin() reads the token from a page at the app's origin.
 			await memberPage.goto('/workspace/models');
 			await expect(searchBox(memberPage)).toBeVisible();
@@ -168,7 +179,39 @@ test('agent publish: a member publishes from the editor, beside the access dialo
 			await expect(toggle).toHaveAttribute('aria-checked', 'false');
 			await save(memberPage);
 			expect(await storedGrants(own, grouped.id)).toEqual([groupRead]);
-			memberCheck(0);
+
+			// (7) A published create on the private row: refused, nothing stored. Today's toast reads
+			// [object Object], which 23B replaces with a dialog: not asserted either way.
+			const refusedId = `${prefix}-new`;
+			rows.agents.push(refusedId);
+			rows.deleted.push(refusedId);
+			await memberPage.goto('/workspace/models/create');
+			await memberPage.getByPlaceholder('模型名称').fill(`${prefix} new`);
+			await memberPage.locator('#model-selector-workspace-base-model-button').click();
+			// Without the stub the option is absent: fail here, so that the cleanup still runs in time.
+			const option = memberPage.locator(`[role="option"][data-value="${privateLlm}"]`);
+			await expect(option).toBeVisible();
+			await option.click();
+			await toggle.click();
+			await expect(toggle).toHaveAttribute('aria-checked', 'true');
+			const created = memberPage.waitForResponse(
+				(response) => new URL(response.url()).pathname === '/api/v1/models/create'
+			);
+			// The client logs the body after reading it, later than the answer's headers.
+			const logged = memberPage.waitForEvent(
+				'console',
+				(message) => message.type() === 'error' && message.text() === MODEL_CLIENT_LOG
+			);
+			await memberPage.getByRole('button', { name: '保存并创建', exact: true }).click();
+			expect((await created).status()).toBe(400);
+			await logged;
+			await expect(memberPage).toHaveURL(`${BASE_URL}/workspace/models/create`);
+			const stored = await api.request.get(
+				`/api/v1/models/model?id=${encodeURIComponent(refusedId)}`,
+				{ headers: api.headers }
+			);
+			expect(stored.status(), refusedId).toBe(404);
+			memberCheck();
 		} finally {
 			await context.close();
 		}
