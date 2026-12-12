@@ -37,9 +37,8 @@ function rowsFor(prefix: string) {
 			{ id: `${prefix}-skill-two`, name: `${prefix} skill two` }
 		] as [Row, Row],
 		filter: { id: `${identifier}_filter`, name: `${prefix} filter` },
-		// A reference in meta, not a stored knowledge base: creating one calls the embedding function,
-		// which the harness points at an outside address without a timeout. The editor shows and stores
-		// the reference without fetching the row (ModelEditor.svelte toModelKnowledgeReference).
+		// A reference in meta, not a stored knowledge base: the editor shows and stores the reference
+		// without fetching the row (ModelEditor.svelte toModelKnowledgeReference), so no row is needed.
 		knowledge: { id: `${prefix}-knowledge`, name: `${prefix} knowledge`, type: 'collection' },
 		agent: { id: `${prefix}-agent`, name: `${prefix} agent` }
 	};
