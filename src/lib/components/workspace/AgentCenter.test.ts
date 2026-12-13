@@ -9,11 +9,10 @@ import {
 	toggleModelById,
 	updateModelAccessGrants
 } from '$lib/apis/models';
-import { getGroups } from '$lib/apis/groups';
 import { user, type SessionUser } from '$lib/stores';
 import { i18n } from '../../../../test/ocu-workspace-fixtures';
 import type AgentCard from './Models/AgentCard.svelte';
-import Models from './Models.svelte';
+import AgentCenter from './AgentCenter.svelte';
 
 vi.mock('$lib/apis/models', () => ({
 	deleteModelById: vi.fn(),
@@ -22,7 +21,6 @@ vi.mock('$lib/apis/models', () => ({
 	updateModelAccessGrants: vi.fn()
 }));
 vi.mock('$lib/apis', () => ({ getModels: vi.fn() }));
-vi.mock('$lib/apis/groups', () => ({ getGroups: vi.fn() }));
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
 // The dialogs activate a focus trap when shown; jsdom has no layout for it to find tabbables in.
 vi.mock('focus-trap', () => ({
@@ -74,7 +72,7 @@ let component: ReturnType<typeof mount> | undefined;
 
 // Mounts the page and waits for the mount's one request; each case asserts what renders.
 async function render() {
-	component = mount(Models, {
+	component = mount(AgentCenter, {
 		target: document.body,
 		context: new Map<unknown, unknown>([['i18n', i18n]])
 	});
@@ -101,7 +99,6 @@ const selected = () =>
 beforeEach(() => {
 	vi.resetAllMocks();
 	localStorage.token = TOKEN;
-	vi.mocked(getGroups).mockResolvedValue([]);
 	vi.mocked(getModels).mockResolvedValue([]);
 	answer([agent('a')]);
 });

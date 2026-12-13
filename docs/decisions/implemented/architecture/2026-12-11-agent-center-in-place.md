@@ -12,7 +12,7 @@ references: docs/plans/2026-12-08-agent-platform.md, webui-agent-center, DankerM
 
 ## Problem
 
-Plan 3 turns the Workspace list of custom models, `src/lib/components/workspace/Models.svelte`, into the agent center: two tabs, agent wording, cards. The page was inherited at 940 lines, above the 800-line limit, so it may shrink and not grow, and a pull request may change at most 400 lines. The OpenSpec change is `webui-agent-center`; its `design.md` § Decisions → Agent center holds the detail, and the plan's Decision Ledger 40 the owner's choice of the final name.
+Plan 3 turns the Workspace list of custom models into the agent center, the page `src/lib/components/workspace/AgentCenter.svelte`: two tabs, agent wording, cards. The page was inherited at 940 lines, above the 800-line limit, so it may shrink and not grow, and a pull request may change at most 400 lines. The OpenSpec change is `webui-agent-center`; its `design.md` § Decisions → Agent center holds the detail, and the plan's Decision Ledger 40 the owner's choice of the final name.
 
 ## Decision
 
