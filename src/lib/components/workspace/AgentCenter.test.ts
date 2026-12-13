@@ -2,6 +2,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushSync, mount, tick, unmount, type ComponentProps } from 'svelte';
 import { get } from 'svelte/store';
+import { toast } from 'svelte-sonner';
 import { goto } from '$app/navigation';
 import { getModels } from '$lib/apis';
 import {
@@ -340,6 +341,19 @@ const dialogButton = (title: string, label: string) =>
 	);
 const deleteButton = (id: string) =>
 	row(id).querySelector<HTMLButtonElement>('button[aria-label="Delete"]')!;
+const enableSwitch = (id: string) =>
+	row(id).querySelector<HTMLButtonElement>('[role="switch"]:not([aria-label])')!;
+const disabledMark = (id: string) => row(id).querySelector('[data-cy="agent-card-disabled"]');
+const summon = (id: string) =>
+	[...row(id).querySelectorAll('a')].find((anchor) => anchor.textContent?.trim() === 'Summon');
+const settle = () => new Promise((resolve) => setTimeout(resolve));
+// An answer the case settles itself.
+const held = <T>() => {
+	let resolve!: (value: T) => void;
+	let reject!: (reason: unknown) => void;
+	const promise = new Promise<T>((res, rej) => ([resolve, reject] = [res, rej]));
+	return { promise, resolve, reject };
+};
 
 describe('agent center actions', CASE, () => {
 	// jsdom has no Web Animations API, which the page's delete dialog calls in its intro.
@@ -409,6 +423,82 @@ describe('agent center actions', CASE, () => {
 			WAIT
 		);
 		await vi.waitFor(() => expect(getModels).toHaveBeenCalledTimes(1), WAIT);
+	});
+
+	it('waits for the toggle answer before reading the models again', async () => {
+		const reply = held<unknown>();
+		vi.mocked(toggleModelById).mockReturnValueOnce(reply.promise);
+		await render();
+		await vi.waitFor(() => expect(rowIds()).toEqual(['model-item-a']), WAIT);
+
+		enableSwitch('a').click();
+		await vi.waitFor(() => expect(disabledMark('a')).not.toBeNull(), WAIT);
+		await settle();
+		expect(getModels).not.toHaveBeenCalled();
+
+		reply.resolve(null);
+		await vi.waitFor(() => expect(getModels).toHaveBeenCalledTimes(1), WAIT);
+	});
+
+	it('shows a failed toggle and sets the card back', async () => {
+		const errors = vi.spyOn(toast, 'error');
+		try {
+			const reply = held<unknown>();
+			vi.mocked(toggleModelById).mockReturnValueOnce(reply.promise);
+			await render();
+			await vi.waitFor(() => expect(rowIds()).toEqual(['model-item-a']), WAIT);
+
+			enableSwitch('a').click();
+			await vi.waitFor(() => expect(disabledMark('a')).not.toBeNull(), WAIT);
+			expect(enableSwitch('a').getAttribute('aria-checked')).toBe('false');
+			expect(summon('a')).toBeUndefined();
+
+			reply.reject({ detail: 'server message 9d1c' });
+			await vi.waitFor(() => expect(errors).toHaveBeenCalledWith('server message 9d1c'), WAIT);
+			await vi.waitFor(() => expect(getModels).toHaveBeenCalledTimes(1), WAIT);
+			expect(errors.mock.invocationCallOrder[0]).toBeLessThan(
+				vi.mocked(getModels).mock.invocationCallOrder[0]
+			);
+			await vi.waitFor(() => expect(disabledMark('a')).toBeNull(), WAIT);
+			expect(enableSwitch('a').getAttribute('aria-checked')).toBe('true');
+			expect(summon('a')).toBeDefined();
+			expect(toggleModelById).toHaveBeenCalledTimes(1);
+		} finally {
+			errors.mockRestore();
+		}
+	});
+
+	// Off, then on, both refused in click order: undoing each flip ends on, while restoring the
+	// value seen before each click would end off.
+	it('undoes each of two failed toggles', async () => {
+		const errors = vi.spyOn(toast, 'error');
+		try {
+			const [first, second] = [held<unknown>(), held<unknown>()];
+			vi.mocked(toggleModelById)
+				.mockReturnValueOnce(first.promise)
+				.mockReturnValueOnce(second.promise);
+			await render();
+			await vi.waitFor(() => expect(rowIds()).toEqual(['model-item-a']), WAIT);
+
+			enableSwitch('a').click();
+			await vi.waitFor(() => expect(toggleModelById).toHaveBeenCalledTimes(1), WAIT);
+			enableSwitch('a').click();
+			await vi.waitFor(() => expect(toggleModelById).toHaveBeenCalledTimes(2), WAIT);
+
+			first.reject({ detail: 'first refusal' });
+			await vi.waitFor(() => expect(errors).toHaveBeenCalledTimes(1), WAIT);
+			second.reject({ detail: 'second refusal' });
+			await vi.waitFor(() => expect(errors).toHaveBeenCalledTimes(2), WAIT);
+			await vi.waitFor(() => expect(getModels).toHaveBeenCalledTimes(2), WAIT);
+			// A wait could pass on the state between the answers: settle, then read once.
+			await settle();
+			flushSync();
+			expect(enableSwitch('a').getAttribute('aria-checked')).toBe('true');
+			expect(disabledMark('a')).toBeNull();
+			expect(toggleModelById).toHaveBeenCalledTimes(2);
+		} finally {
+			errors.mockRestore();
+		}
 	});
 
 	it('publishes through the flow and stores the answer', async () => {
