@@ -245,3 +245,17 @@ A refusal SHALL have status 400 and a `detail` object with `code` equal to `agen
 
 - **WHEN** a caller without a session, or a caller who may not write the agent, sends the same request
 - **THEN** the answer is the one that path gave before this change, and no dependency is revealed
+
+### Requirement: An empty base model is no base model
+
+The server SHALL store an empty `base_model_id` as null on every write path: create, update, import and sync. A row sent with an empty `base_model_id` SHALL count as an LLM row for the publish rules and for the model lists alike. A row already stored with an empty `base_model_id` SHALL read as null, and SHALL be stored as null at its next update, import or sync.
+
+#### Scenario: An empty base model on create
+
+- **WHEN** an administrator creates a model row with `"base_model_id": ""` and a read grant for everyone
+- **THEN** the stored `base_model_id` is null, no publish rule runs, and the agent list does not show the row
+
+#### Scenario: An empty base model on sync
+
+- **WHEN** an administrator syncs a payload row with `"base_model_id": ""`
+- **THEN** the rows handed to the store carry `base_model_id` null

@@ -34,6 +34,11 @@ def normalize_model_tags(tags: Any) -> list[dict[str, str]]:
     return normalized
 
 
+def normalize_base_model_id(base_model_id: str | None) -> str | None:
+    """An empty base model id is no base model: '' is stored and read as None, as SQL lists test NULL (#1109)."""
+    return base_model_id or None
+
+
 def strip_extracted_content_from_model_knowledge(knowledge: Any) -> Any:
     """Drop duplicated extracted text from ModelMeta.knowledge."""
     if not isinstance(knowledge, list):
@@ -149,6 +154,11 @@ class ModelModel(BaseModel):
         from_attributes=True,
     )
 
+    @field_validator('base_model_id', mode='before')
+    @classmethod
+    def empty_base_model_id_is_none(cls, v: str | None) -> str | None:
+        return normalize_base_model_id(v)
+
 
 class ModelUserResponse(ModelModel):
     user: UserResponse | None = None
@@ -182,6 +192,11 @@ class ModelForm(BaseModel):
     params: ModelParams
     access_grants: list[dict] | None = None
     is_active: bool = True
+
+    @field_validator('base_model_id', mode='before')
+    @classmethod
+    def empty_base_model_id_is_none(cls, v: str | None) -> str | None:
+        return normalize_base_model_id(v)
 
 
 class ModelsTable:

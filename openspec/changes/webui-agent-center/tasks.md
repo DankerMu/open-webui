@@ -1823,3 +1823,93 @@ Risk packs:
 
 Suggested fixture level: compact, overriding the contract's expanded for a shared entry point. The shared change is one formatter branch at the end of its chain and one client line, and every caller is checked in the facts. The rest is two page handlers, each with tests.
 Minimal mergeable slice: atomic. The create page's network case needs the client change.
+
+## 40. An empty `base_model_id` is stored as null (follow-up #1109)
+
+Depends on: 13 (the sync check).
+
+Owner decision (#1109, 2026-12-13), given before the work as the recommended option:
+
+- normalise in the model schemas;
+- no data migration: rows already stored with `''` keep it in the column until their next save.
+
+Facts found before the work (2026-12-13), which the task below rests on.
+
+- **Two definitions of an agent.**
+  - The publish rules and the run time test truthiness: `utils/agent_publish.py:111`, `:215`, `:220` (`_published`). So does `utils/access_control/__init__.py:324`.
+  - The SQL lists test for NULL: `models/models.py:254` (`get_models`), `:299` (the file-attachment owners), `:325` (`get_base_models`), `:357` (`search_models`, behind `GET /api/v1/models/list`) and `:470` (tags). So does `utils/models.py:179` (`is None`: the LLM override branch).
+  - They disagree only on `''`.
+- **Every write path accepts `''`.**
+  - `ModelForm.base_model_id: str | None` (`models/models.py:179`) carries it for create, update and import.
+  - `ModelModel.base_model_id` (`:136`) carries it for sync, whose form is `SyncModelsForm.models: list[ModelModel]` (`routers/models.py:556-557`).
+  - The routes map only `base_model_id == id` to `None`.
+  - Import takes `ModelsImportForm.models: list[dict]` and builds a `ModelForm` per row (`routers/models.py:477` for an existing row, `:493` for a new one). Its raw checks before that (`:422` equality, `:459` truthiness) give the same result for `''` and `None`.
+  - Update builds a new `ModelForm(**form_data.model_dump())` (`:839`), and copies a stored base into a form without the key (`:819-820`). So an update that omits the key rewrites the column too.
+  - Access update (`:917` on) writes only grants and `updated_at`, and toggle (`models/models.py:534`) only `is_active`. Neither rewrites the column.
+- **`ModelModel` is also the read type.** It has `from_attributes=True` (`:149`, in `model_config` at `:148-150`), so a validator on it also applies when a stored row is read. Its subclasses are `ModelUserResponse`, `ModelAccessResponse` and `ModelResponse`.
+- **The route tests** live in `backend/open_webui/test/routers/test_models_access_update.py` (651 lines). They provide:
+  - the cleanup fixture `made`, and `_new` for an id with no row yet;
+  - `_send`, `_form`, `_import` and the paths `CREATE`, `UPDATE`, `IMPORT`, `SYNC`;
+  - the sync recorder `synced` and `_sync`. A sync case must post through the recorder, because the real `Models.sync_models` deletes every row its payload omits.
+
+  Three traps for the new cases:
+  - `_stored` reads through `Models.get_model_by_id`, which returns a `ModelModel`. After the change it would read `''` as `None` whatever the column holds.
+  - `_synced` builds its payload through `ModelModel`, so after the change it would drop the `''` before the request.
+  - `_row(made, admin, base='')` goes through `ModelForm`, so after the change the seed itself would be NULL. A stored `''` row is seeded by writing the column directly.
+
+- **The other readers** of the field test only truthiness, so `''` and `None` are the same to them: `main.py:873`, `:1035`, `:1929`; `functions.py:285`; `routers/openai.py:467`, `:1497`; `routers/ollama.py:1133` and its siblings; `utils/models.py:477`; `utils/agent_publish.py:78`, `:87`. The exceptions are the NULL tests above and `utils/models.py:179`.
+- **The issue's comment** (point 3) warned that a validator on `ModelModel` rewrites `''` on every read while SQL still matches the stored `''`, so stored rows are not fixed by it. Without a migration (owner decision) no option fixes the stored column before a write. Here the column is fixed by the write paths, and the read-side rewrite only changes `utils/models.py:179` and the API output (below).
+  - **Keeping reads untouched would cost more.** Sync would need its own row type in `SyncModelsForm` (`routers/models.py:556-557`), against the router's line cap.
+
+- **`routers/models.py`** is 985 lines against a cap of 988.
+
+- [ ] 40.1 Tests first, shown red, in `test_models_access_update.py`, which stays under 800 lines.
+  - **The stored column is read directly**, not through `_stored`, which would hide it behind the read type:
+    - read it inside `asyncio.run`: `async with get_async_db_context() as db: return (await db.execute(select(Model.base_model_id).filter_by(id=model_id))).scalar_one()`, with `get_async_db_context` from `open_webui.internal.db`;
+    - use `scalar_one()`, because `scalar()` also returns `None` for a missing row (an import that skipped the row would read green);
+    - seed a stored `''` the same way, with `update(Model).filter_by(id=…).values(base_model_id='')`.
+  - **(red) Each write path** sends `"base_model_id": ""` and reads back NULL:
+    - create, by the administrator;
+    - update, by the administrator, of a row stored with NULL;
+    - import of a new row, by the administrator;
+    - import of an existing row, by the administrator.
+  - **(red) A stored `''` is fixed by the next update.** Seed a row with `''` in the column, send an update without the `base_model_id` key (a new name only), and read NULL.
+  - **(red) Sync.** The payload row is `{**_synced(id), 'base_model_id': ''}`. Assert `synced == [[{**row, 'base_model_id': None}]]` and the same for the answer. `_accepted` compares the answer with the rows sent, so it does not fit here.
+  - **(red) The agent list.** The administrator creates a `''` row with `user:*:read`. `GET /api/v1/models/list?query=<row id>` (no `view_option`: the view 全部) answers `total == 0`, without the id. The administrator's filter has no `user_id` while `BYPASS_ADMIN_ACCESS_CONTROL` is true, which is the default, so the answer is fixed.
+  - **(guard)** That create answers 200 with no refusal; `_published` already treats `''` as false.
+  - **(guard)** A set `base_model_id` is stored as sent. `base_model_id == id` still stores NULL, through the route's own mapping.
+- [ ] 40.2 The change, in `backend/open_webui/models/models.py` only:
+  - **One module function** turns a falsy `base_model_id` into `None`.
+  - **Two `field_validator`s** call it, `mode='before'`: one on `ModelForm.base_model_id`, one on `ModelModel.base_model_id`.
+  - **The publish checks** run on the parsed form and payload, so they see the stored value.
+  - `routers/models.py` is unchanged.
+- **The read side, stated in the pull request**:
+  - **Read as `None` before the next write.** Through the validator on `ModelModel`, a row stored with `''` already reads as `None` in Python.
+  - **The override branch.** `utils/models.py:179` then takes it into the override branch, as it does a NULL row:
+    - an id that matches an upstream LLM gets its override applied (today it is dropped);
+    - if that row is disabled, it hides the upstream LLM from every list (`utils/models.py:205-206`), as a disabled NULL override does. Today the row is skipped and the LLM is untouched;
+    - any other id leaves `/api/models`, so it leaves the selector and the administrator's Settings > Models. Today it is listed there as a preset that answers 404. The `/base` list never held it (`is_(None)`), so it then shows only in the agent center (`search_models`, `!= None`) until its next write.
+  - **The frontend** sees the change through those preset entries, not through the field: `modelKind` (`src/lib/utils/agent-kind.ts:11`) reads `preset`.
+  - **The next write** is an update, an import or a sync. A toggle and an access update leave the column as it is.
+  - **API answers** show `null` instead of `''`. The export does too, so a re-import of an export fixes the rows.
+- **Not changed**: the publish rules (`utils/agent_publish.py`), the file-item disclosure (#1104) and the run-time `skillIds` reader (#1103).
+
+Estimated diff: about 125 lines (schemas 12, tests about 110).
+
+Verify with:
+
+- `pytest backend/open_webui/test/routers/test_models_access_update.py`;
+- `make lint-scoped`;
+- `make coverage-gate PART=backend`: `models/models.py` is inherited, so its coverage is advisory;
+- `make smoke`, for the model write routes;
+- `make test-backend`.
+
+Risk packs:
+
+- **Data shape**: selected. `''` is no longer stored, and existing `''` rows read as `None`. Covered by 40.1's stored-column cases, and stated for the read side.
+- **Legacy compatibility, shared types**: selected, because `ModelForm` and `ModelModel` are read across the backend and rows stored with `''` exist. Covered by the stored-`''` update case, the guards and the backend suite.
+- **Authorization**: not selected. No permission check changes, and the publish checks see the same value they already treated as "no base".
+- **Every other pack**: not selected.
+
+Suggested fixture level: compact, overriding the contract's expanded for a shared type. The change is one normalising function behind two field validators. The readers are listed in the facts: apart from the SQL NULL tests and `utils/models.py:179`, they test truthiness, where `''` and `None` agree. The spec delta has two scenarios, one per input type (`ModelForm` and the sync rows).
+Minimal mergeable slice: atomic.
