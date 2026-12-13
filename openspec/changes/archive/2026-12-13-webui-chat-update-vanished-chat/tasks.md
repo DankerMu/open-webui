@@ -24,7 +24,7 @@
 
 ## 1. Answer 404 for a chat deleted before its update writes it
 
-- [ ] 1.1 **Tests first, shown red.** New file `backend/open_webui/test/routers/test_chat_update_vanished.py`. Cases marked (red) fail before the change; (guard) cases pass before and after.
+- [x] 1.1 **Tests first, shown red.** New file `backend/open_webui/test/routers/test_chat_update_vanished.py`. Cases marked (red) fail before the change; (guard) cases pass before and after.
   - **(red) Deleted between the ownership check and the update.**
     - **The wrapper.** Monkeypatch `Chats.update_chat_by_id` with:
       ```python
@@ -40,13 +40,13 @@
   - **(red) The same, with `variables` set.** A spy on `Chats.update_chat_variables_by_id` records no call. This pins the 404 before the variables step.
   - **(guard) A normal update** with `history.messages` answers 200 with the new title, reconciles once, and publishes `CHAT_UPDATED` once.
   - **(guard) A chat that is gone, or another user's,** before the ownership check still answers 401 `ACCESS_PROHIBITED`.
-- [ ] 1.2 **The change.**
+- [x] 1.2 **The change.**
   - `update_chat_by_id` raises 401 early with `if not chat:`.
   - Right after `Chats.update_chat_by_id` (`:1364`), and before the variables step, it raises 404 `ERROR_MESSAGES.NOT_FOUND` when the result is `None`.
   - Both raises are one line without a trailing comma (see facts).
   - The variables step keeps `or chat`.
   - `routers/chats.py` does not grow.
-- [ ] 1.3 **Gates**:
+- [x] 1.3 **Gates**:
   - the new test module, three times;
   - `make lint-scoped`, `make fmt-check` and `make coverage-gate PART=backend`;
   - `make smoke`. It proves the router loads; `smoke/api.hurl` does not call `POST /api/v1/chats/{id}`, so it does not exercise this branch.
