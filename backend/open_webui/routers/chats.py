@@ -1359,39 +1359,38 @@ async def update_chat_by_id(
     db: AsyncSession = Depends(get_async_session),
 ):
     chat = await Chats.get_chat_by_id_and_user_id(id, user.id, db=db)
-    if chat:
-        touch = 'history' in form_data.chat or 'messages' in form_data.chat
-        chat = await Chats.update_chat_by_id(id, form_data.chat, db=db, touch=touch)
-        if form_data.variables is not None:
-            chat = (
-                await Chats.update_chat_variables_by_id(
-                    id,
-                    form_data.variables,
-                    db=db,
-                    touch=False,
-                )
-                or chat
+    if not chat:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=ERROR_MESSAGES.ACCESS_PROHIBITED)
+
+    touch = 'history' in form_data.chat or 'messages' in form_data.chat
+    chat = await Chats.update_chat_by_id(id, form_data.chat, db=db, touch=touch)
+    if chat is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=ERROR_MESSAGES.NOT_FOUND)
+    if form_data.variables is not None:
+        chat = (
+            await Chats.update_chat_variables_by_id(
+                id,
+                form_data.variables,
+                db=db,
+                touch=False,
             )
-
-        # Reconcile chat_message rows without inferring deletes from missing IDs.
-        # Message deletion has its own endpoint below.
-        messages = ((chat.chat or {}).get('history') or {}).get('messages') or {}
-        if messages:
-            await Chats.reconcile_messages_by_chat_id(id, user.id, messages)
-
-        await publish_event(
-            request,
-            EVENTS.CHAT_UPDATED,
-            actor=user,
-            subject_id=id,
-            data={'title': chat.title},
+            or chat
         )
-        return ChatResponse.model_validate(chat, from_attributes=True)
-    else:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail=ERROR_MESSAGES.ACCESS_PROHIBITED,
-        )
+
+    # Reconcile chat_message rows without inferring deletes from missing IDs.
+    # Message deletion has its own endpoint below.
+    messages = ((chat.chat or {}).get('history') or {}).get('messages') or {}
+    if messages:
+        await Chats.reconcile_messages_by_chat_id(id, user.id, messages)
+
+    await publish_event(
+        request,
+        EVENTS.CHAT_UPDATED,
+        actor=user,
+        subject_id=id,
+        data={'title': chat.title},
+    )
+    return ChatResponse.model_validate(chat, from_attributes=True)
 
 
 ############################
