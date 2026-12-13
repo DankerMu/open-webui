@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { toast } from 'svelte-sonner';
 
-	import { onMount, getContext, tick, type ComponentProps } from 'svelte';
+	import { onDestroy, onMount, getContext, tick, type ComponentProps } from 'svelte';
 	import type { Writable } from 'svelte/store';
 	import type { i18n as i18nType } from 'i18next';
 	import { goto } from '$app/navigation';
@@ -48,7 +48,9 @@
 	let models: ComponentProps<typeof AgentCard>['model'][] | null = null;
 	let total = null;
 
-	let searchDebounceTimer;
+	let searchDebounceTimer: ReturnType<typeof setTimeout> | undefined;
+	// Numbers the list requests: only the latest one's answer is applied (#1122).
+	let listRequest = 0;
 
 	let publishFlow: AgentPublishFlow;
 	// One flow instance holds one pending outcome: one toggle of the page at a time.
@@ -120,6 +122,9 @@
 
 	const getModelList = async () => {
 		if (!loaded) return;
+		const sent = ++listRequest;
+		// The request's own filters: `query` follows the input while the answer is on its way.
+		const unfiltered = query === '' && viewOption === '';
 
 		try {
 			const res = await getWorkspaceModels(
@@ -135,14 +140,24 @@
 				return null;
 			});
 
-			if (res) {
+			if (res && sent === listRequest) {
 				models = res.items;
 				total = res.total;
-				workspaceCounts.update((counts) => ({ ...counts, models: total }));
+				// The tab counts the unfiltered list only (#1127).
+				if (unfiltered) workspaceCounts.update((counts) => ({ ...counts, models: total }));
 			}
 		} catch (err) {
 			console.error(err);
 		}
+	};
+
+	// Assigned only in the script, the timer is a plain variable: the destroy hook reads it at once.
+	const searchAfterPause = () => {
+		clearTimeout(searchDebounceTimer);
+		searchDebounceTimer = setTimeout(() => {
+			page = 1;
+			getModelList();
+		}, 300);
 	};
 
 	// Through the flow under the switches' flag: a delete confirmed while a run is pending is dropped.
@@ -186,6 +201,8 @@
 		await tick();
 		loaded = true;
 	});
+
+	onDestroy(() => clearTimeout(searchDebounceTimer));
 </script>
 
 <svelte:head>
@@ -218,13 +235,7 @@
 					aria-label={$i18n.t('Search Agents')}
 					placeholder={$i18n.t('Search Agents')}
 					maxlength="500"
-					on:input={() => {
-						clearTimeout(searchDebounceTimer);
-						searchDebounceTimer = setTimeout(() => {
-							page = 1;
-							getModelList();
-						}, 300);
-					}}
+					on:input={searchAfterPause}
 				/>
 
 				{#if query}

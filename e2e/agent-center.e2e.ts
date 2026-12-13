@@ -300,7 +300,7 @@ test('agent center: a member sees 全部 and 我的 in agent wording, finds by a
 			await expect(memberPage.locator('#model-list')).toBeVisible();
 			expect.soft(await pageText(memberPage, false), 'text on arrival').not.toContain('模型');
 
-			// The first answer has landed, so no late unfiltered answer replaces the search (#1122).
+			// A search that matches nothing shows the empty state.
 			const none = pageListAnswer(memberPage, `${prefix}-none`);
 			await searchBox(memberPage).fill(`${prefix}-none`);
 			await none;
@@ -311,9 +311,15 @@ test('agent center: a member sees 全部 and 我的 in agent wording, finds by a
 				.not.toContain('模型');
 			// expectListed waits for #model-list, which the empty state does not render.
 			await memberPage.getByRole('button', { name: '清空搜索内容' }).click();
+			// The cleared search is the visit's last unfiltered list: the tab keeps its count from here,
+			// through the searches and 我的 below, until the goto of /workspace/skills (#1127).
+			const agentCount = memberPage.locator('a[data-workspace-tab="models"] span').nth(1);
+			await expect(memberPage.locator('#model-list')).toBeVisible();
+			const baseline = (await agentCount.innerText()).trim();
 
 			// The list endpoint decides: published, granted and own, not the administrator's draft.
 			await expectListed(memberPage, prefix, [published.id, granted.id, own.id]);
+			await expect(agentCount, 'the tab count after the prefix search').toHaveText(baseline);
 			expect.soft(await pageText(memberPage, true), 'text with the list').not.toContain('模型');
 			// Each card's only link is 召唤, to the chat with its id encoded (task 22.1), and the author
 			// as capitalizeFirstLetter writes it (task 21.1).
@@ -347,11 +353,14 @@ test('agent center: a member sees 全部 and 我的 in agent wording, finds by a
 			await expect(tab('全部')).toHaveAttribute('aria-selected', 'false');
 			await expect(memberPage.locator('[id^="model-item-"]')).toHaveCount(1);
 			await expect(row(memberPage, own.id)).toBeVisible();
+			await expect(agentCount, 'the tab count in 我的').toHaveText(baseline);
 			const all = memberPage.waitForResponse((response) => isPageList(response.url()));
 			await tab('全部').click();
 			expect(new URL((await all).url()).searchParams.get('view_option')).toBeNull();
 			await expect(memberPage.locator('[id^="model-item-"]')).toHaveCount(3);
+			await expect(agentCount, 'the tab count back in 全部').toHaveText(baseline);
 			await expectListed(memberPage, `${prefix}-author`, [own.id]);
+			await expect(agentCount, 'the tab count after the author search').toHaveText(baseline);
 
 			await rowButton(memberPage, own.id, '删除').click();
 			const dialog = memberPage.getByRole('dialog');

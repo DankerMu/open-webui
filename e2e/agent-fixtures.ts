@@ -250,9 +250,9 @@ export async function cleanUp(
 export const searchBox = (page: Page) => page.getByRole('textbox', { name: '搜索智能体' });
 
 /**
- * Searches /workspace/models by `query` and expects exactly the rows of `ids`. The page applies
- * list answers in arrival order, so it types only once the unfiltered list has landed: a late
- * unfiltered answer would put every row back. The rows of `ids` exist, so that list is not empty.
+ * Searches /workspace/models by `query` and expects exactly the rows of `ids`. It types only once
+ * the list has rendered, which orders its own steps: the list, then the answer to its query. The
+ * rows of `ids` exist, so that list is not empty.
  */
 export async function expectListed(page: Page, query: string, ids: string[]) {
 	await expect(page.locator('#model-list')).toBeVisible();

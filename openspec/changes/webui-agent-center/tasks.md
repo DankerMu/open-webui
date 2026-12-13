@@ -1615,3 +1615,68 @@ Risk packs:
 
 Suggested fixture level: compact - one page, its menu, a module, a badge and a browser spec; no server change.
 Minimal mergeable slice: atomic - the stored grants, the kind and the missing public item must land together, or the list still invites the wrong click.
+
+## 37. Agent center: the latest list answer and the tab count (follow-ups #1122 and #1127)
+
+Depends on: 33.
+
+Owner decision (#1127, 2026-12-13): option 1. The page writes the Workspace tab count 智能体 only for an unfiltered request: no query, the view 全部.
+
+Facts found before the work (2026-12-13), which the task below rests on.
+
+- **The loader.** `getModelList` (`src/lib/components/workspace/AgentCenter.svelte:121-145`) awaits `getModelItems(token, query, viewOption, null, 'updated_at', 'desc', page)` and then assigns `models` and `total`. It has no request counter, so whichever answer arrives last wins (#1122).
+  - It also writes `workspaceCounts.models = total` (`:141`) for every answer, so after 我的 the tab shows the caller's own count, and after a search the number of matches (#1127).
+- **Its callers**:
+  - the reactive statement on `loaded`, `page` and `viewOption` (`:67-68`);
+  - the search box's 300 ms debounce (`:222-225`, timer `searchDebounceTimer`, `:51`), which is not cleared when the page is destroyed, so one request can follow an unmount (observed in #1159);
+  - the clear-search button (`:238`);
+  - the delete handler (`:172`).
+- **The tab count's other writer** is the Workspace layout. `src/routes/(app)/workspace/+layout.svelte:68-80` sets it from its own unfiltered request, and `:39-41` reruns that on every change of `$page`, that is on every navigation under `/workspace`. Clicking 我的 or typing a search does not change the URL, so within one visit only the page writes.
+- **The page test** `src/lib/components/workspace/AgentCenter.test.ts` (#1159, #1160, #1161) replaces the clients with `vi.fn`s and uses real timers. Its search case already sends a filtered request after the mount's unfiltered one.
+- **The browser helper** `expectListed` (`e2e/agent-fixtures.ts:257-268`) waits for the list before it types, which avoids the race. The page's own list requests carry the order; the layout's count request carries none (`e2e/agent-center.e2e.ts:49`).
+- **Comments that the change makes wrong**:
+  - `e2e/agent-fixtures.ts:253-255` says the page applies list answers in arrival order;
+  - `e2e/agent-center.e2e.ts:303` says the case's wait is why no late unfiltered answer replaces the search;
+  - `e2e/workspace-tabs.e2e.ts:87-88` says the list page overwrites the count with its filtered total.
+
+- [ ] 37.1 Tests first, shown red, in `AgentCenter.test.ts`:
+  - **Latest answer wins.** The mount's unfiltered answer is held back (`mockReturnValueOnce` of a deferred promise); a typed query's answer resolves first; the held answer then resolves. After a macrotask and `flushSync`, the rows of the filtered answer stay; `vi.waitFor` cannot show that something did not happen.
+  - **The tab count.** `beforeEach` resets `workspaceCounts` (a module store that `vi.resetAllMocks` does not reach). Each step answers a different `total`, and each step's count is asserted after that step's rows have rendered:
+    - the mount (T0) writes T0 over a non-null sentinel set before the mount;
+    - 我的 (T1) leaves T0;
+    - 全部 (T2) writes T2;
+    - a typed search (T3) leaves T2;
+    - clearing it (T4) writes T4.
+  - **The timer.** A query typed and the page destroyed before 300 ms send no request; the case waits 400 ms after the unmount, and sets `component = undefined` so that `afterEach` does not unmount twice.
+- [ ] 37.2 A browser assertion in `e2e/agent-center.e2e.ts`, red before the change.
+  - **The case**: the member case (`:232`).
+  - **The count**: read from `memberPage.locator('a[data-workspace-tab="models"] span').nth(1)`, as `e2e/workspace-tabs.e2e.ts:92` reads it.
+  - **The baseline**: read after the search is cleared at `:313` and `#model-list` is visible, that is before `expectListed` at `:316`. After the change that clear is the visit's last unfiltered write.
+  - **The comparisons**: `toHaveText(baseline)` after `expectListed(prefix)` at `:316`, after 我的 with one row (`:348-349`), after 全部 with the query (`:353`), and after the author search (`:354`). All reads come before the `goto('/workspace/skills')` at `:364`.
+  - **Red before the change**: the old page writes 3 after the prefix search and 1 after 我的.
+  - **Stable under parallel specs**: the layout's count request went out at the `goto` of `:290` and does not repeat without a navigation (facts).
+- [ ] 37.3 The page:
+  - **Request order.** `getModelList` takes a sequence number before it awaits, and an answer applies only if its number is still the latest.
+  - **The count.** Before the await, `getModelList` records the request's `query` and `viewOption` with its sequence number. It writes the count only when the number is still the latest and the recorded `query` is `''` and `viewOption` is `''`. It does not read the values after the await, because `query` follows the input as it is typed.
+  - **The timer.** An `onDestroy` clears `searchDebounceTimer`.
+  - **The browser helper.** `expectListed` keeps its wait (it still orders the helper's own steps), and the pull request says so.
+  - **The three comments in the facts** are corrected:
+    - `agent-fixtures.ts:253-255` says the wait orders the helper's steps, not that the page applies answers in arrival order;
+    - `agent-center.e2e.ts:303` loses the claim about the late answer;
+    - `workspace-tabs.e2e.ts:87-88` says the page writes the count only for an unfiltered list.
+  - **Scope.** The Skills, Knowledge and Prompts pages keep their pattern (out of scope by #1127).
+  - **Accepted consequence.** Under option 1 a delete in the view 我的 or during a search leaves the count one too high until the next navigation or the next unfiltered answer. Only option 2 repeats the count after a delete, so the delete path gets no refresh here. The pull request's Risk says so.
+  - **Accepted residue.** A stale request that fails still shows its error toast, because the client's catch runs before the sequence check.
+
+Estimated diff: about 120 lines (page 15, unit cases 80, browser assertion 20).
+
+Verify with `make test-frontend`, `make typecheck`, `make lint-scoped`, `make coverage-gate PART=frontend` (the page is held to 80%), `make verify-ui`.
+
+Risk packs:
+
+- **Concurrency / shared state / ordering** — selected: overlapping list requests and a timer after destroy. Covered by 37.1.
+- **Legacy compatibility** — selected: the tab count still follows the unfiltered list and the layout. Covered by 37.1 and 37.2.
+- **Every other pack** — not selected.
+
+Suggested fixture level: compact - one page function, its tests and one browser assertion. The ordering pack and the store with two writers are selected, but the ordering is inside one component and the store's writers change only their condition: there is no shared entry point and no format change.
+Minimal mergeable slice: atomic - the two issues are the same function.
