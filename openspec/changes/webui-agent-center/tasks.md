@@ -7,7 +7,7 @@ Rules that hold for every group:
 - **Files that may not grow.** `backend/open_webui/routers/models.py` (988 lines), `src/lib/components/workspace/Models.svelte` (940), `src/lib/components/workspace/Models/ModelEditor.svelte` (1074), `src/lib/components/admin/Settings/Models.svelte` (1261) and `src/lib/components/chat/ModelSelector/Selector.svelte` (1302). A group that edits one shows its line count before and after. `scripts/lint-scoped.sh` fails a modified inherited file only when it is above the 800-line limit and longer than it was at the fork's base (940 lines for `workspace/Models.svelte`). That page has been below 800 since group 15 (427 lines after group 30), so the gate no longer refuses lines added to it and would only fail above 940. Until group 33, when the renamed file falls under the 800-line gate, staying within 800 is this rule's to keep: a group that adds lines to the page states how many and why.
 - **Diff gate.** Added plus removed lines stay within 400, tests and documents included; `src/lib/i18n/` and `openspec/changes/` do not count. Each group states its estimate; a group that finds itself above the gate stops and reports instead of asking for a label.
 - **Same files.** Groups 1 to 9 edit `utils/agent_publish.py` or `routers/models.py`; groups 15 to 18, 21, 22, 26, 27, 30 and 33 touch `workspace/Models.svelte`, and groups 31 and 32 test it; groups 19, 20, 23, 25 and 28 edit `ModelEditor.svelte`. On a conflict, rebase; regenerate `src/lib/i18n/` with `npm run i18n:parse`, never merge locale files by hand.
-- **Browser specs share one stack and run in parallel.** A spec creates rows only through `e2e/agent-fixtures.ts` (group 14), under its run prefix, and narrows the page by that prefix before it counts anything, apart from the tab-count poll of `workspace-tabs.e2e.ts` (group 14), which `design.md` § Agent center allows. It collects console and page errors through the same fixtures and ends with none, apart from the refusals it declares (group 23). The two specs of the OCU run (groups 19 and 28) create no row that another spec counts; they use the fixtures of that run, and the same collector, which group 14 moves into `e2e/agent-fixtures.ts`.
+- **Browser specs share one stack and run in parallel.** A spec creates rows only through `e2e/agent-fixtures.ts` (group 14), under its run prefix, and narrows the page by that prefix before it counts anything, apart from the tab-count poll of `workspace-tabs.e2e.ts` (group 14), which `design.md` § Agent center allows. It collects console and page errors through the same fixtures and ends with none, apart from the refusals it declares (group 23). The specs of the OCU run that groups 19, 28 and 36 add create no row that another spec counts; they use the fixtures of that run, and the same collector, which group 14 moves into `e2e/agent-fixtures.ts`.
 - **Last caller.** A group that removes the last caller of a helper or a client removes the helper in the same pull request. `getFullModel` of `workspace/Models.svelte` is shared by groups 15 and 17: whichever merges second deletes it. `make lint-scoped` shows what is left: the count of unused names in a file may only fall.
 - **Licence markers.** The inherited interface marks its Open WebUI identifiers with comments that begin `LICENSE covers`; `workspace/Models.svelte` holds two (the browser title and the fallback logo) until group 21 moves the fallback logo, with its comment, into `workspace/Models/AgentCard.svelte`. A group that would remove or alter the marked identifier itself (the name, a logo) or its comment stops and reports to the owner before anything merges (`docs/decisions/implemented/process/2026-12-11-agent-list-community-surfaces-removed.md`). A group may change other text of a marked line when the identifier and the comment stay byte for byte, as the owner ruled on 2026-12-11 (`docs/decisions/implemented/architecture/2026-12-11-agent-center-in-place.md`); its pull request names the marker and shows the changed line. A pull request that edits a file holding a marker and changes no marked line says so.
 - **`AGENTS.md` size.** A group that edits it shows `LC_ALL=C wc -c AGENTS.md` and the longest line in bytes, within 32768 and 307.
@@ -1495,3 +1495,123 @@ Risk packs:
 
 Suggested fixture level: none - documentation only.
 Minimal mergeable slice: atomic - one decision, recorded in the three places that state the publish rules.
+
+## 36. Administrator's model list: agent rows (follow-ups #1114 and #1098)
+
+Depends on: 33.
+
+Owner decisions (#1114 and #1098, 2026-12-10; #1098, 2026-12-13):
+
+- The list reads an agent row's stored grants and shows the row's kind.
+- An agent row is not offered "Make Public" (设为公开): it offers the agent editor instead.
+- Agent and team rows lose the hide item and the Shift hide button, because an agent has no hidden state.
+- Arena rows keep their behaviour.
+- From #1098 two items remain: an LLM row's public switch shows a refusal instead of swallowing it, and an LLM row's hide switch reports success only when it had one.
+
+Facts found before the work (2026-12-13), which the task below rests on.
+
+- **The page.** `src/lib/components/admin/Settings/Models.svelte` has 1261 lines and may not grow (the rule above).
+  - `isPublicModel` and `isSharedModel` (`:114-120`) read the top-level `model.access_grants`.
+  - `modelAccessLabel` and `modelAccessClass` (`:125-143`) and the view filters 公共/私有 (`:158-159`, where 私有 is "not public", so a shared row is listed there) use them.
+  - `isPresetModel` (`:122-123`) tells a workspace model from an LLM.
+  - The page is the admin settings dialog, reached at `/?settings=admin%3Amodels`; `/admin/settings/models` redirects there.
+- **Where an agent's grants are.** An agent or team row comes only from `getModels`, with `preset: true` (`backend/open_webui/utils/models.py:229`) and its stored grants at `info.access_grants` (`:238-248`). It is never merged with a base row: `getBaseModels` returns only rows without `base_model_id`, and a custom row whose id matches a provider is skipped (`:210-211`). Nothing copies the grants to the top level, so after a page load every agent reads 私有. The only top-level write is the toggle's `models.map` (`Models.svelte:574-576`).
+- **Kind.** `modelKind` (`src/lib/utils/agent-kind.ts:11-15`) returns `agent`, `team` or `llm`; arena rows are `llm`. The same badge (`Agent` 智能体 / `Team` 团队, nothing for an LLM) is written out twice already:
+  - `ModelItem.svelte:126-130`, with `data-cy="model-kind-badge"`, which `e2e/ocu-selector-kinds.e2e.ts:20` asserts;
+  - `workspace/Models/AgentCard.svelte:44-45,83-85`, with `markClass`, which also styles 未发布 and 已禁用.
+
+  `isPublished` (`src/lib/utils/agent-publish.ts:26-30`) is the wildcard test the page repeats.
+
+- **The public item** is offered on every row:
+  - the menu `Models/ModelMenu.svelte:155-168`, which has its own copy of `isPublicModel` at `:49-52`;
+  - the Shift quick button `Models.svelte:1100-1120`.
+
+  Both call `toggleModelPrivacyHandler` (`:554-590`), which builds the new grants from the top-level field and swallows any refusal (`.catch(() => null)` at `:571`).
+
+- **Editing.** The row's name (`:957`) and the pencil button (`:1129`, `aria-label` `Edit`) already call `openModelHandler` (`:607-614`). For a preset row it closes the settings dialog (`showSettings.set(false)`) and goes to `/workspace/models/edit?id=…`, which is also the editor of a team (`AgentCenter.svelte:71-75`).
+- **Hide.**
+  - The menu item 隐藏模型 (`ModelMenu.svelte:69-73`, `hideHandler`) and the Shift hide button (`Models.svelte:1033-1050`) call `hideModelHandler` (`:525-551`).
+  - The handler awaits `upsertModelHandler(…, false)` (`:468-497`), which catches every error to `null` and returns nothing; it then flips the row's `hidden` and toasts 已隐藏/已可见 whatever happened.
+  - On an agent row the request always fails: the row has no `params`, so the update answers 422 (`backend/open_webui/models/models.py:174-182`), and the server drops an agent's `hidden` since #1073 (`utils/models.py:239-240`).
+- **Texts that exist** (no new key):
+  - `Agent` 智能体, `Team` 团队, `Public` 公共, `Shared` 已分享, `Private` 私有;
+  - `Make Public` 设为公开;
+  - `Failed to update status` 更新状态失败, used today only for a user's status.
+
+  `getErrorMessage` (`$lib/apis/openai`) reads a refusal's `message` (#1092, #1158); a 422's array `detail` falls back to its generic text.
+
+- **The harness.** The baseline stack serves no model: with no provider, `get_all_models` returns `[]` before it adds custom and arena rows (`utils/models.py:112-113`; `scripts/dev-env.sh:67,69`). So the list is empty in the baseline run.
+  - The OCU run's spec `e2e/ocu-agent-editor-bindings.e2e.ts:200-225` opens this page: it turns on the stub provider (`enableStubProvider`, undone at the end) and lists `STUB_MODEL`. It asserts neither the access labels nor the menu.
+  - The OCU run lists its specs explicitly in `playwright.ocu.config.ts:9` and `scripts/verify-ui-ocu.py:86-101` (`REQUIRED_SPECS`), and runs one worker.
+- **The operator document** `docs/agent-platform-permissions.md` tells agent rows from LLM rows by name: the paragraph before 设为公开 (`:88`) and its step 1 (`:90`) have the operator write the agents' names down first, step 3 (`:92`) has them click a name to find out, and the check (`:124`) refers to both steps. Arena rows are skipped by name (`:86`). The check opens with "a failed 设为公开 shows no error" (`:121`, #1098).
+
+- [ ] 36.1 Tests first, shown red.
+  - **A Vitest file for a new module `src/lib/components/admin/Settings/Models/model-access.ts`:**
+    - an agent or team row's grants are read from `info.access_grants`, an LLM's from the top level, and a missing or non-array value is `[]`;
+    - the access state (`public`, `shared`, `private`) follows those grants.
+  - **A Vitest file for `ModelMenu.svelte`:**
+    - an agent row and a team row offer neither the public item nor the hide item, and offer `Edit`, which calls the menu's new `editHandler`;
+    - an LLM row and an arena row offer the public and hide items as before, and no `Edit`.
+  - **A Vitest file for the new badge component:** `Agent`, `Team`, nothing for `llm` and `null`.
+  - The page itself has no unit test (an inherited file of 1261 lines with many clients); 36.4 proves its wiring.
+- [ ] 36.2 The module holds what the page and the menu repeat:
+  - `grantsOf(model)`, decided by `modelKind`;
+  - the access state built on `isPublished`;
+  - the state's colour class, moved from `modelAccessClass`.
+
+  The page's `isPublicModel`, `isSharedModel` and `modelAccessClass` go, and so does the menu's copy; both import the module. `modelAccessLabel` keeps only the `$i18n.t` of the state. The label, its colour and the two view filters then read the stored grants for agent rows too.
+
+- [ ] 36.3 The page, the menu and the badge:
+  - **Kind badge.** One component, `src/lib/components/common/ModelKindBadge.svelte`, takes `kind: 'agent' | 'team' | 'llm' | null` and renders `Agent`/`Team` (nothing for `llm` and `null`) with `data-cy="model-kind-badge"`. It is used by:
+    - the admin row;
+    - `ModelItem.svelte`, whose two spans it replaces;
+    - `AgentCard.svelte`, whose kind spans it replaces (`markClass` stays for 未发布 and 已禁用).
+
+    It adds no text and has the same look in all three places.
+
+  - **Agent and team rows.**
+    - The menu shows `Edit` (the menu's new `editHandler`, which the page wires to `openModelHandler(model)`, so the settings dialog closes) in place of the public item, and no hide item.
+    - The Shift quick public and hide buttons are not rendered on such a row.
+    - `toggleModelPrivacyHandler` and `hideModelHandler` return at once for one, as a second guard.
+  - **An LLM row's refusal (#1098).** `toggleModelPrivacyHandler` catches the error and shows `toast.error(getErrorMessage(error))`; the row and the success toast change only on a result.
+  - **An LLM row's hide (#1098).** `upsertModelHandler` returns its result (its catches stay). `hideModelHandler` flips the row and toasts success only on a result, and otherwise toasts `Failed to update status`. The other callers of `upsertModelHandler` keep their behaviour; the silent failure of the admin edit is #1137's remaining item, decided separately.
+  - **Arena rows**: no change.
+  - **Size**: `Models.svelte` ends at 1261 lines or fewer. If it does not, the two handler guards go first (the menu and the Shift buttons already hold the rows back); if it still does not, the work stops and reports.
+
+- [ ] 36.4 A browser spec in the OCU run, `e2e/ocu-admin-model-list.e2e.ts`, written like `ocu-agent-editor-bindings.e2e.ts`: it turns on the stub provider and undoes it at the end; it makes rows through `e2e/agent-fixtures.ts` under its run prefix and removes them.
+  - **Rows**: a published agent whose base is an LLM row made by `publishLlm` under the prefix (a DB row that the list does not show); a shared agent (one user grant); a private agent.
+  - **On the page**, as the administrator, at `/?settings=admin%3Amodels`, narrowed by the prefix:
+    - the published agent reads 公共, the shared one 已分享 and the private one 私有, each with the badge 智能体;
+    - the view 公共 lists the published agent, and 私有 lists the other two;
+    - an agent row's menu has 编辑 and neither 设为公开 nor 隐藏模型, and 编辑 closes the settings dialog and opens the agent editor;
+    - searched by name, the `STUB_MODEL` row and the arena row still offer 设为公开;
+    - no page or console error.
+  - **Registration**: added to `playwright.ocu.config.ts` and `REQUIRED_SPECS`; a row in `docs/agents/verification-matrix.md` within its column widths; the surface "Admin model list" on the Verification Matrix line of `AGENTS.md` that ends with `Agent editor wording` (`AGENTS.md:114`, 153 bytes now; size and line rules above). A membership assertion for the new spec in `scripts/test_verify_ui_ocu_repeat.py`, with `make test-verify-ui-ocu-repeat`, is optional.
+  - **Regression**: the run also gives `e2e/ocu-selector-kinds.e2e.ts`'s badge check against the new component.
+- [ ] 36.5 `docs/agent-platform-permissions.md`: the paragraph before 设为公开 (`:88`), its steps 1 and 3 and the check's reference (`:124`) tell agent rows by their badge 智能体 or 团队 and by the menu offering 编辑 instead of 设为公开, not by writing names down; arena rows are still skipped by name (`:86` stays). The check's opening (`:121`) says that a failed 设为公开 now shows the server's message, and keeps the advice to check with an ordinary user.
+
+Estimated diff: about 390 lines.
+
+| Part                                            | Lines |
+| ----------------------------------------------- | ----- |
+| Module and its tests                            | 110   |
+| Menu and its test                               | 60    |
+| Page (net zero, but re-indented blocks)         | 60    |
+| Badge, its test, and its two other users        | 40    |
+| Browser spec with its provider undo and cleanup | 130   |
+| Documents                                       | 30    |
+
+Under the standing rule for this change a pull request above 400 lines carries `diff-limit-exempt` with its reason and its real count.
+
+Verify with `make test-frontend`, `make typecheck`, `make lint-scoped` (the page's ratchet), `make anti-drift`, `make verify-ui`, `make verify-ui-ocu`, `make doc-gate`, `make decisions-verify`.
+
+Risk packs:
+
+- **Auth / permissions** — selected: the list could replace an agent's grants with the wildcard alone and publish it. Covered by 36.1's menu cases and 36.4.
+- **Legacy compatibility** — selected: LLM and arena rows keep their public and hide items and their labels, and the chat selector keeps its badge. Covered by 36.1, 36.4 and `ocu-selector-kinds.e2e.ts`.
+- **Error handling** — selected: the LLM row's refusal and hide failure were silent or reported as success. Covered by 36.3; the toasts are review-only (no case in the harness reaches a refusal on an LLM row), and the pull request says so.
+- **Documentation** — selected: the operator document. Covered by `make doc-gate`.
+- **Every other pack** — not selected.
+
+Suggested fixture level: compact - one page, its menu, a module, a badge and a browser spec; no server change.
+Minimal mergeable slice: atomic - the stored grants, the kind and the missing public item must land together, or the list still invites the wrong click.

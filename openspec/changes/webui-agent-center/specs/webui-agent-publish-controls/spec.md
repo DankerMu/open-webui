@@ -142,3 +142,22 @@ When unpublishing from the editor or a card, or deleting from a card, is refused
 
 - **WHEN** the owner turns the switch off in the editor and saves
 - **THEN** the same confirmation appears, and on agreement the save goes through
+
+### Requirement: The administrator's model list shows an agent's stored access and does not publish it
+
+The administrator's model list SHALL read an agent or team row's access from the grants stored for that model, SHALL show the row's kind, and SHALL NOT offer to make an agent or team row public or private, or to hide it; it SHALL offer to open the agent editor instead. An LLM row's public switch SHALL show the server's refusal message when the update is refused, and an LLM row's hide switch SHALL report success only when the update succeeded.
+
+#### Scenario: A published agent reads public
+
+- **WHEN** an administrator opens the model list and an agent's stored grants include the wildcard read grant
+- **THEN** the agent's row shows the badge 智能体 and reads 公共, and the 公共 view lists it
+
+#### Scenario: An agent row offers the editor instead of publishing
+
+- **WHEN** an administrator opens the menu of an agent or team row
+- **THEN** it offers 编辑, which opens the agent editor, and offers neither 设为公开, 设为私有 nor 隐藏模型, so the list cannot replace the agent's grants
+
+#### Scenario: An LLM row's refused switch says why
+
+- **WHEN** an administrator switches an LLM row's access and the server refuses the update
+- **THEN** a toast shows the refusal's message and the row keeps its label
