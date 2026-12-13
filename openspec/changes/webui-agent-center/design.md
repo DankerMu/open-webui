@@ -152,7 +152,7 @@ Alternative rejected: build a new page beside the old one and swap. `AGENTS.md` 
 ### Sketch seams under test
 
 - **The publish module's functions, called with rows in the harness database** — the rule matrix and the dependents lookup, without building requests.
-- **The model routes through `TestClient`** — the only way to show that each write path calls the module, that a refusal writes nothing, and that the existing refusals are unchanged (401 without a session; on access update 400 `ACCESS_PROHIBITED` for a caller who may not write the row and 403 for a non-administrator naming an id without a row). Sync is tested with `Models.sync_models` replaced, because the real one rewrites the shared harness database.
+- **The model routes through `TestClient`** — the only way to show that each write path calls the module, that a refusal writes nothing, and that the existing refusals are unchanged (401 without a session; on access update 400 `ACCESS_PROHIBITED` for a caller who may not write the row and 403 for a non-administrator naming an id without a row). Sync is tested with `Models.sync_models` replaced, because the real one rewrites the shared harness database; the exception is #1107's case on an isolated in-memory engine.
 - **`make smoke` over HTTP as an ordinary user** — the refusal bodies as a client receives them.
 - **`get_filtered_models` and `utils.models.check_model_access`** — the list and the chat entry without the bypass.
 - **The function in `utils/models.py` that builds agent entries** — where the hidden key is dropped.
@@ -161,6 +161,38 @@ Alternative rejected: build a new page beside the old one and swap. `AGENTS.md` 
 - **The browser, baseline walk** — one spec for the center and one for the publish flow; rows are created through the API, so no LLM is needed.
 - **The browser, OCU run** — the bindings round trip and the wording, because the administrator's LLM settings page needs an LLM to open its editor.
 - **The overlay file as its structure test parses it** — the existing seam in the OCU repository.
+
+### One transaction for a model row and its grants (#1107)
+
+- **Change surface**:
+  - `Models.insert_new_model`, `Models.update_model_by_id` and `Models.sync_models` (`models/models.py`);
+  - `AccessGrants.set_access_grants` and `AccessGrants.revoke_all_access` (`models/access_grants.py`);
+  - the create, update, import and sync routes (`routers/models.py`).
+- **Must preserve**:
+  - every other caller of the two grant functions keeps today's behaviour (`commit` defaults to true);
+  - the routes' answers on success;
+  - the refusals of the publish rules.
+- **Must add/change**: the three model writes stage the columns and the grants in one session and commit once. A failure rolls the whole write back, and the route answers 500.
+- **Governing invariant**: a stored model row and its stored grants come from the same accepted request, or neither changed.
+- **Sibling surfaces**:
+  - the access update's minimal insert, which already answers 500 on `None`;
+  - the knowledge-base delete that rewrites models (`routers/knowledge.py:1734`), which ignores the result as today;
+  - the knowledge, skill and tool writes of the same shape, filed separately by the owner's decision.
+- **Seams under test**:
+  - the routes through `TestClient`, with a real failure of the grant write: a principal id the database cannot bind;
+  - `Models.sync_models` and `update_model_by_id` on an isolated in-memory engine, with session sharing on and the harness session factory made to raise. The real sync must never run on the shared harness database, which the routes' sync cases protect with a recorder.
+- **Required evidence**: for each of create, update, import and sync, a failing grant write gives a 500 or `None`, and leaves the columns and grants as before.
+- **Non-goals**:
+  - the publish rules;
+  - validation of principal ids;
+  - atomicity across the rows of one import;
+  - the sibling resources.
+- **Review focus**:
+  - the session used by the grant functions when `commit` is false, with session sharing on and off;
+  - the rollback of a shared request session;
+  - the unchanged default for the 41 other call sites;
+  - the flush that replaces the commit when `commit` is false (sessions do not autoflush);
+  - the line ratchets of `access_grants.py` (938, may not grow) and `routers/models.py` (988 at most).
 
 ## Open Questions
 
