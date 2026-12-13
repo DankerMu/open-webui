@@ -712,6 +712,18 @@ def test_a_stored_empty_base_model_is_stored_as_null_by_the_next_update(made):
     assert _column(model_id) is None
 
 
+def test_a_stored_empty_base_model_reads_as_null(made):
+    from open_webui.models.models import Models
+
+    admin = _user(made, 'admin')
+    model_id = _row(made, admin).id
+    assert _column(model_id, empty=True) == ''
+
+    assert asyncio.run(Models.get_model_by_id(model_id)).base_model_id is None
+    read = get_client().get('/api/v1/models/model', params={'id': model_id}, headers=_session_headers(admin.id))
+    assert (read.status_code, read.json()['id'], read.json()['base_model_id']) == (200, model_id, None)
+
+
 def test_sync_hands_an_empty_base_model_over_as_null(made, synced, events):
     row = {**_synced(model_id := _new(made)), 'base_model_id': ''}
     response = _sync(_user(made, 'admin'), synced, row)
