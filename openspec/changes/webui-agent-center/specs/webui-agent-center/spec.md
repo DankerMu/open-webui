@@ -122,3 +122,12 @@ The agent center SHALL show the answer to the latest list request it sent and SH
 
 - **WHEN** the employee clicks 我的 or types a search
 - **THEN** the Workspace tab 智能体 keeps the count of the unfiltered list
+
+### Requirement: A failed enable toggle is shown and undone
+
+When the agent center's enable switch is changed and the server refuses or cannot be reached, the agent center SHALL show the error and SHALL undo the change the card showed for that request. After the request has settled it SHALL refresh the model list.
+
+#### Scenario: The toggle request fails
+
+- **WHEN** a writer switches an agent off and the toggle request fails
+- **THEN** a toast shows the error, the card no longer reads 已禁用, its switch reads on again, and 召唤 is shown again
