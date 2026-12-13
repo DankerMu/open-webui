@@ -131,3 +131,17 @@ When the agent center's enable switch is changed and the server refuses or canno
 
 - **WHEN** a writer switches an agent off and the toggle request fails
 - **THEN** a toast shows the error, the card no longer reads 已禁用, its switch reads on again, and 召唤 is shown again
+
+### Requirement: A failed agent save is shown and the editor can be used again
+
+When saving an agent on the edit or create page fails for a reason other than the two refusals the publish flow handles, the page SHALL show the server's message, or the error's own message (a network error's, or the parser's for a non-JSON answer), and SHALL leave the editor usable with the input kept. A validation answer SHALL show its `msg` texts instead of a connection failure. The publish refusal, and the dependents refusal before it was confirmed, SHALL still reach the publish flow unchanged.
+
+#### Scenario: The edit page's save fails
+
+- **WHEN** a writer saves an agent and the server answers an error that the publish flow does not handle, or the network fails
+- **THEN** a toast shows the message, the save button is no longer busy, and the page stays on the editor
+
+#### Scenario: The create page's error is readable
+
+- **WHEN** creating an agent fails with an object detail or a network error
+- **THEN** the toast shows its message, never `[object Object]` and never nothing
