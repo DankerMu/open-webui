@@ -486,6 +486,7 @@ test('agent center: 31 agents under the prefix fill page 1 with 30 and page 2 wi
 });
 
 const ACCESS = '/api/v1/models/model/access/update';
+const DELETE = '/api/v1/models/model/delete';
 
 // The stored grants as `api` reads them, as sorted triples: rows carry more fields.
 async function storedGrants(api: Admin, path: string) {
@@ -506,18 +507,21 @@ test('agent center: a member publishes from the cards, one toggle at a time', as
 	const prefix = runPrefix('agent-center-publish');
 	console.log(`run prefix: ${prefix}`);
 	const llm = `${prefix}-llm`;
-	const [plain, bound, foreign, listed, team, others] = [
+	const [plain, bound, foreign, listed, team, others, doomed] = [
 		'plain',
 		'bound',
 		'foreign',
 		'listed',
 		'team',
-		'others'
+		'others',
+		'doomed'
 	].map((tag) => ({ id: `${prefix}-${tag}`, name: `${prefix} ${tag}`, baseModelId: llm }));
 	const rows = {
 		agents: [] as string[],
 		llms: [] as string[],
 		knowledge: [] as string[],
+		// The page deletes it: its cleanup may answer 401.
+		deleted: [doomed.id],
 		userId: undefined as string | undefined
 	};
 	try {
@@ -537,7 +541,8 @@ test('agent center: a member publishes from the cards, one toggle at a time', as
 			const memberCheck = collectErrors(memberPage, [
 				{ status: 400, path: ACCESS, times: 2 },
 				{ status: 409, path: ACCESS, times: 2 },
-				{ status: 500, path: ACCESS, times: 1 }
+				{ status: 500, path: ACCESS, times: 1 },
+				{ status: 409, path: DELETE, times: 2 }
 			]);
 			// admin() reads the token from a page at the app's origin.
 			await memberPage.goto('/workspace/models');
@@ -556,14 +561,16 @@ test('agent center: a member publishes from the cards, one toggle at a time', as
 			rows.agents.push(foreign.id);
 			await createAgent(own, { ...listed, published: true });
 			rows.agents.push(listed.id);
+			await createAgent(own, { ...doomed, published: true });
+			rows.agents.push(doomed.id);
 			await createAgent(own, {
 				...team,
-				meta: { team: { members: [listed.id] } },
+				meta: { team: { members: [listed.id, doomed.id] } },
 				published: true
 			});
 			rows.agents.push(team.id);
 			await memberPage.reload();
-			const ids = [plain, bound, foreign, listed, team, others].map((agent) => agent.id);
+			const ids = [plain, bound, foreign, listed, team, others, doomed].map((agent) => agent.id);
 			await expectListed(memberPage, prefix, ids);
 
 			const toggle = (id: string) =>
@@ -676,6 +683,54 @@ test('agent center: a member publishes from the cards, one toggle at a time', as
 			expect(await access(() => agree.click()), 'listed, agreed').toBe(200);
 			await expect(mark(listed.id)).toHaveText('未发布');
 			expect(await grants(listed.id)).toEqual([]);
+
+			// Deleting a member of the published team: 保留 keeps it, 删除 confirms the delete (27.2).
+			const status = async (id: string) =>
+				(
+					await own.request.get(`/api/v1/models/model?id=${encodeURIComponent(id)}`, {
+						headers: own.headers
+					})
+				).status();
+			// The status of the delete `click` sends; waited for from just before the click.
+			const removal = async (click: () => Promise<void>) => {
+				const answer = memberPage.waitForResponse(
+					(response) => new URL(response.url()).pathname === DELETE,
+					{ timeout: 15_000 }
+				);
+				await click();
+				return (await answer).status();
+			};
+			const proceed = memberPage.getByRole('dialog', { name: '确认要继续吗？' });
+			const remove = async () => {
+				await row(memberPage, doomed.id).getByRole('button', { name: '删除', exact: true }).click();
+				return removal(() => proceed.getByRole('button', { name: '确认', exact: true }).click());
+			};
+			const ask = memberPage.getByRole('dialog', { name: '删除此智能体？', exact: true });
+			const keep = ask.getByRole('button', { name: '保留', exact: true });
+			const doDelete = ask.getByRole('button', { name: '删除', exact: true });
+			expect(await remove(), 'doomed delete').toBe(409);
+			// A confirmation first, then its title: the two fail apart.
+			const listing = memberPage.locator('[data-cy="publish-dependents"] li');
+			await expect(listing).toHaveText([team.name]);
+			await expect(ask).toBeVisible();
+			await expect(doDelete).toBeVisible();
+			await expect(keep).toBeVisible();
+			await memberPage.screenshot({
+				path: `${evidence}/agent-center-delete.png`,
+				animations: 'disabled'
+			});
+			await keep.click();
+			await expect(ask).toHaveCount(0);
+			await expect(row(memberPage, doomed.id)).toBeVisible();
+			expect(await status(doomed.id), 'doomed kept').toBe(200);
+			// After the read: its round trip gives a wrongly shown toast time to appear. Counted once,
+			// since a retried absence would pass when the toast closes itself after 4 s.
+			expect(await toast(`已删除 ${doomed.id}`).count(), 'deleted toasts after 保留').toBe(0);
+			expect(await remove(), 'doomed delete again').toBe(409);
+			expect(await removal(() => doDelete.click()), 'doomed, agreed').toBe(200);
+			await expect(toast(`已删除 ${doomed.id}`)).toHaveCount(1);
+			await expect(row(memberPage, doomed.id)).toHaveCount(0);
+			expect(await status(doomed.id), 'doomed deleted').toBe(404);
 			memberCheck();
 		} finally {
 			await context.close();

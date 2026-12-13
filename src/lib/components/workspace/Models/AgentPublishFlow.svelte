@@ -24,6 +24,8 @@
 	let missing: MissingEntry[] | null = null;
 	let names: Record<string, string> = {};
 	let teams: Dependent[] | null = null;
+	// The texts of the open confirmation: a delete's, else an unpublish's.
+	let deleting = false;
 	let settle: (outcome: Outcome) => void = () => {};
 
 	// Per kind: the read and the access update; each throws the server's detail, or resolves null.
@@ -74,11 +76,13 @@
 	 * among them, is rethrown as the same object. `knowledge` is the agent's `meta.knowledge` as
 	 * stored, null or any items: its collection items name the knowledge entries the refusal leaves
 	 * without a name; a value that is not an array, and an item that is not an object, are skipped.
+	 * `action` picks the confirmation's texts: an unpublish's or a delete's.
 	 */
 	export async function run<T>(
 		request: (confirm: boolean) => Promise<T>,
 		knowledge: unknown = [],
-		declined: () => void = () => {}
+		declined: () => void = () => {},
+		action: 'unpublish' | 'delete' = 'unpublish'
 	): Promise<T | undefined> {
 		const named = namesOf(knowledge);
 		let confirm = false;
@@ -100,9 +104,12 @@
 					missing = null;
 					if (outcome === 'close') return undefined;
 				} else if (dependents) {
-					const outcome = await ask(() => (teams = dependents));
+					const outcome = await ask(() => {
+						teams = dependents;
+						deleting = action === 'delete';
+					});
 					teams = null;
-					// Fail closed: only agreement unpublishes.
+					// Fail closed: only agreement repeats the request.
 					if (outcome !== 'agree') {
 						declined();
 						return undefined;
@@ -132,9 +139,9 @@
 {#if teams}
 	<ConfirmDialog
 		show={true}
-		title={$i18n.t('Unpublish this agent?')}
-		confirmLabel={$i18n.t('Unpublish')}
-		cancelLabel={$i18n.t('Keep published')}
+		title={deleting ? $i18n.t('Delete this agent?') : $i18n.t('Unpublish this agent?')}
+		confirmLabel={deleting ? $i18n.t('Delete') : $i18n.t('Unpublish')}
+		cancelLabel={deleting ? $i18n.t('Keep') : $i18n.t('Keep published')}
 		on:confirm={() => settle('agree')}
 		on:cancel={() => settle('decline')}
 	>

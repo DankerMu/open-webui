@@ -30,7 +30,8 @@ type Flow = {
 	run: <T>(
 		request: (confirm: boolean) => Promise<T>,
 		knowledge?: unknown,
-		declined?: () => void
+		declined?: () => void,
+		action?: 'unpublish' | 'delete'
 	) => Promise<T | undefined>;
 };
 
@@ -573,5 +574,71 @@ describe('agent publish flow: dependents confirmation', () => {
 		await publishTogether();
 		await expect(result).resolves.toEqual({ id: 'a1' });
 		expect(request.mock.calls).toEqual([[false], [true], [true]]);
+	});
+});
+
+// The confirmation of a refused delete from a card (task 27.1): its own title and buttons, the
+// same sentence and names. Asserted before any click: the red is the texts, not a missing button.
+const labels = () => [...dialog()!.querySelectorAll('button')].map((b) => b.textContent?.trim());
+async function deleteConfirmation() {
+	await vi.waitFor(() => expect(dialog()).not.toBeNull());
+	expect(dialog()!.getAttribute('aria-label')).toBe('Delete this agent?');
+	expect(labels()).toEqual(['Keep', 'Delete']);
+}
+
+describe('agent publish flow: delete confirmation', () => {
+	it("with 'delete' shows the delete title and buttons, the sentence and the names", async () => {
+		const flow = render();
+		const result = flow.run(
+			async () => {
+				throw conflict('Team one', 'Team two');
+			},
+			[],
+			undefined,
+			'delete'
+		);
+		await deleteConfirmation();
+		expect(dialog()!.textContent).toContain('Delete this agent?');
+		expect(dialog()!.textContent).toContain('These published teams list it as a member:');
+		expect(dialog()!.textContent).not.toContain('Unpublish');
+		const teams = [...document.querySelectorAll('[data-cy="publish-dependents"] li')];
+		expect(teams.map((team) => team.textContent)).toEqual(['Team one', 'Team two']);
+		button('Keep')!.click();
+		await expect(result).resolves.toBeUndefined();
+	});
+
+	it("with 'delete' agreeing repeats the request with true and returns its result", async () => {
+		const flow = render();
+		const declined = vi.fn();
+		const request = vi
+			.fn<[boolean], Promise<unknown>>()
+			.mockRejectedValueOnce(conflict('Team'))
+			.mockResolvedValueOnce(true);
+		const result = flow.run(request, [], declined, 'delete');
+		await deleteConfirmation();
+		button('Delete')!.click();
+		await expect(result).resolves.toBe(true);
+		expect(request.mock.calls).toEqual([[false], [true]]);
+		expect(declined).not.toHaveBeenCalled();
+	});
+
+	// The texts belong to the run that opened the confirmation: an unpublish after it has its own.
+	it("with 'delete' a decline calls declined and resolves undefined; the next run's texts are its own", async () => {
+		const flow = render();
+		const declined = vi.fn();
+		const request = vi.fn<[boolean], Promise<unknown>>().mockRejectedValue(conflict('Team'));
+		const result = flow.run(request, [], declined, 'delete');
+		await deleteConfirmation();
+		button('Keep')!.click();
+		await expect(result).resolves.toBeUndefined();
+		expect(declined).toHaveBeenCalledTimes(1);
+		expect(request.mock.calls).toEqual([[false]]);
+		await settle();
+		const next = flow.run(request);
+		await vi.waitFor(() => expect(dialog()).not.toBeNull());
+		expect(dialog()!.getAttribute('aria-label')).toBe('Unpublish this agent?');
+		expect(labels()).toEqual(['Keep published', 'Unpublish']);
+		button('Keep published')!.click();
+		await expect(next).resolves.toBeUndefined();
 	});
 });

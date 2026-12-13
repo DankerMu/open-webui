@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { updateModelAccessGrants, updateModelById } from './index';
+import { deleteModelById, updateModelAccessGrants, updateModelById } from './index';
 
 // The agent update client (openspec/changes/webui-agent-center, task 25.1): the confirmation of a
 // refused unpublish travels as a query argument; without it the request is what it always was.
@@ -97,6 +97,35 @@ describe('updateModelAccessGrants', () => {
 				refusal
 			);
 			expect(console.error).toHaveBeenCalledWith(refusal);
+		}
+	);
+});
+
+// The delete client (task 27.1): the same query argument; it throws the body's `detail`.
+describe('deleteModelById', () => {
+	afterEach(() => {
+		vi.unstubAllGlobals();
+		vi.restoreAllMocks();
+	});
+
+	it.each([
+		['without the flag', '/api/v1/models/model/delete', []],
+		['with the flag false', '/api/v1/models/model/delete', [false]],
+		['with the flag true', '/api/v1/models/model/delete?confirm_dependents=true', [true]]
+	] as const)('%s posts to %s, method, headers and body unchanged', async (_case, url, flag) => {
+		const fetch = answer(200, true);
+		await expect(deleteModelById('tok', 'a1', ...flag)).resolves.toBe(true);
+		expect(fetch).toHaveBeenCalledTimes(1);
+		expect(fetch).toHaveBeenCalledWith(url, { method: 'POST', headers, body: '{"id":"a1"}' });
+	});
+
+	it.each([[[]], [[true]]] as const)(
+		'a refused answer throws its detail and logs the body (%j)',
+		async (flag) => {
+			const detail = { code: 'agent_has_dependents', message: 'teams', dependents: [] };
+			answer(409, { detail });
+			await expect(deleteModelById('tok', 'a1', ...flag)).rejects.toEqual(detail);
+			expect(console.error).toHaveBeenCalledWith({ detail });
 		}
 	);
 });
