@@ -17,7 +17,7 @@
 		if ($models.find((m) => m.id === modelInfo.id)) {
 			toast.error(
 				$i18n.t(
-					"Error: A model with the ID '{{modelId}}' already exists. Please select a different ID to proceed.",
+					"Error: An agent with the ID '{{modelId}}' already exists. Please select a different ID to proceed.",
 					{ modelId: modelInfo.id }
 				)
 			);
@@ -25,7 +25,7 @@
 		}
 
 		if (modelInfo.id === '') {
-			toast.error($i18n.t('Error: Model ID cannot be empty. Please enter a valid ID to proceed.'));
+			toast.error($i18n.t('Error: Agent ID cannot be empty. Please enter a valid ID to proceed.'));
 			return;
 		}
 
@@ -57,7 +57,7 @@
 						$config?.features?.enable_direct_connections && ($settings?.directConnections ?? null)
 					)
 				);
-				toast.success($i18n.t('Model created successfully!'));
+				toast.success($i18n.t('Agent created successfully!'));
 				await goto('/workspace/models');
 			}
 		}

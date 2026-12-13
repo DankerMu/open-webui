@@ -177,7 +177,7 @@ test('agent center: two agents found by the run prefix, each opened for editing,
 			await expect(page).toHaveURL(
 				`${BASE_URL}/workspace/models/edit?id=${encodeURIComponent(agent.id)}`
 			);
-			await expect(page.getByPlaceholder('模型名称')).toHaveValue(agent.name);
+			await expect(page.getByPlaceholder('智能体名称')).toHaveValue(agent.name);
 			await page.goto('/workspace/models');
 			await expectListed(page, prefix, [draft.id, published.id]);
 		}

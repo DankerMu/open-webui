@@ -20,6 +20,7 @@
 		description?: string;
 		is_active?: boolean;
 	}>;
+	export let agent = false;
 </script>
 
 <div class="my-3">
@@ -57,6 +58,7 @@
 				<DefaultFiltersSelector
 					bind:selectedFilterIds={defaultFilterIds}
 					filters={toggleableFilters}
+					{agent}
 				/>
 			</div>
 		{/if}

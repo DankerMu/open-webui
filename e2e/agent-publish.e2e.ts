@@ -51,7 +51,7 @@ const grantTriples = (grants: Grant[] | undefined) =>
 async function openEditor(page: Page, agent: { id: string; name: string }) {
 	await page.goto(`/workspace/models/edit?id=${encodeURIComponent(agent.id)}`);
 	// The edit page sends a missing or unwritable row back to the list: the name proves it opened.
-	await expect(page.getByPlaceholder('模型名称')).toHaveValue(agent.name);
+	await expect(page.getByPlaceholder('智能体名称')).toHaveValue(agent.name);
 }
 
 // The refusal dialog's entries in order, each as its kind, name and reason.
@@ -81,7 +81,7 @@ async function save(page: Page) {
 		(response) => new URL(response.url()).pathname === '/api/v1/models/model/update'
 	);
 	const dropped = page
-		.getByText('基础模型为必填项。', { exact: true })
+		.getByText('大模型为必填项。', { exact: true })
 		.waitFor()
 		.then(() => {
 			throw new Error('the editor dropped the base model');
@@ -431,7 +431,7 @@ test('agent publish: a member publishes from the editor, beside the access dialo
 			rows.agents.push(refusedId);
 			rows.deleted.push(refusedId);
 			await memberPage.goto('/workspace/models/create');
-			await memberPage.getByPlaceholder('模型名称').fill(`${prefix} new`);
+			await memberPage.getByPlaceholder('智能体名称').fill(`${prefix} new`);
 			await memberPage.locator('#model-selector-workspace-base-model-button').click();
 			// Without the stub the option is absent: fail here, so that the cleanup still runs in time.
 			const option = memberPage.locator(`[role="option"][data-value="${privateLlm}"]`);
@@ -466,7 +466,7 @@ test('agent publish: a member publishes from the editor, beside the access dialo
 			await close.click();
 			await expect(memberPage.locator('[data-cy="publish-blocked-list"]')).toHaveCount(0);
 			await expect(memberPage).toHaveURL(`${BASE_URL}/workspace/models/create`);
-			await expect(memberPage.getByPlaceholder('模型名称')).toHaveValue(`${prefix} new`);
+			await expect(memberPage.getByPlaceholder('智能体名称')).toHaveValue(`${prefix} new`);
 			await expect(
 				memberPage.getByRole('button', { name: '保存并创建', exact: true })
 			).toBeEnabled();

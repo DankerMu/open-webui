@@ -97,6 +97,7 @@ REQUIRED_SPECS = (
     'ocu-skill-display-name.e2e.ts',
     'ocu-selector-kinds.e2e.ts',
     'ocu-agent-editor-bindings.e2e.ts',
+    'ocu-agent-editor-wording.e2e.ts',
 )
 # Pinned Open WebUI functions the video-switch spec installs; read from the stage, never copied.
 FILTER_SOURCES = {

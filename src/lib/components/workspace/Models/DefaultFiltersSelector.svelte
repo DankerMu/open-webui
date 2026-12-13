@@ -16,6 +16,7 @@
 
 	export let filters: Filter[] = [];
 	export let selectedFilterIds: string[] = [];
+	export let agent = false;
 
 	$: selectedFilters = filters.filter((filter) => selectedFilterIds.includes(filter.id));
 
@@ -100,6 +101,8 @@
 	</div>
 
 	<div class=" text-xs dark:text-gray-700">
-		{$i18n.t('To select default filters here, enable toggleable filters for this model first.')}
+		{agent
+			? $i18n.t('To select default filters here, enable toggleable filters for this agent first.')
+			: $i18n.t('To select default filters here, enable toggleable filters for this model first.')}
 	</div>
 </div>

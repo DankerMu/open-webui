@@ -2,6 +2,8 @@
 	import { toast } from 'svelte-sonner';
 
 	import { onMount, getContext, tick } from 'svelte';
+	import type { Writable } from 'svelte/store';
+	import type { i18n as i18nType } from 'i18next';
 	import { models, tools, functions, user } from '$lib/stores';
 	import { WEBUI_BASE_URL, DEFAULT_CAPABILITIES } from '$lib/constants';
 
@@ -33,7 +35,7 @@
 	import { setPublished, type AccessGrant } from '$lib/utils/agent-publish';
 	import { extractInputVariables } from '$lib/utils';
 
-	const i18n = getContext('i18n');
+	const i18n = getContext<Writable<i18nType>>('i18n');
 
 	export let onSubmit: Function;
 	export let onBack: null | Function = null;
@@ -234,21 +236,21 @@
 		info.name = name;
 
 		if (id === '') {
-			toast.error($i18n.t('Model ID is required.'));
+			toast.error(preset ? $i18n.t('Agent ID is required.') : $i18n.t('Model ID is required.'));
 			loading = false;
 
 			return;
 		}
 
 		if (name === '') {
-			toast.error($i18n.t('Model Name is required.'));
+			toast.error(preset ? $i18n.t('Agent Name is required.') : $i18n.t('Model Name is required.'));
 			loading = false;
 
 			return;
 		}
 
 		if (preset && !info.base_model_id) {
-			toast.error($i18n.t('Base Model is required.'));
+			toast.error($i18n.t('LLM is required.'));
 			loading = false;
 
 			return;
@@ -679,7 +681,7 @@
 										<div class="flex min-w-0 items-center gap-2">
 											<input
 												class="min-w-0 flex-1 bg-transparent text-base leading-tight text-gray-900 outline-hidden placeholder:text-gray-300 dark:text-white dark:placeholder:text-gray-700 md:text-lg"
-												placeholder={$i18n.t('Model Name')}
+												placeholder={preset ? $i18n.t('Agent Name') : $i18n.t('Model Name')}
 												bind:value={name}
 												required
 											/>
@@ -696,7 +698,7 @@
 
 										<input
 											class="block w-full bg-transparent py-0.5 text-xs text-gray-500 outline-hidden placeholder:text-gray-300 dark:text-gray-500 dark:placeholder:text-gray-700"
-											placeholder={$i18n.t('Model ID')}
+											placeholder={preset ? $i18n.t('Agent ID') : $i18n.t('Model ID')}
 											bind:value={id}
 											disabled={edit}
 											required
@@ -708,13 +710,13 @@
 							{#if preset}
 								<div>
 									<div class="mb-1 text-xs text-gray-400 dark:text-gray-600">
-										{$i18n.t('Base Model (From)')}
+										{$i18n.t('LLM')}
 									</div>
 
 									<ModelSelector
 										id="workspace-base-model"
-										placeholder={$i18n.t('Select a base model (e.g. llama3, gpt-4o)')}
-										searchPlaceholder={$i18n.t('Search a model')}
+										placeholder={$i18n.t('Select an LLM')}
+										searchPlaceholder={$i18n.t('Search LLMs')}
 										items={getBaseModelItems($models)}
 										triggerClassName="text-xs"
 										selectionOnly
@@ -752,7 +754,9 @@
 								{#if enableDescription}
 									<Textarea
 										className="w-full resize-none overflow-y-hidden bg-transparent py-1 text-[0.8125rem] text-gray-700 outline-hidden placeholder:text-gray-300 dark:text-gray-300 dark:placeholder:text-gray-700"
-										placeholder={$i18n.t('Add a short description about what this model does')}
+										placeholder={preset
+											? $i18n.t('Add a short description about what this agent does')
+											: $i18n.t('Add a short description about what this model does')}
 										minSize={32}
 										bind:value={info.meta.description}
 									/>
@@ -781,7 +785,7 @@
 
 						<section class="mt-2.5">
 							<div class="mb-2 text-xs text-gray-400 dark:text-gray-600">
-								{$i18n.t('Model Params')}
+								{preset ? $i18n.t('Agent Params') : $i18n.t('Model Params')}
 							</div>
 
 							<div class="space-y-2.5">
@@ -792,9 +796,13 @@
 									<div>
 										<Textarea
 											className="min-h-12 w-full resize-none overflow-y-hidden bg-transparent py-1 text-[0.8125rem] text-gray-700 outline-hidden placeholder:text-gray-300 dark:text-gray-300 dark:placeholder:text-gray-700"
-											placeholder={$i18n.t(
-												'Write your model system prompt content here\ne.g.) You are Mario from Super Mario Bros, acting as an assistant.'
-											)}
+											placeholder={preset
+												? $i18n.t(
+														'Write your agent system prompt content here\ne.g.) You are Mario from Super Mario Bros, acting as an assistant.'
+													)
+												: $i18n.t(
+														'Write your model system prompt content here\ne.g.) You are Mario from Super Mario Bros, acting as an assistant.'
+													)}
 											rows={2}
 											minSize={48}
 											bind:value={system}
@@ -925,6 +933,7 @@
 							bind:defaultFilterIds
 							bind:actionIds
 							skills={skillsList}
+							agent={preset}
 						/>
 
 						<hr class="my-3 border-gray-100/30 dark:border-gray-850/30" />

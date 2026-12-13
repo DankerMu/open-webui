@@ -27,7 +27,7 @@
 			}
 
 			if (!model?.write_access) {
-				toast.error($i18n.t('You do not have permission to edit this model'));
+				toast.error($i18n.t('You do not have permission to edit this agent'));
 				goto('/workspace/models');
 			}
 		} else {
@@ -45,7 +45,7 @@
 					$config?.features?.enable_direct_connections && ($settings?.directConnections ?? null)
 				)
 			);
-			toast.success($i18n.t('Model updated successfully'));
+			toast.success($i18n.t('Agent updated successfully'));
 			await goto('/workspace/models');
 		}
 	};
