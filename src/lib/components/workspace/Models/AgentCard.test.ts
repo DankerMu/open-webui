@@ -198,14 +198,16 @@ describe('agent card: actions', () => {
 		render(writer);
 		for (const label of ['Edit', 'Delete'])
 			document.body.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!.click();
-		document.body.querySelector<HTMLButtonElement>('[role="switch"]:not([aria-label])')!.click();
+		document.body
+			.querySelector<HTMLButtonElement>('[role="switch"][aria-label="Enabled"]')!
+			.click();
 		await vi.waitFor(() => expect(callbacks.onActiveChange).toHaveBeenCalledWith(false));
 		expect(calls()).toEqual([1, 1, 1]);
 	});
 
 	it('switches an inactive agent on, the tooltip reading Disabled, then Enabled', async () => {
 		const toggle = () =>
-			document.body.querySelector<HTMLButtonElement>('[role="switch"]:not([aria-label])')!;
+			document.body.querySelector<HTMLButtonElement>('[role="switch"][aria-label="Enabled"]')!;
 		// The card's tooltip wraps Switch's own (empty) tooltip, which wraps the switch's row.
 		const tooltip = () => tooltipOf(toggle().parentElement!.parentElement!);
 		render({ ...writer, is_active: false });

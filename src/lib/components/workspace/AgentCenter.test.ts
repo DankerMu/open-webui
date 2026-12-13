@@ -331,7 +331,7 @@ const dialogButton = (title: string, label: string) =>
 const deleteButton = (id: string) =>
 	row(id).querySelector<HTMLButtonElement>('button[aria-label="Delete"]')!;
 const enableSwitch = (id: string) =>
-	row(id).querySelector<HTMLButtonElement>('[role="switch"]:not([aria-label])')!;
+	row(id).querySelector<HTMLButtonElement>('[role="switch"][aria-label="Enabled"]')!;
 const disabledMark = (id: string) => row(id).querySelector('[data-cy="agent-card-disabled"]');
 const summon = (id: string) =>
 	[...row(id).querySelectorAll('a')].find((anchor) => anchor.textContent?.trim() === 'Summon');
@@ -404,7 +404,7 @@ describe('agent center actions', CASE, () => {
 		await vi.waitFor(() => expect(rowIds()).toEqual(['model-item-a']), WAIT);
 		expect(row('a').querySelector('[data-cy="agent-card-disabled"]')).toBeNull();
 
-		row('a').querySelector<HTMLButtonElement>('[role="switch"]:not([aria-label])')!.click();
+		enableSwitch('a').click();
 		await vi.waitFor(() => expect(toggleModelById).toHaveBeenCalledTimes(1), WAIT);
 		expect(toggleModelById).toHaveBeenCalledWith(TOKEN, 'a');
 		await vi.waitFor(
