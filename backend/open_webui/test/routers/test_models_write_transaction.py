@@ -24,6 +24,7 @@ from open_webui.test.routers.test_models_access_update import (
     PUBLIC,
     UPDATE,
     _accepted,
+    _column,
     _form,
     _new,
     _read,
@@ -103,6 +104,22 @@ def test_a_failed_grant_write_on_import_answers_500_and_keeps_the_row(made, even
     response = _raw(admin, IMPORT, {'models': [_changed(model_id, [*PUBLIC, BAD])]})
 
     assert (response.status_code, response.json(), _columns(model_id), events) == (500, {'detail': FAILED}, before, [])
+
+
+@pytest.mark.parametrize('path', ['update', 'import-existing'])
+def test_a_failed_grant_write_keeps_a_published_agent_on_its_base_and_meta(made, events, path):
+    """No wildcard is requested, so no publish rule runs and only the rollback keeps X on its public base."""
+    admin = _user(made, 'admin')
+    public_llm, private_llm = _row(made, admin, grants=PUBLIC).id, _row(made, _user(made)).id
+    agent = _row(made, admin, base=public_llm, grants=PUBLIC, meta={'description': 'before'}).id
+    before = (public_llm, (agent, 'before', [('user', '*', 'read')]))
+    assert (_column(agent), _columns(agent)) == before
+    body = {**_changed(agent, [BAD]), 'base_model_id': private_llm}
+
+    response = _raw(admin, UPDATE, body) if path == 'update' else _raw(admin, IMPORT, {'models': [body]})
+
+    after = (_column(agent), _columns(agent))
+    assert (response.status_code, response.json(), events, after) == (500, {'detail': FAILED}, [], before)
 
 
 def test_a_failed_sync_answers_500_and_publishes_no_event(made, events, monkeypatch):
@@ -268,3 +285,18 @@ def test_an_id_synced_twice_keeps_the_grants_of_its_last_row(isolated):
         return [model.id for model in result], await _state(sessions)
 
     assert isolated(scenario) == (['kept'], ([('kept', 'last')], [('kept', 'two')]))
+
+
+def test_a_sync_deletes_an_omitted_row_with_its_grants(isolated):
+    from open_webui.models.models import Models
+
+    async def scenario(session, sessions):
+        await _seed(session, 'kept', 'reader')
+        await _seed(session, 'gone', 'reader')
+        before = await _state(sessions)
+        result = await Models.sync_models('admin', [_payload('kept', 'kept', 'other')], db=session)
+        return before, [model.id for model in result], await _state(sessions)
+
+    before, result, after = isolated(scenario)
+    assert before == ([('gone', 'gone'), ('kept', 'kept')], [('gone', 'reader'), ('kept', 'reader')])
+    assert (result, after) == (['kept'], ([('kept', 'kept')], [('kept', 'other')]))
