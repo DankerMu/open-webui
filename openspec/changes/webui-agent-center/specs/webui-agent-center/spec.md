@@ -108,3 +108,17 @@ The page SHALL NOT offer: clone, import, export of one or all, the tag filter, s
 
 - **WHEN** an administrator posts a model to the import endpoint
 - **THEN** it is imported as before
+
+### Requirement: The agent list shows the latest answer and counts only the unfiltered list
+
+The agent center SHALL show the answer to the latest list request it sent and SHALL ignore an earlier request's answer that arrives later. It SHALL write the Workspace tab count 智能体 only from an unfiltered list: no search query, the view 全部.
+
+#### Scenario: A late unfiltered answer does not replace a search
+
+- **WHEN** the page's first, unfiltered list answer arrives after the answer to a search typed in the meantime
+- **THEN** the page keeps the search's rows
+
+#### Scenario: The tab count stays while the employee narrows the list
+
+- **WHEN** the employee clicks 我的 or types a search
+- **THEN** the Workspace tab 智能体 keeps the count of the unfiltered list
