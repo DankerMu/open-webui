@@ -8,6 +8,7 @@
 	import { WEBUI_API_BASE_URL } from '$lib/constants';
 	import { capitalizeFirstLetter } from '$lib/utils';
 	import { modelKind } from '$lib/utils/agent-kind';
+	import ModelKindBadge from '$lib/components/common/ModelKindBadge.svelte';
 	import { isPublished, type AccessGrant } from '$lib/utils/agent-publish';
 	import { user } from '$lib/stores';
 	import PublishSwitch from './PublishSwitch.svelte';
@@ -40,7 +41,7 @@
 	// The page's toggle is under way: the fieldset stops a pointer, not a key on a focused switch.
 	export let publishBusy = false;
 
-	// The chat selector's kind badge (ModelItem.svelte), worn by the badge and both marks.
+	// The look of ModelKindBadge, worn by both marks.
 	const markClass =
 		'shrink-0 rounded-sm bg-gray-500/20 px-1 text-[0.6875rem] font-normal text-gray-700 dark:text-gray-200';
 	$: kind = modelKind({ preset: true, info: model });
@@ -80,9 +81,7 @@
 					</div>
 				</Tooltip>
 
-				<span data-cy="model-kind-badge" class={markClass}>
-					{kind === 'team' ? $i18n.t('Team') : $i18n.t('Agent')}
-				</span>
+				<ModelKindBadge {kind} />
 				{#if !isPublished(model.access_grants ?? [])}
 					<span data-cy="agent-card-unpublished" class={markClass}>{$i18n.t('Unpublished')}</span>
 				{/if}

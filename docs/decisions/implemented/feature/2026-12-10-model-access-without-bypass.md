@@ -34,5 +34,5 @@ The `[ocu]` deployment overlay set `BYPASS_MODEL_ACCESS_CONTROL: "true"`, so eve
 - After the upgrade, employees are offered only the LLMs that are already public or shared with them, until the administrator has made each one public.
 - A missed LLM is not offered to employees, and an agent based on it cannot be published; the refusal makes the omission visible to whoever tries.
 - An agent published earlier on an LLM that is not public stays listed for employees, but their chat requests are refused until the administrator makes that LLM public.
-- Nothing guards the manual step except the check of the operator document. The public switch of the model settings shows nothing when it fails (#1098), so the check, not the switch, confirms the step.
+- Nothing guards the manual step except the check of the operator document. Since (#1114) and (#1098) the public switch of the model settings shows the server's refusal, and agent rows no longer offer it, but the check, not the switch, confirms the step.
 - The `ocu-harness-computer-use-tool` spec is modified by the change's delta; its Purpose sentence is corrected when the change is archived.

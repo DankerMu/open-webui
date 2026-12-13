@@ -19,6 +19,7 @@
 	import Tag from '$lib/components/icons/Tag.svelte';
 	import Label from '$lib/components/icons/Label.svelte';
 	import { modelKind } from '$lib/utils/agent-kind';
+	import ModelKindBadge from '$lib/components/common/ModelKindBadge.svelte';
 
 	const i18n = getContext<Writable<i18nType>>('i18n');
 
@@ -53,8 +54,6 @@
 	$: isSelected = compareEnabled ? selectedValues.includes(item.value) : value === item.value;
 	// The agent editor's base-model picker (selectionOnly) shows no kind badge.
 	$: kind = selectionOnly ? null : modelKind(item.model);
-	const kindBadgeClass =
-		'shrink-0 rounded-sm bg-gray-500/20 px-1 text-[0.6875rem] font-normal text-gray-700 dark:text-gray-200';
 </script>
 
 <button
@@ -123,11 +122,7 @@
 				</Tooltip>
 			</div>
 
-			{#if kind === 'agent'}
-				<span data-cy="model-kind-badge" class={kindBadgeClass}>{$i18n.t('Agent')}</span>
-			{:else if kind === 'team'}
-				<span data-cy="model-kind-badge" class={kindBadgeClass}>{$i18n.t('Team')}</span>
-			{/if}
+			<ModelKindBadge {kind} />
 
 			<div class="flex shrink-0 items-center gap-1.5">
 				{#if item.model.owned_by === 'ollama'}

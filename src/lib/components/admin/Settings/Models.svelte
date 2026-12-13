@@ -27,6 +27,10 @@
 		importModels
 	} from '$lib/apis/models';
 	import { copyToClipboard } from '$lib/utils';
+	import { modelKind } from '$lib/utils/agent-kind';
+	import { getErrorMessage } from '$lib/apis/openai';
+	import { accessClass, accessState, grantsOf } from './Models/model-access';
+	import ModelKindBadge from '$lib/components/common/ModelKindBadge.svelte';
 	import { updateUserSettings } from '$lib/apis/users';
 
 	import { getModels } from '$lib/apis';
@@ -111,36 +115,13 @@
 		tabState = null;
 	}
 
-	const isPublicModel = (model) => {
-		return (model?.access_grants ?? []).some(
-			(g) => g.principal_type === 'user' && g.principal_id === '*' && g.permission === 'read'
-		);
-	};
-
-	const isSharedModel = (model) => (model?.access_grants ?? []).length > 0 && !isPublicModel(model);
-
 	const isPresetModel = (model: any) =>
 		!!(model?.preset || model?.base_model_id || model?.info?.base_model_id);
 
-	const modelAccessLabel = (model) => {
-		if (isPublicModel(model)) {
-			return $i18n.t('Public');
-		}
-		if (isSharedModel(model)) {
-			return $i18n.t('Shared');
-		}
-		return $i18n.t('Private');
-	};
-
-	const modelAccessClass = (model) => {
-		if (isPublicModel(model)) {
-			return 'text-[#4f7a5a] dark:text-[#8db395]';
-		}
-		if (isSharedModel(model)) {
-			return 'text-[#4f6f93] dark:text-[#8ba6c6]';
-		}
-		return 'text-gray-500 dark:text-gray-400';
-	};
+	const modelAccessLabel = (model) =>
+		({ public: $i18n.t('Public'), shared: $i18n.t('Shared'), private: $i18n.t('Private') })[
+			accessState(model)
+		];
 
 	$: defaultModelIdSet = new Set(defaultModelIds);
 	$: defaultPinnedModelIdSet = new Set(defaultPinnedModelIds);
@@ -155,8 +136,8 @@
 				if (viewOption === 'disabled') return !(m?.is_active ?? true);
 				if (viewOption === 'visible') return !(m?.meta?.hidden ?? false);
 				if (viewOption === 'hidden') return m?.meta?.hidden === true;
-				if (viewOption === 'public') return isPublicModel(m);
-				if (viewOption === 'private') return !isPublicModel(m);
+				if (viewOption === 'public') return accessState(m) === 'public';
+				if (viewOption === 'private') return accessState(m) !== 'public';
 				if (viewOption === 'selected') return defaultModelIdSet.has(m.id);
 				if (viewOption === 'pinned') return defaultPinnedModelIdSet.has(m.id);
 				return true; // All
@@ -476,6 +457,7 @@
 			if (res && showToast) {
 				toast.success($i18n.t('Model updated successfully'));
 			}
+			return res;
 		} else {
 			const res = await createNewModel(localStorage.token, {
 				meta: {},
@@ -493,6 +475,7 @@
 				toast.success($i18n.t('Model updated successfully'));
 				await init();
 			}
+			return res;
 		}
 	};
 
@@ -523,6 +506,7 @@
 	};
 
 	const hideModelHandler = async (model) => {
+		if (modelKind(model) !== 'llm') return;
 		const updatedModel = {
 			...model,
 			meta: {
@@ -531,7 +515,10 @@
 			}
 		};
 
-		await upsertModelHandler(updatedModel, { meta: updatedModel.meta }, false);
+		if (!(await upsertModelHandler(updatedModel, { meta: updatedModel.meta }, false))) {
+			toast.error($i18n.t('Failed to update status'));
+			return;
+		}
 		models = models.map((model) => (model.id === updatedModel.id ? updatedModel : model));
 		_models.set(
 			await getModels(
@@ -552,10 +539,12 @@
 	};
 
 	const toggleModelPrivacyHandler = async (model) => {
-		const nextAccessGrants = isPublicModel(model)
+		if (modelKind(model) !== 'llm') return;
+		const makePublic = accessState(model) !== 'public';
+		const nextAccessGrants = !makePublic
 			? []
 			: [
-					...(model?.access_grants ?? []),
+					...grantsOf(model),
 					{
 						principal_type: 'user',
 						principal_id: '*',
@@ -568,7 +557,10 @@
 			model.id,
 			model.name,
 			nextAccessGrants
-		).catch(() => null);
+		).catch((error) => {
+			toast.error(getErrorMessage(error));
+			return null;
+		});
 
 		if (res) {
 			models = models.map((m) =>
@@ -580,11 +572,7 @@
 					$config?.features?.enable_direct_connections && ($settings?.directConnections ?? null)
 				)
 			);
-			toast.success(
-				isPublicModel({ access_grants: nextAccessGrants })
-					? $i18n.t('Model is now public')
-					: $i18n.t('Model is now private')
-			);
+			toast.success(makePublic ? $i18n.t('Model is now public') : $i18n.t('Model is now private'));
 		}
 	};
 
@@ -929,6 +917,7 @@
 				>
 					{#if filteredModels.length > 0}
 						{#each filteredModels as model, modelIdx (`${model.id}-${modelIdx}`)}
+							{@const kind = modelKind(model)}
 							<div
 								class="flex cursor-pointer transition w-full px-2 py-1 rounded-xl hover:bg-gray-50/70 dark:hover:bg-gray-850/50 {model
 									?.meta?.hidden
@@ -1001,10 +990,11 @@
 												class="flex min-w-0 items-center gap-1.5 text-[0.8125rem] font-normal leading-4"
 											>
 												<span class="min-w-0 truncate">{model.name}</span>
+												<ModelKindBadge {kind} />
 
 												<span
-													class="shrink-0 text-[0.6875rem] font-normal leading-4 {modelAccessClass(
-														model
+													class="shrink-0 text-[0.6875rem] font-normal leading-4 {accessClass(
+														accessState(model)
 													)}"
 												>
 													{modelAccessLabel(model)}
@@ -1031,21 +1021,23 @@
 								</button>
 								<div class="flex shrink-0 flex-row gap-0.5 items-center self-center">
 									{#if shiftKey}
-										<Tooltip content={model?.meta?.hidden ? $i18n.t('Show') : $i18n.t('Hide')}>
-											<button
-												class="self-center w-fit text-sm p-1.5 dark:text-gray-300 dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/5 rounded-xl"
-												type="button"
-												on:click={() => {
-													hideModelHandler(model);
-												}}
-											>
-												{#if model?.meta?.hidden}
-													<EyeSlash />
-												{:else}
-													<Eye />
-												{/if}
-											</button>
-										</Tooltip>
+										{#if kind === 'llm'}
+											<Tooltip content={model?.meta?.hidden ? $i18n.t('Show') : $i18n.t('Hide')}>
+												<button
+													class="self-center w-fit text-sm p-1.5 dark:text-gray-300 dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/5 rounded-xl"
+													type="button"
+													on:click={() => {
+														hideModelHandler(model);
+													}}
+												>
+													{#if model?.meta?.hidden}
+														<EyeSlash />
+													{:else}
+														<Eye />
+													{/if}
+												</button>
+											</Tooltip>
+										{/if}
 
 										<Tooltip
 											content={defaultModelIdSet.has(model.id)
@@ -1097,28 +1089,30 @@
 											</button>
 										</Tooltip>
 
-										<Tooltip
-											content={isPublicModel(model)
-												? $i18n.t('Make Private')
-												: $i18n.t('Make Public')}
-										>
-											<button
-												class="self-center w-fit text-sm p-1.5 rounded-xl text-gray-500 hover:bg-black/5 dark:text-gray-400 dark:hover:bg-white/5 dark:hover:text-white"
-												type="button"
-												aria-label={isPublicModel(model)
+										{#if kind === 'llm'}
+											<Tooltip
+												content={accessState(model) === 'public'
 													? $i18n.t('Make Private')
 													: $i18n.t('Make Public')}
-												on:click={() => {
-													toggleModelPrivacyHandler(model);
-												}}
 											>
-												{#if isPublicModel(model)}
-													<LockClosed className="size-3.5" />
-												{:else}
-													<GlobeAlt className="size-3.5" />
-												{/if}
-											</button>
-										</Tooltip>
+												<button
+													class="self-center w-fit text-sm p-1.5 rounded-xl text-gray-500 hover:bg-black/5 dark:text-gray-400 dark:hover:bg-white/5 dark:hover:text-white"
+													type="button"
+													aria-label={accessState(model) === 'public'
+														? $i18n.t('Make Private')
+														: $i18n.t('Make Public')}
+													on:click={() => {
+														toggleModelPrivacyHandler(model);
+													}}
+												>
+													{#if accessState(model) === 'public'}
+														<LockClosed className="size-3.5" />
+													{:else}
+														<GlobeAlt className="size-3.5" />
+													{/if}
+												</button>
+											</Tooltip>
+										{/if}
 									{/if}
 
 									<button
@@ -1157,6 +1151,7 @@
 										privacyHandler={() => {
 											toggleModelPrivacyHandler(model);
 										}}
+										editHandler={() => openModelHandler(model)}
 										isDefaultSelected={defaultModelIdSet.has(model.id)}
 										isDefaultPinned={defaultPinnedModelIdSet.has(model.id)}
 										defaultSelectedHandler={() => {
