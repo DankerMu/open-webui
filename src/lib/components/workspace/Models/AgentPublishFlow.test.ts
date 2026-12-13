@@ -14,17 +14,7 @@ vi.mock('$lib/apis/knowledge', () => ({
 }));
 vi.mock('$lib/apis/skills', () => ({ getSkillById: vi.fn(), updateSkillAccessGrants: vi.fn() }));
 
-vi.mock('focus-trap', () => ({
-	createFocusTrap: () => {
-		const trap = {
-			activate: () => trap,
-			deactivate: () => trap,
-			pause: () => trap,
-			unpause: () => trap
-		};
-		return trap;
-	}
-}));
+vi.mock('focus-trap', () => import('../../../../../test/focus-trap-double'));
 
 type Flow = {
 	run: <T>(

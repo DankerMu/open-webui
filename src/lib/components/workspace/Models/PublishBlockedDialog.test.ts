@@ -6,18 +6,7 @@ import type { MissingEntry } from '$lib/utils/agent-publish';
 import { i18n } from '../../../../../test/ocu-workspace-fixtures';
 import PublishBlockedDialog from './PublishBlockedDialog.svelte';
 
-// Modal's real trap throws in jsdom: tabbable sees no client rects, so nothing is focusable.
-vi.mock('focus-trap', () => ({
-	createFocusTrap: () => {
-		const trap = {
-			activate: () => trap,
-			deactivate: () => trap,
-			pause: () => trap,
-			unpause: () => trap
-		};
-		return trap;
-	}
-}));
+vi.mock('focus-trap', () => import('../../../../../test/focus-trap-double'));
 
 const entry = (
 	kind: MissingEntry['kind'],

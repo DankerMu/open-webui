@@ -24,18 +24,7 @@ vi.mock('$lib/apis/models', () => ({
 }));
 vi.mock('$lib/apis', () => ({ getModels: vi.fn() }));
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
-// The dialogs activate a focus trap when shown; jsdom has no layout for it to find tabbables in.
-vi.mock('focus-trap', () => ({
-	createFocusTrap: () => {
-		const trap = {
-			activate: () => trap,
-			deactivate: () => trap,
-			pause: () => trap,
-			unpause: () => trap
-		};
-		return trap;
-	}
-}));
+vi.mock('focus-trap', () => import('../../../../test/focus-trap-double'));
 
 type Agent = ComponentProps<typeof AgentCard>['model'];
 
