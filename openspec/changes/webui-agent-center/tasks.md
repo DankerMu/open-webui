@@ -1913,3 +1913,125 @@ Risk packs:
 
 Suggested fixture level: compact, overriding the contract's expanded for a shared type. The change is one normalising function behind two field validators. The readers are listed in the facts: apart from the SQL NULL tests and `utils/models.py:179`, they test truthiness, where `''` and `None` agree. The spec delta has two scenarios, one per input type (`ModelForm` and the sync rows).
 Minimal mergeable slice: atomic.
+
+## 41. A model row and its grants in one transaction (follow-up #1107)
+
+Depends on: 13, 40.
+
+Owner decision (#1107, 2026-12-13), given before the work as the recommended option:
+
+- the scope is the model path only: create, update and sync;
+- the columns and the grants are written in one transaction, and a failure rolls the whole write back and answers 500;
+- the knowledge, skill and tool writes of the same shape get their own issue.
+
+Design: `design.md`, "One transaction for a model row and its grants (#1107)".
+
+Facts found before the work (2026-12-13), which the task below rests on.
+
+- **The sessions.** `get_async_db_context(db)` (`internal/db.py:514-523`, the test at `:519`) reuses the caller's session only when `DATABASE_ENABLE_SESSION_SHARING` is set. The flag defaults to false (`env.py:362`). Otherwise the function opens a new session.
+- **The grant functions commit themselves.** Each one opens `get_async_db_context(db)`, so with sharing off each runs in its own session:
+  - `AccessGrants.set_access_grants` (`models/access_grants.py:443-478`) deletes the resource's grants, inserts the normalised list and commits;
+  - `revoke_all_access` (`:388-403`) deletes and commits.
+
+  The two functions have 45 call sites outside the tests (`grep -rn "set_access_grants\|revoke_all_access" backend/open_webui --include=*.py`): the 4 in the model writes (`models/models.py:241`, `:567`, `:638`, `:643`) and 41 others.
+
+- **Sessions do not autoflush** (`internal/db.py:488-494`). An ORM `DELETE` does not remove rows still pending in the session, so a non-committing grant write must flush, or a second write for the same id in one session keeps both rows or fails on the unique key.
+- **A failed flush poisons the session.** Until it is rolled back, the session raises `PendingRollbackError`. With sharing on, the next statement of the request fails, for example the next turn of the knowledge-base delete's loop (`routers/knowledge.py:1723-1734`).
+
+- **The three model writes are not atomic.**
+  - **Create.** `insert_new_model` (`models/models.py:226-249`) adds the row, commits, then writes the grants.
+  - **Update.** `update_model_by_id` (`:557-572`) commits the columns, then writes the grants if they are given.
+  - **Sync.** `sync_models` (`:613-662`) stages its rows in its own session and commits at `:646`. The grant writes and revocations for each row (`:638`, `:643`) commit on their own before that.
+  - All three catch every exception, log it, and return `None` (sync returns `[]`).
+- **The routes**:
+  - create answers 401 `ERROR_MESSAGES.DEFAULT()` on `None` (`routers/models.py:315-320`);
+  - update answers 200 `null` on `None` and publishes no event (`:839-848`);
+  - import runs its queued writes (`:533-534`), ignores each result and answers `true`, inside an `except Exception` that turns a raised error into 500 `detail=str(e)` (`:546-548`);
+  - sync answers 200 with whatever `sync_models` returns (`:568-576`);
+  - the access update's minimal insert answers 500 on `None` (`:880-895`).
+- **The other caller.** The knowledge-base delete rewrites models through `update_model_by_id` (`routers/knowledge.py:1734`) and ignores the result.
+- **A failure a request can cause.** A grant whose `principal_id` is the lone surrogate `"\ud800"` reaches the write:
+  - `ModelForm.access_grants` is `list[dict]` (`models/models.py:193`);
+  - the administrator returns early from `filter_allowed_access_grants` (`utils/access_control/__init__.py:249-250`);
+  - `normalize_access_grants` accepts it (`models/access_grants.py:150-188`).
+
+  aiosqlite binds it at the flush and raises `UnicodeEncodeError: surrogates not allowed`; (#804) records the same failure for display names.
+  - **httpx cannot encode it** with `json=` (`test_ocu_skill_display_name.py:115`). The tests send a raw body: `content=json.dumps(body).encode('ascii')` with `Content-Type: application/json`, as `_set_raw` does there.
+
+- **`ERROR_MESSAGES.DEFAULT()`** gives `'Something went wrong :/'` (`constants.py:16-18`, `:41`).
+- **Line ratchets.** Measured from the hard-fork base (`scripts/lint-scoped.sh:98-104`):
+  - `models/access_grants.py` is 938 lines, equal to its base, so it may not grow;
+  - `routers/models.py` is 985, with a base of 988;
+  - `models/models.py` is 665, under 800.
+- **The tests.** `backend/open_webui/test/routers/test_models_access_update.py` is fork-added and 756 lines, so it is held to 800 and cannot take the new cases. It has:
+  - the cleanup fixture `made`;
+  - the helpers `_user`, `_new`, `_row`, `_stored`, `_column`, `_import`, the recorder `synced`, and `events`.
+
+  Its sync cases use the recorder, because the real `sync_models` deletes every row its payload omits.
+  - **A test switches session sharing on** with `monkeypatch.setattr(open_webui.internal.db, 'DATABASE_ENABLE_SESSION_SHARING', True)`, as `test/models/test_ocu_chat_state.py:233` does. `get_async_db_context` reads the global at call time, so this holds for every module that imports it by name.
+  - **An in-memory aiosqlite engine** uses a static pool. `JSONField` is a TEXT type (`internal/db.py:124-139`), so `create_all(tables=[Model.__table__, AccessGrant.__table__])` builds both tables.
+
+- [ ] 41.1 Tests first, shown red, in a new module `backend/open_webui/test/routers/test_models_write_transaction.py`. It imports `made` and the helpers from `test_models_access_update.py`; an imported fixture is found by pytest. Cases marked (red) fail before the change; (guard) cases pass before and after.
+  - **The stored row starts with grants.** Each case's row holds a non-empty grant, and the request sends a valid grant plus the bad one. So "grants as before" shows that the staged delete was rolled back.
+  - **(red) Update.** The administrator updates a stored row's `name` and `meta`, with the bad grant (raw body).
+    - The route answers 500 with `'Something went wrong :/'`.
+    - The stored name and `meta` (read directly) and the stored grants are those from before.
+    - Today it answers 200 `null` with the new columns.
+  - **(red) Create.** The same grant on a create answers 500 and leaves no row. Today it answers 401 and leaves the row without grants.
+  - **(red) Import.** Each of these answers 500 with detail `'Something went wrong :/'` and publishes no event (`events == []`):
+    - an import of an existing row with the bad grant, which keeps its columns and grants;
+    - an import of a new row with the bad grant, which leaves no row.
+  - **The isolated engine.** The isolated cases use an in-memory engine with only the `model` and `access_grant` tables, and a session of it passed as `db`.
+    - Session sharing is switched on.
+    - `open_webui.internal.db.get_async_db` is patched to raise, so an unexpected harness session fails at once.
+    - The harness database is never touched.
+  - **(red) Sync on the isolated engine.**
+    - The payload holds one existing row with changed columns, and one new row whose grant has the bad principal.
+    - `Models.sync_models(..., db=session)` returns `None`, and the engine's rows and grants are those from before.
+  - **(red) Update on the isolated engine.**
+    - `update_model_by_id(..., db=session)` with the bad grant returns `None`, and the row and grants are unchanged.
+    - Then `await session.execute(select(1))` succeeds: the shared session was rolled back.
+  - **(red) Sync route.** With `Models.sync_models` replaced by a stub that returns `None` (the failure contract), `POST /api/v1/models/sync` answers 500 with `'Something went wrong :/'` and publishes no event. Today it raises at `len(models)`.
+  - **(guard) The same id twice in one sync**, on the isolated engine: an existing id appears twice with different grants, and the stored grants are the last row's only.
+  - **(guard)** A valid create, update, import and sync (the recorder) answer as today, with their columns and grants stored together. `set_access_grants` called without `commit` still commits in its own session; the existing tests cover it.
+- [ ] 41.2 The change.
+  - **`set_access_grants` and `revoke_all_access`** gain a keyword `commit: bool = True`.
+    - With `commit=False` they require the caller's session and work in it directly, whatever `DATABASE_ENABLE_SESSION_SHARING` says (for example through `nullcontext(db)`). They end with `await (db.commit() if commit else db.flush())`.
+    - The default keeps today's behaviour for the 41 other callers.
+    - `access_grants.py` stays at 938 lines or fewer. The lines come from inside the two functions: each six-line `delete(AccessGrant).filter_by(...)` fits on one line. No unrelated code is reformatted.
+  - **The three model writes** follow one shape: `async with get_async_db_context(db) as db:`, with a `try` inside.
+    - The `try` stages the columns, calls the grant functions with `commit=False` and the same session, then commits once.
+    - The `except` runs `await db.rollback()`, logs, and returns `None`. Sync now returns `None` on failure, not `[]`, so its route can tell a failure from an empty table.
+  - **The routes** answer 500 `ERROR_MESSAGES.DEFAULT()` when the write returns `None`:
+    - **create**: today 401. Its five-line raise fits in two lines, which saves three;
+    - **update**: today 200 `null`; one more line;
+    - **sync**: today 200, or a `TypeError` on `None`; two more lines;
+    - **import**: a write that returns `None` raises `RuntimeError(ERROR_MESSAGES.DEFAULT())`. The existing `except Exception` turns it into 500 with that text, where an `HTTPException` would read `"500: …"`. Two more lines.
+
+    `routers/models.py` ends at about 987 lines, within 988.
+
+- **Not changed, stated in the pull request**:
+  - **Import is not one transaction.** Rows written before the failing one stay; each row is atomic.
+  - **The knowledge-base delete** ignores a failed model rewrite, as today.
+  - **The knowledge, skill and tool writes** of the same shape are filed as their own issue.
+  - **Principal ids are not validated.** The bad id now fails the whole write instead of half of it.
+  - **Sync with session sharing off**, the production default, runs only through the recorder. Its one difference from the isolated case is that `sync_models` opens its own session; the grant functions do not open a context when `commit` is false.
+
+Estimated diff: about 200 lines (grant functions about 10 changed, model writes 25, routes 8, tests about 150).
+
+Verify with:
+
+- `pytest backend/open_webui/test/routers/test_models_write_transaction.py`, `test_models_access_update.py` and the access-grant tests;
+- `make test-backend`, `make lint-scoped`, `make fmt-check`, `make anti-drift`;
+- `make coverage-gate PART=backend`;
+- `make smoke`.
+
+Risk packs:
+
+- **Persisted or shared state, rollback**: selected. One transaction per write, and a rollback on failure, with session sharing off (the routes) and on (the isolated cases, including the session still usable afterwards). Covered by 41.1; sync with sharing off is stated as not run.
+- **Error handling**: selected. Failures answer 500 instead of 200, 401 or a silent `true`. Covered by 41.1's route cases.
+- **Legacy compatibility, shared entry point**: selected, because the grant functions have 41 other call sites. Covered by the default `commit=True`, the flush that keeps a repeated id's last grants, and the backend suite.
+- **Authorization**: selected for its invariant only. A published agent can no longer keep new columns under grants the rules did not check. The rules themselves do not change.
+
+Suggested fixture level: expanded (shared entry point, persisted state, rollback); see `design.md`.
+Minimal mergeable slice: atomic.

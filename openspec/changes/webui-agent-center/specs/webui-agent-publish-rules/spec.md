@@ -259,3 +259,22 @@ The server SHALL store an empty `base_model_id` as null on every write path: cre
 
 - **WHEN** an administrator syncs a payload row with `"base_model_id": ""`
 - **THEN** the rows handed to the store carry `base_model_id` null
+
+### Requirement: A model row and its grants are written together
+
+The server SHALL write a model row's columns and its access grants in one transaction on create, update and sync. When either write fails, the server SHALL leave the stored row and its grants as they were and SHALL answer with an error, never with success. An import writes through create and update, so each of its rows is written the same way.
+
+#### Scenario: The grant write fails on update
+
+- **WHEN** an administrator updates a model's name and meta with a grant whose principal id the database cannot store
+- **THEN** the server answers 500, and the stored name, meta and grants are those from before
+
+#### Scenario: The grant write fails on create
+
+- **WHEN** an administrator creates a model with a grant whose principal id the database cannot store
+- **THEN** the server answers 500 and no row is stored
+
+#### Scenario: The grant write fails during a sync
+
+- **WHEN** a sync payload holds a row whose grant the database cannot store
+- **THEN** the sync fails, and every stored row and grant is as it was

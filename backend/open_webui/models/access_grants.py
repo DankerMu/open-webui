@@ -1,6 +1,7 @@
 import logging
 import time
 import uuid
+from contextlib import nullcontext
 from typing import Optional
 
 from open_webui.internal.db import Base, get_async_db_context
@@ -390,16 +391,14 @@ class AccessGrantsTable:
         resource_type: str,
         resource_id: str,
         db: Optional[AsyncSession] = None,
+        commit: bool = True,
     ) -> int:
-        """Remove all access grants for a resource."""
-        async with get_async_db_context(db) as db:
+        """Remove all access grants for a resource; ``commit=False`` flushes in the caller's session instead."""
+        async with get_async_db_context(db) if commit else nullcontext(db) as db:
             result = await db.execute(
-                delete(AccessGrant).filter_by(
-                    resource_type=resource_type,
-                    resource_id=resource_id,
-                )
+                delete(AccessGrant).filter_by(resource_type=resource_type, resource_id=resource_id)
             )
-            await db.commit()
+            await (db.commit() if commit else db.flush())
             return result.rowcount
 
     async def set_access_control(
@@ -446,17 +445,14 @@ class AccessGrantsTable:
         resource_id: str,
         access_grants: Optional[list],
         db: Optional[AsyncSession] = None,
+        commit: bool = True,
     ) -> list[AccessGrantModel]:
         """
         Replace all grants for a resource from a direct access_grants list.
+        ``commit=False`` flushes in the caller's session instead: sessions do not autoflush.
         """
-        async with get_async_db_context(db) as db:
-            await db.execute(
-                delete(AccessGrant).filter_by(
-                    resource_type=resource_type,
-                    resource_id=resource_id,
-                )
-            )
+        async with get_async_db_context(db) if commit else nullcontext(db) as db:
+            await db.execute(delete(AccessGrant).filter_by(resource_type=resource_type, resource_id=resource_id))
 
             normalized_grants = normalize_access_grants(access_grants)
 
@@ -474,7 +470,7 @@ class AccessGrantsTable:
                 db.add(grant)
                 results.append(grant)
 
-            await db.commit()
+            await (db.commit() if commit else db.flush())
             return [AccessGrantModel.model_validate(g) for g in results]
 
     async def get_access_control(

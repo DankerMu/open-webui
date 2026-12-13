@@ -226,8 +226,8 @@ class ModelsTable:
     async def insert_new_model(
         self, form_data: ModelForm, user_id: str, db: AsyncSession | None = None
     ) -> ModelModel | None:
-        try:
-            async with get_async_db_context(db) as db:
+        async with get_async_db_context(db) as db:
+            try:
                 result = Model(
                     **{
                         **form_data.model_dump(exclude={'access_grants'}),
@@ -237,16 +237,13 @@ class ModelsTable:
                     }
                 )
                 db.add(result)
+                await AccessGrants.set_access_grants('model', result.id, form_data.access_grants, db=db, commit=False)
                 await db.commit()
-                await AccessGrants.set_access_grants('model', result.id, form_data.access_grants, db=db)
-
-                if result:
-                    return await self._to_model_model(result, db=db)
-                else:
-                    return None
-        except Exception as e:
-            log.exception(f'Failed to insert a new model: {e}')
-            return None
+                return await self._to_model_model(result, db=db)
+            except Exception as e:
+                await db.rollback()
+                log.exception(f'Failed to insert a new model: {e}')
+                return None
 
     async def get_all_models(self, db: AsyncSession | None = None) -> list[ModelModel]:
         async with get_async_db_context(db) as db:
@@ -555,21 +552,21 @@ class ModelsTable:
                 return None
 
     async def update_model_by_id(self, id: str, model: ModelForm, db: AsyncSession | None = None) -> ModelModel | None:
-        try:
-            async with get_async_db_context(db) as db:
+        async with get_async_db_context(db) as db:
+            try:
                 # update only the fields that are present in the model
                 data = model.model_dump(exclude={'id', 'access_grants'})
                 data['updated_at'] = int(time.time())
                 await db.execute(update(Model).filter_by(id=id).values(**data))
-
-                await db.commit()
                 if model.access_grants is not None:
-                    await AccessGrants.set_access_grants('model', id, model.access_grants, db=db)
+                    await AccessGrants.set_access_grants('model', id, model.access_grants, db=db, commit=False)
+                await db.commit()
 
                 return await self.get_model_by_id(id, db=db)
-        except Exception as e:
-            log.exception(f'Failed to update the model by id {id}: {e}')
-            return None
+            except Exception as e:
+                await db.rollback()
+                log.exception(f'Failed to update the model by id {id}: {e}')
+                return None
 
     async def update_model_updated_at_by_id(self, id: str, db: AsyncSession | None = None) -> ModelModel | None:
         try:
@@ -612,9 +609,10 @@ class ModelsTable:
 
     async def sync_models(
         self, user_id: str, models: list[ModelModel], db: AsyncSession | None = None
-    ) -> list[ModelModel]:
-        try:
-            async with get_async_db_context(db) as db:
+    ) -> list[ModelModel] | None:
+        """Write the payload's rows and grants in one transaction; ``None`` when it was rolled back."""
+        async with get_async_db_context(db) as db:
+            try:
                 # Get existing models
                 result = await db.execute(select(Model))
                 existing_models = result.scalars().all()
@@ -635,12 +633,12 @@ class ModelsTable:
                         await db.execute(update(Model).filter_by(id=model.id).values(**model_data))
                     else:
                         db.add(Model(**model_data))
-                    await AccessGrants.set_access_grants('model', model.id, model.access_grants, db=db)
+                    await AccessGrants.set_access_grants('model', model.id, model.access_grants, db=db, commit=False)
 
                 # Remove models that are no longer present
                 for model in existing_models:
                     if model.id not in new_model_ids:
-                        await AccessGrants.revoke_all_access('model', model.id, db=db)
+                        await AccessGrants.revoke_all_access('model', model.id, db=db, commit=False)
                         await db.delete(model)
 
                 await db.commit()
@@ -657,9 +655,10 @@ class ModelsTable:
                     )
                     for model in all_models
                 ]
-        except Exception as e:
-            log.exception(f'Error syncing models for user {user_id}: {e}')
-            return []
+            except Exception as e:
+                await db.rollback()
+                log.exception(f'Error syncing models for user {user_id}: {e}')
+                return None
 
 
 Models = ModelsTable()  # singleton model registry
