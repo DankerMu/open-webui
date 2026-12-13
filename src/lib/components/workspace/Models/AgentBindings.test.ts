@@ -48,7 +48,7 @@ const given = (): Bindings => ({
 
 let component: Record<string, unknown> | undefined;
 
-function render(bindings: Bindings, functionList: Item[] | null = allFunctions) {
+function render(bindings: Bindings, functionList: Item[] | null = allFunctions, agent?: boolean) {
 	fill(tools, [
 		{ id: 'tool_a', name: 'Tool A' },
 		{ id: 'tool_b', name: 'Tool B' },
@@ -97,7 +97,8 @@ function render(bindings: Bindings, functionList: Item[] | null = allFunctions) 
 			set actionIds(value: string[]) {
 				state.actionIds = value;
 			},
-			skills
+			skills,
+			...(agent === undefined ? {} : { agent })
 		},
 		context: new Map<unknown, unknown>([['i18n', i18n]])
 	});
@@ -171,6 +172,29 @@ describe('agent bindings', () => {
 		render({ ...given(), filterIds, defaultFilterIds: [] }, list);
 		expect(section('Filters')).not.toBeNull();
 		expect(section('Default Filters') !== null).toBe(shown);
+	});
+
+	it.each([
+		[
+			'set',
+			true,
+			'To select default filters here, enable toggleable filters for this agent first.'
+		],
+		[
+			'unset',
+			undefined,
+			'To select default filters here, enable toggleable filters for this model first.'
+		]
+	])('with agent %s, the default-filter hint names its subject', (_case, agent, hint) => {
+		render(
+			{ ...given(), filterIds: [], defaultFilterIds: [] },
+			[{ ...toggleA, is_global: true }],
+			agent
+		);
+		const texts = [...(section('Default Filters')?.querySelectorAll('div') ?? [])].map((node) =>
+			node.textContent?.trim()
+		);
+		expect(texts).toContain(hint);
 	});
 
 	it.each([
