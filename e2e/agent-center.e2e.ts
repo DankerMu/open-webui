@@ -394,11 +394,11 @@ test('agent center: a member sees 全部 and 我的 in agent wording, finds by a
 
 			// Disabling the member's own agent marks it 已禁用 and drops its 召唤 in place.
 			await expect.soft(summonOf(memberPage, own.id)).toHaveCount(1, soft);
-			await expect(ownRow.locator('[role="switch"]:not([aria-label])')).toBeVisible();
+			await expect(ownRow.getByRole('switch', { name: '已启用', exact: true })).toBeVisible();
 			const toggled = memberPage.waitForResponse(
 				(response) => new URL(response.url()).pathname === '/api/v1/models/model/toggle'
 			);
-			await ownRow.locator('[role="switch"]:not([aria-label])').click();
+			await ownRow.getByRole('switch', { name: '已启用', exact: true }).click();
 			expect((await toggled).status(), 'the toggle').toBe(200);
 			await expect
 				.soft(ownRow.locator('[data-cy="agent-card-disabled"]'))

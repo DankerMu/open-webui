@@ -191,7 +191,11 @@
 		</fieldset>
 
 		<Tooltip content={model.is_active ? $i18n.t('Enabled') : $i18n.t('Disabled')}>
-			<Switch state={model.is_active} on:change={(e) => onActiveChange(e.detail)} />
+			<Switch
+				state={model.is_active}
+				ariaLabel={$i18n.t('Enabled')}
+				on:change={(e) => onActiveChange(e.detail)}
+			/>
 		</Tooltip>
 	{/if}
 </div>

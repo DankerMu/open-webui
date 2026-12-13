@@ -145,3 +145,12 @@ When saving an agent on the edit or create page fails for a reason other than th
 
 - **WHEN** creating an agent fails with an object detail or a network error
 - **THEN** the toast shows its message, never `[object Object]` and never nothing
+
+### Requirement: The enable switch is named
+
+The agent card's enable switch SHALL carry an accessible name, the translation of `Enabled`, so that it is told apart from the 发布 switch beside it.
+
+#### Scenario: A screen reader reaches the enable switch
+
+- **WHEN** a writer's card shows its two switches
+- **THEN** one is named 发布 and the other 已启用

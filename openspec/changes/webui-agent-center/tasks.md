@@ -2035,3 +2035,36 @@ Risk packs:
 
 Suggested fixture level: expanded (shared entry point, persisted state, rollback); see `design.md`.
 Minimal mergeable slice: atomic.
+
+## 42. The agent card's enable switch has a name (follow-up #1153)
+
+Depends on: 22.
+
+Owner decision (#1153, 2026-12-13, updated the same day): the switch is named with the existing key `'Enabled'` (zh-CN 「已启用」); no new key. The first decision named a key 「启用」, which does not exist: no zh-CN value is exactly 「启用」.
+
+Facts found before the work (2026-12-13), which the task below rests on.
+
+- **The switch.** `AgentCard.svelte:193-194`: `<Tooltip content={model.is_active ? $i18n.t('Enabled') : $i18n.t('Disabled')}>` wraps `<Switch state={model.is_active} …>`, which passes no name. `common/Switch.svelte:11` takes `ariaLabel` and renders it as `aria-label` (`:38`). The 发布 switch beside it is named by `PublishSwitch.svelte`.
+- **The tests find the switch by its missing name**, `[role="switch"]:not([aria-label])`:
+  - `AgentCard.test.ts:201`, `:208`;
+  - `AgentCenter.test.ts:334` (the helper `enableSwitch`) and `:407` (the same selector inline);
+  - `e2e/agent-center.e2e.ts:397`, `:401`.
+
+  The unit tests' `i18n` returns the key, so the name reads `Enabled` there. The browser walk runs in zh-CN, where the publish switch is found as `getByRole('switch', { name: '发布', exact: true })` (`:586`); the enable switch will read `已启用`.
+
+- [ ] 42.1 **Tests first, shown red.** The six locators find the switch by its name. `AgentCenter.test.ts:407` calls `enableSwitch('a')` instead of repeating the selector:
+  - in the unit tests, `[role="switch"][aria-label="Enabled"]`;
+  - in the browser walk, `getByRole('switch', { name: '已启用', exact: true })`.
+
+  Run the unit tests against the unchanged card, and log their red to `.run/queue/1153/red.log`. The browser walk is not run red: `agent-center.e2e.ts` runs only inside `make verify-ui`'s whole stack (`verify-ui-ocu-repeat` takes OCU specs only, and no `ROUTE` selects the case), and its red would have the same cause as the unit tests' red. It runs green in `make verify-ui` after the change.
+
+- [ ] 42.2 **The card** passes `ariaLabel={$i18n.t('Enabled')}` to the enable `Switch`. Nothing else changes, and no key is added.
+
+Estimated diff: about 12 lines.
+
+Verify with `make test-frontend`, `make typecheck`, `make lint-scoped`, `make fmt-check` and `make verify-ui`.
+
+Risk packs: every pack not selected, because the change is one attribute on one component plus test locators. Accessibility is the purpose, and 42.1 covers it.
+
+Suggested fixture level: compact - one attribute and the locators that depended on its absence.
+Minimal mergeable slice: atomic.
