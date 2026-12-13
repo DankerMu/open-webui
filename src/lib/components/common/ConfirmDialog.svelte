@@ -78,6 +78,23 @@
 		mounted = true;
 	});
 
+	let opened = false;
+
+	// Undoes the open branch once per opening, on close and on destroy while open.
+	const release = () => {
+		if (!opened) return;
+		opened = false;
+		if (focusTrap) {
+			focusTrap.deactivate();
+			focusTrap = null;
+		}
+		window.removeEventListener('keydown', handleKeyDown);
+		if (modalElement?.parentNode === document.body) {
+			document.body.removeChild(modalElement);
+		}
+		document.body.style.overflow = 'unset';
+	};
+
 	$: if (mounted) {
 		if (show && modalElement) {
 			document.body.appendChild(modalElement);
@@ -86,25 +103,15 @@
 
 			window.addEventListener('keydown', handleKeyDown);
 			document.body.style.overflow = 'hidden';
+			opened = true;
 		} else if (modalElement) {
-			focusTrap.deactivate();
-
-			window.removeEventListener('keydown', handleKeyDown);
-			document.body.removeChild(modalElement);
-
-			document.body.style.overflow = 'unset';
+			release();
 		}
 	}
 
 	onDestroy(() => {
 		show = false;
-		window.removeEventListener('keydown', handleKeyDown);
-		if (focusTrap) {
-			focusTrap.deactivate();
-		}
-		if (modalElement) {
-			document.body.removeChild(modalElement);
-		}
+		release();
 	});
 </script>
 

@@ -57,6 +57,24 @@
 
 	let handleOutsidePointerDown;
 	let handleModalFocusIn;
+	let opened = false;
+
+	// Undoes the open branch once per opening, on close and on destroy while open.
+	const release = () => {
+		if (!opened) return;
+		opened = false;
+		if (focusTrap) {
+			focusTrap.deactivate();
+			focusTrap = null;
+		}
+		document.removeEventListener('pointerdown', handleOutsidePointerDown, true);
+		modalElement?.removeEventListener('focusin', handleModalFocusIn);
+		window.removeEventListener('keydown', handleKeyDown);
+		if (modalElement?.parentNode === document.body) {
+			document.body.removeChild(modalElement);
+		}
+		document.body.style.overflow = 'unset';
+	};
 
 	$: if (show && modalElement) {
 		document.body.appendChild(modalElement);
@@ -86,30 +104,14 @@
 
 		window.addEventListener('keydown', handleKeyDown);
 		document.body.style.overflow = 'hidden';
+		opened = true;
 	} else if (modalElement) {
-		if (focusTrap) {
-			focusTrap.deactivate();
-			focusTrap = null;
-		}
-		if (handleOutsidePointerDown) {
-			document.removeEventListener('pointerdown', handleOutsidePointerDown, true);
-		}
-		if (handleModalFocusIn) {
-			modalElement.removeEventListener('focusin', handleModalFocusIn);
-		}
-		window.removeEventListener('keydown', handleKeyDown);
-		document.body.removeChild(modalElement);
-		document.body.style.overflow = 'unset';
+		release();
 	}
 
 	onDestroy(() => {
 		show = false;
-		if (focusTrap) {
-			focusTrap.deactivate();
-		}
-		if (modalElement && modalElement.parentNode === document.body) {
-			document.body.removeChild(modalElement);
-		}
+		release();
 	});
 </script>
 
