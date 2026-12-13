@@ -1,8 +1,16 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushSync, mount, tick, unmount, type ComponentProps } from 'svelte';
-import { getModelItems } from '$lib/apis/models';
+import { goto } from '$app/navigation';
+import { getModels } from '$lib/apis';
+import {
+	deleteModelById,
+	getModelItems,
+	toggleModelById,
+	updateModelAccessGrants
+} from '$lib/apis/models';
 import { getGroups } from '$lib/apis/groups';
+import { user, type SessionUser } from '$lib/stores';
 import { i18n } from '../../../../test/ocu-workspace-fixtures';
 import type AgentCard from './Models/AgentCard.svelte';
 import Models from './Models.svelte';
@@ -16,6 +24,18 @@ vi.mock('$lib/apis/models', () => ({
 vi.mock('$lib/apis', () => ({ getModels: vi.fn() }));
 vi.mock('$lib/apis/groups', () => ({ getGroups: vi.fn() }));
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
+// The dialogs activate a focus trap when shown; jsdom has no layout for it to find tabbables in.
+vi.mock('focus-trap', () => ({
+	createFocusTrap: () => {
+		const trap = {
+			activate: () => trap,
+			deactivate: () => trap,
+			pause: () => trap,
+			unpause: () => trap
+		};
+		return trap;
+	}
+}));
 
 type Agent = ComponentProps<typeof AgentCard>['model'];
 
@@ -67,25 +87,33 @@ const tab = (label: string) =>
 	[...document.body.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(
 		(button) => button.textContent?.trim() === label
 	)!;
+const element = <T extends Element>(selector: string) => {
+	const found = document.body.querySelector<T>(selector);
+	expect(found).not.toBeNull();
+	return found!;
+};
 const selected = () =>
 	[...document.body.querySelectorAll('[role="tab"][aria-selected="true"]')].map((button) =>
 		button.textContent?.trim()
 	);
 
+// A reset, not a clear: a red case may leave a `mockResolvedValueOnce` answer queued.
+beforeEach(() => {
+	vi.resetAllMocks();
+	localStorage.token = TOKEN;
+	vi.mocked(getGroups).mockResolvedValue([]);
+	vi.mocked(getModels).mockResolvedValue([]);
+	answer([agent('a')]);
+});
+
+afterEach(() => {
+	if (component) unmount(component);
+	component = undefined;
+	document.body.innerHTML = '';
+	user.set(undefined);
+});
+
 describe('agent center list', CASE, () => {
-	beforeEach(() => {
-		vi.clearAllMocks();
-		localStorage.token = TOKEN;
-		vi.mocked(getGroups).mockResolvedValue([]);
-		answer([agent('a')]);
-	});
-
-	afterEach(() => {
-		if (component) unmount(component);
-		component = undefined;
-		document.body.innerHTML = '';
-	});
-
 	it('renders one card per returned agent', async () => {
 		answer([agent('a'), agent('b'), agent('c')]);
 		await render();
@@ -118,7 +146,7 @@ describe('agent center list', CASE, () => {
 		expect(selected()).toEqual(['All']);
 	});
 
-	it('requests the typed query after the debounce, from page 1', async () => {
+	it('requests the typed query after the debounce', async () => {
 		await render();
 		const input = await vi.waitFor(() => {
 			const field = document.body.querySelector<HTMLInputElement>(
@@ -170,5 +198,185 @@ describe('agent center list', CASE, () => {
 			'Try adjusting your search or filter to find what you are looking for.'
 		);
 		expect(rowIds()).toEqual([]);
+	});
+
+	it('scrolls the tab bar sideways on a vertical wheel', async () => {
+		await render();
+		const tablist = await vi.waitFor(() => element<HTMLElement>('[role="tablist"]'), WAIT);
+		const bar = tablist.parentElement!;
+		expect(bar.scrollLeft).toBe(0);
+
+		const wheel = new WheelEvent('wheel', { deltaY: 40, bubbles: true, cancelable: true });
+		bar.dispatchEvent(wheel);
+		expect(bar.scrollLeft).toBe(40);
+		expect(wheel.defaultPrevented).toBe(true);
+	});
+
+	it('clears the search and requests page 1 without a query', async () => {
+		answer([agent('a')], 31);
+		await render();
+		const input = await vi.waitFor(
+			() => element<HTMLInputElement>('input[aria-label="Search Agents"]'),
+			WAIT
+		);
+		input.value = 'helper';
+		input.dispatchEvent(new Event('input', { bubbles: true }));
+		// The debounced request has gone out: no timer of the page outlives the case.
+		await vi.waitFor(
+			() => expect(getModelItems).toHaveBeenLastCalledWith(...request('helper', '', 1)),
+			WAIT
+		);
+		const next = await vi.waitFor(() => {
+			const button = element<HTMLButtonElement>('[data-pagination-next]');
+			expect(button.disabled).toBe(false);
+			return button;
+		}, WAIT);
+		next.click();
+		await vi.waitFor(
+			() => expect(getModelItems).toHaveBeenLastCalledWith(...request('helper', '', 2)),
+			WAIT
+		);
+
+		element<HTMLButtonElement>('button[aria-label="Clear search"]').click();
+		// Page 2 to 1 sends two requests, the reactive one and the handler's: the last one counts.
+		await vi.waitFor(
+			() => expect(getModelItems).toHaveBeenLastCalledWith(...request('', '', 1)),
+			WAIT
+		);
+		expect(input.value).toBe('');
+	});
+});
+
+const WILDCARD = { principal_type: 'user', principal_id: '*', permission: 'read' };
+// An id with a slash, a space and an ampersand: each needs encoding in a URL.
+const ODD_ID = 'team/a b&c';
+
+const admin = () =>
+	user.set({
+		id: 'admin-1',
+		email: 'admin@example.com',
+		name: 'Admin',
+		role: 'admin',
+		profile_image_url: '',
+		permissions: {}
+	} as SessionUser);
+const row = (id: string) => {
+	const found = document.getElementById(`model-item-${id}`);
+	expect(found).not.toBeNull();
+	return found!;
+};
+const dialog = (title: string) =>
+	document.body.querySelector<HTMLElement>(`[role="dialog"][aria-label="${title}"]`);
+const dialogButton = (title: string, label: string) =>
+	[...(dialog(title)?.querySelectorAll<HTMLButtonElement>('button') ?? [])].find(
+		(button) => button.textContent?.trim() === label
+	);
+const deleteButton = (id: string) =>
+	row(id).querySelector<HTMLButtonElement>('button[aria-label="Delete"]')!;
+
+describe('agent center actions', CASE, () => {
+	// jsdom has no Web Animations API, which the page's delete dialog calls in its intro.
+	// The dialog only animates in, so an animation that never finishes changes nothing we read.
+	beforeAll(() => {
+		Element.prototype.animate = () =>
+			({ cancel() {}, onfinish: null, effect: null }) as unknown as Animation;
+	});
+	afterAll(() => {
+		delete (Element.prototype as Partial<Element>).animate;
+	});
+
+	it('deletes after the confirmation and drops the card', async () => {
+		vi.mocked(getModelItems)
+			.mockResolvedValueOnce({ items: [agent('a'), agent('b')], total: 2 })
+			.mockResolvedValueOnce({ items: [agent('b')], total: 1 });
+		vi.mocked(deleteModelById).mockResolvedValue(true);
+		await render();
+		await vi.waitFor(() => expect(rowIds()).toEqual(['model-item-a', 'model-item-b']), WAIT);
+
+		deleteButton('a').click();
+		await vi.waitFor(() => expect(dialog('Confirm your action')).not.toBeNull(), WAIT);
+		expect(deleteModelById).not.toHaveBeenCalled();
+
+		dialogButton('Confirm your action', 'Confirm')!.click();
+		await vi.waitFor(() => expect(deleteModelById).toHaveBeenCalledTimes(1), WAIT);
+		expect(deleteModelById).toHaveBeenCalledWith(TOKEN, 'a', false);
+		await vi.waitFor(() => expect(rowIds()).toEqual(['model-item-b']), WAIT);
+		expect(getModelItems).toHaveBeenLastCalledWith(...request('', '', 1));
+	});
+
+	it('asks again for a refused delete with dependents and repeats it confirmed', async () => {
+		// The client throws the 409's `detail` itself.
+		vi.mocked(deleteModelById)
+			.mockRejectedValueOnce({
+				code: 'agent_has_dependents',
+				message: 'server message 7f3e',
+				dependents: [{ id: 't1', name: 'Research team' }]
+			})
+			.mockResolvedValueOnce(true);
+		await render();
+		await vi.waitFor(() => expect(rowIds()).toEqual(['model-item-a']), WAIT);
+
+		deleteButton('a').click();
+		await vi.waitFor(() => expect(dialog('Confirm your action')).not.toBeNull(), WAIT);
+		dialogButton('Confirm your action', 'Confirm')!.click();
+
+		await vi.waitFor(() => expect(dialog('Delete this agent?')).not.toBeNull(), WAIT);
+		expect(dialog('Delete this agent?')!.textContent).toContain('Research team');
+		expect(vi.mocked(deleteModelById).mock.calls).toEqual([[TOKEN, 'a', false]]);
+
+		dialogButton('Delete this agent?', 'Delete')!.click();
+		await vi.waitFor(() => expect(deleteModelById).toHaveBeenCalledTimes(2), WAIT);
+		expect(deleteModelById).toHaveBeenLastCalledWith(TOKEN, 'a', true);
+	});
+
+	it('toggles the agent off through the enable switch', async () => {
+		await render();
+		await vi.waitFor(() => expect(rowIds()).toEqual(['model-item-a']), WAIT);
+		expect(row('a').querySelector('[data-cy="agent-card-disabled"]')).toBeNull();
+
+		row('a').querySelector<HTMLButtonElement>('[role="switch"]:not([aria-label])')!.click();
+		await vi.waitFor(() => expect(toggleModelById).toHaveBeenCalledTimes(1), WAIT);
+		expect(toggleModelById).toHaveBeenCalledWith(TOKEN, 'a');
+		await vi.waitFor(
+			() => expect(row('a').querySelector('[data-cy="agent-card-disabled"]')).not.toBeNull(),
+			WAIT
+		);
+		await vi.waitFor(() => expect(getModels).toHaveBeenCalledTimes(1), WAIT);
+	});
+
+	it('publishes through the flow and stores the answer', async () => {
+		admin();
+		vi.mocked(updateModelAccessGrants).mockResolvedValue({ access_grants: [WILDCARD] });
+		await render();
+		await vi.waitFor(() => expect(rowIds()).toEqual(['model-item-a']), WAIT);
+		expect(row('a').querySelector('[data-cy="agent-card-unpublished"]')).not.toBeNull();
+
+		row('a').querySelector<HTMLButtonElement>('[role="switch"][aria-label="Publish"]')!.click();
+		await vi.waitFor(() => expect(updateModelAccessGrants).toHaveBeenCalledTimes(1), WAIT);
+		expect(updateModelAccessGrants).toHaveBeenCalledWith(TOKEN, 'a', 'Agent a', [WILDCARD], false);
+		await vi.waitFor(
+			() => expect(row('a').querySelector('[data-cy="agent-card-unpublished"]')).toBeNull(),
+			WAIT
+		);
+	});
+
+	it('opens the editor with the id encoded', async () => {
+		answer([agent(ODD_ID)]);
+		await render();
+		await vi.waitFor(() => expect(rowIds()).toEqual([`model-item-${ODD_ID}`]), WAIT);
+
+		row(ODD_ID).querySelector<HTMLButtonElement>('button[aria-label="Edit"]')!.click();
+		expect(goto).toHaveBeenCalledWith('/workspace/models/edit?id=team%2Fa%20b%26c');
+	});
+
+	it('links summon to a chat with the id encoded', async () => {
+		answer([agent(ODD_ID)]);
+		await render();
+		await vi.waitFor(() => expect(rowIds()).toEqual([`model-item-${ODD_ID}`]), WAIT);
+
+		const link = [...row(ODD_ID).querySelectorAll('a')].find(
+			(anchor) => anchor.textContent?.trim() === 'Summon'
+		);
+		expect(link?.getAttribute('href')).toBe('/?models=team%2Fa%20b%26c');
 	});
 });
