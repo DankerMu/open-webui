@@ -833,7 +833,7 @@
 		if (model?.info?.base_model_id) {
 			// Workspace model: only delete the workspace model record, not the underlying base model
 			const res = await deleteModelById(localStorage.token, model.id).catch((error) => {
-				toast.error($i18n.t('Error deleting model: {{error}}', { error }));
+				toast.error($i18n.t('Error deleting model: {{error}}', { error: getErrorMessage(error) }));
 				return null;
 			});
 			success = !!res;

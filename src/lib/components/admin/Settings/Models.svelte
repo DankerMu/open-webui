@@ -733,7 +733,7 @@
 										toast.error($i18n.t('Failed to import models'));
 									}
 								} catch (e) {
-									toast.error(e?.detail ?? $i18n.t('Invalid JSON file'));
+									toast.error(((d) => d?.message ?? d)(e?.detail) ?? $i18n.t('Invalid JSON file'));
 									console.error(e);
 								}
 
