@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushSync, mount, tick, unmount, type ComponentProps } from 'svelte';
+import { get } from 'svelte/store';
 import { goto } from '$app/navigation';
 import { getModels } from '$lib/apis';
 import {
@@ -9,7 +10,7 @@ import {
 	toggleModelById,
 	updateModelAccessGrants
 } from '$lib/apis/models';
-import { user, type SessionUser } from '$lib/stores';
+import { user, workspaceCounts, type SessionUser } from '$lib/stores';
 import { i18n } from '../../../../test/ocu-workspace-fixtures';
 import type AgentCard from './Models/AgentCard.svelte';
 import AgentCenter from './AgentCenter.svelte';
@@ -90,6 +91,12 @@ const element = <T extends Element>(selector: string) => {
 	expect(found).not.toBeNull();
 	return found!;
 };
+// Types into the search box; the page sends the query after its 300 ms debounce.
+const typeQuery = (value: string) => {
+	const input = element<HTMLInputElement>('input[aria-label="Search Agents"]');
+	input.value = value;
+	input.dispatchEvent(new Event('input', { bubbles: true }));
+};
 const selected = () =>
 	[...document.body.querySelectorAll('[role="tab"][aria-selected="true"]')].map((button) =>
 		button.textContent?.trim()
@@ -101,6 +108,8 @@ beforeEach(() => {
 	localStorage.token = TOKEN;
 	vi.mocked(getModels).mockResolvedValue([]);
 	answer([agent('a')]);
+	// A module store: the mock reset does not reach it.
+	workspaceCounts.set({ models: null, knowledge: null, prompts: null, skills: null, tools: null });
 });
 
 afterEach(() => {
@@ -241,6 +250,67 @@ describe('agent center list', CASE, () => {
 			WAIT
 		);
 		expect(input.value).toBe('');
+	});
+
+	it('keeps the search rows when the earlier unfiltered answer lands later', async () => {
+		let release!: (value: { items: Agent[]; total: number }) => void;
+		vi.mocked(getModelItems)
+			.mockReturnValueOnce(new Promise((resolve) => (release = resolve)))
+			.mockResolvedValueOnce({ items: [agent('match')], total: 1 });
+		await render();
+		typeQuery('match');
+		await vi.waitFor(() => expect(rowIds()).toEqual(['model-item-match']), WAIT);
+
+		release({ items: [agent('a'), agent('b')], total: 2 });
+		// A wait cannot show that nothing happens: let the held answer settle, then read once.
+		await new Promise((resolve) => setTimeout(resolve));
+		flushSync();
+		expect(rowIds()).toEqual(['model-item-match']);
+		// Neither the filtered answer nor the stale unfiltered one writes the tab count.
+		expect(get(workspaceCounts).models).toBeNull();
+	});
+
+	it('writes the tab count only for the unfiltered list', async () => {
+		const count = () => get(workspaceCounts).models;
+		const step = async (id: string, total: number, act: () => void) => {
+			answer([agent(id)], total);
+			act();
+			await vi.waitFor(() => expect(rowIds()).toEqual([`model-item-${id}`]), WAIT);
+		};
+		workspaceCounts.update((counts) => ({ ...counts, models: 99 }));
+
+		answer([agent('t0')], 10);
+		await render();
+		await vi.waitFor(() => expect(rowIds()).toEqual(['model-item-t0']), WAIT);
+		expect(count()).toBe(10);
+		await step('t1', 11, () => tab('Mine').click());
+		expect(count()).toBe(10);
+		await step('t2', 12, () => tab('All').click());
+		expect(count()).toBe(12);
+		await step('t3', 13, () => typeQuery('helper'));
+		expect(count()).toBe(12);
+		await step('t4', 14, () =>
+			element<HTMLButtonElement>('button[aria-label="Clear search"]').click()
+		);
+		expect(count()).toBe(14);
+		expect(vi.mocked(getModelItems).mock.calls).toEqual([
+			request('', '', 1),
+			request('', 'created', 1),
+			request('', '', 1),
+			request('helper', '', 1),
+			request('', '', 1)
+		]);
+	});
+
+	it('sends no search request once the page is destroyed', async () => {
+		await render();
+		typeQuery('late');
+		unmount(component!);
+		// afterEach unmounts only a mounted page.
+		component = undefined;
+
+		await new Promise((resolve) => setTimeout(resolve, 400));
+		expect(vi.mocked(getModelItems).mock.calls).toEqual([request('', '', 1)]);
 	});
 });
 

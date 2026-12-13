@@ -84,8 +84,8 @@ test('workspace tabs: zh-CN labels in order, the agents count, addresses, landin
 		}
 		await expectListed(page, prefix, created);
 
-		// Parallel specs move the total. The tab is a snapshot loaded on navigation, which the list
-		// page overwrites with its filtered total, so each attempt reloads an unfiltered page.
+		// Parallel specs move the total. The tab is a snapshot loaded on navigation, and the list page
+		// writes it only for an unfiltered list, so each attempt reloads a page for a fresh snapshot.
 		await expect(async () => {
 			await page.goto('/workspace/skills');
 			const total = await customModelTotal(api);
