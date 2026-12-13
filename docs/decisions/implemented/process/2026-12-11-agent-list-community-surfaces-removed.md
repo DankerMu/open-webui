@@ -15,7 +15,7 @@ references: webui-agent-center, DankerMu/open-webui#1078, DankerMu/open-webui#10
 The owner decision "Page functions" of the `webui-agent-center` change keeps search, pagination, summon, edit, delete, publish, enable and create on the agent list and removes everything else. Two of the removed functions carry Open WebUI Community identifiers:
 
 - the community discovery block at the foot of the list (`CommunityDiscover`), removed from the page by (#1078);
-- the 分享 item of the row menu, which opens the community site, removed by (#1080). Its handler in `src/lib/components/workspace/Models.svelte` held the upstream comment "LICENSE covers this Open WebUI Community wordmark. Do not alter, remove, obscure, or replace it except as LICENSE permits".
+- the 分享 item of the row menu, which opens the community site, removed by (#1080). Its handler in the page, now `src/lib/components/workspace/AgentCenter.svelte`, held the upstream comment "LICENSE covers this Open WebUI Community wordmark. Do not alter, remove, obscure, or replace it except as LICENSE permits".
 
 `LICENSE` clause 4 forbids altering, removing, obscuring or replacing "Open WebUI" branding in any deployment or distribution, with three exceptions. Exception (i) covers deployments or distributions whose end users do not exceed fifty within any rolling thirty days. The hard-fork record (`2026-12-08-hard-fork-from-upstream`) states that it did not review the licence, and neither the plan nor the change's design mentions it. The first removal was merged before the question was put to the owner; the fixture review of (#1078) had noted that the block carries a marked wordmark, and the orchestrator did not report it to the owner separately.
 

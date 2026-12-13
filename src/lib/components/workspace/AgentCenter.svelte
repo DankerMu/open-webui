@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { toast } from 'svelte-sonner';
-	import Sortable from 'sortablejs';
 
 	import { onMount, getContext, tick, type ComponentProps } from 'svelte';
 	import type { Writable } from 'svelte/store';
@@ -11,7 +10,6 @@
 	import {
 		WEBUI_NAME,
 		config,
-		mobile,
 		models as _models,
 		settings,
 		workspaceActions,
@@ -27,7 +25,6 @@
 	import { setPublished } from '$lib/utils/agent-publish';
 
 	import { getModels } from '$lib/apis';
-	import { getGroups } from '$lib/apis/groups';
 
 	import ModelDeleteConfirmDialog from '../common/ConfirmDialog.svelte';
 	import Search from '../icons/Search.svelte';
@@ -43,8 +40,6 @@
 	let showModelDeleteConfirm = false;
 
 	let selectedModel = null;
-
-	let groupIds = [];
 
 	let query = '';
 	let viewOption = '';
@@ -187,9 +182,6 @@
 
 	onMount(async () => {
 		page = 1;
-
-		let groups = await getGroups(localStorage.token);
-		groupIds = groups.map((group) => group.id);
 
 		await tick();
 		loaded = true;
