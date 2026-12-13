@@ -35,6 +35,24 @@ afterEach(() => {
 	return harness.cleanup();
 });
 
+async function openSandboxListing() {
+	harness.setListing([officeDocx, officeXlsx, officePptx, htmlFile], {
+		...describeBody,
+		views: ['files', 'browser']
+	});
+	await harness.open();
+	await harness.ready('report.docx');
+}
+
+function setSandboxBits(bits: number) {
+	settings.set({
+		iframeSandboxAllowScripts: !!(bits & 1),
+		iframeSandboxAllowSameOrigin: !!(bits & 2),
+		iframeSandboxAllowForms: !!(bits & 4),
+		iframeSandboxAllowDownloads: !!(bits & 8)
+	});
+}
+
 describe('Office edit entry', () => {
 	it('offers Edit on a selected DOCX and mounts the editor frame', async () => {
 		await harness.open();
@@ -123,25 +141,29 @@ describe('Office edit entry', () => {
 		expect(get(ocuWorkspaces)[chat].status).toBe('stopped');
 	});
 
-	it('keeps B1 sandbox and empty allow for all three types under toggled iframeSandbox settings', async () => {
-		harness.setListing([officeDocx, officeXlsx, officePptx, htmlFile], {
-			...describeBody,
-			views: ['files', 'browser']
-		});
-		await harness.open();
-		await harness.ready('report.docx');
-		for (let bits = 0; bits < 16; bits++) {
-			settings.set({
-				iframeSandboxAllowScripts: !!(bits & 1),
-				iframeSandboxAllowSameOrigin: !!(bits & 2),
-				iframeSandboxAllowForms: !!(bits & 4),
-				iframeSandboxAllowDownloads: !!(bits & 8)
-			});
-			for (const name of ['report.docx', 'sheet.xlsx', 'deck.pptx']) {
+	it.each(['report.docx', 'sheet.xlsx', 'deck.pptx'])(
+		'keeps B1 sandbox and empty allow for %s under toggled iframeSandbox settings',
+		async (name) => {
+			await openSandboxListing();
+			let previous: HTMLIFrameElement | undefined;
+			for (let bits = 0; bits < 16; bits++) {
+				setSandboxBits(bits);
 				const frame = await harness.selectAndEdit(name);
+				expect(frame).not.toBe(previous);
 				expect(frame.getAttribute('sandbox')).toBe('allow-scripts allow-same-origin');
 				expect(frame.getAttribute('allow')).toBe('');
+				previous = frame;
 			}
+		}
+	);
+
+	it('keeps B1 sandbox across Office types and the preview and Browser sandboxes with every toggle on', async () => {
+		await openSandboxListing();
+		setSandboxBits(15);
+		for (const name of ['report.docx', 'sheet.xlsx', 'deck.pptx']) {
+			const frame = await harness.selectAndEdit(name);
+			expect(frame.getAttribute('sandbox')).toBe('allow-scripts allow-same-origin');
+			expect(frame.getAttribute('allow')).toBe('');
 		}
 		namedButton('page.html').click();
 		await tick();
