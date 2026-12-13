@@ -1730,3 +1730,96 @@ Risk packs:
 
 Suggested fixture level: compact - one page handler and three unit cases.
 Minimal mergeable slice: atomic - one handler.
+
+## 39. Agent editor: a failed save on the edit and create pages (follow-up #1137)
+
+Depends on: 23, 25.
+
+Owner decision (#1137, 2026-12-13), given before the work as the recommended option:
+
+- the edit page catches a failed save and shows a toast;
+- a 422 shows its `msg` texts;
+- `createNewModel` rethrows a failure that has no `detail`, after both of its other callers were checked;
+- the administrator's settings editor, which drops a failed save silently, is a separate issue.
+
+Facts found before the work (2026-12-13), which the task below rests on.
+
+- **The edit page** (`src/routes/(app)/workspace/models/edit/+page.svelte`, 63 lines):
+  - `onSubmit(modelInfo, confirm)` (`:38-51`) awaits `updateModelById` with no `catch` (`:39`).
+  - `updateModelById` (`src/lib/apis/models/index.ts:291-331`) rethrows the parsed body `{ detail }` of a non-OK answer, a network `TypeError`, or the rejection of a non-JSON body.
+- **The editor**:
+  - `ModelEditor.svelte` `submitHandler` (`:232-377`) sets `loading = true`, then awaits `publishFlow.run((confirm) => onSubmit(info, confirm), …)` (`:373`), then sets `loading = false` (`:375`).
+  - `AgentPublishFlow.run` (`AgentPublishFlow.svelte:81-125`) handles two refusals and rethrows every other error as the same object (`:118`):
+    - the 400 `agent_publish_blocked`, through `missingOf`;
+    - the 409 `agent_has_dependents`, only while `confirm` is false, through `dependentsOf`.
+  - After a throw, `run` only resets `names` in its `finally`; neither the flow nor the editor shows other errors. A failure of the publish-together step (#1148) calls `onSubmit` again, so it takes the same path.
+  - So today any other failure escapes `submitHandler`, which the form calls without awaiting (`:603`). The result is an unhandled rejection, a save button that keeps spinning, and no message.
+- **The create page** (`create/+page.svelte:47-51`) catches with `if (missingOf(error)) throw error; toast.error` of the template string of `error`.
+  - `createNewModel` (`apis/models/index.ts:188-218`) throws `err.detail`, so an object `detail` toasts `[object Object]`.
+  - A network error has no `detail`. `error` then stays undefined (`:208`), the client resolves `null`, and the page shows nothing.
+- **`getErrorMessage`** (`src/lib/apis/openai/index.ts:3-14`) reads a string `detail`, `detail.message`, `err.message` or a string. A 422's `detail` is an array of `{ loc, msg, type }`: in the body for `updateModelById`, and as the thrown value itself for `createNewModel`. Both fall back to `Server connection failed`, which claims a connection failure.
+  - The function has 19 call sites in 5 files: `openai/index.ts` 9, `Selector.svelte` 3, `AgentCenter.svelte` 3, `ManageProviderModels.svelte` 3, `admin/Settings/Models.svelte` 1. None passes the second argument, and none relies on an array `detail` reaching the fallback. `Error.svelte` has an unrelated local function of the same name.
+  - It has no unit test.
+- **The other callers of `createNewModel`** are both in `src/lib/components/admin/Settings/Models.svelte`:
+  - `upsertModelHandler` (`:462-471`);
+  - `toggleModelHandler` (`:484-493`).
+
+  Each ends in `.catch(() => null)`. A rethrown network error is therefore still swallowed there, so their behaviour does not change.
+
+- **`getModels`** (`src/lib/apis/index.ts`) rethrows its own failure. After a successful save, a failed refresh still escapes on both pages, as today.
+- **The pages have no Vitest file.** Vitest collects `src/**/*.test.ts` (`vite.config.ts:33-37`); SvelteKit routes only `+` files, so a `page.test.ts` beside a page is ignored by routing. `src/lib/apis/models/index.test.ts` tests the models client.
+  - A child component is replaced in tests by a double under `test/`, as `vi.mock(path, () => import('…/test/KnowledgeDouble.svelte'))` (`AgentBindings.test.ts:10-13`).
+  - The page mocks follow `UserMenu.test.ts:9-14,59`: `svelte-sonner`, `$app/navigation`, `$app/stores` as a `readable` page, the real `$lib/stores`, and `mount` with an `i18n` context.
+
+- [ ] 39.1 Tests. Cases marked **(red)** fail before the change and are shown red; cases marked **(guard)** pin today's behaviour and pass before and after.
+  - **A shared double** `test/ModelEditorDouble.svelte`: its module script exports `editors`, and each instance pushes its `onSubmit` prop there. Both page tests use it through `vi.mock` of `ModelEditor.svelte`; production code gets no test hook.
+  - **The edit page** (a new `page.test.ts` beside it). Mount the page with `$app/stores` at `…/edit?id=a1` and `getModelById` resolving a writable row, then wait a tick for the editor to render.
+    - Cases, with `updateModelById` replaced:
+      - **(red) A string detail.** It rejects with `{ detail: 'text 4f2a' }`. `toast.error('text 4f2a')` is called, `onSubmit` resolves, and neither `getModels` nor `goto('/workspace/models')` is called after the save.
+      - **(red) A network error.** `TypeError('Failed to fetch')` toasts `Failed to fetch`.
+      - **(red) A non-JSON answer.** `new SyntaxError('Unexpected token')` toasts that message.
+      - **(red) A 422.** `{ detail: [{ loc: ['body', 'name'], msg: 'Field required', type: 'missing' }, { …, msg: 'Input should be a valid string' }] }` toasts `Field required; Input should be a valid string`.
+      - **(guard) The flow's refusals.** `{ detail: { code: 'agent_publish_blocked', missing: [...] } }` rejects with the same object and toasts nothing. So does `{ detail: { code: 'agent_has_dependents', message, dependents: [{ id, name }] } }` with `confirm` false.
+      - **(red) The 409 after confirmation.** The same 409 with `confirm` true toasts its `detail.message` (the server's `HAS_DEPENDENTS_MESSAGE`, `backend/open_webui/utils/agent_publish.py:52`), because the flow no longer handles it.
+      - **(guard) Success.** `getModels`, then the success toast, then `goto('/workspace/models')`, compared by `mock.invocationCallOrder`.
+  - **The create page** (a new `page.test.ts` beside it), with `createNewModel` replaced. The submitted info carries `meta` (`:41` reads it), and `$models` holds no row of its id (`:17`).
+    - **(red)** an object `detail` `{ message: 'object text 7b3e' }` toasts that text, not `[object Object]`;
+    - **(red)** a `TypeError('Failed to fetch')` toasts its message, which needs the client change below;
+    - **(red)** a `SyntaxError('Unexpected token')` toasts that message;
+    - **(guard)** the publish refusal still rejects as the same object.
+  - **The client** (`src/lib/apis/models/index.test.ts`):
+    - **(red)** `createNewModel` with `fetch` rejecting a `TypeError` rejects with that error, where it now resolves `null`;
+    - **(guard)** with a non-OK answer `{ detail: 'x' }` it still rejects with `'x'`.
+  - **`getErrorMessage`** (a new `src/lib/apis/openai/index.test.ts`):
+    - **(red)** an array `detail` in a body, and an array thrown alone, give the joined `msg` texts;
+    - **(guard)** an array without `msg` texts keeps the fallback; `{ detail: [{ msg: 'a' }], message: 'm' }` still gives `m`; the existing shapes keep their results.
+- [ ] 39.2 The change.
+  - **The edit page** catches only the update, as the create page does (`:47-51`): `updateModelById(...).catch((error) => { if (missingOf(error) || (!confirm && dependentsOf(error))) throw error; toast.error(getErrorMessage(error)); return null; })`.
+    - The rethrown cases are exactly the ones the flow handles; every other error the flow would only rethrow.
+    - The editor then reaches `loading = false`, and the form keeps the input.
+    - A failed `getModels` after a successful save is not caught, on both pages, as today.
+  - **The create page** toasts `getErrorMessage(error)` instead of the template string of `error`.
+  - **`createNewModel`** keeps `err.detail` when the failure carries one, and otherwise the failure itself (`err?.detail ?? err`), so a network error rejects.
+  - **`getErrorMessage`** gains one branch as the last link of its `??` chain, after `err?.message`, in place of the final `typeof err === 'string' ? err : fallback`. For an array `detail`, or an array thrown alone, it joins the entries' string `msg` texts with `; ` when there are any. All 19 callers gain a readable 422 in place of the fallback; no other result changes.
+- **Not changed, stated in the pull request**:
+  - `ModelEditor.svelte` (over 800 lines, under the ratchet) gains nothing.
+  - The administrator's settings editor drops a failed save silently: `upsertModelHandler`'s `.catch(() => null)` and its unconditional close (`:1240-1245`, `selectedModelId = null` at `:1243`). It is filed as (#1171).
+  - A non-JSON error answer shows the parser's message, for example `Unexpected token 'I', "Internal S"... is not valid JSON`. It is readable but not the server's text; no code is added for it.
+
+Estimated diff: about 250 lines (pages 12, client 1, `getErrorMessage` 6, the double 10, tests about 220).
+
+Verify with:
+
+- `make test-frontend`, `make typecheck`, `make lint-scoped`;
+- `make coverage-gate PART=frontend`: the changed files are inherited, so their coverage is advisory;
+- `make verify-ui`, which includes the OCU editor specs.
+
+Risk packs:
+
+- **Error handling**: selected. Every failure of the two saves reaches a toast and resets the button. Covered by 39.1.
+- **Legacy compatibility**: selected. The flow's refusals reach the flow unchanged, the success paths keep their order, and `getErrorMessage`'s other shapes keep their results. Covered by 39.1's refusal, success and existing-shape cases, and by `AgentPublishFlow.test.ts`.
+- **Legacy compatibility, shared callers**: selected, because `getErrorMessage` and `createNewModel` have other callers. Covered by the guard shape cases and the caller check in the facts.
+- **Every other pack**: not selected. No server, store or format changes.
+
+Suggested fixture level: compact, overriding the contract's expanded for a shared entry point. The shared change is one formatter branch at the end of its chain and one client line, and every caller is checked in the facts. The rest is two page handlers, each with tests.
+Minimal mergeable slice: atomic. The create page's network case needs the client change.

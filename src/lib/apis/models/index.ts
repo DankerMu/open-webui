@@ -205,7 +205,7 @@ export const createNewModel = async (token: string, model: object) => {
 			return res.json();
 		})
 		.catch((err) => {
-			error = err.detail;
+			error = err?.detail ?? err;
 			console.error(err);
 			return null;
 		});
