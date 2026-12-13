@@ -1680,3 +1680,53 @@ Risk packs:
 
 Suggested fixture level: compact - one page function, its tests and one browser assertion. The ordering pack and the store with two writers are selected, but the ordering is inside one component and the store's writers change only their condition: there is no shared entry point and no format change.
 Minimal mergeable slice: atomic - the two issues are the same function.
+
+## 38. Agent center: a failed enable toggle (follow-up #1135)
+
+Depends on: 37.
+
+Owner decision (#1135, 2026-12-13): option 1. Await the request, show a toast on failure and set the switch back; no new endpoint, `routers/models.py` unchanged.
+
+Facts found before the work (2026-12-13), which the task below rests on.
+
+- **The handler.** `toggleAgent` (`src/lib/components/workspace/AgentCenter.svelte:80-89`, its comment at `:79`):
+  - replaces the list item with the requested `is_active`;
+  - starts `toggleModelById(token, id)` without awaiting or catching it;
+  - then awaits `getModels` into the `_models` store.
+
+  A failed request is an unhandled rejection: no toast, and the card keeps the requested state (the mark 已禁用, the dimming, 召唤 shown or hidden) while the server keeps the old one.
+
+- **The endpoint flips** the stored value (`backend/open_webui/models/models.py:534`), so a retry from the stale view inverts the state.
+- **The client** (`src/lib/apis/models/index.ts:255-285`) throws the answer's JSON (`{ detail }`) on a non-OK answer, or the network error. `getErrorMessage` (`$lib/apis/openai`, imported by the page at `:24`, used at `:112`) reads either.
+- **The card** passes `<Switch state={model.is_active} …>` one way (`workspace/Models/AgentCard.svelte:194`), and `common/Switch.svelte` follows a change of its `state` prop. So replacing the item sets the switch back. The card shows 召唤 only while `is_active` is true (`:159`).
+- **The page test** `AgentCenter.test.ts` pins the success path in "toggles the agent off through the enable switch" (`:399-412`): `toggleModelById` called, the mark 已禁用 shown, `getModels` called once. `toggleModelById` is a bare `vi.fn` there, so it resolves `undefined`.
+- **The admin settings toggle** (`src/lib/components/admin/Settings/Models.svelte`, `toggleModelHandler`) is a sibling that #1135 keeps out of scope.
+
+- [ ] 38.1 Tests first, shown red, in `AgentCenter.test.ts`:
+  - **A rejecting client.** `toggleModelById` rejects with `{ detail: 'server message 9d1c' }`.
+    - `toast.error` is called with the message: a `vi.spyOn` of `svelte-sonner`'s `toast` (a dependency, as `office-leave-guard.*.test.ts` spies on it), restored at the end of the case.
+    - The row's mark 已禁用 is gone again, its switch reads on (`aria-checked="true"`), and the link `Summon` is shown again (as `:444-446` finds it).
+    - `getModels` is called once, after the toast.
+  - **Two quick clicks, both failing.** With the switch on, two clicks while the first request is pending (off, then on), each request held by a deferred promise; the first rejects, then the second. The switch ends on, and `toast.error` is called twice. Only this order tells the inversion from a restore of the value before the click, which would end off.
+  - **Order on success.** The resolving case holds `toggleModelById`'s answer (a deferred promise). After the card shows 已禁用, `getModels` has not been called; once the answer resolves, it is called. The existing case keeps its assertions.
+- [ ] 38.2 The page: `toggleAgent` replaces the item as before and awaits `toggleModelById` in a `try`.
+  - **On an error** it shows `toast.error(getErrorMessage(error))` and inverts the item's current `is_active` (`{ ...m, is_active: !m.is_active }`), if the list still holds it. Each failure undoes its own flip, as the endpoint flips (facts). The card then agrees with the server however many clicks were pending, and in whatever order their answers arrive. Restoring a value recorded before the click would not hold with two pending clicks.
+  - **After the request has settled**, success or failure, it refreshes `_models`, as option 1 says.
+  - No new text, no new endpoint.
+- **Not changed, stated in the pull request**:
+  - Two quick clicks still send two flips, and the switch is not locked; each failure undoes one flip.
+  - The admin settings toggle keeps its behaviour.
+
+Estimated diff: about 90 lines (page 12, unit cases 75).
+
+Verify with `make test-frontend`, `make typecheck`, `make lint-scoped`, `make coverage-gate PART=frontend` (the page is held to 80%), `make verify-ui`.
+
+Risk packs:
+
+- **Error handling** — selected: a failed toggle was silent and left the card wrong. Covered by 38.1's rejecting case.
+- **Legacy compatibility** — selected: the success path keeps its immediate card change and its refresh. Covered by the existing case and 38.1's order case.
+- **Concurrency / ordering** — selected: the refresh now waits for the request, and two pending clicks each undo only their own flip. Covered by 38.1's order case and its two-click case.
+- **Every other pack** — not selected: no server, store format or shared entry point changes.
+
+Suggested fixture level: compact - one page handler and three unit cases.
+Minimal mergeable slice: atomic - one handler.

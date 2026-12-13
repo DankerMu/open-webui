@@ -76,10 +76,17 @@
 		}
 	};
 
-	// The card shows 已禁用 and drops 召唤 at once; the list is not read again.
+	// The card shows 已禁用 and drops 召唤 at once; the list is not read again. The endpoint flips
+	// the stored value, so a failure inverts the card: each one undoes its own pending click (#1135).
 	const toggleAgent = async (model: { id: string }, isActive: boolean) => {
 		if (models) models = models.map((m) => (m.id === model.id ? { ...m, is_active: isActive } : m));
-		toggleModelById(localStorage.token, model.id);
+		try {
+			await toggleModelById(localStorage.token, model.id);
+		} catch (error) {
+			toast.error(getErrorMessage(error));
+			if (models)
+				models = models.map((m) => (m.id === model.id ? { ...m, is_active: !m.is_active } : m));
+		}
 		_models.set(
 			await getModels(
 				localStorage.token,
