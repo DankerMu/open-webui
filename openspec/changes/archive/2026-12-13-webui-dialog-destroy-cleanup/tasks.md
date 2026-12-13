@@ -25,7 +25,7 @@ Facts found before the work (2026-12-13):
 - **No navigation hook resets `overflow`.** `grep -rn "style.overflow" src` finds writes only in the dialogs, `Drawer`, `ImagePreview` and `DragGhost`.
 - **Who uses them.** `Modal.svelte` is imported by 61 `.svelte` files and `ConfirmDialog.svelte` by 49 (`.run/queue/1141/modal-importers.txt`).
 
-- [ ] 1.1 Tests first, shown red. Two new files, `src/lib/components/common/Modal.test.ts` and `ConfirmDialog.test.ts`. Each mounts its component directly with the focus-trap double; `ConfirmDialog` also gets an `i18n` context. Cases marked (red) fail before the change; (guard) cases pass before and after.
+- [x] 1.1 Tests first, shown red. Two new files, `src/lib/components/common/Modal.test.ts` and `ConfirmDialog.test.ts`. Each mounts its component directly with the focus-trap double; `ConfirmDialog` also gets an `i18n` context. Cases marked (red) fail before the change; (guard) cases pass before and after.
   - **(red) Destroyed while open.** Mount with `show: true` and `await tick()`.
     - **Preconditions**: `overflow` is `'hidden'`, and the node is a child of `document.body`.
     - **After the destroy**:
@@ -46,7 +46,7 @@ Facts found before the work (2026-12-13):
 
   - **The focus trap's deactivation** is not asserted: the double's `deactivate` is not a spy, and both components deactivate in `onDestroy` today. Review checks it.
 
-- [ ] 1.2 The change, in each component.
+- [x] 1.2 The change, in each component.
   - **One clean-up function** holds the close branch's steps:
     - deactivate the trap and set it to `null`;
     - remove the listeners the open branch added;
@@ -56,7 +56,7 @@ Facts found before the work (2026-12-13):
   - **Both paths call it.** The close branch and `onDestroy` call this one function. The `$:` conditions stay as they are: `else if (modalElement)`, and `ConfirmDialog`'s `$: if (mounted)` wrapper.
   - **`onDestroy` keeps `show = false`**, which an owner's `bind:show` relies on (see facts), and then calls the clean-up.
   - **Nothing else changes**: props, the open branch and the markup.
-- [ ] 1.3 `make test-frontend`, `make typecheck`, `make lint-scoped`, `make fmt-check` and `make verify-ui` pass. `make verify-ui` covers the open and close paths through its walks, not the destroy path.
+- [x] 1.3 `make test-frontend`, `make typecheck`, `make lint-scoped`, `make fmt-check` and `make verify-ui` pass. `make verify-ui` covers the open and close paths through its walks, not the destroy path.
 
 ## Risk packs
 
