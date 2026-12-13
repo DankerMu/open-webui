@@ -12,18 +12,7 @@ vi.mock('$app/stores', async () => {
 	const { readable } = await import('svelte/store');
 	return { page: readable({ url: new URL('http://webui.test/') }) };
 });
-// Modal's real trap throws in jsdom: tabbable sees no client rects, so nothing is focusable.
-vi.mock('focus-trap', () => ({
-	createFocusTrap: () => {
-		const trap = {
-			activate: () => trap,
-			deactivate: () => trap,
-			pause: () => trap,
-			unpause: () => trap
-		};
-		return trap;
-	}
-}));
+vi.mock('focus-trap', () => import('../../../../../test/focus-trap-double'));
 
 const priorUser = {
 	id: 'user-1',

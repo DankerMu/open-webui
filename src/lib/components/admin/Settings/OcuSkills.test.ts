@@ -21,18 +21,7 @@ vi.mock('$lib/apis/ocu/skills', () => ({
 	updateSkillDisplayName: vi.fn(),
 	deleteSkill: vi.fn()
 }));
-// The dialogs' real trap throws in jsdom: tabbable sees no client rects, so nothing is focusable.
-vi.mock('focus-trap', () => ({
-	createFocusTrap: () => {
-		const trap = {
-			activate: () => trap,
-			deactivate: () => trap,
-			pause: () => trap,
-			unpause: () => trap
-		};
-		return trap;
-	}
-}));
+vi.mock('focus-trap', () => import('../../../../../test/focus-trap-double'));
 
 const TOKEN = 'admin-session';
 const groupGrant: OcuSkillGrant = {
