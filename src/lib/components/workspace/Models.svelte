@@ -150,12 +150,26 @@
 		}
 	};
 
+	// Through the flow under the switches' flag: a delete confirmed while a run is pending is dropped.
 	const deleteModelHandler = async (model) => {
-		const res = await deleteModelById(localStorage.token, model.id).catch((e) => {
-			toast.error(`${e}`);
-			return null;
-		});
+		let res;
+		if (!publishing) {
+			publishing = true;
+			try {
+				res = await publishFlow.run(
+					(confirm) => deleteModelById(localStorage.token, model.id, confirm),
+					[],
+					undefined,
+					'delete'
+				);
+			} catch (e) {
+				toast.error(getErrorMessage(e));
+			} finally {
+				publishing = false;
+			}
+		}
 
+		// A decline resolves undefined: the list stays as it is.
 		if (res) {
 			toast.success($i18n.t(`Deleted {{name}}`, { name: model.id }));
 

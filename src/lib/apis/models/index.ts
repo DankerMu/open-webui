@@ -366,10 +366,11 @@ export const updateModelAccessGrants = async (
 	return res;
 };
 
-export const deleteModelById = async (token: string, id: string) => {
+export const deleteModelById = async (token: string, id: string, confirmDependents = false) => {
 	let error = null;
+	const query = confirmDependents ? '?confirm_dependents=true' : '';
 
-	const res = await fetch(`${WEBUI_API_BASE_URL}/models/model/delete`, {
+	const res = await fetch(`${WEBUI_API_BASE_URL}/models/model/delete${query}`, {
 		method: 'POST',
 		headers: {
 			Accept: 'application/json',
