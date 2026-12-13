@@ -17,13 +17,13 @@ Facts found before the work (2026-12-13):
 - **Gates.** `knip.json` covers `src/**` only, and `scripts/coverage-gate.sh` gates added files under `src/` that are not tests, so a helper under `test/` has neither a dead-code nor a coverage gate. `scripts/change-scope.sh` does not filter by path, so the new file is in the change scope: `make lint-scoped` holds it to zero eslint findings, `make anti-drift` scans it with jscpd, and `make fmt-check` covers it.
 - **Not every dialog test needs the mock.** Three files mount a dialog only closed, and pass without a mock: `src/lib/components/chat/Settings/Account.test.ts`, `chat/Messages/ResponseMessage/ReplyFilesRow.test.ts` and `chat/ChatControls.test.ts`. They are left as they are.
 
-- [ ] 1.1 Add `test/focus-trap-double.ts`. It exports `createFocusTrap`, which returns a trap whose `activate`, `deactivate`, `pause` and `unpause` return the trap. A comment above it says that the real trap throws in jsdom: tabbable sees no client rects, so nothing is focusable.
-- [ ] 1.2 In each of the five files, replace the inline block and its comment with `vi.mock('focus-trap', () => import('<relative path>/test/focus-trap-double'));`. No other line of these files changes.
-- [ ] 1.3 **Evidence.**
+- [x] 1.1 Add `test/focus-trap-double.ts`. It exports `createFocusTrap`, which returns a trap whose `activate`, `deactivate`, `pause` and `unpause` return the trap. A comment above it says that the real trap throws in jsdom: tabbable sees no client rects, so nothing is focusable.
+- [x] 1.2 In each of the five files, replace the inline block and its comment with `vi.mock('focus-trap', () => import('<relative path>/test/focus-trap-double'));`. No other line of these files changes.
+- [x] 1.3 **Evidence.**
   - **No inline stub left**: `grep -rn "createFocusTrap" src --include='*.test.ts'` prints nothing and exits 1; log the exit code. Quote the glob: zsh aborts on an unquoted one, which would also print nothing.
   - **The mock is still needed**: with the `vi.mock` line removed from one file (`PublishBlockedDialog.test.ts`), that file fails with the trap's own error, `Your focus-trap must have at least one container with at least one tabbable node in it at all times` (`node_modules/focus-trap/dist/focus-trap.js:485`); grep the log for it. Log `.run/queue/1142/without-mock.log`, then restore the line.
   - **The five files pass with the double.**
-- [ ] 1.4 `make test-frontend`, `make typecheck`, `make lint-scoped`, `make fmt-check` and `make anti-drift` pass.
+- [x] 1.4 `make test-frontend`, `make typecheck`, `make lint-scoped`, `make fmt-check` and `make anti-drift` pass.
 
 ## Risk packs
 
