@@ -649,3 +649,96 @@ def test_sync_names_a_payload_row_the_caller_owns(made, synced, events):
     entry = {'agent_id': agent, 'kind': 'llm', 'id': llm, 'reason': 'unpublished', 'owned': True, 'name': llm}
     assert response.status_code == 400 and response.json()['detail']['missing'] == [entry]
     assert synced == [] and events == []
+
+
+# An empty base_model_id is no base model (#1109). The column is read past ``ModelModel``, which reads '' as None.
+WRITE_PATHS = ['create', 'update', 'import-new', 'import-existing']
+
+
+def _column(model_id, empty=False):
+    """The stored ``base_model_id``; ``empty`` first writes '' into it."""
+    from open_webui.internal.db import get_async_db_context
+    from open_webui.models.models import Model
+    from sqlalchemy import select, update
+
+    async def run():
+        async with get_async_db_context() as db:
+            if empty:
+                await db.execute(update(Model).filter_by(id=model_id).values(base_model_id=''))
+                await db.commit()
+            return (await db.execute(select(Model.base_model_id).filter_by(id=model_id))).scalar_one()
+
+    return asyncio.run(run())
+
+
+def _write(made, admin, path, base=None, *, own=False):
+    """Send ``base`` (``own``: the row's own id) through one write path as the administrator; answers the row id.
+
+    An updated row is stored with NULL; an imported existing row holds another base, so a skipped row cannot read NULL.
+    """
+    if path in ('create', 'import-new'):
+        model_id = _new(made)
+    else:
+        model_id = _row(made, admin, base=_row(made, admin).id if path == 'import-existing' else None).id
+    body = _form(model_id, model_id if own else base)
+    if path.startswith('import'):
+        response = _import(admin, body)
+    else:
+        response = _send(admin, CREATE if path == 'create' else UPDATE, body)
+    assert response.status_code == 200 and response.json() not in (None, False)
+    return model_id
+
+
+@pytest.mark.parametrize('path', WRITE_PATHS)
+def test_an_empty_base_model_is_stored_as_null(made, path):
+    assert _column(_write(made, _user(made, 'admin'), path, '')) is None
+
+
+@pytest.mark.parametrize('path', WRITE_PATHS)
+def test_a_set_base_model_is_stored_as_sent_and_its_own_id_as_null(made, path):
+    admin = _user(made, 'admin')
+    llm = _row(made, admin).id
+
+    assert _column(_write(made, admin, path, llm)) == llm
+    assert _column(_write(made, admin, path, own=True)) is None
+
+
+def test_a_stored_empty_base_model_is_stored_as_null_by_the_next_update(made):
+    admin = _user(made, 'admin')
+    model_id = _row(made, admin).id
+    assert _column(model_id, empty=True) == ''
+
+    assert _send(admin, UPDATE, {'id': model_id, 'name': 'renamed', 'meta': {}, 'params': {}}).status_code == 200
+    assert _column(model_id) is None
+
+
+def test_sync_hands_an_empty_base_model_over_as_null(made, synced, events):
+    row = {**_synced(model_id := _new(made)), 'base_model_id': ''}
+    response = _sync(_user(made, 'admin'), synced, row)
+
+    expected = [{**row, 'base_model_id': None}]
+    assert synced == [expected]
+    assert (response.status_code, response.json()) == (200, expected)
+    assert events == [('model.synced', {'count': 1, 'model_ids': [model_id]})]
+
+
+def _created_public_with_an_empty_base(made, admin):
+    model_id = _new(made)
+    response = _send(admin, CREATE, _form(model_id, '', access_grants=PUBLIC))
+    assert (response.status_code, response.json()['id']) == (200, model_id)
+    return model_id
+
+
+def test_an_empty_base_model_on_create_runs_no_publish_rule(made):
+    admin = _user(made, 'admin')
+
+    assert _stored(_created_public_with_an_empty_base(made, admin))[1] == [('user', '*', 'read')]
+
+
+def test_the_agent_list_does_not_show_a_row_with_an_empty_base_model(made):
+    admin = _user(made, 'admin')
+    model_id = _created_public_with_an_empty_base(made, admin)
+
+    listed = get_client().get('/api/v1/models/list', params={'query': model_id}, headers=_session_headers(admin.id))
+    assert listed.status_code == 200
+    assert (listed.json()['total'], [item['id'] for item in listed.json()['items']]) == (0, [])
