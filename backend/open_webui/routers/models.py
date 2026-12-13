@@ -314,10 +314,7 @@ async def create_new_model(
 
     model = await Models.insert_new_model(form_data, user.id, db=db)
     if not model:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail=ERROR_MESSAGES.DEFAULT(),
-        )
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=ERROR_MESSAGES.DEFAULT())
 
     await publish_event(
         request,
@@ -525,12 +522,14 @@ async def import_models(
                         new_model.access_grants = await filter_publish_grants(
                             user, new_model, new_model.access_grants, db=db
                         )
-                        writes.append(partial(Models.insert_new_model, user_id=user.id, form_data=new_model, db=db))
+                        if model_id not in imported_ids:  # a new id named again would fail its second insert
+                            writes.append(partial(Models.insert_new_model, user_id=user.id, form_data=new_model, db=db))
 
                     imported_ids.append(model_id)
             # Every row is checked before the first one is written.
             for write in writes:
-                await write()
+                if await write() is None:  # a failed row answers 500 below; the rows before it stay written
+                    raise RuntimeError(ERROR_MESSAGES.DEFAULT())
             await publish_event(
                 request,
                 EVENTS.MODEL_IMPORTED,
@@ -566,6 +565,8 @@ async def sync_models(
 ):
     await check_sync_publish(user, form_data.models, db=db)
     models = await Models.sync_models(user.id, form_data.models, db=db)
+    if models is None:
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=ERROR_MESSAGES.DEFAULT())
     await publish_event(
         request,
         EVENTS.MODEL_SYNCED,
@@ -837,14 +838,15 @@ async def update_model_by_id(
     await check_member_dependents(model, form_data.access_grants, confirm_dependents, db=db)
 
     model = await Models.update_model_by_id(form_data.id, ModelForm(**form_data.model_dump()), db=db)
-    if model:
-        await publish_event(
-            request,
-            EVENTS.MODEL_UPDATED,
-            actor=user,
-            subject_id=model.id,
-            data={'name': model.name},
-        )
+    if not model:
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=ERROR_MESSAGES.DEFAULT())
+    await publish_event(
+        request,
+        EVENTS.MODEL_UPDATED,
+        actor=user,
+        subject_id=model.id,
+        data={'name': model.name},
+    )
     return model
 
 
