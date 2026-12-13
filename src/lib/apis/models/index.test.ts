@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { deleteModelById, updateModelAccessGrants, updateModelById } from './index';
+import { createNewModel, deleteModelById, updateModelAccessGrants, updateModelById } from './index';
 
 // The agent update client (openspec/changes/webui-agent-center, task 25.1): the confirmation of a
 // refused unpublish travels as a query argument; without it the request is what it always was.
@@ -128,4 +128,29 @@ describe('deleteModelById', () => {
 			expect(console.error).toHaveBeenCalledWith({ detail });
 		}
 	);
+});
+
+// The create client (task 39.1): a failure without a `detail`, a network error, now rejects.
+describe('createNewModel', () => {
+	afterEach(() => {
+		vi.unstubAllGlobals();
+		vi.restoreAllMocks();
+	});
+
+	it('a network failure rejects with the error itself', async () => {
+		const failure = new TypeError('Failed to fetch');
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async () => {
+				throw failure;
+			})
+		);
+		vi.spyOn(console, 'error').mockImplementation(() => {});
+		await expect(createNewModel('tok', model)).rejects.toBe(failure);
+	});
+
+	it('a refused answer still rejects with its detail', async () => {
+		answer(400, { detail: 'x' });
+		await expect(createNewModel('tok', model)).rejects.toBe('x');
+	});
 });

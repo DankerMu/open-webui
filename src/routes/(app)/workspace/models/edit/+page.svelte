@@ -11,6 +11,8 @@
 	import { getModelById, updateModelById } from '$lib/apis/models';
 
 	import { getModels } from '$lib/apis';
+	import { getErrorMessage } from '$lib/apis/openai';
+	import { dependentsOf, missingOf } from '$lib/utils/agent-publish';
 	import ModelEditor from '$lib/components/workspace/Models/ModelEditor.svelte';
 
 	let model = null;
@@ -36,7 +38,14 @@
 	});
 
 	const onSubmit = async (modelInfo, confirm = false) => {
-		const res = await updateModelById(localStorage.token, modelInfo.id, modelInfo, confirm);
+		const res = await updateModelById(localStorage.token, modelInfo.id, modelInfo, confirm).catch(
+			(error) => {
+				// The publish flow handles these two refusals; it would only rethrow any other error.
+				if (missingOf(error) || (!confirm && dependentsOf(error))) throw error;
+				toast.error(getErrorMessage(error));
+				return null;
+			}
+		);
 
 		if (res) {
 			await models.set(

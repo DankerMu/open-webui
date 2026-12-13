@@ -1,5 +1,13 @@
 import { OPENAI_API_BASE_URL, WEBUI_API_BASE_URL, WEBUI_BASE_URL } from '$lib/constants';
 
+// A 422's `detail`, in a body or thrown alone, lists `{ loc, msg, type }`: its joined `msg` texts.
+const validationMessage = (list: unknown) => {
+	const texts = Array.isArray(list)
+		? list.map((entry) => entry?.msg).filter((msg) => typeof msg === 'string' && msg !== '')
+		: [];
+	return texts.length > 0 ? texts.join('; ') : undefined;
+};
+
 export const getErrorMessage = (err: any, fallback = 'Server connection failed') => {
 	const detail = err?.detail;
 	if (typeof detail === 'string') return detail;
@@ -9,6 +17,7 @@ export const getErrorMessage = (err: any, fallback = 'Server connection failed')
 		detail?.message ??
 		err?.error?.message ??
 		err?.message ??
+		validationMessage(Array.isArray(err) ? err : detail) ??
 		(typeof err === 'string' ? err : fallback)
 	);
 };
