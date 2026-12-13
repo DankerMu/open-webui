@@ -121,7 +121,7 @@ When a save from the editor or a toggle on a card is refused with `agent_publish
 
 ### Requirement: Dependents are confirmed in the interface
 
-When unpublishing from the editor or a card, or deleting from a card, is refused with `agent_has_dependents`, a confirmation SHALL show the names of the teams and SHALL repeat the request with the confirmation when the user agrees. Declining SHALL leave the agent unchanged and, for a switch, return it to on.
+When unpublishing from the editor or a card, or deleting from a card, is refused with `agent_has_dependents`, a confirmation SHALL show the names of the teams and SHALL repeat the request with the confirmation when the user agrees. Declining SHALL leave the agent unchanged and, for a switch, return it to on. The confirmation of a delete SHALL say that the agent is deleted, not unpublished.
 
 #### Scenario: Unpublishing a member from a card
 
@@ -132,6 +132,11 @@ When unpublishing from the editor or a card, or deleting from a card, is refused
 
 - **WHEN** the owner deletes that agent and agrees to the confirmation that names the team
 - **THEN** the agent is deleted
+
+#### Scenario: Declining the delete confirmation
+
+- **WHEN** the owner deletes from its card an agent that a published team lists and declines the confirmation that names the team
+- **THEN** the agent still exists and its card is listed
 
 #### Scenario: Unpublishing a member in the editor
 

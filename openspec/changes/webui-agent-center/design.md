@@ -68,6 +68,7 @@ Facts read from the code at `5f3ba617cd`:
 | Dependents confirmation texts                      | Decided on 2026-12-12: title 取消发布此智能体？; body 以下已发布的团队把它列为成员： and the names; buttons 取消发布, 保持发布.                            |
 | Diff gate for the rest of this change              | Decided on 2026-12-12: a pull request above 400 lines carries `diff-limit-exempt` and says so.                                                             |
 | Publish switch on a card                           | Decided on 2026-12-12: the card shows the switch without the sentence about saving.                                                                        |
+| Delete confirmation texts                          | Decided on 2026-12-12: title 删除此智能体？; body as for unpublishing; buttons 删除, 保留.                                                                 |
 | Reverse check                                      | Members only. Unpublishing or deleting an agent that a published team lists answers with the teams; anyone who may do the action may confirm and continue. |
 | Existing violators                                 | No migration. Refused at the next save, with the list of what is missing.                                                                                  |
 | Hidden                                             | An agent has no hidden state. The server does not send the key for agents and drops it on save. LLMs keep theirs.                                          |
