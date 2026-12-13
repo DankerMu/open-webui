@@ -35,6 +35,6 @@ The [publish rules](2026-12-10-agent-publish-rules.md) check a write that leaves
 ## Consequences
 
 - Until the interface sends the confirmation (task groups 25 to 27 and 29), a request that needs it fails in the interface. The server still refuses and changes nothing.
-- The access switch of the administrator settings page (`src/lib/components/admin/Settings/Models.svelte:566`) swallows the error. It reaches the 409 when an administrator makes an agent public and then private again in one page visit; (#1098) tracks that switch. The update at `:472` reaches neither refusal.
+- The administrator settings page (`src/lib/components/admin/Settings/Models.svelte`) no longer offers the access switch on agent and team rows (#1114), so it cannot reach the 409; on an LLM row the switch shows a refusal's message (#1098). The update at `:453` reaches neither refusal.
 - An import that unpublishes a member, a sync and delete-all can still leave a published team with a member employees cannot read.
 - A team saved between the check and the write is not seen; the check is advisory.

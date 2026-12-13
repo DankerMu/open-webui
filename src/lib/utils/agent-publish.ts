@@ -1,6 +1,6 @@
 // The client side of the publish rules (openspec/changes/webui-agent-center, task 20.1). The
-// public test repeats the local copies in workspace/common/AccessControl.svelte and the admin model
-// settings, which this change may not edit: known debt.
+// public test repeats the local copy in workspace/common/AccessControl.svelte, which this change
+// may not edit: known debt.
 
 /** The three fields of a grant this module reads; other fields of a row are kept untouched. */
 export type AccessGrant = {
