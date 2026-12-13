@@ -319,8 +319,11 @@ for (const [id, name, mode] of SKINS) {
 
 test('the picker works from the keyboard', async () => {
 	await openChat();
-	// The chat input autofocuses after load and can take focus during the walk or before Enter, so
-	// retry walk, Enter and menu check together; each attempt closes a menu a previous one opened.
+	expect(await skinOf()).not.toBe('starfield');
+	const tile = page.getByRole('menu').getByRole('button', { name: 'Starfield', exact: true });
+	// The chat input autofocuses after load and can take focus during the walk to the Skin trigger,
+	// before its Enter, or during the walk to the Starfield tile, so retry both walks, both Enters
+	// and both checks together; each attempt closes a menu a previous one opened.
 	await expect(async () => {
 		await page.keyboard.press('Escape');
 		await expect(page.getByRole('menu')).toBeHidden();
@@ -328,10 +331,10 @@ test('the picker works from the keyboard', async () => {
 		await tabTo('Skin');
 		await page.keyboard.press('Enter');
 		await expect(page.getByRole('menu')).toBeVisible({ timeout: 2000 });
+		await tabTo('Starfield');
+		await page.keyboard.press('Enter');
+		await expect(tile).toHaveAttribute('aria-pressed', 'true', { timeout: 2000 });
 	}).toPass();
-	await tabTo('Starfield');
-	await page.keyboard.press('Enter');
-	const tile = page.getByRole('menu').getByRole('button', { name: 'Starfield', exact: true });
 	await expect(tile).toHaveAttribute('aria-pressed', 'true');
 	expect(await skinOf()).toBe('starfield');
 	await page.keyboard.press('Escape');
