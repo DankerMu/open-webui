@@ -14,6 +14,7 @@ import {
 	UPLOAD_PATH,
 	byCy,
 	enableStubProvider,
+	leaveChat,
 	openInChinese,
 	removeQuietly,
 	uploadRaw
@@ -319,12 +320,16 @@ test('slash menu: the enabled uploaded skill is offered and sent as a mention ma
 		await expect(page.locator('#messages-container').getByText(STUB_REPLY)).toBeVisible();
 	} finally {
 		// Restore everything even when one step fails; a failure of the case itself still wins.
-		restore = await Promise.allSettled([
-			...(chatId ? [removeQuietly(api, `/api/v1/chats/${chatId}`)] : []),
-			removeQuietly(api, `${SKILLS_PATH}/${INVOICE}`),
-			removeQuietly(api, `${SKILLS_PATH}/${SKILL}`),
-			post(api, '/openai/config/update', openai)
-		]);
+		const left = await Promise.allSettled([leaveChat(page)]);
+		restore = [
+			...left,
+			...(await Promise.allSettled([
+				...(chatId ? [removeQuietly(api, `/api/v1/chats/${chatId}`)] : []),
+				removeQuietly(api, `${SKILLS_PATH}/${INVOICE}`),
+				removeQuietly(api, `${SKILLS_PATH}/${SKILL}`),
+				post(api, '/openai/config/update', openai)
+			]))
+		];
 	}
 	const failed = restore.find((result) => result.status === 'rejected');
 	if (failed) throw failed.reason;
@@ -388,11 +393,15 @@ test('slash menu: a native skill is sent as a $ mention and injected', async ({ 
 		).toBeVisible();
 	} finally {
 		// Restore everything even when one step fails; a failure of the case itself still wins.
-		restore = await Promise.allSettled([
-			...(chatId ? [removeQuietly(api, `/api/v1/chats/${chatId}`)] : []),
-			removeQuietly(api, `/api/v1/skills/id/${NATIVE_ID}/delete`),
-			post(api, '/openai/config/update', openai)
-		]);
+		const left = await Promise.allSettled([leaveChat(page)]);
+		restore = [
+			...left,
+			...(await Promise.allSettled([
+				...(chatId ? [removeQuietly(api, `/api/v1/chats/${chatId}`)] : []),
+				removeQuietly(api, `/api/v1/skills/id/${NATIVE_ID}/delete`),
+				post(api, '/openai/config/update', openai)
+			]))
+		];
 	}
 	const failed = restore.find((result) => result.status === 'rejected');
 	if (failed) throw failed.reason;
@@ -428,14 +437,18 @@ test('agent defaults: skillIds preselect a Skill only as a list (#1116)', async 
 		expect(dict.body.skill_ids).toBeUndefined();
 	} finally {
 		// Restore everything even when one step fails; a failure of the case itself still wins.
-		restore = await Promise.allSettled([
-			...chats.map((id) => removeQuietly(api, `/api/v1/chats/${id}`)),
-			cleanUp(api, {
-				agents: Object.keys(agents).map((kind) => `${prefix}-${kind}`),
-				skills: [NATIVE_ID]
-			}),
-			post(api, '/openai/config/update', openai)
-		]);
+		const left = await Promise.allSettled([leaveChat(page)]);
+		restore = [
+			...left,
+			...(await Promise.allSettled([
+				...chats.map((id) => removeQuietly(api, `/api/v1/chats/${id}`)),
+				cleanUp(api, {
+					agents: Object.keys(agents).map((kind) => `${prefix}-${kind}`),
+					skills: [NATIVE_ID]
+				}),
+				post(api, '/openai/config/update', openai)
+			]))
+		];
 	}
 	const failed = restore.find((result) => result.status === 'rejected');
 	if (failed) throw failed.reason;

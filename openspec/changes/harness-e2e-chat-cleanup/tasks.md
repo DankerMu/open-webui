@@ -4,6 +4,7 @@
 - **The page's requests after a reply** go to `/api/v1/chats/<id>`:
   - the save POST (`src/lib/components/chat/Chat.svelte:2620`);
   - the GET after a `chat:tags` socket event (`:1332`), since tags are generated in the background.
+  - the controls autosave POST (`saveControls`, `Chat.svelte:3999`, scheduled by the 400 ms debounce at `:822-825`). The probe found this to be the request that races the delete: its 401 is followed by `[controls autosave] …` from `:4003`.
 
   For a deleted chat, both answer 401 at the ownership check (the GET at `backend/open_webui/routers/chats.py:1345`).
 

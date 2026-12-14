@@ -2,7 +2,7 @@
 
 OCU browser cases delete their chat through the admin API in `finally` while the chat page still has it open (#1183).
 
-- **The race.** After a reply the page still requests `/api/v1/chats/<id>`: the save POST (`Chat.svelte:2620`), or the GET after a `chat:tags` socket event (`:1332`), since tags are generated in the background. If the request reaches the route after the delete, the chat is gone at the ownership check, and the route answers 401 (`routers/chats.py:1345` for the GET, `update_chat_by_id` for the POST).
+- **The race.** After a reply the page still requests `/api/v1/chats/<id>`: the save POST (`Chat.svelte:2620`), the controls autosave POST (`:3999`, debounced at `:822-825`; the probe found this one racing the delete), or the GET after a `chat:tags` socket event (`:1332`). If the request reaches the route after the delete, the chat is gone at the ownership check, and the route answers 401 (`routers/chats.py:1345` for the GET, `update_chat_by_id` for the POST).
 - **Why it fails the case.** The browser logs every 4xx resource load as a console error. `collectErrors` counts that error, so `checkErrors(0)` fails.
 - **Where it was seen.** On PR (#1182)'s first CI run, a harness-only change, two of three OCU browser shards failed this way: `e2e/ocu-skills.e2e.ts:402` and `e2e/ocu-skill-display-name.e2e.ts:189`.
 - **Why the client cannot fix it.** No client change can silence the browser's own resource-error line, so (#1179) does not fix this.
