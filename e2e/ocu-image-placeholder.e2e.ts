@@ -1,6 +1,7 @@
 import { expect, type Page } from '@playwright/test';
 import { admin, openAuthenticatedPage, post, test, type Admin } from './ocu-auth';
 import { context, evidence, setScenario } from './ocu-fixtures';
+import { leaveChat } from './ocu-skill-fixtures';
 
 // The stub model calls generate_image with aspect_ratio 16:9 when WebUI offers the tool, after a
 // reasoning block when the message says "think"; the stub image endpoint waits 8 s before it
@@ -279,6 +280,7 @@ test('an image a bash_tool call wrote shows after its tool row', async ({ page }
 	const created = await post(api, '/api/v1/chats/new', {
 		chat: { title: 'OCU chart', history: { messages: { [reply.id]: reply }, currentId: reply.id } }
 	});
+	let left: PromiseSettledResult<void>[] = [];
 	try {
 		setScenario(created.id, 'nested');
 		await page.goto(`/c/${created.id}`);
@@ -293,7 +295,10 @@ test('an image a bash_tool call wrote shows after its tool row', async ({ page }
 		await expectImageAfterToolRow(page);
 		await page.screenshot({ path: `${evidence}/ocu-agent-image-inline.png`, fullPage: true });
 	} finally {
+		left = await Promise.allSettled([leaveChat(page)]);
 		await api.request.delete(`/api/v1/chats/${created.id}`, { headers: api.headers });
 	}
+	const failed = left.find((result) => result.status === 'rejected');
+	if (failed) throw failed.reason;
 	expect(errors).toEqual([]);
 });

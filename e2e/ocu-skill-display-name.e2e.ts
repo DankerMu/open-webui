@@ -12,6 +12,7 @@ import {
 	STUB_REPLY,
 	byCy,
 	enableStubProvider,
+	leaveChat,
 	openInChinese,
 	removeQuietly,
 	uploadRaw
@@ -139,11 +140,15 @@ async function withNamedSkill(page: Page, run: (send: () => Promise<string>) => 
 		await run(send);
 	} finally {
 		// Restore everything even when one step fails; a failure of the case itself still wins.
-		restore = await Promise.allSettled([
-			...(chatId ? [removeQuietly(api, `/api/v1/chats/${chatId}`)] : []),
-			removeQuietly(api, `${SKILLS_PATH}/${INVOICE}`),
-			post(api, '/openai/config/update', openai)
-		]);
+		const left = await Promise.allSettled([leaveChat(page)]);
+		restore = [
+			...left,
+			...(await Promise.allSettled([
+				...(chatId ? [removeQuietly(api, `/api/v1/chats/${chatId}`)] : []),
+				removeQuietly(api, `${SKILLS_PATH}/${INVOICE}`),
+				post(api, '/openai/config/update', openai)
+			]))
+		];
 	}
 	const failed = restore.find((result) => result.status === 'rejected');
 	if (failed) throw failed.reason;
@@ -323,10 +328,14 @@ test('tool calls: a skill read is labelled with the display name, collapsed and 
 			animations: 'disabled'
 		});
 	} finally {
-		cleanup = await Promise.allSettled([
-			...(chatId ? [removeQuietly(api, `/api/v1/chats/${chatId}`)] : []),
-			removeQuietly(api, `${SKILLS_PATH}/${INVOICE}`)
-		]);
+		const left = await Promise.allSettled([leaveChat(page)]);
+		cleanup = [
+			...left,
+			...(await Promise.allSettled([
+				...(chatId ? [removeQuietly(api, `/api/v1/chats/${chatId}`)] : []),
+				removeQuietly(api, `${SKILLS_PATH}/${INVOICE}`)
+			]))
+		];
 	}
 	const failed = cleanup.find((result) => result.status === 'rejected');
 	if (failed) throw failed.reason;

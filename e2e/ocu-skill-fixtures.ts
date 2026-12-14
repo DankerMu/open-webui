@@ -32,6 +32,16 @@ export async function removeQuietly(api: Admin, url: string) {
 	expect([200, 404], url).toContain(response.status());
 }
 
+/**
+ * Close the page before the cleanup deletes a chat it has open (#1183): a save or tag request
+ * still in flight would otherwise be answered 401 and logged as a console error of the case.
+ * After `close()` Playwright emits no event of the page; `page.request` stays usable. A case
+ * that failed before this cleanup keeps its trace, but its failure screenshot is skipped.
+ */
+export async function leaveChat(page: Page) {
+	await page.close();
+}
+
 export async function uploadRaw(api: Admin, fixture: string) {
 	// Raw ZIP bytes: the `post` helper sends JSON.
 	const uploaded = await api.request.post(UPLOAD_PATH, {
