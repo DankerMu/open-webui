@@ -8,8 +8,13 @@ distinct: ``skillIds`` stored out of order fails a result in the stored order; e
 order fail a list in hash order in all but a negligible share of runs; a set fails the list check;
 an id that two sources name (the request and ``skillIds``, or a mention and the request) fails
 concatenated sources; a request id that sorts after the agent's fails a result that keeps the
-request's ids first. A request without ``skill_ids`` or with ``None`` still loads the agent's ids,
-and the statement takes ``skill_ids`` out of the request in every case. Nothing is written.
+request's ids first. The mention ``M`` sorts between ``K`` and ``A``, so a result that appends the
+mentions after the sorted request and ``skillIds`` fails ``mention`` (#1116). A request id named twice
+fails a result that removes only the ids two sources share (``request_repeated``). With ``skillIds``
+empty, a request out of order and a mention fail both a result that sorts only when ``skillIds``
+names an id and the appended mentions (``empty_mention_out_of_order``). A request without
+``skill_ids`` or with ``None`` still loads the agent's ids, and the statement takes ``skill_ids`` out
+of the request in every case. Nothing is written.
 """
 
 from __future__ import annotations
@@ -26,7 +31,7 @@ K = 'skill-0'
 S = 'skill-entry'
 A = 'skill-a'
 B = 'skill-b'
-M = 'skill-mentioned'
+M = 'skill-1'  # sorts between K and A
 Z = 'skill-z'
 EIGHT = tuple(f'skill-{c}' for c in 'hgfedcba')  # reverse sorted; every one sorts after K
 HELLO = 'hello'
@@ -62,11 +67,13 @@ CASES = {
     'no_info': Case({}, [K]),
     'both': Case(meta([K, A]), sorted([K, A])),
     'eight': Case(meta(list(EIGHT)), sorted([K, *EIGHT])),
-    'mention': Case(meta([A]), sorted([K, A, M]), text=mention(M)),
+    'mention': Case(meta([A]), [K, M, A], text=mention(M)),
     'mention_also_requested': Case(meta([A]), sorted([K, A]), text=mention(K)),
     'request_sorts_last': Case(meta([A]), sorted([A, Z]), request=[Z]),
     'request_without_key': Case(meta([A]), [A], request=NO_KEY),
     'request_none': Case(meta([A]), [A], request=None),
+    'request_repeated': Case(meta([A]), [K, A], request=[K, K]),
+    'empty_mention_out_of_order': Case(meta([]), [M, A, Z], request=[Z, A], text=mention(M)),
 }
 
 

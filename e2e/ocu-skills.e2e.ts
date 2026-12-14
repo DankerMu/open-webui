@@ -1,7 +1,7 @@
 import * as path from 'node:path';
 import { expect, type Page } from '@playwright/test';
 import { admin, openAuthenticatedPage, post, test } from './ocu-auth';
-import { collectErrors } from './agent-fixtures';
+import { addSkill, cleanUp, collectErrors, createAgent, runPrefix } from './agent-fixtures';
 import { evidence } from './ocu-fixtures';
 import {
 	DEEP_LINK,
@@ -50,6 +50,30 @@ function skillRequests(page: Page) {
 
 async function search(page: Page, query: string) {
 	await settingsSearch(page).fill(query);
+}
+
+/** A new chat with `modelId`, its defaults set once the Skills list loaded; sends one message. */
+async function sendAs(page: Page, modelId: string) {
+	const skillsLoaded = page.waitForResponse(
+		(response) =>
+			new URL(response.url()).pathname === '/api/v1/skills/' &&
+			response.request().method() === 'GET'
+	);
+	await openAuthenticatedPage(page, `/?models=${modelId}`);
+	await skillsLoaded;
+	const input = page.locator('#chat-input');
+	await expect(input).toBeVisible();
+	await input.click();
+	await page.keyboard.type('hello');
+	const completion = page.waitForResponse(
+		(response) =>
+			new URL(response.url()).pathname === '/api/chat/completions' &&
+			response.request().method() === 'POST'
+	);
+	await page.locator('#send-message-button').click();
+	const answer = await completion;
+	await expect(page.locator('#messages-container').getByText(STUB_REPLY)).toBeVisible();
+	return { body: answer.request().postDataJSON(), chatId: (await answer.json()).chat_id as string };
 }
 
 test('admin tab: upload, reason, stored access, cancelled and confirmed delete', async ({
@@ -367,6 +391,49 @@ test('slash menu: a native skill is sent as a $ mention and injected', async ({ 
 		restore = await Promise.allSettled([
 			...(chatId ? [removeQuietly(api, `/api/v1/chats/${chatId}`)] : []),
 			removeQuietly(api, `/api/v1/skills/id/${NATIVE_ID}/delete`),
+			post(api, '/openai/config/update', openai)
+		]);
+	}
+	const failed = restore.find((result) => result.status === 'rejected');
+	if (failed) throw failed.reason;
+	checkErrors(0);
+});
+
+test('agent defaults: skillIds preselect a Skill only as a list (#1116)', async ({ page }) => {
+	// Admin set-up, two page loads with a stub completion each and the restore outlast 60 s.
+	test.setTimeout(150_000);
+	const checkErrors = collectErrors(page, UPLOAD_PATH);
+	await openAuthenticatedPage(page);
+	const api = await admin(page);
+	const openai = await enableStubProvider(api);
+	const prefix = runPrefix('skill-defaults');
+	// The publish rule's reading: a list names its Skills, a dict names nothing.
+	const agents = { list: [NATIVE_ID], dict: { [NATIVE_ID]: true } };
+	const chats: string[] = [];
+	let restore: PromiseSettledResult<unknown>[] = [];
+	try {
+		await removeQuietly(api, `/api/v1/skills/id/${NATIVE_ID}/delete`);
+		await addSkill(api, { id: NATIVE_ID, name: NATIVE_NAME });
+		for (const [kind, skillIds] of Object.entries(agents)) {
+			const id = `${prefix}-${kind}`;
+			await createAgent(api, { id, name: id, baseModelId: STUB_MODEL, meta: { skillIds } });
+		}
+
+		const listed = await sendAs(page, `${prefix}-list`);
+		chats.push(listed.chatId);
+		expect(listed.body.skill_ids).toEqual([NATIVE_ID]);
+		// A dict threw in the chat page's defaults before #1116; checkErrors(0) asserts no page error.
+		const dict = await sendAs(page, `${prefix}-dict`);
+		chats.push(dict.chatId);
+		expect(dict.body.skill_ids).toBeUndefined();
+	} finally {
+		// Restore everything even when one step fails; a failure of the case itself still wins.
+		restore = await Promise.allSettled([
+			...chats.map((id) => removeQuietly(api, `/api/v1/chats/${id}`)),
+			cleanUp(api, {
+				agents: Object.keys(agents).map((kind) => `${prefix}-${kind}`),
+				skills: [NATIVE_ID]
+			}),
 			post(api, '/openai/config/update', openai)
 		]);
 	}

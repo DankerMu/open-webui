@@ -66,6 +66,7 @@
 	} from '$lib/utils';
 	import { AudioQueue } from '$lib/utils/audio';
 	import { createTemporaryChatId, isTemporaryChatId } from '$lib/utils/chatId';
+	import { defaultSkillIds } from '$lib/utils/default-skill-ids';
 	import { applyResponseStreamEvent, getOutputText } from './Messages/structuredOutput';
 	import {
 		bindWorkspaceChatPersistence,
@@ -1073,17 +1074,7 @@
 				}
 
 				// Set Default Skills
-				if (model?.info?.meta?.skillIds) {
-					selectedSkillIds = [
-						...new Set(
-							[...(model?.info?.meta?.skillIds ?? [])].filter((id) =>
-								($skills ?? []).find((s) => s.id === id && s.is_active)
-							)
-						)
-					];
-				} else {
-					selectedSkillIds = [];
-				}
+				selectedSkillIds = defaultSkillIds(model?.info?.meta?.skillIds, $skills);
 
 				// Set Default Filters (Toggleable only)
 				if (model?.info?.meta?.defaultFilterIds) {

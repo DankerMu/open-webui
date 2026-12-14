@@ -154,3 +154,17 @@ The agent card's enable switch SHALL carry an accessible name, the translation o
 
 - **WHEN** a writer's card shows its two switches
 - **THEN** one is named 发布 and the other 已启用
+
+### Requirement: Agent bindings follow the publish rule's reading
+
+The chat page SHALL read an agent's `meta.skillIds` as the publish rule reads it: only an array counts, and only its distinct non-empty string entries, before it filters them against the reader's active Skills. The default-metadata merge SHALL NOT fill `skillIds`, `ocuSkills`, `knowledge`, `team` or `hidden` into an agent entry; other defaults keep applying.
+
+#### Scenario: A malformed stored skillIds
+
+- **WHEN** a reader opens a chat with an agent whose `meta.skillIds` is a string, an object or a number
+- **THEN** no Skill is preselected and the chat page's defaults do not throw
+
+#### Scenario: Defaults hold bindings
+
+- **WHEN** the model defaults hold `skillIds`, `knowledge` and `hidden`
+- **THEN** an agent entry in the model list carries none of them, and an LLM entry still gets them
