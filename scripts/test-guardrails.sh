@@ -484,10 +484,12 @@ stop_standins
 # dying-row: the scan of a listener that is exiting (#1143). It prints $dying_pid while that
 # process runs (running()'s ps test, since a killed stand-in stays a zombie until reaped), once
 # more on the first scan after it has gone (marker post-exit), then nothing (marker drained).
+# With $dying_stuck set it keeps printing $dying_pid after the process has gone and never drains.
 cat > "$tmp/dying-row" <<'SH'
 #!/bin/sh
 s="$(ps -o stat= -p "$dying_pid" 2>/dev/null | tr -d ' ')"
 if [ -n "$s" ] && [ "${s#Z}" = "$s" ]; then :
+elif [ -n "${dying_stuck:-}" ]; then :
 elif [ ! -e "$dying_state/post-exit" ]; then : > "$dying_state/post-exit"
 else : > "$dying_state/drained"; exit 0; fi
 echo "$dying_pid"
@@ -586,6 +588,53 @@ running "$pid" && why="$why stand-in $pid survived;"
 [ -e "$tmp/dying/post-exit" ] || why="$why no scan after the stand-in had gone;"
 [ -e "$tmp/dying/drained" ] || why="$why returned before the post-exit row drained;"
 verdict "dev-bg stop waits for its own dying listener and names nothing foreign (10n)" "$why"
+rm -f .run/backend.pid
+stop_standins
+
+# No pidfile: the sweep's first round signals the owned orphan, and only the pids the sweep
+# remembers keep the row it leaves after exiting from being named foreign (#1143).
+start_standin "$wt/.run/owned"; pid=$standin_pid; port="$(idle_port "$standin_port")"
+rm -rf "$tmp/dying" .run/backend.pid .run/frontend.pid; mkdir -p "$tmp/dying"
+export netstat_table=dying dying_pid="$pid" dying_port="$port" dying_state="$tmp/dying"
+devbg "$port" "$(idle_port "$port")" stop
+unset netstat_table dying_pid dying_port dying_state; why=""
+[ "$rc" -eq 0 ] || why="$why exit not 0;"
+has "foreign listener" && why="$why named a foreign listener;"
+has "backend stopped" || why="$why no 'backend stopped';"
+running "$pid" && why="$why stand-in $pid survived;"
+[ -e "$tmp/dying/post-exit" ] || why="$why no scan after the stand-in had gone;"
+[ -e "$tmp/dying/drained" ] || why="$why returned before the post-exit row drained;"
+verdict "dev-bg stop waits for a dying orphan it signalled without a pidfile (10o)" "$why"
+stop_standins
+
+# A dying row that never goes: the sweep gives up after its 21 rounds and names the pid (#1143).
+start_standin "$wt/.run/owned"; pid=$standin_pid; port="$(idle_port "$standin_port")"
+rm -rf "$tmp/dying" .run/frontend.pid; mkdir -p "$tmp/dying"; echo "$pid" > .run/backend.pid
+export netstat_table=dying dying_pid="$pid" dying_port="$port" dying_state="$tmp/dying" dying_stuck=1
+devbg "$port" "$(idle_port "$port")" stop
+unset netstat_table dying_pid dying_port dying_state dying_stuck; why=""
+[ "$rc" -eq 1 ] || why="$why exit not 1;"
+printf '%s\n' "$out" | grep -qxF "backend: port $port still held by pid(s) $pid" || why="$why no 'backend: port $port still held by pid(s) $pid';"
+has "foreign listener" && why="$why named a foreign listener;"
+running "$pid" && why="$why stand-in $pid survived;"
+verdict "dev-bg stop fails loud on a dying listener that never goes (10p)" "$why"
+rm -f .run/backend.pid
+stop_standins
+
+# The backend scan fails before the kill: the owned group still goes, and so does its pidfile.
+# Nothing waits for the group after the kill, so poll for it (#1143).
+start_standin "$wt/.run/owned" fork; parent=$standin_pid; child=$standin_server; port="$(idle_port "$standin_port")"
+rm -f .run/frontend.pid; echo "$parent" > .run/backend.pid
+export garble_port="$port" netstat_table=garbled
+devbg "$port" "$(idle_port "$port")" stop
+unset garble_port netstat_table; why=""
+for i in $(seq 1 50); do running "$parent" || running "$child" || break; sleep 0.1; done
+[ "$rc" -eq 2 ] || why="$why exit not 2;"
+has "$scan_tool failed on port $port" || why="$why backend $scan_tool failure not named;"
+running "$parent" && why="$why group leader $parent survived;"
+running "$child" && why="$why port-holding child $child survived;"
+[ -f .run/backend.pid ] && why="$why pidfile kept;"
+verdict "dev-bg stop still stops the group and removes its pidfile when the scan fails (10q)" "$why"
 rm -f .run/backend.pid
 stop_standins
 unset devbg_path

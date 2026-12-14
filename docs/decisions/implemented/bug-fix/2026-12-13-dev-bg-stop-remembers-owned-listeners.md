@@ -35,7 +35,11 @@ If a dying or owned pid is still listed when the wait ends, `stop` prints `port 
 
 The ownership rule, the port scan, `start`'s preflight and `status` are unchanged. Because `stop` returns only after its dying rows are gone, a `start` right after it does not see them.
 
-Guardrail 10n in [`scripts/test-guardrails.sh`](../../../../scripts/test-guardrails.sh) pins this. A fake scan lists an owned stand-in while it runs and once more after it has gone, then nothing. `stop` must exit 0, name nothing foreign, and return only after the fake has drained. The unchanged `stop_one` fails it, and so does one that only adds a scan before the kill.
+Guardrail 10n in [`scripts/test-guardrails.sh`](../../../../scripts/test-guardrails.sh) pins this. A fake scan lists an owned stand-in while it runs and once more after it has gone, then nothing. `stop` must exit 0, name nothing foreign, and return only after the fake has drained. The unchanged `stop_one` fails it, and so does one that only adds a scan before the kill. Three more guardrails pin the other branches:
+
+- **10o, an owned orphan without a pidfile.** It is remembered by the sweep that signals it.
+- **10p, a dying row that never goes.** It fails `stop` with `still held` and exit 1.
+- **10q, a scan failure before the kill.** The group is still stopped and the pidfile removed, then `stop` exits 2.
 
 ## Alternatives considered
 
@@ -47,4 +51,4 @@ Guardrail 10n in [`scripts/test-guardrails.sh`](../../../../scripts/test-guardra
 - A remembered pid that a foreign listener reuses within the wait is not named foreign. It is waited for, and `stop` fails with `still held` after 10 s. This fails loud, never silently.
 - A socket inherited from a remembered creator that has exited is waited for, and `stop` fails with `still held`, instead of naming it foreign with exit 0.
 - The fix covers `stop`. A `start` racing a still-exiting server that was stopped some other way is not covered.
-- The Darwin branch of 10n has no CI. Its evidence is `make test-guardrails` on a developer's machine and ten stop/start cycles on macOS. The Linux branch runs in the `agents-md-liveness` workflow.
+- The Darwin branch of 10n–10q has no CI. Its evidence is `make test-guardrails` on a developer's machine and ten stop/start cycles on macOS. The Linux branch runs in the `agents-md-liveness` workflow.
