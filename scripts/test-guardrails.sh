@@ -622,7 +622,8 @@ rm -f .run/backend.pid
 stop_standins
 
 # The backend scan fails before the kill: the owned group still goes, and so does its pidfile.
-# Nothing waits for the group after the kill, so poll for it (#1143).
+# Nothing waits for the group after the kill, so poll for it (#1143). stop returns before the
+# sweep, so the failure is named once; a sweep that ran would scan the port again and name it twice.
 start_standin "$wt/.run/owned" fork; parent=$standin_pid; child=$standin_server; port="$(idle_port "$standin_port")"
 rm -f .run/frontend.pid; echo "$parent" > .run/backend.pid
 export garble_port="$port" netstat_table=garbled
@@ -630,7 +631,7 @@ devbg "$port" "$(idle_port "$port")" stop
 unset garble_port netstat_table; why=""
 for i in $(seq 1 50); do running "$parent" || running "$child" || break; sleep 0.1; done
 [ "$rc" -eq 2 ] || why="$why exit not 2;"
-has "$scan_tool failed on port $port" || why="$why backend $scan_tool failure not named;"
+[ "$(printf '%s\n' "$out" | grep -cF "$scan_tool failed on port $port")" -eq 1 ] || why="$why backend $scan_tool failure not named exactly once;"
 running "$parent" && why="$why group leader $parent survived;"
 running "$child" && why="$why port-holding child $child survived;"
 [ -f .run/backend.pid ] && why="$why pidfile kept;"

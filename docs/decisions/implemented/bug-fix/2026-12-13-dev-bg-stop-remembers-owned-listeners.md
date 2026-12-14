@@ -39,7 +39,7 @@ Guardrail 10n in [`scripts/test-guardrails.sh`](../../../../scripts/test-guardra
 
 - **10o, an owned orphan without a pidfile.** It is remembered by the sweep that signals it.
 - **10p, a dying row that never goes.** It fails `stop` with `still held` and exit 1.
-- **10q, a scan failure before the kill.** The group is still stopped and the pidfile removed, then `stop` exits 2.
+- **10q, a scan failure before the kill.** The group is still stopped and the pidfile removed, then `stop` exits 2 before the sweep, so the failure is reported once.
 
 ## Alternatives considered
 
