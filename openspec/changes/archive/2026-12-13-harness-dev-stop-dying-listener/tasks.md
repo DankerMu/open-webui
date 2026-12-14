@@ -20,7 +20,7 @@
 
 ## 1. Wait for, and never name, a dying listener `stop` owned
 
-- [ ] 1.1 **Test first, shown red.**
+- [x] 1.1 **Test first, shown red.**
   - **The case.** Add one case to section 10 of `scripts/test-guardrails.sh`, named "dev-bg stop waits for its own dying listener and names nothing foreign (10n)".
   - **The setup.** An owned stand-in (`start_standin "$wt/.run/owned"`) leads its group. It sits in the backend slot: its pid goes to `.run/backend.pid`, and the port the fake rows name is passed as `BACKEND_PORT`. `stop` handles the frontend first. Its slot gets an idle port, so on Linux its scans never meet the fake rows.
   - **The fake scan.** It is a new mode of the existing fakes, driven by environment variables (the stand-in's pid, the fake port, a state directory under `$tmp`).
@@ -46,7 +46,7 @@
     - **What covers it instead.** The criterion protects one property: `stop` returns only after its dying rows are gone. The `drained` assert proves that property, and the macOS cycles in 1.4 add field evidence.
     - **In the PR.** It is listed there as a deviation.
 
-- [ ] 1.2 **The change, in `stop_one` only.**
+- [x] 1.2 **The change, in `stop_one` only.**
   - **Remember right before the kill.** This happens only in the owned-leader branch, just before `kill -- "-$pgid"`: `classify "$port" && remembered="$owned_pids" || scan_rc=2`. The group is still killed and the pidfile removed. After the pidfile handling, `[ -z "$scan_rc" ] || return 2`.
 
     The no-pidfile and stale-pidfile paths do not scan before the sweep. So 10a, 10a2, 10c, 10f, 10j and 10k run exactly as today, and `openspec/specs/harness-dev-listeners/spec.md:40` still holds.
@@ -63,10 +63,10 @@
   - **The new variables** (the remembered set, the dying set, `scan_rc`) are `local`.
   - **Nothing else changes**: not `classify`, `owned()`, `listeners()`, `start` or `status`.
 
-- [ ] 1.3 **Decision record.**
+- [x] 1.3 **Decision record.**
   - Add `docs/decisions/implemented/bug-fix/2026-12-13-dev-bg-stop-remembers-owned-listeners.md` per `docs/decisions/README.md`. Its Alternatives section records the issue's option 2 (a timed recheck) and option 3 (dropping gone pids in `listeners()`), with their reasons.
   - Update `docs/decisions/implemented/testing/2026-12-11-dev-bg-listener-scan-socket-table.md:39-40` in place, and link the two records to each other.
-- [ ] 1.4 **Gates and evidence.**
+- [x] 1.4 **Gates and evidence.**
   - `make test-guardrails`: every section 10 case passes, including 10a, 10a2, 10c, 10d, 10f, 10j and 10k. The new case passes three times. Linux evidence comes from this PR's guardrail run in `agents-md-liveness`.
   - **Ten macOS cycles**: ten back-to-back `bash scripts/dev-bg.sh stop` then `bash scripts/dev-bg.sh start` cycles, logged to `.run/queue/1143/cycles.log`. None prints `foreign listener` or `refusing to start`, and each exits 0.
   - `make dev-stop` at the end, with no listener of this checkout left.
