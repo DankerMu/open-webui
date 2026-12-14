@@ -342,6 +342,7 @@ case "${netstat_table:-}" in
     row tcp4 "127.0.0.1.$table_port" "decoy:$decoy_pid" TIME_WAIT ;;
   garbled) row tcp4 "127.0.0.1.$garble_port" "garbled" ;;
   failing) exit 1 ;;
+  dying) p="$("${0%/*}/../dying-row")"; [ -z "$p" ] || row tcp4 "127.0.0.1.$dying_port" "Python:$p" ;;
 esac
 exit 0
 SH
@@ -480,14 +481,29 @@ verdict "dev-bg stop never signals the group of a non-leader pid (10j)" "$why"
 rm -f .run/frontend.pid
 stop_standins
 
+# dying-row: the scan of a listener that is exiting (#1143). It prints $dying_pid while that
+# process runs (running()'s ps test, since a killed stand-in stays a zombie until reaped), once
+# more on the first scan after it has gone (marker post-exit), then nothing (marker drained).
+# With $dying_stuck set it keeps printing $dying_pid after the process has gone and never drains.
+cat > "$tmp/dying-row" <<'SH'
+#!/bin/sh
+s="$(ps -o stat= -p "$dying_pid" 2>/dev/null | tr -d ' ')"
+if [ -n "$s" ] && [ "${s#Z}" = "$s" ]; then :
+elif [ -n "${dying_stuck:-}" ]; then :
+elif [ ! -e "$dying_state/post-exit" ]; then : > "$dying_state/post-exit"
+else : > "$dying_state/drained"; exit 0; fi
+echo "$dying_pid"
+SH
+chmod +x "$tmp/dying-row"
 # Fake lsof: per-pid queries (-p) reach the real one; port-wide scans print nothing, as for
 # a listener lsof cannot attribute (another user, root), except a non-pid line for the port
-# in $garble_port.
+# in $garble_port and dying-row's answer for the port in $dying_port.
 fake_lsof="$tmp/fake-lsof-bin"; mkdir -p "$fake_lsof"
 cat > "$fake_lsof/lsof" <<SH
 #!/bin/sh
 for a in "\$@"; do [ "\$a" = "-p" ] && exec "$(command -v lsof)" "\$@"; done
 case " \$* " in *"TCP:\${garble_port:-none} "*) echo "lsof: unreadable kernel table" ;; esac
+case " \$* " in *"TCP:\${dying_port:-none} "*) exec "$tmp/dying-row" ;; esac
 exit 0
 SH
 chmod +x "$fake_lsof/lsof"
@@ -556,6 +572,72 @@ if darwin_only "dev-bg reads a macOS table: one pid on two tcp6 rows (zone; spac
   verdict "dev-bg reads a macOS table: one pid on two tcp6 rows (zone; spaces and colons in its name), one on tcp46; no suffix, prefix or non-LISTEN decoy (10m)" "$why"
   stop_standins
 fi
+
+# The backend pidfile names an owned leader that only the fake scan lists, on an idle port: while it
+# runs, and once more after it has gone, as a socket table or an exiting process shows it (#1143).
+start_standin "$wt/.run/owned"; pid=$standin_pid; port="$(idle_port "$standin_port")"
+rm -rf "$tmp/dying" .run/frontend.pid; mkdir -p "$tmp/dying"; echo "$pid" > .run/backend.pid
+export netstat_table=dying dying_pid="$pid" dying_port="$port" dying_state="$tmp/dying"
+if [ -n "$darwin" ]; then devbg_path="$fake_netstat:$PATH"; else devbg_path="$fake_lsof:$PATH"; fi
+devbg "$port" "$(idle_port "$port")" stop
+unset netstat_table dying_pid dying_port dying_state; why=""
+[ "$rc" -eq 0 ] || why="$why exit not 0;"
+has "foreign listener" && why="$why named a foreign listener;"
+has "backend stopped" || why="$why no 'backend stopped';"
+running "$pid" && why="$why stand-in $pid survived;"
+[ -e "$tmp/dying/post-exit" ] || why="$why no scan after the stand-in had gone;"
+[ -e "$tmp/dying/drained" ] || why="$why returned before the post-exit row drained;"
+verdict "dev-bg stop waits for its own dying listener and names nothing foreign (10n)" "$why"
+rm -f .run/backend.pid
+stop_standins
+
+# No pidfile: the sweep's first round signals the owned orphan, and only the pids the sweep
+# remembers keep the row it leaves after exiting from being named foreign (#1143).
+start_standin "$wt/.run/owned"; pid=$standin_pid; port="$(idle_port "$standin_port")"
+rm -rf "$tmp/dying" .run/backend.pid .run/frontend.pid; mkdir -p "$tmp/dying"
+export netstat_table=dying dying_pid="$pid" dying_port="$port" dying_state="$tmp/dying"
+devbg "$port" "$(idle_port "$port")" stop
+unset netstat_table dying_pid dying_port dying_state; why=""
+[ "$rc" -eq 0 ] || why="$why exit not 0;"
+has "foreign listener" && why="$why named a foreign listener;"
+has "backend stopped" || why="$why no 'backend stopped';"
+running "$pid" && why="$why stand-in $pid survived;"
+[ -e "$tmp/dying/post-exit" ] || why="$why no scan after the stand-in had gone;"
+[ -e "$tmp/dying/drained" ] || why="$why returned before the post-exit row drained;"
+verdict "dev-bg stop waits for a dying orphan it signalled without a pidfile (10o)" "$why"
+stop_standins
+
+# A dying row that never goes: the sweep gives up after its 21 rounds and names the pid (#1143).
+start_standin "$wt/.run/owned"; pid=$standin_pid; port="$(idle_port "$standin_port")"
+rm -rf "$tmp/dying" .run/frontend.pid; mkdir -p "$tmp/dying"; echo "$pid" > .run/backend.pid
+export netstat_table=dying dying_pid="$pid" dying_port="$port" dying_state="$tmp/dying" dying_stuck=1
+devbg "$port" "$(idle_port "$port")" stop
+unset netstat_table dying_pid dying_port dying_state dying_stuck; why=""
+[ "$rc" -eq 1 ] || why="$why exit not 1;"
+printf '%s\n' "$out" | grep -qxF "backend: port $port still held by pid(s) $pid" || why="$why no 'backend: port $port still held by pid(s) $pid';"
+has "foreign listener" && why="$why named a foreign listener;"
+running "$pid" && why="$why stand-in $pid survived;"
+verdict "dev-bg stop fails loud on a dying listener that never goes (10p)" "$why"
+rm -f .run/backend.pid
+stop_standins
+
+# The backend scan fails before the kill: the owned group still goes, and so does its pidfile.
+# Nothing waits for the group after the kill, so poll for it (#1143). stop returns before the
+# sweep, so the failure is named once; a sweep that ran would scan the port again and name it twice.
+start_standin "$wt/.run/owned" fork; parent=$standin_pid; child=$standin_server; port="$(idle_port "$standin_port")"
+rm -f .run/frontend.pid; echo "$parent" > .run/backend.pid
+export garble_port="$port" netstat_table=garbled
+devbg "$port" "$(idle_port "$port")" stop
+unset garble_port netstat_table; why=""
+for i in $(seq 1 50); do running "$parent" || running "$child" || break; sleep 0.1; done
+[ "$rc" -eq 2 ] || why="$why exit not 2;"
+[ "$(printf '%s\n' "$out" | grep -cF "$scan_tool failed on port $port")" -eq 1 ] || why="$why backend $scan_tool failure not named exactly once;"
+running "$parent" && why="$why group leader $parent survived;"
+running "$child" && why="$why port-holding child $child survived;"
+[ -f .run/backend.pid ] && why="$why pidfile kept;"
+verdict "dev-bg stop still stops the group and removes its pidfile when the scan fails (10q)" "$why"
+rm -f .run/backend.pid
+stop_standins
 unset devbg_path
 
 # 11. Backend imports leave the tracked static tree and backend/data alone (#695). The probe

@@ -104,7 +104,7 @@ name_foreign() { # name_foreign PORT PREFIX — one stderr line per foreign list
 }
 
 stop_one() { # stop_one NAME PIDFILE PORT
-  local name="$1" pidfile="$2" port="$3" pid pgid i
+  local name="$1" pidfile="$2" port="$3" pid pgid i p remembered="" dying="" never="" scan_rc=""
   if [ -f "$pidfile" ]; then
     pid="$(cat "$pidfile")"
     # start_one's `set -m` makes the recorded pid its group's leader. A reused pid that is
@@ -112,22 +112,34 @@ stop_one() { # stop_one NAME PIDFILE PORT
     # group holds processes dev-bg never started, possibly the caller itself.
     pgid="$(ps -o pgid= -p "$pid" 2>/dev/null | tr -d ' ')"
     if owned "$pid" && [ "$pgid" = "$pid" ] && [ "$pgid" != "$(ps -o pgid= -p $$ | tr -d ' ')" ]; then
+      # Remember the port's owned listeners before the kill: one still exiting afterwards no
+      # longer attributes, and must be waited for rather than named foreign (#1143). A failed
+      # scan still lets the group be killed and the pidfile go, then fails stop.
+      if classify "$port"; then remembered="$owned_pids"; else scan_rc=2; fi
       kill -- "-$pgid" 2>/dev/null || true
     else echo "$name: stale pidfile (pid $pid does not lead a process group of this checkout) — removed, nothing signalled" >&2; fi
     rm -f "$pidfile"
   else echo "$name: no pidfile — not running (or started outside dev-bg)"; fi
+  [ -z "$scan_rc" ] || return 2
   # Orphan sweep by port, not argv: `uv run` / `npx` re-spawn the real server outside
   # the tracked process group on some platforms. Only owned listeners are signalled;
   # wait for them to go (<=10s), escalate to SIGKILL, and fail loud if one survives.
+  # A remembered pid that no longer attributes is dying: waited for, never signalled again
+  # (the pid may be reused) and never named foreign.
   for i in $(seq 1 21); do
     classify "$port" || return 2
-    if [ -z "$owned_pids" ] || [ "$i" -gt 20 ]; then break; fi
+    remembered="$remembered $owned_pids"; dying=""; never=""
+    for p in $foreign_pids; do
+      case " $remembered " in *" $p "*) dying="$dying $p" ;; *) never="$never $p" ;; esac
+    done
+    foreign_pids="$never"
+    if [ -z "$owned_pids$dying" ] || [ "$i" -gt 20 ]; then break; fi
     # shellcheck disable=SC2086 # owned_pids is a space-separated pid list
-    if [ "$i" -ge 10 ]; then kill -9 $owned_pids 2>/dev/null || true; else kill $owned_pids 2>/dev/null || true; fi
+    if [ -z "$owned_pids" ]; then :; elif [ "$i" -ge 10 ]; then kill -9 $owned_pids 2>/dev/null || true; else kill $owned_pids 2>/dev/null || true; fi
     sleep 0.5
   done
   name_foreign "$port" "$name: leaving running" || true
-  if [ -n "$owned_pids" ]; then echo "$name: port $port still held by pid(s)$owned_pids" >&2; return 1; fi
+  if [ -n "$owned_pids$dying" ]; then echo "$name: port $port still held by pid(s)$owned_pids$dying" >&2; return 1; fi
   echo "$name stopped (port $port free of this checkout's listeners)"
 }
 
