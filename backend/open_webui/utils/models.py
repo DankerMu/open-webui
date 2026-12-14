@@ -29,6 +29,10 @@ from open_webui.utils.plugin import (
 logging.basicConfig(stream=sys.stdout, level=GLOBAL_LOG_LEVEL)
 log = logging.getLogger(__name__)
 
+# The bindings the publish rule reads (utils/agent_publish.py), plus ``hidden``: the defaults merge
+# leaves them out of an agent entry, so an agent runs and lists with what its row stores (#1116).
+AGENT_KEYS_WITHOUT_DEFAULTS = ('skillIds', 'ocuSkills', 'knowledge', 'team', 'hidden')
+
 BASE_MODELS_CACHE_KEY = f'{REDIS_KEY_PREFIX}:models:base'
 
 
@@ -345,12 +349,13 @@ async def get_all_models(request, refresh: bool = False, user: UserModel = None)
                 continue
 
             meta = info.setdefault('meta', {})
+            skipped = AGENT_KEYS_WITHOUT_DEFAULTS if info.get('base_model_id') else ()
             for key, value in default_metadata.items():
                 if key == 'capabilities':
                     # Merge capabilities: defaults as base, per-model overrides win
                     existing = meta.get('capabilities') or {}
                     meta['capabilities'] = {**value, **existing}
-                elif meta.get(key) is None:
+                elif meta.get(key) is None and key not in skipped:
                     meta[key] = copy.deepcopy(value)
 
     # Batch-fetch all function valves in one query to avoid N+1 DB hits
