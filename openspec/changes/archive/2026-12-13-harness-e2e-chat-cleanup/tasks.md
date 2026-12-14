@@ -32,8 +32,8 @@
 
 ## 1. Close the page before deleting a chat it has open
 
-- [ ] 1.1 **The helper.** Add `leaveChat(page: Page)` to `e2e/ocu-skill-fixtures.ts`. It awaits `page.close()`. Its comment says why: a request still in flight must not be logged against a deleted chat.
-- [ ] 1.2 **The call sites.** At each of the six sites, the page is closed before the chats are deleted. A failure of the helper must not skip the restore. The pattern:
+- [x] 1.1 **The helper.** Add `leaveChat(page: Page)` to `e2e/ocu-skill-fixtures.ts`. It awaits `page.close()`. Its comment says why: a request still in flight must not be logged against a deleted chat.
+- [x] 1.2 **The call sites.** At each of the six sites, the page is closed before the chats are deleted. A failure of the helper must not skip the restore. The pattern:
 
   ```ts
   const left = await Promise.allSettled([leaveChat(page)]);
@@ -54,13 +54,13 @@
   - Nothing else changes: the assertions, the restore list and the error checks.
   - If a case fails before its `finally`, the trace replaces its failure screenshot. Say so in the helper's comment.
 
-- [ ] 1.3 **Probe, required, temporary, logged and reverted.** The probe goes in the single-send case `e2e/ocu-skills.e2e.ts:261` and is logged to `.run/queue/1183/probe.log`.
+- [x] 1.3 **Probe, required, temporary, logged and reverted.** The probe goes in the single-send case `e2e/ocu-skills.e2e.ts:261` and is logged to `.run/queue/1183/probe.log`.
   - **Record.** Log, with `page.on('request')`, the method and URL of every request to `/api/v1/chats/<uuid>` after the reply. This settles which request races.
   - **Hold.** Hold that request with `page.route(/\/api\/v1\/chats\/[0-9a-f-]{36}$/)`, and confirm it is held with `waitForRequest`. `page.request` does not pass through `page.route`.
   - **Branch A (old order): red.** Delete through the API, then `route.continue()`, then await the response and one console event. `checkErrors(0)` must go red on the 401.
   - **Branch B (new order): green.** Call `leaveChat(page)`, then delete. `checkErrors(0)` must pass. Swallow the `continue()` target-closed error in the route handler.
   - **Branch C (optional).** `goto('about:blank')`, then delete. Record what happens.
-- [ ] 1.4 **Gates.**
+- [x] 1.4 **Gates.**
   - `make verify-ui-ocu-repeat SPEC=ocu-skills.e2e.ts REPEAT=10` passes.
   - `make verify-ui-ocu-repeat SPEC=ocu-skill-display-name.e2e.ts REPEAT=10` passes.
   - `make verify-ui-ocu` passes.
