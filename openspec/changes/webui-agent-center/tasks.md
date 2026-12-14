@@ -2068,3 +2068,126 @@ Risk packs: every pack not selected, because the change is one attribute on one 
 
 Suggested fixture level: compact - one attribute and the locators that depended on its absence.
 Minimal mergeable slice: atomic.
+
+## 43. Agent bindings are read as the publish rule reads them, and are not filled from defaults (follow-up #1116)
+
+Depends on: 34.
+
+Owner decision (#1116, 2026-12-13):
+
+- Part 2 skips agent entries in the default-metadata merge.
+- `config.py` and the config API are not changed.
+- Part 1 takes the issue's recommended reading.
+
+Facts found before the work (2026-12-13, `main` `a2eb33adb3`), which the tasks below rest on.
+
+- **The publish rule's reading**:
+  - `distinct_ids` (`backend/open_webui/utils/agent_publish.py:91-95`): a non-list names nothing; only distinct non-empty strings count, in first-seen order.
+  - The rule reads `team`, `skillIds`, `ocuSkills` and `knowledge` from the stored row, and only for a row with a truthy `base_model_id` (`agent_publish.py:215`, `:220`).
+  - The server's chat path reads `skillIds` the same way (`middleware.py:2734`).
+- **The chat page's default Skills** (`src/lib/components/chat/Chat.svelte:1075-1086`, in `setDefaults`):
+  - It spreads `model?.info?.meta?.skillIds` into a set. A string spreads into its characters. A dict, a number or `true` throws a `TypeError` inside `try { … } finally` with no `catch`.
+  - The selection is filtered against `$skills` (`src/lib/stores/index.ts:71`, `writable(null)`) by `id` and `is_active`.
+  - No browser spec asserts a preselection today. `e2e/ocu-skills.e2e.ts:294` and `:360` assert only that `body.skill_ids` is undefined.
+- **The `Chat.svelte` ceiling.** `Chat.svelte` has 4688 lines, and `constraints.yaml` `size_limits.max_file_lines.bounded_overrides` caps it at 4688.
+  - The reading moves into a new module, and the block becomes one assignment plus one import, about −9 lines.
+  - The assignment, at four tabs, is about 81 columns wide.
+- **The default-metadata merge** (`backend/open_webui/utils/models.py:335-354`, inside `get_all_models`):
+  - For each model with an `info`, it fills every `meta` key that is `None` or absent from `models.default_metadata` (`Config.get_many`, `:70-75`). `capabilities` is merged instead.
+  - An agent entry is built only in the branch at `:217`, where its base exists and `preset` is `True`. Its `info` is `custom_model.model_dump()` (`:238`), with a truthy `base_model_id`.
+  - An LLM row's dump has `base_model_id` `None`. A base model without a row has no `info` and takes the `info is None` branch. An arena entry's `info` has no `base_model_id`.
+  - A stored agent without `skillIds`, `ocuSkills` or `team` lacks those keys in the dump, and `knowledge` dumps as `None`. `hidden` is popped at `:240`, before the merge. So today all five are filled.
+  - `utils/models.py` has 554 lines.
+- **Who reads the merged keys**:
+  - `knowledge`: `middleware.py:2581`, `tools.py:483`, `tools.py:607`;
+  - `team`: `src/lib/utils/agent-kind.ts:13`;
+  - `hidden`: the model selectors;
+  - `skillIds`: `Chat.svelte` and `middleware.py:2734`;
+  - `ocuSkills`: no reader. It is kept in the skip list to match the publish rule.
+- **The precedent test.** `backend/open_webui/test/routers/test_models_agent_hidden.py` has a `listed` fixture (`:114-136`).
+  - **What it sets up.** It holds an LLM row stored with `hidden: True` and an agent on it. It replaces `get_all_base_models`, and empties and restores `app.state.MODELS` / `BASE_MODELS`, so the cache branch at `:96` is not taken.
+  - **Its dependency.** It depends on `made` by name, which comes from `test_models_access_update`.
+  - **`Config.get_many`** is a staticmethod on the one `Config` class (`models/config.py:149-150`) that `utils/models.py:14` imports. The precedent for wrapping it is `test_models_access_update.py:115-126`.
+- **The test gap carried from #1103** (`backend/open_webui/test/utils/test_middleware_skill_ids.py`):
+  - `M = 'skill-mentioned'` (`:29`) sorts after `K = 'skill-0'` and `A = 'skill-a'`.
+  - The skills load only behind `if skill_ids:` (`middleware.py:2773`), so every case's result must be non-empty.
+  - The module docstring (`:1-12`) names what each case kills.
+- **Docs that call #1116 open**:
+  - `docs/decisions/implemented/feature/2026-12-10-agent-publish-rules.md:25`, `:28`;
+  - this change's `design.md:212`, `:218`;
+  - `specs/webui-agent-publish-rules/spec.md:123`.
+
+- [ ] 43.1 **Chat page, tests first.**
+  - **The new module.** `src/lib/utils/default-skill-ids.ts` exports `defaultSkillIds(value: unknown, skills: { id: string; is_active?: boolean }[] | null): string[]`.
+    - When `value` is an array, it keeps the array's distinct non-empty strings, in first-seen order. Any other value gives nothing.
+    - It then keeps only the ids that name an active entry of `skills`.
+  - **Its paired test**, `default-skill-ids.test.ts`, is written first and shown red (the module is absent). It covers:
+    - `"x"`, `{ x: true }`, `5`, `true`, `null` and `undefined`, each giving `[]`;
+    - `["x", "", 3, null, "x"]`, giving `["x"]`;
+    - an inactive `y` and an unknown `z`, both dropped;
+    - `skills` `null`, giving `[]`.
+  - **The `Chat.svelte` block** (`:1075-1086`) becomes `selectedSkillIds = defaultSkillIds(model?.info?.meta?.skillIds, $skills);` under its comment. `Chat.svelte` shrinks.
+  - **The browser wiring.** A new case in `e2e/ocu-skills.e2e.ts` (436 lines) creates two agents on the stub model through the API: one with `meta.skillIds: [NATIVE_ID]`, one with `{ [NATIVE_ID]: true }`. The case opens a chat with each and sends a message.
+    - **First agent**: `body.skill_ids` equals `[NATIVE_ID]`.
+    - **Second agent**: `body.skill_ids` is undefined, and the page records no `pageerror`.
+    - The case deletes what it created. It runs in `make verify-ui-ocu`.
+- [ ] 43.2 **Default-metadata merge, tests first.**
+  - **The new test file** is `backend/open_webui/test/routers/test_models_default_metadata.py`.
+  - **Fixtures.** It binds `made = test_models_access_update.made` and `listed = test_models_agent_hidden.listed` by name. It also creates a second LLM row stored without `hidden`, with `_row(made, reader, meta={'description': 'plain'})`, and lists it. `listed`'s replaced `get_all_base_models` returns the first LLM's base only, so the new fixture patches `utils_models.get_all_base_models` again to return a base for each LLM row; a row without a base is skipped from the list.
+  - **The defaults.** It wraps `Config.get_many` with `monkeypatch.setattr(Config, 'get_many', staticmethod(wrapper))`. The wrapper calls the original and replaces only `models.default_metadata` with a fixed dict:
+    - `skillIds: ['skill-default']`;
+    - `ocuSkills: ['uploaded-default']`;
+    - `knowledge: [{'type': 'file', 'id': 'file-default'}]`;
+    - `team: {'members': ['member-default']}`;
+    - `hidden: True`;
+    - `defaultFeatureIds: ['web_search']`;
+    - `capabilities: {'vision': True}`.
+  - **(red) The agent entry** in `GET /api/models` carries none of the four binding keys or `hidden`: each is absent or `None`. It still gets `defaultFeatureIds` and the merged `capabilities`.
+  - **(guard) The LLM row stored without `hidden`** gets all of them, `hidden` included.
+  - **(guard) An agent whose stored `skillIds` is its own list** keeps that list.
+  - **The change.** In the merge loop, an entry with a truthy `info.get('base_model_id')` skips `skillIds`, `ocuSkills`, `knowledge`, `team` and `hidden`.
+    - These keys are one module-level tuple in `utils/models.py`, with a comment naming `agent_publish.py` as the rule it follows. `agent_publish.py`, a critical path, is not touched.
+    - `capabilities` and every other key keep applying.
+- [ ] 43.3 **The #1103 test gap** (`test_middleware_skill_ids.py`).
+  - **The new cases** pass on the current middleware:
+    - **Rename `M` to `skill-1`.** It now sorts between `K` and `A`, and the `mention` case expects `[K, M, A]`.
+    - **A repeated request id.** `request=[K, K]` with `meta([A])` expects `[K, A]`.
+    - **Empty `skillIds`, out of order.** `meta([])` with `request=[Z, A]` and the mention `M` expects `[M, A, Z]`.
+  - **Mutations of `middleware.py:2735`.** Each mutant below passes every existing case and fails its own new case. Each is applied temporarily, run, logged and reverted:
+    - **Appended**: `sorted(set(req) | set(agent)) + sorted(mentioned - set(req) - set(agent))`. It also fails the empty-`skillIds` case (`[A, Z, M]`).
+    - **Dedup across sources only**: `sorted([*req, *((set(agent) | mentioned) - set(req))])`.
+    - **Sort only when `skillIds` is non-empty**: `sorted(union) if agent else list(dict.fromkeys([*req, *sorted(mentioned)]))`.
+
+    After the revert, the file's `shasum` equals `main`'s. The module docstring names the three new kills.
+
+- [ ] 43.4 **Docs.** Rewrite the passages that call #1116 open (see facts). They now say that the chat page reads `skillIds` with the rule's reading, and that the merge skips the four binding keys and `hidden` for agent entries only; LLM entries are still filled. The decision record keeps its `implemented` state; this is a follow-up note in place.
+
+Estimated diff: about 250 lines, most of it in tests.
+
+Verify with:
+
+- `make test-frontend`, `make typecheck`, `make lint-scoped`, `make fmt-check`;
+- `make coverage-gate` (the new module and test files are fork-added);
+- the backend modules;
+- `make smoke` (`utils/models.py` feeds every chat request through `app.state.MODELS`);
+- `make verify-ui-ocu` (`Chat.svelte`, the new browser case);
+- `make doc-gate`, `make decisions-verify`.
+
+Risk packs:
+
+- **Legacy compatibility**: selected.
+  - The merge feeds every model entry.
+  - **Must preserve**: an LLM entry's merge, and every non-binding default on agents.
+  - **Admin-visible change**: an agent that a `hidden` default hid reappears in the selectors, which is #1073's intent.
+  - **Covered by**: 43.2's guards.
+- **Auth / permissions / secrets**: selected. A `file` item in a `knowledge` default is no longer attached to agents (#1104's mechanism). An LLM entry still gets it, as before; that is the administrator's own configuration.
+- **Config**: selected. `DEFAULT_MODEL_METADATA` and `POST /api/v1/configs/models` keep their shape and their effect on LLM entries. For agent entries, those five keys no longer take effect. That is the owner's decision, recorded in 43.4's docs.
+- **Persistence**: not selected; no stored value changes.
+- **Concurrency**: not selected; nothing here runs concurrently.
+
+Suggested fixture level: compact, overriding the contract's expanded for a shared entry point.
+
+- **The shared change is small.** It is one skip in one merge loop, and every reader of the five keys is listed in the facts.
+- **The rest is contained.** One pure module replaces one page block, and the remaining work is a test-only gap and doc notes. 43.2's guards pin the shared path.
+
+Minimal mergeable slice: atomic.
