@@ -22,7 +22,7 @@
 
 ## 1. Delete the unread config and name what governs the gate
 
-- [ ] 1.1 **Guardrail, test first.** Add one case after the existing anti-drift cases in `scripts/test-guardrails.sh`, where the `node_modules` link (`:783`) and the vulture stand-in `$fake_uv` (`:819-827`) already exist. The case runs in `$wt`.
+- [x] 1.1 **Guardrail, test first.** Add one case after the existing anti-drift cases in `scripts/test-guardrails.sh`, where the `node_modules` link (`:783`) and the vulture stand-in `$fake_uv` (`:819-827`) already exist. The case runs in `$wt`.
   - **Run the real gate twice.** Run `bash scripts/anti-drift.sh`, with the vulture stand-in set to report nothing, and parse `Found N exact clones` into N0.
     - Then write two identical, untracked files: `src/lib/jscpd-probe-a.test.ts` and `src/lib/jscpd-probe-b.test.ts`. Each has at least 50 tokens and distinctive identifiers, and exports nothing, so knip reports nothing.
     - Run the gate again and parse N1.
@@ -33,14 +33,14 @@
     - **(a) Before the deletion**, add `--config jscpd.json`. `$wt` still has the file at HEAD. This is the regression the issue warns about, wiring the config in. Log it as `mut-config.log`.
     - **(b) After the deletion**, add `--ignore '**/*.test.*'`. Log it as `mut-ignore.log`.
     - Revert each mutant, and show that `scripts/anti-drift.sh`'s `shasum` equals HEAD's.
-- [ ] 1.2 **The change.**
+- [x] 1.2 **The change.**
   - **Record the numbers before.** Save `make anti-drift`'s output on the current scope to `before.log`.
   - **Delete `jscpd.json`.**
   - **Rewrite `AGENTS.md:285`'s "Where it lives" cell** to: `` `constraints.yaml anti_drift.duplicate_code_threshold_percent` → `scripts/anti-drift.sh` (jscpd flags) ``.
   - **Rewrite `docs/agents/enforcement-notes.md:8`** to: ``- Duplicate code: `jscpd` via `make anti-drift`, flags in `scripts/anti-drift.sh`, threshold from `constraints.yaml` `anti_drift.duplicate_code_threshold_percent` — scoped to the fork's change list; test files count``.
   - **Add the decision record** `docs/decisions/implemented/testing/2026-12-14-jscpd-flags-only.md`. Follow `docs/decisions/README.md` and use the knip-gate record's frontmatter as the model. It records option 1, the policy that test files count, and the measured alternative.
   - **Record the numbers after.** Save `make anti-drift`'s output to `after.log`. The whole `Found N exact clones with D(P%) duplicated lines in S files` line and the verdict must be identical to `before.log`.
-- [ ] 1.3 **Gates**:
+- [x] 1.3 **Gates**:
   - `make test-guardrails`, all cases, including the `--only jscpd` rejection, after the deletion is committed (`$wt` checks out HEAD);
   - `make anti-drift`, `make doc-gate` and `make decisions-verify`.
 
