@@ -101,6 +101,17 @@ def test_unpublishing_or_deleting_a_listed_member_asks_first(made, events, path,
     assert all(_members(team.id) == [member.id] for team in teams)
 
 
+def test_deleting_an_unpublished_listed_member_does_not_ask(made):
+    admin = _user(made, 'admin')
+    member, (team,) = _listed(made, admin, True)
+    assert _request('access', admin, member.id, member.base_model_id, [], True).status_code == 200
+    assert _stored(member.id) == (member.base_model_id, [])
+
+    assert _request('delete', admin, member.id, member.base_model_id, None).status_code == 200
+    assert _kept(member.id) is None
+    assert _members(team.id) == [member.id]
+
+
 @pytest.mark.parametrize('path', ['update', 'access'])
 def test_the_grants_checked_are_the_grants_the_filter_leaves(made, denied, events, path):
     denied['sharing', 'public_models'] = False
