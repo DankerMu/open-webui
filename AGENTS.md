@@ -282,7 +282,7 @@ Strictness profile: **L3** (see `constraints.yaml`). Levels: `advice` < `review-
 | Formatter | `pyproject.toml [tool.ruff.format]`, `.prettierrc` | `make fmt-check` + pre-commit (ruff-format) + CI layer1 | block |
 | Type strictness (frontend): svelte-check error count may only fall | `constraints.yaml baseline.counts.typecheck_errors` → `scripts/typecheck-ratchet.sh` | `make typecheck` + CI layer1 (a ceiling over upstream errors, not pass/fail) | block |
 | Test coverage gate (fork-added files, per-file 80%) | `constraints.yaml testing` → `scripts/coverage-gate.sh` | `make coverage-gate` + CI layer2 | block |
-| Duplicate code (scoped, 3%) | `jscpd.json` → `scripts/anti-drift.sh` | `make anti-drift` + CI layer4 | block |
+| Duplicate code (scoped, 3%) | `constraints.yaml anti_drift.duplicate_code_threshold_percent` → `scripts/anti-drift.sh` (jscpd flags) | `make anti-drift` + CI layer4 | block |
 | Dead code (scoped) | `knip.json`, vulture → `scripts/anti-drift.sh` | `make anti-drift` + CI layer4 | block |
 | PR diff size (400 lines) | `constraints.yaml size_limits.max_pr_diff_lines` | CI layer6 on pull_request (label `diff-limit-exempt` bypasses) + PR template | block |
 | Forbidden naming / scratchpad dirs | `constraints.yaml code_canonicality` → `.git-hooks/check-naming.sh` | pre-commit hook (also a Claude Code write-time hook, machine-local) | block |

@@ -5,7 +5,7 @@ Detail for [AGENTS.md § Code Canonicality](../../AGENTS.md#code-canonicality) a
 ## Code Canonicality enforcement
 
 - Forbidden suffixes: `.git-hooks/check-naming.sh` (pre-commit hook) + `.claude/hooks/pre-write-naming/pre-write-naming.sh` (Claude Code write time)
-- Duplicate code: `jscpd` (`jscpd.json`) via `make anti-drift` — scoped to the fork's change list; fails above 3%
+- Duplicate code: `jscpd` via `make anti-drift`, flags in `scripts/anti-drift.sh`, threshold from `constraints.yaml` `anti_drift.duplicate_code_threshold_percent` — scoped to the fork's change list; test files count
 - Dead code: `vulture` (Python) + `knip` (`knip.json`) via `make anti-drift`, scoped
 - Commented-out code: review-only — no lint rule wired (ruff ERA not enabled to keep the upstream diff minimal)
 - Scratchpad dirs: `.git-hooks/check-naming.sh` (pre-commit hook)
