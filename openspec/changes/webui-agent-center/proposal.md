@@ -7,7 +7,7 @@ Plan 3 (`docs/plans/2026-12-08-agent-platform.md`) work package 2 turns the cust
 ## What Changes
 
 - **Publish rules.** Every write that leaves an agent published (a `user:*:read` grant) is refused with 400 unless its native Skills, uploaded Skills, members, knowledge bases and LLM chain are readable by everyone. The response lists what is missing. The rules bind administrators and cover create, update, access update, import and sync.
-- **Member dependents.** Unpublishing or deleting an agent that a published team lists as a member answers 409 with the teams; the same request with a confirmation goes through.
+- **Member dependents.** Unpublishing or deleting a published agent that a published team lists as a member answers 409 with the teams; the same request with a confirmation goes through.
 - **No hidden agents.** An agent has no hidden state: the server drops `meta.hidden` when an agent is saved and does not send it for agents. LLMs keep theirs.
 - **Access bypass removed (#1059).** `[ocu]` the deployment overlay no longer sets `BYPASS_MODEL_ACCESS_CONTROL`. An administrator makes each LLM public by hand; the operator document states the step and the check. A backend test pins who can list and use a private agent, a published agent and an LLM.
 - **Agent center.** `/workspace/models` becomes a card page with the tabs 全部 and 我的, search, pagination, summon, edit, delete, enable and publish. **BREAKING** for the page: clone, import, export, tag filter, column sort, bulk enable/disable/show/hide, hide, pin, copy link, share to the community and the community link are removed from it. The backend endpoints stay.
