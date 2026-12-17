@@ -876,6 +876,39 @@ else
     bash scripts/anti-drift.sh --only jscpd
 fi
 
+# 14. Duplicate-code step (#1145): test files count. A pair of identical *.test.ts files added to
+# the scope raises the clone count the gate's jscpd step reports by exactly one. The count, not
+# the exit code, is asserted: the verdict is the aggregate over the whole scope, which one pair
+# cannot flip. The probes sit inside $wt on relative paths, because jscpd honours .gitignore and
+# its `var/` entry hides macOS's $TMPDIR. The vulture stand-in reports nothing.
+jscpd_clones() { # prints N from the gate's "Found N exact clones" line; empty when the line is missing
+  env PATH="$fake_uv:$PATH" vulture_standin_out="" vulture_standin_err="" vulture_standin_rc=0 \
+    bash scripts/anti-drift.sh 2>&1 | sed -n 's/^Duplications detection: Found \([0-9][0-9]*\) exact clones .*/\1/p' | head -n 1
+}
+t0=$SECONDS; n0="$(jscpd_clones)"; took0=$((SECONDS - t0))
+for p in a b; do
+  cat > "src/lib/jscpd-probe-$p.test.ts" <<'TS'
+const jscpdProbeLedger: Record<string, number> = { jscpdAlpha: 11, jscpdBeta: 23, jscpdGamma: 37 };
+function jscpdProbeTotal(jscpdProbeInput: Record<string, number>): number {
+	let jscpdProbeSum = 0;
+	for (const jscpdProbeKey of Object.keys(jscpdProbeInput)) {
+		jscpdProbeSum += jscpdProbeInput[jscpdProbeKey] * 3 + jscpdProbeKey.length;
+	}
+	return jscpdProbeSum;
+}
+jscpdProbeTotal(jscpdProbeLedger);
+TS
+done
+t0=$SECONDS; n1="$(jscpd_clones)"; took1=$((SECONDS - t0))
+rm -f src/lib/jscpd-probe-a.test.ts src/lib/jscpd-probe-b.test.ts
+if [ -z "$n0" ] || [ -z "$n1" ]; then
+  echo "FAIL  jscpd gate (identical test files count) — no 'Found N exact clones' line (N0='$n0', N1='$n1')"; fail=$((fail + 1))
+elif [ "$n1" -ne $((n0 + 1)) ]; then
+  echo "FAIL  jscpd gate (identical test files count) — clone count $n0 -> $n1, expected $((n0 + 1)) (${took0}s, ${took1}s)"; fail=$((fail + 1))
+else
+  echo "PASS  jscpd gate (identical test files count) — clone count $n0 -> $n1 (${took0}s, ${took1}s)"; pass=$((pass + 1))
+fi
+
 echo
 echo "guardrail self-test: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
