@@ -2191,3 +2191,41 @@ Suggested fixture level: compact, overriding the contract's expanded for a share
 - **The rest is contained.** One pure module replaces one page block, and the remaining work is a test-only gap and doc notes. 43.2's guards pin the shared path.
 
 Minimal mergeable slice: atomic.
+
+## 44. Deleting an unpublished member is not checked (follow-up #1154)
+
+Depends on: 8.
+
+Owner decision (#1154, 2026-12-13): narrow the spec (option A). The member-dependents check covers the delete of a **published** agent only; the server does not change.
+
+Facts found before the work (2026-12-17), which the tasks below rest on.
+
+- **The server already does this.** `check_member_dependents` (`backend/open_webui/utils/agent_publish.py:289-302`) returns early unless the stored row is a published agent (`_published(model, model.access_grants)`), so the delete of an unpublished agent is never refused, whoever lists it. The docstring says so (`:292-294`), and so does the decision record (`docs/decisions/implemented/feature/2026-12-10-agent-member-dependents.md:21`).
+- **The spec says otherwise.** `specs/webui-agent-member-dependents/spec.md:5` says a request that would unpublish **or delete** an agent listed by a published team is refused. Its scenario "Deleting a member" names no publication state.
+- **No route test covers it.** `backend/open_webui/test/routers/test_models_member_dependents.py` builds every member published (`_listed`, `:61-67`); no case deletes an unpublished member that a published team lists. The module test does: `backend/open_webui/test/utils/test_agent_publish.py:639-654`, parameter `'unpublished-agent'`, calls the check with `grants=[]` (what delete passes) and asserts no read and no 409.
+- **How a team comes to list an unpublished member.** The owner unpublishes the member with `confirm_dependents=true`. The team keeps the id (`:99-101`).
+
+- [ ] 44.1 **The spec narrows.** In `specs/webui-agent-member-dependents/spec.md`:
+  - the first requirement's sentence speaks of a **published** agent that a published team lists;
+  - its scenario "Deleting a member" deletes a published agent;
+  - `design.md:105` (Paths) and `proposal.md:10` (Member dependents) say the same: the delete of a published agent;
+  - the second requirement adds a sentence and a scenario "Deleting an unpublished member": the owner deletes an unpublished agent that a published team lists, without the confirmation; the delete succeeds and the team keeps the id in its member list.
+- [ ] 44.2 **A backend case pins it.** One case in `test_models_member_dependents.py`:
+  - **Setup.** Build a published member listed by a published team. Unpublish it through access update with `confirm_dependents=true`, and assert that the stored grants are `[]`.
+  - **The delete.** Delete it without the flag, and assert:
+    - the answer is 200;
+    - the row is gone (`_kept` is `None`);
+    - the team still lists the id.
+  - **Red through a mutant.** The case passes against the unchanged server, because it pins behaviour the server already has. Show it red through a mutant that drops `not _published(model, model.access_grants)` from the early return in `check_member_dependents` (`:297`): the delete then answers 409.
+    - Run both `test_models_member_dependents.py` and `backend/open_webui/test/utils/test_agent_publish.py` under the mutant.
+    - The expected red set is exactly the new case plus the module test's `unpublished-agent` and `llm` parameters (`:639`). Every other case stays green.
+    - Log it to `.run/queue/1154/mutant.log`, revert, and prove the revert with `git diff --exit-code backend/open_webui/utils/agent_publish.py`.
+
+Estimated diff: about 27 lines (spec, one line each in design and proposal, and one test).
+
+Verify with the two pytest modules, `make lint-scoped`, `make anti-drift` and `make fmt-check`. No production file changes, so `make coverage-gate` has nothing to measure. `make smoke` is not owed: `agent_publish.py` is a critical path but is unchanged, and no route, auth, socket or migration changes. The orchestrator also runs `openspec validate webui-agent-center --strict --no-interactive` as extra evidence.
+
+Risk packs: every pack not selected. The server is unchanged; the spec now states what it does, and one test pins it.
+
+Suggested fixture level: compact - a spec sentence and one test.
+Minimal mergeable slice: atomic.

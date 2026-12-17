@@ -102,7 +102,7 @@ Alternative rejected: only the kinds the WP2 interface can set. The other `meta`
 ### Member dependents
 
 - The same module answers the reverse question for one case: which published teams list this agent.
-- Paths: update and access update, when the stored grants hold `user:*:read` and the grants the row holds after the write do not (an update without `access_grants` keeps the stored ones and unpublishes nothing); delete. A caller who may not publish and saves a published agent reaches this check too, because the filter removes the wildcard grant.
+- Paths: update and access update, when the stored grants hold `user:*:read` and the grants the row holds after the write do not (an update without `access_grants` keeps the stored ones and unpublishes nothing); delete of a published agent (#1154). A caller who may not publish and saves a published agent reaches this check too, because the filter removes the wildcard grant.
 - Refusal: status 409, `detail` an object with `code: "agent_has_dependents"`, a `message`, and `dependents` (`id`, `name` of each team). The same request with the query parameter `confirm_dependents=true` proceeds. The existing permission checks run first and are unchanged.
 - The lookup reads the agent rows and filters in Python; the table is small.
 
