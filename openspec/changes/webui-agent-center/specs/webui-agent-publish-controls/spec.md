@@ -145,7 +145,7 @@ When unpublishing from the editor or a card, or deleting from a card, is refused
 
 ### Requirement: The administrator's model list shows an agent's stored access and does not publish it
 
-The administrator's model list SHALL read an agent or team row's access from the grants stored for that model, SHALL show the row's kind, and SHALL NOT offer to make an agent or team row public or private, or to hide it; it SHALL offer to open the agent editor instead. An LLM row's public switch SHALL show the server's refusal message when the update is refused, and an LLM row's hide switch SHALL report success only when the update succeeded. The list's 全部隐藏 and 全部禁用 SHALL send no request for an agent or team row, and 全部隐藏 SHALL report success only when every request it sent succeeded.
+The administrator's model list SHALL read an agent or team row's access from the grants stored for that model, SHALL show the row's kind, and SHALL NOT offer to make an agent or team row public or private, or to hide it; it SHALL offer to open the agent editor instead. An LLM row's public switch SHALL show the server's refusal message when the update is refused, and an LLM row's hide switch SHALL report success only when the update succeeded. The list's 全部隐藏 and 全部禁用 SHALL send no request for an agent or team row, and 全部隐藏 SHALL report success only when every request it sent succeeded. The list's LLM settings editor SHALL show the error of a failed save and stay open with the input.
 
 #### Scenario: A published agent reads public
 
@@ -171,6 +171,11 @@ The administrator's model list SHALL read an agent or team row's access from the
 
 - **WHEN** an administrator hides an LLM that has no stored row, or toggles its enable switch, which creates the row, and then hides, shows or toggles it without reloading
 - **THEN** the second request updates or toggles the stored row and succeeds, and the stored state matches the list
+
+#### Scenario: A failed save keeps the LLM settings editor open
+
+- **WHEN** an administrator saves an LLM's settings in the list's editor and the server refuses the create or the update
+- **THEN** a toast shows the server's message, the editor stays open with the input, and a later successful save closes it and reloads the list
 
 #### Scenario: Hide all reports a failed row
 
