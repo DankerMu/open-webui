@@ -2501,7 +2501,7 @@ Facts found before the work (2026-12-18), which the tasks below rest on.
   - **Size.** `Models.svelte` ends at 1255 lines or fewer. If it would grow, move the error toast into a small helper in `Models/model-access.ts` with a paired unit case, or stop and report.
   - **No new text.**
 
-- [ ] 48.3 **The editor can submit again.** `ModelEditor.svelte:272` reads `(info.meta.description ?? '').trim() === ''`, so a description already set to `null` by an earlier submit does not throw. Nothing else in the editor changes.
+- [ ] 48.3 **The editor can submit again.** `ModelEditor.svelte:272` reads `(info.meta.description ?? '').trim()` (written as `… ? info.meta.description : null` on one line, so the file does not grow), so a description already set to `null` by an earlier submit does not throw. An empty, blank or `null` description is stored as `null`, as before. Nothing else in the editor changes.
   - **The test.** 48.1's accepted round (a retry after a refused save) is the test: on the unchanged editor it fails with the page error above.
   - **Size.** The editor file has 1047 lines, so it may not grow; the change is within one line.
 
