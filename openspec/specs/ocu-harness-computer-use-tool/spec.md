@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Every saved chat gets the Computer Use tool from the global `computer_use_filter`, whatever the model, and every provider model is visible to signed-in users; no wrapper model carries the tool (#590). Decision: `docs/decisions/implemented/architecture/2026-10-22-ocu-harness-computer-use-tool.md`.
+Every saved chat gets the Computer Use tool from the global `computer_use_filter`, whatever the model; a provider model is visible to ordinary users once an administrator has made it public, since the deployment no longer bypasses model access control (#1059); no wrapper model carries the tool (#590). Decision: `docs/decisions/implemented/architecture/2026-10-22-ocu-harness-computer-use-tool.md`.
 
 ## Requirements
 
@@ -46,9 +46,14 @@ Deployment bootstrap SHALL NOT create a model that exists to carry the Computer 
 
 ### Requirement: Provider models visible to all users
 
-In the production-like deployment, every provider model SHALL be visible to and usable by ordinary users without per-model access rows.
+In the production-like deployment, a provider model SHALL be visible to and usable by ordinary users once an administrator has made it public. The deployment SHALL NOT bypass model access control, so a provider model that no administrator has made public SHALL be offered to administrators only.
 
 #### Scenario: Non-admin model choice
 
-- **WHEN** a non-admin user opens the model selector after a fresh bootstrap
+- **WHEN** an administrator has made the provider models public and a non-admin user opens the model selector
 - **THEN** the provider models are listed and a chat with one of them succeeds with the Computer Use tool
+
+#### Scenario: Before the administrator's step
+
+- **WHEN** a non-admin user opens the model selector after a fresh bootstrap, before any provider model has been made public
+- **THEN** no provider model is listed

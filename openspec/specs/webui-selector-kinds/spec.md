@@ -57,7 +57,7 @@ In the chat model selector, an entry of kind `agent` SHALL show a badge with the
 
 ### Requirement: The chat selector offers a kind filter
 
-The filter row of the chat model selector SHALL offer kind options before the connection and tag options, in the order `LLM` (zh-CN 大模型), `Agent`, `Team`. The `LLM` and `Agent` options SHALL always be offered. The `Team` option SHALL be offered only when the model list holds at least one team. Whether a team exists SHALL be judged on the whole model list without hidden entries; the search term and the active filter SHALL NOT change which kind options are offered. Choosing a kind option SHALL show only entries of that kind.
+The filter row of the chat model selector SHALL offer kind options before the connection and tag options, in the order `LLM` (zh-CN 大模型), `Agent`, `Team`. The `LLM` and `Agent` options SHALL always be offered. The `Team` option SHALL be offered only when the model list holds at least one team. Whether a team exists SHALL be judged on the whole model list without hidden entries; the search term and the active filter SHALL NOT change which kind options are offered. Choosing a kind option SHALL show only entries of that kind. The server no longer marks an agent or a team as hidden (`webui-agent-visibility`); the selector SHALL still leave out any entry that carries the mark.
 
 #### Scenario: Filtering to LLMs
 
@@ -76,7 +76,7 @@ The filter row of the chat model selector SHALL offer kind options before the co
 
 #### Scenario: The only team is hidden
 
-- **WHEN** the single team of the model list is marked hidden and hidden entries are not included
+- **WHEN** the filter options are built from a list whose single team entry carries the hidden mark, and hidden entries are not included
 - **THEN** the filter row has no 团队 option
 
 #### Scenario: Options stay while a kind is active
@@ -143,8 +143,8 @@ This change SHALL NOT alter the order of the list, the behaviour of the connecti
 
 #### Scenario: A hidden entry under a kind filter
 
-- **WHEN** a hidden agent exists, hidden entries are not included, and the user chooses 智能体
-- **THEN** the hidden agent is not listed
+- **WHEN** a hidden LLM exists, hidden entries are not included, and the user chooses 大模型
+- **THEN** the hidden LLM is not listed
 
 #### Scenario: Order without a filter
 
