@@ -2528,3 +2528,94 @@ Risk packs:
 Suggested fixture level: compact - one handler and two catches on one page, and one browser case.
 
 Minimal mergeable slice: atomic.
+
+## 49. A knowledge base's, Skill's or tool's columns and grants in one transaction (follow-up #1175)
+
+Depends on: 41.
+
+Owner decision (#1107, 2026-12-13): the knowledge, Skill and tool writes of the model path's shape get their own issue, (#1175). Its scope is the three update functions and their routes.
+
+Facts found before the work (2026-12-18), which the tasks below rest on.
+
+- **The three updates commit, then write the grants in a second commit**, and each swallows a failure:
+  - `Knowledges.update_knowledge_by_id` (`backend/open_webui/models/knowledge.py:753-776`): `update(...)`, `commit()`, then `AccessGrants.set_access_grants('knowledge', …, db=db)`. Its `try` wraps the context and returns `None` on any exception.
+  - `Skills.update_skill_by_id` (`models/skills.py:316-331`): the same, with `'skill'`.
+  - `Tools.update_tool_by_id` (`models/tools.py:310-323`): the same, with `'tool'`.
+
+  With session sharing off (the default, group 41's facts), `set_access_grants` runs in its own session and commits on its own. So a failed grant write leaves the new columns under the old grants. The route then answers 400, because the function returns `None` (the issue's "behind a success answer" does not hold for these three routes). What is wrong today is that the new columns are stored.
+
+- **The routes already answer an error on `None`**:
+  - knowledge `POST /{id}/update` (`routers/knowledge.py:1169`, the `else` at `:1190-1194`) answers 400 `ID_TAKEN`;
+  - Skills `POST /id/{id}/update` (`routers/skills.py:323`, `:334-338`) answers 400 `DEFAULT('Error updating skill')`;
+  - tools `POST /id/{id}/update` (`routers/tools.py:557`, `:568-572`) answers 400 `DEFAULT('Error updating tools')`.
+
+  The routes pass grants filtered by `filter_allowed_access_grants`. Other callers:
+  - `routers/knowledge.py:1036` (the external-connection update) and `utils/plugin.py:219`, `:356` (tool content, no grants) also call these functions;
+  - their behaviour on success does not change, and a failure still returns `None`.
+
+- **The precedent (group 41, #1174).** `Models.update_model_by_id` (`models/models.py:554-569`) opens the context first. Inside its `try`, it:
+  - executes the update;
+  - calls `set_access_grants(..., db=db, commit=False)`, which flushes in the caller's session (`models/access_grants.py:442-474`);
+  - commits once.
+
+  On an exception it calls `await db.rollback()`, logs and returns `None`. The route test is `backend/open_webui/test/routers/test_models_write_transaction.py`. Its failing grant names the lone surrogate `\ud800` as principal, which the database cannot bind, and it posts the body as escaped JSON (`_raw`, `:48-51`).
+
+- **The shared-session precedent.** Group 41 also proves the rollback on a **shared** session (`test_models_write_transaction.py`: `isolated`, `:161-…`, and `_usable`, `:237-…`, in `test_a_failed_grant_write_on_update_rolls_the_shared_session_back`, `:263`). With sharing off, a session that leaves its context is closed and rolled back implicitly. So without such a case, removing `db.rollback()` would fail no test. The Skills and tools routes and `routers/knowledge.py:1036` pass `db=db`.
+- **No existing test reaches these updates.** No test under `backend/open_webui/test/` calls `update_{knowledge,skill,tool}_by_id` or requests `/api/v1/{knowledge,skills,tools}/…/update`. `scripts/smoke.sh` does not either.
+- **Rows and callers in tests.**
+  - `Tools.insert_new_tool(user_id, ToolForm, specs=[])` parses nothing, so a tool row can be inserted through the model layer.
+  - The tool update **route** executes `content` (`load_tool_module_by_id`) before it writes, so its body needs a valid `class Tools` and `meta`. `ENABLE_PLUGINS` defaults to true (`env.py:1165`).
+  - The shared `made` fixture (`test_models_access_update.py:33-54`) has no `tools` key, so the new module cleans up its own rows. `Tools.delete_tool_by_id` and the knowledge and Skill deletes revoke the grants.
+  - A tool has no description column; its description is `meta.description`.
+  - Only an administrator skips `filter_allowed_access_grants` (`utils/access_control/__init__.py:249-250`), so the `\ud800` grant reaches the store unchanged. The three forms take `access_grants: list[dict]`.
+- **The tool cache.** The tool update route sets `TOOLS[id] = tool_module` (`routers/tools.py:537-538`) before `Tools.update_tool_by_id`. `get_tool_module_from_cache` (`utils/plugin.py:340-371`) compares `TOOL_CONTENTS[id]` with the stored content.
+  - Today a failed grant write still stores the new content, so the two differ and the module is reloaded.
+  - Once the content rolls back, both are the old content, and the cache would keep serving the new module the database does not hold.
+  - So the cache write must move behind the successful update.
+- **The sizes.**
+  - `models/knowledge.py` has 1094 lines, so it may not grow.
+  - `models/skills.py` (361) and `models/tools.py` (337) are under 800.
+  - `routers/tools.py` has 989 lines, so it may not grow.
+- **Same defect, out of scope.** The three `insert_new_*` functions (`knowledge.py:203`, `skills.py:122`, `tools.py:115`) commit the row and then write the grants the same way. They are reported in a separate issue.
+
+- [ ] 49.1 **Tests first, shown red.** Add a new module, `backend/open_webui/test/routers/test_resource_write_transaction.py`, written like `test_models_write_transaction.py`. It cleans up every row and grant it writes, through its own fixture. The caller is an administrator.
+  - **Route: a failed grant write** (knowledge, Skill and tool).
+    - Store a row with a non-empty grant through the model layer, so a rolled-back staged delete shows.
+    - Post an update that changes the name (for a tool, also `meta.description`; its content stays a valid `class Tools`) with a grant whose principal is `\ud800`, as escaped JSON.
+    - The answer is the route's 400 with its detail. Knowledge's detail is the inherited `ID_TAKEN`; assert it as it is.
+    - The stored columns and grants, read directly, are those from before. This is red today, because the new name is stored.
+  - **Route: a valid update** (all three) stores the new columns and grants together. For the tool, `TOOLS[id]` afterwards is the module built from the new content.
+  - **Store: a shared session rolls back** (all three), on an isolated engine with sharing on, as group 41's `isolated` and `_usable` do. `update_*_by_id(..., db=session)` with a failing grant returns `None`. The row and its grants are unchanged, and the session is still usable. This is red today, with `PendingRollbackError` and the new name.
+  - **Store: a grant-less call keeps the grants.** `Tools.update_tool_by_id(id, {'content': …})`, as `utils/plugin.py:219` calls it, stores the content and keeps the stored grants.
+  - **Route: the tool cache.** After the failed tool update, the app's tools cache does not hold a module built from the refused content: `TOOLS.get(id)` is unchanged from before the request. This is red today, because the route sets it first.
+  - **Red log.** The red run goes to `.run/queue/1175/red.log`.
+- [ ] 49.2 **The three functions** follow the precedent:
+  1. open the context first, then `try`;
+  2. update the columns, then `set_access_grants(..., db=db, commit=False)` when grants are given, then one `commit()`;
+  3. on an exception, `await db.rollback()`, log, and return `None`.
+
+  The return value on success is unchanged. `knowledge.py` ends at 1094 lines or fewer. For example, build the `values` dict first and execute in one line, which pays for the rollback line.
+
+- [ ] 49.3 **The tool cache.** In the tool update route, `specs` are read from `tool_module` directly, and `TOOLS[id] = tool_module` moves into the success branch, after `Tools.update_tool_by_id` returned a row. `routers/tools.py` does not grow.
+
+Spec: `specs/webui-agent-publish-rules/spec.md` gains the requirement "A knowledge base's, Skill's or tool's columns and grants are written together", with a failed-update scenario for each of the three resources.
+
+Estimated diff: about 230 lines (models 15, route 4, tests about 210).
+
+Verify with:
+
+- the new pytest module;
+- `make test-backend` (no existing test reaches these updates, so the full suite is the regression net);
+- `make lint-scoped`, `make coverage-gate PART=backend`, `make fmt-check`;
+- `make smoke`, which the issue asks for. It does not reach these three routes, so it is no compatibility evidence for them.
+
+Risk packs:
+
+- **Data integrity**: selected. Partial writes are the defect. Covered by 49.1's failed cases.
+- **Auth / permissions**: selected. The grants decide who reads the resource, and a rollback must leave the old grants in place. Covered by 49.1's stored non-empty grant.
+- **Legacy compatibility**: selected. Valid updates and the grant-less callers keep working, and a valid tool update still refreshes the cache. Covered by 49.1's valid cases, its grant-less case and `make test-backend`.
+- **Every other pack**: not selected.
+
+Suggested fixture level: compact - three functions of one shape after a merged precedent, one cache line moved in one route, and one test module.
+
+Minimal mergeable slice: atomic.

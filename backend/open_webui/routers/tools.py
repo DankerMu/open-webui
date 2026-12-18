@@ -535,10 +535,7 @@ async def update_tools_by_id(
         form_data.meta.manifest = frontmatter
         form_data.meta.has_user_valves = hasattr(tool_module, 'UserValves')
 
-        TOOLS = get_tools_cache(request)
-        TOOLS[id] = tool_module
-
-        specs = get_tool_specs(TOOLS[id])
+        specs = get_tool_specs(tool_module)
 
         form_data.access_grants = await filter_allowed_access_grants(
             await Config.get('user.permissions'),
@@ -557,6 +554,7 @@ async def update_tools_by_id(
         tools = await Tools.update_tool_by_id(id, updated, db=db)
 
         if tools:
+            get_tools_cache(request)[id] = tool_module
             await publish_event(
                 request,
                 EVENTS.TOOL_UPDATED,
