@@ -2467,6 +2467,7 @@ Facts found before the work (2026-12-18), which the tasks below rest on.
   - The issue says the update path toasts since (#1167). On the current tree it does not: both catches are silent.
   - So on a failed save the editor closes as if it had saved, the input is lost, and no message is shown. The only trace is the clients' `console.error` (`src/lib/apis/models/index.ts`).
 - **The editor stays usable if `onSubmit` returns.** `ModelEditor.submitHandler` awaits `publishFlow.run(() => onSubmit(info, confirm))` and then sets `loading = false` (`ModelEditor.svelte:373-375`). `AgentPublishFlow.run` rethrows any error that is not a publish refusal (`AgentPublishFlow.svelte:81-125`, the rethrow at `:118`). So `onSubmit` must not throw: an error would leave `loading` true.
+- **Found during the implementation (2026-12-18): the editor cannot submit twice.** `ModelEditor.submitHandler` writes `info.meta.description = info.meta.description.trim() === '' ? null : …` (`ModelEditor.svelte:271-275`). An empty description becomes `null` on the first submit. A second submit, the retry after a failure, then throws `TypeError: Cannot read properties of null (reading 'trim')` before `publishFlow.run`: no request is sent, and `loading` stays true. The implementer caught this as a page error in 48.1's accepted round. The agent edit and create pages (#1137) share the editor and so share the defect; their page tests use an editor double (`test/ModelEditorDouble.svelte`), which is why it went unseen.
 - **The precedent.** The agent edit page (#1137) catches in its `onSubmit` and shows `toast.error(getErrorMessage(error))` (`src/routes/(app)/workspace/models/edit/+page.svelte:40-48`). `getErrorMessage` is already imported by `Models.svelte` (`:31`).
 - **The size.** `Models.svelte` has 1255 lines and may not grow (the ratchet).
 - **The browser spec.** `e2e/ocu-admin-model-list.e2e.ts` (groups 36, 45, 46) turns on the stub provider and searches by name.
@@ -2500,6 +2501,10 @@ Facts found before the work (2026-12-18), which the tasks below rest on.
   - **Size.** `Models.svelte` ends at 1255 lines or fewer. If it would grow, move the error toast into a small helper in `Models/model-access.ts` with a paired unit case, or stop and report.
   - **No new text.**
 
+- [ ] 48.3 **The editor can submit again.** `ModelEditor.svelte:272` reads `(info.meta.description ?? '').trim() === ''`, so a description already set to `null` by an earlier submit does not throw. Nothing else in the editor changes.
+  - **The test.** 48.1's accepted round (a retry after a refused save) is the test: on the unchanged editor it fails with the page error above.
+  - **Size.** The editor file has 1047 lines, so it may not grow; the change is within one line.
+
 Spec: `specs/webui-agent-publish-controls/spec.md`, the administrator's model list requirement, gains the scenario "A failed save keeps the LLM settings editor open".
 
 Estimated diff: about 90 lines (page about 6, browser case about 85).
@@ -2512,7 +2517,7 @@ Verify with:
 
 Risk packs:
 
-- **Error handling**: selected. A failed save was silent and lost the input. Covered by 48.1's refused rounds.
+- **Error handling**: selected. A failed save was silent and lost the input, and a retry threw in the shared editor. Covered by 48.1's refused rounds and its accepted retry.
 - **Legacy compatibility**: selected. A successful save still closes the editor and reloads the list (48.1's accepted round). The callers that pass `showToast = false` are unchanged, and groups 45 and 46's cases still pass.
 
 - **Data integrity**: selected. The case writes the shared stub's row, so the cleanup and its 404 assertion keep the other specs' precondition.
