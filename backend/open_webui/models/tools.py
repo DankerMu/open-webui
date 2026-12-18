@@ -308,19 +308,21 @@ class ToolsTable:
             return None
 
     async def update_tool_by_id(self, id: str, updated: dict, db: AsyncSession | None = None) -> ToolModel | None:
-        try:
-            async with get_async_db_context(db) as db:
+        async with get_async_db_context(db) as db:
+            try:
                 access_grants = updated.pop('access_grants', None)
                 await db.execute(update(Tool).filter_by(id=id).values(**updated, updated_at=int(time.time())))
-                await db.commit()
                 if access_grants is not None:
-                    await AccessGrants.set_access_grants('tool', id, access_grants, db=db)
+                    await AccessGrants.set_access_grants('tool', id, access_grants, db=db, commit=False)
+                await db.commit()
 
                 # populate_existing: the Core update above bypasses any identity-map copy
                 tool = await db.get(Tool, id, populate_existing=True)
                 return await self._to_tool_model(tool, db=db)
-        except Exception:
-            return None
+            except Exception as e:
+                await db.rollback()
+                log.exception(f'Failed to update the tool by id {id}: {e}')
+                return None
 
     async def delete_tool_by_id(self, id: str, db: AsyncSession | None = None) -> bool:
         try:

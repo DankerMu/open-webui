@@ -316,19 +316,21 @@ class SkillsTable:
     async def update_skill_by_id(
         self, id: str, updated: dict, db: Optional[AsyncSession] = None
     ) -> Optional[SkillModel]:
-        try:
-            async with get_async_db_context(db) as db:
+        async with get_async_db_context(db) as db:
+            try:
                 access_grants = updated.pop('access_grants', None)
                 await db.execute(update(Skill).filter_by(id=id).values(**updated, updated_at=int(time.time())))
-                await db.commit()
                 if access_grants is not None:
-                    await AccessGrants.set_access_grants('skill', id, access_grants, db=db)
+                    await AccessGrants.set_access_grants('skill', id, access_grants, db=db, commit=False)
+                await db.commit()
 
                 # populate_existing: the Core update above bypasses any identity-map copy
                 skill = await db.get(Skill, id, populate_existing=True)
                 return await self._to_skill_model(skill, db=db)
-        except Exception:
-            return None
+            except Exception as e:
+                await db.rollback()
+                log.exception(f'Failed to update the skill by id {id}: {e}')
+                return None
 
     async def toggle_skill_by_id(self, id: str, db: Optional[AsyncSession] = None) -> Optional[SkillModel]:
         async with get_async_db_context(db) as db:

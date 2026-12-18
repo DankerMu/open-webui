@@ -757,23 +757,18 @@ class KnowledgeTable:
         overwrite: bool = False,
         db: Optional[AsyncSession] = None,
     ) -> Optional[KnowledgeModel]:
-        try:
-            async with get_async_db_context(db) as db:
-                await db.execute(
-                    update(Knowledge)
-                    .filter_by(id=id)
-                    .values(
-                        **form_data.model_dump(exclude={'access_grants'}),
-                        updated_at=int(time.time()),
-                    )
-                )
-                await db.commit()
+        async with get_async_db_context(db) as db:
+            try:
+                values = {**form_data.model_dump(exclude={'access_grants'}), 'updated_at': int(time.time())}
+                await db.execute(update(Knowledge).filter_by(id=id).values(**values))
                 if form_data.access_grants is not None:
-                    await AccessGrants.set_access_grants('knowledge', id, form_data.access_grants, db=db)
+                    await AccessGrants.set_access_grants('knowledge', id, form_data.access_grants, db=db, commit=False)
+                await db.commit()
                 return await self.get_knowledge_by_id(id=id, db=db)
-        except Exception as e:
-            log.exception(e)
-            return None
+            except Exception as e:
+                await db.rollback()
+                log.exception(f'Failed to update the knowledge base by id {id}: {e}')
+                return None
 
     async def update_knowledge_meta_by_id(
         self, id: str, meta: dict, db: Optional[AsyncSession] = None
