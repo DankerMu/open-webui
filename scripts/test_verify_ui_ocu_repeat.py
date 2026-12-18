@@ -2,6 +2,7 @@
 
 import importlib.util
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -221,3 +222,17 @@ def test_harness_forwards_the_shard_only_to_the_run_and_keeps_full_discovery():
     # Discovery still has to find every required spec, so no shard narrows it.
     assert sharded.specs == HARNESS.REQUIRED_SPECS
     assert sharded.spec_args == []
+
+
+def test_failed_case_files_select_the_dom_samples_with_the_screenshot_and_error_context(tmp_path):
+    case = tmp_path / 'test-results' / 'ocu-image-placeholder-collapsed-group'
+    case.mkdir(parents=True)
+    for name in ('test-failed-1.png', 'error-context.md', 'dom-samples.json', 'trace.zip'):
+        (case / name).write_text('x', encoding='utf-8')
+    selected = HARNESS.BrowserHarness.failed_case_files(SimpleNamespace(scratch=tmp_path))
+    assert selected == [
+        (
+            'ocu-image-placeholder-collapsed-group',
+            [case / 'test-failed-1.png', case / 'error-context.md', case / 'dom-samples.json'],
+        )
+    ]

@@ -1,5 +1,7 @@
+import * as fs from 'node:fs';
 import { expect, type Page } from '@playwright/test';
 import { admin, openAuthenticatedPage, post, test, type Admin } from './ocu-auth';
+import { sampleMessages } from './ocu-dom-samples';
 import { context, evidence, setScenario } from './ocu-fixtures';
 import { leaveChat } from './ocu-skill-fixtures';
 
@@ -163,30 +165,51 @@ test('a call after a thinking block shows the placeholder under the collapsed gr
 	page
 }) => {
 	await withImageStub(page, async () => {
-		await send(page, 'Think, then draw a wide picture');
-		// The thinking block and the call share one collapsed row, whose slot (and tool row) is hidden.
-		// The group's toggle; opened, the thinking block inside has its own aria-expanded <button>.
-		const group = page.locator('#messages-container div[role="button"][aria-expanded]');
-		await expect(group).toHaveCount(1);
-		await expect(group).toHaveAttribute('aria-expanded', 'false');
-		await expectRunningCard(page);
-		await page.screenshot({ path: `${evidence}/ocu-image-placeholder-grouped.png` });
+		// Unsolved flake (#1132): on a failure keep the reply's structure over time, sampled from just
+		// before the send, to tell an unrendered streaming state from a call outside the group.
+		const sampler = sampleMessages(page);
+		try {
+			await send(page, 'Think, then draw a wide picture');
+			// The thinking block and the call share one collapsed row, whose slot (and tool row) is hidden.
+			// The group's toggle; opened, the thinking block inside has its own aria-expanded <button>.
+			const group = page.locator('#messages-container div[role="button"][aria-expanded]');
+			await expect(group).toHaveCount(1);
+			await expect(group).toHaveAttribute('aria-expanded', 'false');
+			await expectRunningCard(page);
+			await page.screenshot({ path: `${evidence}/ocu-image-placeholder-grouped.png` });
 
-		// The group owns the card, so opening and closing it keeps the one card and its count. The
-		// counts are read once right after each click, inside the 300 ms slide, not auto-retried.
-		const before = await seconds(page);
-		await group.click();
-		expect(await placeholderOf(page).count()).toBe(1);
-		await expect(group).toHaveAttribute('aria-expanded', 'true');
-		const opened = await seconds(page);
-		expect(opened).toBeGreaterThanOrEqual(before);
-		await group.click();
-		expect(await placeholderOf(page).count()).toBe(1);
-		await expect(group).toHaveAttribute('aria-expanded', 'false');
-		expect(await placeholderOf(page).count()).toBe(1);
-		expect(await seconds(page)).toBeGreaterThanOrEqual(opened);
+			// The group owns the card, so opening and closing it keeps the one card and its count. The
+			// counts are read once right after each click, inside the 300 ms slide, not auto-retried.
+			const before = await seconds(page);
+			await group.click();
+			expect(await placeholderOf(page).count()).toBe(1);
+			await expect(group).toHaveAttribute('aria-expanded', 'true');
+			const opened = await seconds(page);
+			expect(opened).toBeGreaterThanOrEqual(before);
+			await group.click();
+			expect(await placeholderOf(page).count()).toBe(1);
+			await expect(group).toHaveAttribute('aria-expanded', 'false');
+			expect(await placeholderOf(page).count()).toBe(1);
+			expect(await seconds(page)).toBeGreaterThanOrEqual(opened);
 
-		await expectImageReplacesCard(page, 'ocu-image-placeholder-grouped-done.png');
+			await expectImageReplacesCard(page, 'ocu-image-placeholder-grouped-done.png');
+		} catch (error) {
+			const samples = await sampler.stop();
+			try {
+				fs.writeFileSync(
+					test.info().outputPath('dom-samples.json'),
+					JSON.stringify(samples, null, 2)
+				);
+			} catch (writeError) {
+				// The case's own failure is the result; a lost evidence file only annotates it.
+				const note = ` (dom samples not written: ${(writeError as Error).name})`;
+				throw new Error((error as Error).message + note, { cause: error });
+			}
+			throw error;
+		} finally {
+			// No evaluation may still run once the body returns.
+			await sampler.stop();
+		}
 	});
 });
 
