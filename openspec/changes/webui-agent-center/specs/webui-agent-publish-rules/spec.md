@@ -281,7 +281,7 @@ The server SHALL write a model row's columns and its access grants in one transa
 
 ### Requirement: A knowledge base's, Skill's or tool's columns and grants are written together
 
-The server SHALL write a knowledge base's, a Skill's or a tool's columns and its access grants in one transaction when the resource is updated. When either write fails, the server SHALL leave the stored columns and grants as they were and SHALL answer with an error, never with success. A failed tool update SHALL NOT leave the refused code in the server's tool cache.
+The server SHALL write a knowledge base's, a Skill's or a tool's columns and its access grants in one transaction when the resource is created or updated. When either write fails, the server SHALL leave the stored columns and grants as they were and SHALL answer with an error, never with success. A failed tool update SHALL NOT leave the refused code in the server's tool cache.
 
 #### Scenario: The grant write fails on a knowledge update
 
@@ -297,3 +297,18 @@ The server SHALL write a knowledge base's, a Skill's or a tool's columns and its
 
 - **WHEN** a writer updates a tool's name and code with a grant whose principal id the database cannot store
 - **THEN** the server answers with an error, the stored name, code and grants are those from before, and the tool cache does not serve the refused code
+
+#### Scenario: The grant write fails on a knowledge create
+
+- **WHEN** a writer creates a knowledge base with a grant whose principal id the database cannot store
+- **THEN** the server answers with an error, and no knowledge base and no grant is stored
+
+#### Scenario: The grant write fails on a Skill create
+
+- **WHEN** a writer creates a Skill with a grant whose principal id the database cannot store
+- **THEN** the server answers with an error, no Skill and no grant is stored, and a later create with the same id succeeds
+
+#### Scenario: The grant write fails on a tool create
+
+- **WHEN** a writer creates a tool with a grant whose principal id the database cannot store
+- **THEN** the server answers with an error, no tool and no grant is stored, and a later create with the same id succeeds
