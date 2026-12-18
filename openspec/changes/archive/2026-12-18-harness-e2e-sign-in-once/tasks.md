@@ -42,7 +42,7 @@ Facts found before the work (2026-12-18), which the tasks below rest on.
   - `e2e/` is outside the coverage gate (`scripts/coverage-gate.sh:30-34`).
   - The decision-record precedents are `docs/decisions/implemented/testing/2026-10-17-harness-seed-credential-transport.md` and `2026-10-22-browser-failure-evidence-redaction.md`.
 
-- [ ] 1.1 **Tests first, shown red.** Add `e2e/owner-state.test.ts` for a new side-effect-free helper, `e2e/owner-state.ts`. The helper exports the variable name and the reader, and imports nothing from `@playwright/test`'s runtime. The test covers four cases:
+- [x] 1.1 **Tests first, shown red.** Add `e2e/owner-state.test.ts` for a new side-effect-free helper, `e2e/owner-state.ts`. The helper exports the variable name and the reader, and imports nothing from `@playwright/test`'s runtime. The test covers four cases:
   - a valid JSON state comes back as an equal object;
   - a missing variable throws an error naming the variable;
   - an unparsable value throws an error naming the variable, and the error's message holds no part of the value (test with a value containing a recognisable secret-like string). The reader does not attach the parse error as `cause`;
@@ -50,7 +50,7 @@ Facts found before the work (2026-12-18), which the tasks below rest on.
 
   It is red because the helper does not exist. The red run goes to `.run/queue/1189/red.log`.
 
-- [ ] 1.2 **The global setup.** Add `e2e/owner-sign-in.ts` with Playwright's global-setup signature. It:
+- [x] 1.2 **The global setup.** Add `e2e/owner-sign-in.ts` with Playwright's global-setup signature. It:
   1. reads `config.projects[0]?.use.baseURL`, as `dev-warm-up.ts` does;
   2. launches Chromium and opens a context at that URL;
   3. runs the sign-in steps moved from `e2e/ocu-auth.ts`;
@@ -61,8 +61,8 @@ Facts found before the work (2026-12-18), which the tasks below rest on.
 
   The steps move rather than being copied: `signIn` exists once. `ownerCredentials` and `finishOnboarding` keep one implementation each, where the specs already import them from.
 
-- [ ] 1.3 **The fixture.** In its body, `ownerState` calls the 1.1 reader instead of signing in. The `storageState` override is unchanged.
-- [ ] 1.4 **Prove it on a real stack.**
+- [x] 1.3 **The fixture.** In its body, `ownerState` calls the 1.1 reader instead of signing in. The `storageState` override is unchanged.
+- [x] 1.4 **Prove it on a real stack.**
   - Run `make verify-ui-ocu-repeat SPEC=ocu-image-placeholder.e2e.ts REPEAT=30 GREP="collapsed group"`, and the same with `REPEAT=2`. Use REPEAT 30, beyond the old limit: 15 attempts inside the window.
   - The harness deletes its scratch logs on success. While each run is going, copy every `auths/signin` line of `.run/workspace-ui-*/backend.log` and `backend-restart.log` into `.run/queue/1189/signins-<REPEAT>.log`, for example by polling with `grep` every few seconds until the run ends. Name which log each line came from.
   - The expected result for both runs:
@@ -71,7 +71,7 @@ Facts found before the work (2026-12-18), which the tasks below rest on.
     - there is no 429;
     - every repeat passes.
   - Then run `make test-verify-ui-ocu-repeat`. `make e2e-auth-bootstrap` and `make verify-ui` both run the baseline configuration against port 5173. Locally a foreign listener holds that port, and the config's `webServer` with `reuseExistingServer: true` would silently reuse it, so neither runs locally (owner decision 2026-12-18: CI only). CI's `verify-ui` shards run `auth-bootstrap.e2e.ts` and the other baseline specs, and they are the evidence.
-- [ ] 1.5 **The decision record.** Add `docs/decisions/implemented/testing/2026-12-18-e2e-owner-sign-in-once.md`, following the precedents' frontmatter and sections. It records four channels:
+- [x] 1.5 **The decision record.** Add `docs/decisions/implemented/testing/2026-12-18-e2e-owner-sign-in-once.md`, following the precedents' frontmatter and sections. It records four channels:
   - **The environment variable** (chosen): no file holds the token, and the harness already passes the password this way.
   - **A file**: the token would sit on disk next to the evidence.
   - **A setup project**, rejected for two reasons:
