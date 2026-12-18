@@ -125,12 +125,17 @@ The agent center SHALL show the answer to the latest list request it sent and SH
 
 ### Requirement: A failed enable toggle is shown and undone
 
-When the agent center's enable switch is changed and the server refuses or cannot be reached, the agent center SHALL show the error and SHALL undo the change the card showed for that request. After the request has settled it SHALL refresh the model list.
+When the agent center's enable switch is changed and the server refuses or cannot be reached, the agent center SHALL show the error and SHALL undo the change the card showed for that request, unless a list answer applied since the click already shows the stored state; with no other toggle of the agent pending, the card then shows the stored state. After the request has settled it SHALL refresh the model list.
 
 #### Scenario: The toggle request fails
 
 - **WHEN** a writer switches an agent off and the toggle request fails
 - **THEN** a toast shows the error, the card no longer reads 已禁用, its switch reads on again, and 召唤 is shown again
+
+#### Scenario: A failed toggle after the list was read again
+
+- **WHEN** a writer switches an agent off, a list answer is applied while the request is pending, and the request then fails
+- **THEN** a toast shows the error, and the card shows the agent as enabled: no 已禁用, the switch on, and 召唤 shown
 
 ### Requirement: A failed agent save is shown and the editor can be used again
 
