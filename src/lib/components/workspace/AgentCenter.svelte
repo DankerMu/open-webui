@@ -51,6 +51,8 @@
 	let searchDebounceTimer: ReturnType<typeof setTimeout> | undefined;
 	// Numbers the list requests: only the latest one's answer is applied (#1122).
 	let listRequest = 0;
+	// Counts the list answers applied: a failed toggle checks it against its click (#1170).
+	let listApplied = 0;
 
 	let publishFlow: AgentPublishFlow;
 	// One flow instance holds one pending outcome: one toggle of the page at a time.
@@ -77,14 +79,16 @@
 	};
 
 	// The card shows 已禁用 and drops 召唤 at once; the list is not read again. The endpoint flips
-	// the stored value, so a failure inverts the card: each one undoes its own pending click (#1135).
+	// the stored value, so a failure inverts the card: each one undoes its own pending click (#1135),
+	// unless a list answer applied since the click already holds the stored value (#1170).
 	const toggleAgent = async (model: { id: string }, isActive: boolean) => {
+		const appliedAtClick = listApplied;
 		if (models) models = models.map((m) => (m.id === model.id ? { ...m, is_active: isActive } : m));
 		try {
 			await toggleModelById(localStorage.token, model.id);
 		} catch (error) {
 			toast.error(getErrorMessage(error));
-			if (models)
+			if (models && listApplied === appliedAtClick)
 				models = models.map((m) => (m.id === model.id ? { ...m, is_active: !m.is_active } : m));
 		}
 		_models.set(
@@ -148,6 +152,7 @@
 			});
 
 			if (res && sent === listRequest) {
+				listApplied++;
 				models = res.items;
 				total = res.total;
 				// The tab counts the unfiltered list only (#1127).

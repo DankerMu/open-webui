@@ -490,6 +490,39 @@ describe('agent center actions', CASE, () => {
 		}
 	});
 
+	// A list answer applied while the toggle is pending already holds the stored value (#1170).
+	it('keeps the list answer after a failed toggle', async () => {
+		const errors = vi.spyOn(toast, 'error');
+		try {
+			const reply = held<unknown>();
+			vi.mocked(toggleModelById).mockReturnValueOnce(reply.promise);
+			await render();
+			await vi.waitFor(() => expect(rowIds()).toEqual(['model-item-a']), WAIT);
+
+			enableSwitch('a').click();
+			await vi.waitFor(() => expect(disabledMark('a')).not.toBeNull(), WAIT);
+
+			typeQuery('a');
+			await vi.waitFor(() => expect(getModelItems).toHaveBeenCalledTimes(2), WAIT);
+			// A call count proves the request was sent, not applied: wait for the answer on the card.
+			await vi.waitFor(() => {
+				expect(disabledMark('a')).toBeNull();
+				expect(enableSwitch('a').getAttribute('aria-checked')).toBe('true');
+			}, WAIT);
+
+			reply.reject({ detail: 'server message 4e7a' });
+			await vi.waitFor(() => expect(errors).toHaveBeenCalledWith('server message 4e7a'), WAIT);
+			await vi.waitFor(() => expect(getModels).toHaveBeenCalledTimes(1), WAIT);
+			await settle();
+			flushSync();
+			expect(enableSwitch('a').getAttribute('aria-checked')).toBe('true');
+			expect(disabledMark('a')).toBeNull();
+			expect(summon('a')).toBeDefined();
+		} finally {
+			errors.mockRestore();
+		}
+	});
+
 	it('publishes through the flow and stores the answer', async () => {
 		admin();
 		vi.mocked(updateModelAccessGrants).mockResolvedValue({ access_grants: [WILDCARD] });
