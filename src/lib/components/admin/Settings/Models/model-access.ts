@@ -1,5 +1,6 @@
-// The access of a row of the administrator's model list (openspec/changes/webui-agent-center,
-// group 36): the page's label, colour and views and its menu read it from here.
+// The access and bulk targets of a row of the administrator's model list
+// (openspec/changes/webui-agent-center, groups 36 and 45): the page's label, colour and views, its
+// menu and its bulk actions read them from here.
 import { modelKind } from '$lib/utils/agent-kind';
 import { isPublished, type AccessGrant } from '$lib/utils/agent-publish';
 
@@ -28,3 +29,7 @@ const ACCESS_CLASS: Record<AccessState, string> = {
 };
 
 export const accessClass = (state: AccessState) => ACCESS_CLASS[state];
+
+/** The rows a bulk action reaches: LLM and arena rows that `pick` selects, never an agent (#1164). */
+export const bulkTargets = <T>(rows: T[], pick: (row: T) => boolean) =>
+	rows.filter((row) => modelKind(row) === 'llm' && pick(row));

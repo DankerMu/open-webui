@@ -29,7 +29,7 @@
 	import { copyToClipboard } from '$lib/utils';
 	import { modelKind } from '$lib/utils/agent-kind';
 	import { getErrorMessage } from '$lib/apis/openai';
-	import { accessClass, accessState, grantsOf } from './Models/model-access';
+	import { accessClass, accessState, bulkTargets, grantsOf } from './Models/model-access';
 	import ModelKindBadge from '$lib/components/common/ModelKindBadge.svelte';
 	import { updateUserSettings } from '$lib/apis/users';
 
@@ -174,7 +174,7 @@
 	};
 
 	const disableAllHandler = async () => {
-		const modelsToDisable = filteredModels.filter((m) => m.is_active ?? true);
+		const modelsToDisable = bulkTargets(filteredModels, (m) => m.is_active ?? true);
 		// Optimistic UI update
 		modelsToDisable.forEach((m) => (m.is_active = false));
 		models = models;
@@ -207,20 +207,20 @@
 	};
 
 	const hideAllHandler = async () => {
-		const modelsToHide = filteredModels.filter((m) => !(m?.meta?.hidden ?? false));
+		const modelsToHide = bulkTargets(filteredModels, (m) => !(m?.meta?.hidden ?? false));
 		// Optimistic UI update
-		modelsToHide.forEach((m) => {
-			m.meta = { ...m.meta, hidden: true };
-		});
+		modelsToHide.forEach((m) => (m.meta = { ...m.meta, hidden: true }));
 		models = models;
 		// Sync with server
-		await Promise.all(
+		const results = await Promise.all(
 			modelsToHide.map((model) =>
 				upsertModelHandler(model, { meta: { ...model.meta, hidden: true } }, false)
 			)
 		);
 
-		toast.success($i18n.t('All models are now hidden'));
+		const locale = $i18n; // read once: each read of the untyped store is a svelte-check error
+		if (results.every(Boolean)) toast.success(locale.t('All models are now hidden'));
+		else toast.error(locale.t('Failed to update status'));
 		await tick();
 		await init();
 	};
