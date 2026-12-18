@@ -27,7 +27,7 @@ The browser test observer that records network requests over CDP SHALL produce t
 
 ### Requirement: Browser failures leave redacted evidence in CI
 
-When a browser case fails in CI, the uploaded failure artifact SHALL contain that case's failure screenshot and error context, and for OCU cases its recorded wire rows, with text evidence redacted against the run's known secrets. Playwright traces SHALL NOT be uploaded.
+When a browser case fails in CI, the uploaded failure artifact SHALL contain that case's failure screenshot and error context, and for OCU cases its recorded wire rows and, for a case that samples its messages' structure, those DOM samples, with text evidence redacted against the run's known secrets. Playwright traces SHALL NOT be uploaded.
 
 #### Scenario: OCU browser case fails
 
@@ -38,6 +38,11 @@ When a browser case fails in CI, the uploaded failure artifact SHALL contain tha
 
 - **WHEN** a baseline browser case fails during `make verify-ui` in CI
 - **THEN** the artifact contains that case's screenshot and error context
+
+#### Scenario: The collapsed-group case fails
+
+- **WHEN** `ocu-image-placeholder.e2e.ts`'s collapsed-group case fails in CI after its send
+- **THEN** the artifact also contains that case's redacted `dom-samples.json`, holding the run's start time and the counts of group headers, placeholder cards, tool-call rows, reasoning toggles, active-call shimmers and images in `#messages-container`, sampled every 250 ms from just before the send, with no message text
 
 ### Requirement: Expiry waits cross the server's wall-clock deadline
 
