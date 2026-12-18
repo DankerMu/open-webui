@@ -9,7 +9,8 @@ export default defineConfig({
 	testMatch: '**/*.e2e.ts',
 	testIgnore: '**/ocu-*.e2e.ts',
 	// Every shard starts on a cold dev server; warm it once instead of relying on spec order.
-	globalSetup: './e2e/dev-warm-up.ts',
+	// Then sign the owner in once for the specs that use ./ocu-auth (#1189).
+	globalSetup: ['./e2e/dev-warm-up.ts', './e2e/owner-sign-in.ts'],
 	timeout: 30_000,
 	// First navigation compiles the route in Vite dev; on a cold CI runner that exceeds
 	// Playwright's 5s default expect timeout (observed: /auth locator not found at 5.9s).
