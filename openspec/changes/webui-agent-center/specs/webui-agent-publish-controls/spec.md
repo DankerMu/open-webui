@@ -167,6 +167,11 @@ The administrator's model list SHALL read an agent or team row's access from the
 - **WHEN** an administrator uses 全部隐藏 or 全部禁用 on a list that shows LLM, agent and team rows
 - **THEN** requests are sent for the LLM rows only
 
+#### Scenario: An LLM's second switch updates the row its first created
+
+- **WHEN** an administrator hides an LLM that has no stored row, or toggles its enable switch, which creates the row, and then hides, shows or toggles it without reloading
+- **THEN** the second request updates or toggles the stored row and succeeds, and the stored state matches the list
+
 #### Scenario: Hide all reports a failed row
 
 - **WHEN** 全部隐藏 sends a request for an LLM row and the server refuses it
