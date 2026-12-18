@@ -370,3 +370,86 @@ test('admin model list: an LLM second switch updates the row its first created',
 	expect(failures, 'cleanup').toEqual([]);
 	checkErrors(0);
 });
+
+// Task 48.1 (#1171): a refused save in the LLM settings editor shows the server's message and keeps
+// the editor open with the input; an accepted save closes it. The stub's row is shared, so the case deletes it.
+const CREATE = '/api/v1/models/create';
+const UPDATE = '/api/v1/models/model/update';
+
+test('admin model list: a failed LLM settings save keeps the editor open', async ({ page }) => {
+	// Three saves with their reloads, two editor loads and the cleanup outlast 60 s on slow runners.
+	test.setTimeout(150_000);
+	const checkErrors = collectErrors(page, [
+		{ status: 500, path: CREATE, times: 1 },
+		{ status: 500, path: UPDATE, times: 1 }
+	]);
+	await openInChinese(page);
+	const api = await admin(page);
+	const prefix = runPrefix('admin-editor');
+	// Both names contain STUB_MODEL: the list filters by name, and the stored name replaces the row's.
+	const saved = `${STUB_MODEL} ${prefix} saved`;
+	const updated = `${STUB_MODEL} ${prefix} updated`;
+	let openai: unknown = null;
+	const failures: string[] = [];
+	const toast = (text: string) => page.locator('[data-sonner-toast]', { hasText: text });
+	const save = page.getByRole('button', { name: '保存并更新', exact: true });
+	const nameField = page.getByPlaceholder('模型名称', { exact: true });
+	const storedRow = () =>
+		api.request.get(`/api/v1/models/model?id=${STUB_MODEL}`, { headers: api.headers });
+	const storedName = async () => ((await (await storedRow()).json()) as { name?: string }).name;
+	const writeTo = (path: string) => (url: URL) => url.pathname === path;
+	const refuse = (matcher: (url: URL) => boolean, message: string) =>
+		page.route(matcher, (route) =>
+			route.request().method() === 'POST'
+				? route.fulfill({ status: 500, json: { detail: { message } } })
+				: route.fallback()
+		);
+	const openEditor = async (name: string) => {
+		await item(page, STUB_MODEL).getByRole('button', { name: '编辑', exact: true }).click();
+		await expect(save).toBeVisible();
+		await nameField.fill(name);
+	};
+	const expectRefused = async (message: string, name: string) => {
+		await save.click();
+		await expect(toast(message)).toBeVisible();
+		await expect(save).toBeVisible();
+		await expect(save).toBeEnabled();
+		await expect(nameField).toHaveValue(name);
+	};
+	try {
+		openai = await enableStubProvider(api);
+		expect((await storedRow()).status(), 'stub LLM row before the case').toBe(404);
+		await page.goto(LLM_SETTINGS);
+		await search(page).fill(STUB_MODEL);
+		await expect(item(page, STUB_MODEL)).toBeVisible();
+
+		const create = writeTo(CREATE);
+		await openEditor(saved);
+		await refuse(create, `${prefix} create refused`);
+		await expectRefused(`${prefix} create refused`, saved);
+		expect((await storedRow()).status(), 'create refused').toBe(404);
+
+		await page.unroute(create);
+		await save.click();
+		await expect(save).toHaveCount(0);
+		await expect(item(page, STUB_MODEL)).toBeVisible();
+		expect(await storedName(), 'create accepted').toBe(saved);
+
+		await openEditor(updated);
+		await refuse(writeTo(UPDATE), `${prefix} update refused`);
+		await expectRefused(`${prefix} update refused`, updated);
+		expect(await storedName(), 'update refused').toBe(saved);
+	} finally {
+		// The stub's row, then the provider; each step runs. The other specs need the row gone.
+		await cleanUp(api, { llms: [STUB_MODEL], deleted: [STUB_MODEL] }).catch((error: unknown) =>
+			failures.push(String(error))
+		);
+		if (openai)
+			await post(api, '/openai/config/update', openai).catch((error: unknown) =>
+				failures.push(String(error))
+			);
+		expect((await storedRow()).status(), 'stub LLM row after the case').toBe(404);
+	}
+	expect(failures, 'cleanup').toEqual([]);
+	checkErrors();
+});

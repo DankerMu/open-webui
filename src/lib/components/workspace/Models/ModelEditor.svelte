@@ -269,7 +269,7 @@
 		info.meta.capabilities = capabilities;
 
 		if (enableDescription) {
-			info.meta.description = info.meta.description.trim() === '' ? null : info.meta.description;
+			info.meta.description = (info.meta.description ?? '').trim() ? info.meta.description : null;
 		} else {
 			info.meta.description = null;
 		}

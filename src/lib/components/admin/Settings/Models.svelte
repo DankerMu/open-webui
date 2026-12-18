@@ -450,11 +450,13 @@
 
 	const upsertModelHandler = async (model, overrides = {}, showToast = true) => {
 		model = { ...model, ...(isPresetModel(model) ? {} : { base_model_id: null }), ...overrides };
+		const failed = (error: unknown) => {
+			if (showToast) toast.error(getErrorMessage(error));
+			return null;
+		};
 
 		if (stored(model)) {
-			const res = await updateModelById(localStorage.token, model.id, model).catch((error) => {
-				return null;
-			});
+			const res = await updateModelById(localStorage.token, model.id, model).catch(failed);
 
 			if (res && showToast) {
 				toast.success($i18n.t('Model updated successfully'));
@@ -469,9 +471,7 @@
 				params: {},
 				access_grants: [],
 				...model
-			}).catch((error) => {
-				return null;
-			});
+			}).catch(failed);
 
 			if (res) {
 				baseModels = [...baseModels, res];
@@ -1237,8 +1237,7 @@
 			model={models.find((m) => m.id === selectedModelId)}
 			preset={false}
 			onSubmit={async (model) => {
-				console.log(model);
-				await upsertModelHandler(model);
+				if (!(await upsertModelHandler(model))) return;
 				selectedModelId = null;
 				await init();
 			}}

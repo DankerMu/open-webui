@@ -2449,3 +2449,82 @@ Risk packs:
 Suggested fixture level: compact - one counter and one condition on one page, and one unit case.
 
 Minimal mergeable slice: atomic.
+
+## 48. Administrator's LLM settings editor: a failed save keeps the editor open (follow-up #1171)
+
+Depends on: 46.
+
+Owner decision (#1137, 2026-12-13): this sibling of the agent pages' failed save is handled separately, as (#1171).
+
+Facts found before the work (2026-12-18), which the tasks below rest on.
+
+- **The editor's `onSubmit`.** `src/lib/components/admin/Settings/Models.svelte:1239-1244` renders the shared `ModelEditor` for an LLM row (`openModelHandler`, `:594-602`, sets `selectedModelId` for a non-preset row). The handler:
+  - logs the model with `console.log(model)` (`:1240`);
+  - awaits `upsertModelHandler(model)` (`:1241`);
+  - then, whatever the result, sets `selectedModelId = null` and calls `init()` (`:1242-1243`).
+- **Both failures are silent.** `upsertModelHandler` (`:451-486`) catches the update's error to `null` (`:455-457`) and the create's error to `null` (`:472-474`), with no toast. It toasts success only on a result when `showToast` is true (the default, which only this editor uses).
+  - Every other caller passes `showToast = false` (`:171`, `:185`, `:202`, `:219`, `:492`, `:514`). Only hide (`:514-518`) and hide all (`:216-226`) check the `null`. The toggle (`:488-493`), enable all and disable all (`:164-190`) drop the result, and show all (`:192-208`) reports success regardless. That is inherited and out of scope here; gating the error toast on `showToast` does not change any of them.
+  - The issue says the update path toasts since (#1167). On the current tree it does not: both catches are silent.
+  - So on a failed save the editor closes as if it had saved, the input is lost, and no message is shown. The only trace is the clients' `console.error` (`src/lib/apis/models/index.ts`).
+- **The editor stays usable if `onSubmit` returns.** `ModelEditor.submitHandler` awaits `publishFlow.run(() => onSubmit(info, confirm))` and then sets `loading = false` (`ModelEditor.svelte:373-375`). `AgentPublishFlow.run` rethrows any error that is not a publish refusal (`AgentPublishFlow.svelte:81-125`, the rethrow at `:118`). So `onSubmit` must not throw: an error would leave `loading` true.
+- **Found during the implementation (2026-12-18): the editor cannot submit twice.** `ModelEditor.submitHandler` writes `info.meta.description = info.meta.description.trim() === '' ? null : …` (`ModelEditor.svelte:271-275`). An empty description becomes `null` on the first submit. A second submit, the retry after a failure, then throws `TypeError: Cannot read properties of null (reading 'trim')` before `publishFlow.run`: no request is sent, and `loading` stays true. The implementer caught this as a page error in 48.1's accepted round. The agent edit and create pages (#1137) share the editor and so share the defect; their page tests use an editor double (`test/ModelEditorDouble.svelte`), which is why it went unseen.
+- **The precedent.** The agent edit page (#1137) catches in its `onSubmit` and shows `toast.error(getErrorMessage(error))` (`src/routes/(app)/workspace/models/edit/+page.svelte:40-48`). `getErrorMessage` is already imported by `Models.svelte` (`:31`).
+- **The size.** `Models.svelte` has 1255 lines and may not grow (the ratchet).
+- **The browser spec.** `e2e/ocu-admin-model-list.e2e.ts` (groups 36, 45, 46) turns on the stub provider and searches by name.
+  - It already records and routes model writes (group 45), and it creates and cleans up the stub's DB row (group 46).
+  - The stub LLM row's pencil (`Models.svelte:1118-1123`, `hidden sm:flex`, visible at Playwright's default 1280 px width; its `aria-label` reads 编辑 in zh-CN) opens this editor. The editor's name field has the placeholder 模型名称 (`ModelEditor.svelte:684`), and its save button reads 保存并更新 (`:997`). The editor reads its fields from `model` once, on mount (`:408-473`).
+  - **The search is by name.** The list filters only by `m.name` (`Models.svelte:135`) and keeps `searchValue` across `init()`. After an accepted create, the stored name replaces the row's name (`:268-274`).
+- **Why a browser case, not a Vitest case** (the issue asks for Vitest). The page has no unit test, as groups 36, 45 and 46 record: it is an inherited 1255-line file with many clients. A browser case drives the real editor, the real `publishFlow` and both client branches.
+
+- [ ] 48.1 **Test first, shown red.** Add a fourth `test(...)` to `e2e/ocu-admin-model-list.e2e.ts`, written like group 46's case. It writes the stub's DB row, so its cleanup in `finally` must delete it and assert 404 afterwards.
+  - **Create, refused.**
+    1. Assert that `STUB_MODEL` has no DB row (404).
+    2. Open its editor through the pencil.
+    3. Change the name to a marked value that contains `STUB_MODEL` (for example `${STUB_MODEL} ${prefix} saved`), so that searching `STUB_MODEL` still lists the row after the stored name replaces it.
+    4. Route `POST /api/v1/models/create` to answer 500 `{ detail: { message: <marked text> } }`.
+    5. Click 保存并更新.
+    - **Assert:** a toast shows the marked text; the editor is still open (保存并更新 visible), with the changed name still in its field; the save button is enabled again; the stub still has no DB row.
+  - **Create, accepted.** Unroute and click 保存并更新 again.
+    - **Assert:** the editor closes, the stub's row is visible again in the list (wait for that final state, not for a response), and the stored row's name is the marked value.
+  - **Update, refused.**
+    1. Open the editor again.
+    2. Change the name to a second marked value, which also contains `STUB_MODEL`.
+    3. Route `POST /api/v1/models/model/update` to answer 500 with a second marked message.
+    4. Save.
+    - **Assert:** that message shows as a toast; the editor stays open with the second value; the stored name is still the first value.
+  - **Errors.** No page error. Console errors are declared exactly with `collectErrors`, one entry per refused request (`/api/v1/models/create` and `/api/v1/models/model/update`, each `times: 1`), as group 45's case declares them. Each refusal logs one 500 resource line and one client line in the shape `MODEL_CLIENT_LOG` expects (`e2e/agent-fixtures.ts:14`).
+  - **Not covered.** An accepted update. `onSubmit` treats both branches alike.
+  - **Red.** Run against the unchanged page with `make verify-ui-ocu-repeat SPEC=ocu-admin-model-list.e2e.ts REPEAT=1 GREP="<title>"`. The editor closes after the refused create. Log the run to `.run/queue/1171/red-e2e.log`.
+- [ ] 48.2 **The page.**
+  - **The catches.** In `upsertModelHandler`, one shared closure, for example `const failed = (error: unknown) => { if (showToast) toast.error(getErrorMessage(error)); return null; }` (typed, because `strict` would flag an implicit `any`), serves both `.catch(failed)` calls. That keeps the file within its size. `showToast` then governs both the success and the error toast, and the callers that pass `false` keep their behaviour.
+  - **The editor's `onSubmit`.** It closes the editor and calls `init()` only when `upsertModelHandler` returned a result. On `null` it returns, so the editor stays open and usable, and it does not throw. The `console.log(model)` at `:1240` goes: it is the handler's debug line.
+  - **Size.** `Models.svelte` ends at 1255 lines or fewer. If it would grow, move the error toast into a small helper in `Models/model-access.ts` with a paired unit case, or stop and report.
+  - **No new text.**
+
+- [ ] 48.3 **The editor can submit again.** `ModelEditor.svelte:272` reads `(info.meta.description ?? '').trim()` (written as `… ? info.meta.description : null` on one line, so the file does not grow), so a description already set to `null` by an earlier submit does not throw. An empty, blank or `null` description is stored as `null`, as before. Nothing else in the editor changes.
+  - **The test.** 48.1's accepted round (a retry after a refused save) is the test: on the unchanged editor it fails with the page error above.
+  - **Size.** The editor file has 1047 lines, so it may not grow; the change is within one line.
+
+Spec: `specs/webui-agent-publish-controls/spec.md`, the administrator's model list requirement, gains the scenario "A failed save keeps the LLM settings editor open".
+
+Estimated diff: about 90 lines (page about 6, browser case about 85).
+
+Verify with:
+
+- `make test-frontend`, `make typecheck` (ceiling 7600, so no new read of `$i18n`), `make lint-scoped` (the ratchet), `make anti-drift`, `make fmt-check`, `make doc-gate`;
+- `make verify-ui-ocu-repeat SPEC=ocu-admin-model-list.e2e.ts REPEAT=3`;
+- `make verify-ui-ocu`.
+
+Risk packs:
+
+- **Error handling**: selected. A failed save was silent and lost the input, and a retry threw in the shared editor. Covered by 48.1's refused rounds and its accepted retry.
+- **Legacy compatibility**: selected. A successful save still closes the editor and reloads the list (48.1's accepted round). The callers that pass `showToast = false` are unchanged, and groups 45 and 46's cases still pass.
+
+- **Data integrity**: selected. The case writes the shared stub's row, so the cleanup and its 404 assertion keep the other specs' precondition.
+- **Every other pack**: not selected.
+
+**The deviation from the issue.** The issue asks for a Vitest case. The pull request states that this fixture uses a browser case instead, and why.
+
+Suggested fixture level: compact - one handler and two catches on one page, and one browser case.
+
+Minimal mergeable slice: atomic.
