@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { defaultSkillIds } from './default-skill-ids';
 
-// Expected ids: openspec/changes/webui-agent-center/specs/webui-agent-center/spec.md
+// Expected ids: openspec/changes/archive/2026-12-18-webui-agent-center/specs/webui-agent-center/spec.md
 // (Requirement: Agent bindings follow the publish rule's reading) and tasks.md 43.1;
 // the reading is distinct_ids in backend/open_webui/utils/agent_publish.py.
 const SKILLS = [

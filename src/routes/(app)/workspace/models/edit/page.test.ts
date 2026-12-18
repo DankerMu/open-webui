@@ -25,7 +25,7 @@ vi.mock(
 	() => import('../../../../../../test/ModelEditorDouble.svelte')
 );
 
-// A failed save on the edit page (openspec/changes/webui-agent-center, task 39.1).
+// A failed save on the edit page (openspec/changes/archive/2026-12-18-webui-agent-center, task 39.1).
 const info = { id: 'a1', name: 'Agent', meta: {}, params: {} };
 const blocked = {
 	detail: {

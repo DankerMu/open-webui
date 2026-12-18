@@ -5,7 +5,7 @@ import { evidence } from './ocu-fixtures';
 import { STUB_MODEL, enableStubProvider, openInChinese } from './ocu-skill-fixtures';
 
 // The agent editor speaks of 智能体 and 大模型; the LLM settings editor keeps 模型
-// (openspec/changes/webui-agent-center, task 28.1).
+// (openspec/changes/archive/2026-12-18-webui-agent-center, task 28.1).
 const CREATE = '保存并创建';
 const UPDATE = '保存并更新';
 const CREATE_PATH = '/api/v1/models/create';

@@ -14,7 +14,7 @@ import {
 	searchBox
 } from './agent-fixtures';
 
-// Agent center, characterised as it stands (openspec/changes/webui-agent-center, task 14.2).
+// Agent center, characterised as it stands (openspec/changes/archive/2026-12-18-webui-agent-center, task 14.2).
 // The seeded admin finds two fixture agents by the run prefix on /workspace/models, opens each
 // for editing through the row's 编辑 and deletes one through its 删除 and the confirmation dialog,
 // in zh-CN. A writer's row has no menu and no hide or show; a reader's row has no 编辑 or 删除 (30.1).

@@ -11,7 +11,7 @@ import {
 } from './agent-fixtures';
 import { STUB_MODEL, enableStubProvider, openInChinese } from './ocu-skill-fixtures';
 
-// The administrator's model list (openspec/changes/webui-agent-center, task 36.4): agent rows read
+// The administrator's model list (openspec/changes/archive/2026-12-18-webui-agent-center, task 36.4): agent rows read
 // their stored grants and wear their kind, and offer the editor instead of 设为公开 and 隐藏模型.
 const LLM_SETTINGS = '/?settings=admin%3Amodels';
 // DEFAULT_ARENA_MODEL in backend/open_webui/config.py; arena models are on by default.
