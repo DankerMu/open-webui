@@ -41,7 +41,7 @@ Facts found before the work (2026-12-18), which the tasks below rest on.
   - A new file needs a paired test and at least 80% line coverage.
 - **The e2e side.** It is already fixed by (#1183), and no e2e case is part of this change.
 
-- [ ] 1.1 **Tests first, shown red.** Add `src/lib/apis/chats/update.test.ts` with a stubbed `fetch` and a spied `console.error`.
+- [x] 1.1 **Tests first, shown red.** Add `src/lib/apis/chats/update.test.ts` with a stubbed `fetch` and a spied `console.error`.
   - **`updateChatById`**:
     - 200 returns the JSON and logs nothing;
     - 404, 401 and 500 each log once and throw the detail;
@@ -57,12 +57,12 @@ Facts found before the work (2026-12-18), which the tasks below rest on.
 
   The tests are red because the module does not exist. The red run goes to `.run/queue/1179/red.log`.
 
-- [ ] 1.2 **Move the function.** Move `updateChatById` and `getErrorDetail` into `src/lib/apis/chats/update.ts`:
+- [x] 1.2 **Move the function.** Move `updateChatById` and `getErrorDetail` into `src/lib/apis/chats/update.ts`:
   - `getErrorDetail` takes `unknown` and narrows it, with unchanged behaviour;
   - the dead `.then` goes;
   - `saveChatById` shares the one implementation; it is not a copy;
   - `index.ts` re-exports `updateChatById` and imports `getErrorDetail`, and it shrinks.
-- [ ] 1.3 **The two automatic saves.**
+- [x] 1.3 **The two automatic saves.**
   - `saveChatHandler` calls `saveChatById` and assigns `chat` only when a chat came back.
   - `saveControls` calls `saveChatById` and keeps `if (res) chat = res`. Its `catch` now sees only other failures.
   - `Chat.svelte` ends at 4679 lines or fewer.
