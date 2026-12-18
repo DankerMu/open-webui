@@ -1,13 +1,8 @@
 import { WEBUI_API_BASE_URL } from '$lib/constants';
 import { getTimeRange } from '$lib/utils';
+import { getErrorDetail } from './update';
 
-const getErrorDetail = (err: any) => {
-	if (Array.isArray(err?.detail)) {
-		return err.detail.map((e: { msg?: string }) => e.msg || JSON.stringify(e)).join(', ');
-	}
-
-	return err?.detail ?? err;
-};
+export { updateChatById } from './update';
 
 export const getChatConfig = async (token: string) => {
 	let error = null;
@@ -1245,47 +1240,6 @@ export const getChatAccessGrants = async (token: string, id: string) => {
 			'Content-Type': 'application/json',
 			...(token && { authorization: `Bearer ${token}` })
 		}
-	})
-		.then(async (res) => {
-			if (!res.ok) throw await res.json();
-			return res.json();
-		})
-		.then((json) => {
-			return json;
-		})
-		.catch((err) => {
-			error = getErrorDetail(err);
-
-			console.error(err);
-			return null;
-		});
-
-	if (error) {
-		throw error;
-	}
-
-	return res;
-};
-
-export const updateChatById = async (
-	token: string,
-	id: string,
-	chat: object,
-	variables: object | null = null
-) => {
-	let error = null;
-
-	const res = await fetch(`${WEBUI_API_BASE_URL}/chats/${id}`, {
-		method: 'POST',
-		headers: {
-			Accept: 'application/json',
-			'Content-Type': 'application/json',
-			...(token && { authorization: `Bearer ${token}` })
-		},
-		body: JSON.stringify({
-			chat: chat,
-			...(variables !== null ? { variables } : {})
-		})
 	})
 		.then(async (res) => {
 			if (!res.ok) throw await res.json();

@@ -96,6 +96,7 @@
 		updateChatById,
 		updateChatFolderIdById
 	} from '$lib/apis/chats';
+	import { saveChatById } from '$lib/apis/chats/update';
 	import { generateOpenAIChatCompletion } from '$lib/apis/openai';
 	import { processUrl, processWebSearch } from '$lib/apis/retrieval';
 	import {
@@ -3978,16 +3979,15 @@
 	});
 
 	const saveChatHandler = async (_chatId, history) => {
-		if ($chatId == _chatId) {
-			if (!$temporaryChatEnabled) {
-				chat = await updateChatById(localStorage.token, _chatId, {
-					models: selectedModels,
-					history: history,
-					messages: createMessagesList(history, history.currentId),
-					params: params,
-					files: chatFiles
-				});
-			}
+		if ($chatId == _chatId && !$temporaryChatEnabled) {
+			const saved = await saveChatById(localStorage.token, _chatId, {
+				models: selectedModels,
+				history: history,
+				messages: createMessagesList(history, history.currentId),
+				params: params,
+				files: chatFiles
+			});
+			if (saved) chat = saved;
 		}
 	};
 
@@ -3996,7 +3996,7 @@
 		const loaded = chat?.chat ?? {};
 		if (equal(params, loaded.params ?? {}) && equal(chatFiles, loaded.files ?? [])) return;
 
-		const res = await updateChatById(localStorage.token, $chatId, {
+		const res = await saveChatById(localStorage.token, $chatId, {
 			params,
 			files: chatFiles
 		}).catch((err) => {
