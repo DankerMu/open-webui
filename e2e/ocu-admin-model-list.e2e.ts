@@ -260,3 +260,113 @@ test('admin model list: hide all and disable all send no request for agent rows'
 	expect(failures, 'cleanup').toEqual([]);
 	checkErrors();
 });
+
+// Task 46.1 (#1165): the first hide or switch of an LLM without a DB row creates the row; the next
+// hide, show or switch updates or toggles it. The stub's row is shared, so the case deletes it.
+const STUB_WRITES = [
+	'/api/v1/models/create',
+	'/api/v1/models/model/update',
+	'/api/v1/models/model/toggle'
+];
+const pathOf = (url: string) => new URL(url).pathname;
+type StoredRow = { is_active?: boolean; meta?: { hidden?: boolean } };
+
+test('admin model list: an LLM second switch updates the row its first created', async ({
+	page
+}) => {
+	// Eight writes with their reads, a reload and the cleanup outlast 60 s on slow runners.
+	test.setTimeout(150_000);
+	const checkErrors = collectErrors(page);
+	await openInChinese(page);
+	const api = await admin(page);
+	let openai: unknown = null;
+	const failures: string[] = [];
+	const record: { path: string; status: number }[] = [];
+	page.on('response', (response) => {
+		const path = pathOf(response.url());
+		if (response.request().method() === 'POST' && STUB_WRITES.includes(path))
+			record.push({ path, status: response.status() });
+	});
+	const toast = (text: string) => page.locator('[data-sonner-toast]', { hasText: text });
+	const storedRow = () =>
+		api.request.get(`/api/v1/models/model?id=${STUB_MODEL}`, { headers: api.headers });
+	const expectStored = async (
+		step: string,
+		writes: string[],
+		read: (row: StoredRow) => unknown
+	) => {
+		expect(record, step).toEqual(writes.map((path) => ({ path, status: 200 })));
+		record.length = 0;
+		const response = await storedRow();
+		expect(response.status(), step).toBe(200);
+		return read(await response.json());
+	};
+	const switchOf = () => item(page, STUB_MODEL).getByRole('switch');
+	// The switch's handler is not awaited: it ends with the GET /api/models after its write.
+	const flip = async (checked: boolean) => {
+		let written = false;
+		const refreshed = page.waitForResponse((response) => {
+			const path = pathOf(response.url());
+			if (STUB_WRITES.includes(path)) written = true;
+			return written && path === '/api/models';
+		});
+		await switchOf().click();
+		await refreshed;
+		await (checked ? expect(switchOf()).toBeChecked() : expect(switchOf()).not.toBeChecked());
+	};
+	// Hide and show end with their success toast.
+	const hide = async (label: string, done: string) => {
+		const opened = await openMenu(page, STUB_MODEL);
+		await opened.getByRole('button', { name: label, exact: true }).click();
+		await expect(toast(done).first()).toBeVisible();
+	};
+	const hidden = `模型 ${STUB_MODEL} 已隐藏`;
+	const visible = `模型 ${STUB_MODEL} 已可见`;
+	const isActive = (row: StoredRow) => row.is_active;
+	const isHidden = (row: StoredRow) => row.meta?.hidden;
+	try {
+		openai = await enableStubProvider(api);
+		expect((await storedRow()).status(), 'stub LLM row before round A').toBe(404);
+		await page.goto(LLM_SETTINGS);
+		await search(page).fill(STUB_MODEL);
+		await expect(item(page, STUB_MODEL)).toBeVisible();
+
+		await flip(false);
+		expect(await expectStored('A: switch off', [STUB_WRITES[0]], isActive)).toBe(false);
+		await flip(true);
+		expect(await expectStored('A: switch on', [STUB_WRITES[2]], isActive)).toBe(true);
+		await hide('隐藏模型', hidden);
+		expect(await expectStored('A: hide', [STUB_WRITES[1]], isHidden)).toBe(true);
+		await hide('显示模型', visible);
+		expect(await expectStored('A: show', [STUB_WRITES[1]], isHidden)).toBe(false);
+		await expect(toast('更新状态失败')).toHaveCount(0);
+
+		await cleanUp(api, { llms: [STUB_MODEL] });
+		expect((await storedRow()).status(), 'stub LLM row before round B').toBe(404);
+		await page.goto(LLM_SETTINGS);
+		await search(page).fill(STUB_MODEL);
+		await expect(item(page, STUB_MODEL)).toBeVisible();
+
+		await hide('隐藏模型', hidden);
+		expect(await expectStored('B: hide', [STUB_WRITES[0]], isHidden)).toBe(true);
+		await hide('显示模型', visible);
+		expect(await expectStored('B: show', [STUB_WRITES[1]], isHidden)).toBe(false);
+		await flip(false);
+		expect(await expectStored('B: switch off', [STUB_WRITES[2]], isActive)).toBe(false);
+		await flip(true);
+		expect(await expectStored('B: switch on', [STUB_WRITES[2]], isActive)).toBe(true);
+		await expect(toast('更新状态失败')).toHaveCount(0);
+	} finally {
+		// The stub's row, then the provider; each step runs. The other specs need the row gone.
+		await cleanUp(api, { llms: [STUB_MODEL], deleted: [STUB_MODEL] }).catch((error: unknown) =>
+			failures.push(String(error))
+		);
+		if (openai)
+			await post(api, '/openai/config/update', openai).catch((error: unknown) =>
+				failures.push(String(error))
+			);
+		expect((await storedRow()).status(), 'stub LLM row after the case').toBe(404);
+	}
+	expect(failures, 'cleanup').toEqual([]);
+	checkErrors(0);
+});

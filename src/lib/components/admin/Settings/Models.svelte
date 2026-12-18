@@ -117,6 +117,8 @@
 
 	const isPresetModel = (model: any) =>
 		!!(model?.preset || model?.base_model_id || model?.info?.base_model_id);
+	const stored = (model: ModelListItem) =>
+		isPresetModel(model) || baseModels.some((m) => m.id === model.id);
 
 	const modelAccessLabel = (model) =>
 		({ public: $i18n.t('Public'), shared: $i18n.t('Shared'), private: $i18n.t('Private') })[
@@ -449,7 +451,7 @@
 	const upsertModelHandler = async (model, overrides = {}, showToast = true) => {
 		model = { ...model, ...(isPresetModel(model) ? {} : { base_model_id: null }), ...overrides };
 
-		if (baseModels.find((m: ModelListItem) => m.id === model.id) || isPresetModel(model)) {
+		if (stored(model)) {
 			const res = await updateModelById(localStorage.token, model.id, model).catch((error) => {
 				return null;
 			});
@@ -471,6 +473,10 @@
 				return null;
 			});
 
+			if (res) {
+				baseModels = [...baseModels, res];
+				models = models.map((row: ModelListItem) => (row.id === res.id ? { ...row, ...res } : row));
+			}
 			if (res && showToast) {
 				toast.success($i18n.t('Model updated successfully'));
 				await init();
@@ -479,21 +485,11 @@
 		}
 	};
 
-	const toggleModelHandler = async (model) => {
-		if (!Object.keys(model).includes('base_model_id') && !isPresetModel(model)) {
-			await createNewModel(localStorage.token, {
-				id: model.id,
-				name: model.name,
-				base_model_id: null,
-				meta: {},
-				params: {},
-				access_grants: [],
-				is_active: model.is_active
-			}).catch((error) => {
-				return null;
-			});
-		} else {
+	const toggleModelHandler = async (model: ModelListItem & { is_active?: boolean }) => {
+		if (stored(model)) {
 			await toggleModelById(localStorage.token, model.id);
+		} else {
+			await upsertModelHandler(model, { is_active: model.is_active }, false);
 		}
 
 		// await init();
@@ -515,11 +511,14 @@
 			}
 		};
 
-		if (!(await upsertModelHandler(updatedModel, { meta: updatedModel.meta }, false))) {
+		const res = await upsertModelHandler(updatedModel, { meta: updatedModel.meta }, false);
+		if (!res) {
 			toast.error($i18n.t('Failed to update status'));
 			return;
 		}
-		models = models.map((model) => (model.id === updatedModel.id ? updatedModel : model));
+		models = models.map((model) =>
+			model.id === updatedModel.id ? { ...updatedModel, ...res } : model
+		);
 		_models.set(
 			await getModels(
 				localStorage.token,
@@ -588,7 +587,7 @@
 	};
 
 	const getFullModel = async (model: any) =>
-		baseModels.some((baseModel) => baseModel.id === model.id) || isPresetModel(model)
+		stored(model)
 			? ((await getModelById(localStorage.token, model.id).catch(() => null)) ?? model)
 			: model;
 
