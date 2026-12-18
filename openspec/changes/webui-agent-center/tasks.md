@@ -1710,7 +1710,7 @@ Facts found before the work (2026-12-13), which the task below rests on.
   - **Two quick clicks, both failing.** With the switch on, two clicks while the first request is pending (off, then on), each request held by a deferred promise; the first rejects, then the second. The switch ends on, and `toast.error` is called twice. Only this order tells the inversion from a restore of the value before the click, which would end off.
   - **Order on success.** The resolving case holds `toggleModelById`'s answer (a deferred promise). After the card shows 已禁用, `getModels` has not been called; once the answer resolves, it is called. The existing case keeps its assertions.
 - [ ] 38.2 The page: `toggleAgent` replaces the item as before and awaits `toggleModelById` in a `try`.
-  - **On an error** it shows `toast.error(getErrorMessage(error))` and inverts the item's current `is_active` (`{ ...m, is_active: !m.is_active }`), if the list still holds it. Each failure undoes its own flip, as the endpoint flips (facts). The card then agrees with the server however many clicks were pending, and in whatever order their answers arrive. Restoring a value recorded before the click would not hold with two pending clicks.
+  - **On an error** it shows `toast.error(getErrorMessage(error))` and inverts the item's current `is_active` (`{ ...m, is_active: !m.is_active }`), if the list still holds it. Each failure undoes its own flip, as the endpoint flips (facts). The card then agrees with the server however many clicks were pending, and in whatever order their answers arrive, while no list answer is applied between a click and its failure; an applied answer already holds the server's value (group 47). Restoring a value recorded before the click would not hold with two pending clicks.
   - **After the request has settled**, success or failure, it refreshes `_models`, as option 1 says.
   - No new text, no new endpoint.
 - **Not changed, stated in the pull request**:
@@ -2372,5 +2372,80 @@ Risk packs:
 - **Every other pack**: not selected.
 
 Suggested fixture level: compact - two handlers and one predicate on one page, and one browser case; no server change.
+
+Minimal mergeable slice: atomic.
+
+## 47. Agent center: a failed toggle after the list was read again (follow-up #1170)
+
+Depends on: 38.
+
+Choice (#1170 lists two options; the issue is ready, with no owner decision needed): option 1, refined. The page counts the list answers it **applies**, and a failed toggle inverts the item only if no answer was applied since its click. Option 2, reading the list again on every failure, would add a request, and it would also change group 38's two-failure case, which the issue requires to keep passing.
+
+Facts found before the work (2026-12-18), which the tasks below rest on.
+
+- **The handler.** `toggleAgent` (`src/lib/components/workspace/AgentCenter.svelte:81-96`, comment at `:79-80`):
+  1. replaces the item with the requested `is_active`;
+  2. awaits `toggleModelById`;
+  3. on an error, shows the toast and inverts the item's **current** `is_active` (`:87-88`);
+  4. then refreshes `_models`.
+- **The list answers.** `getModelList` (`:130-159`) numbers each request (`listRequest`, `:52-53`, `:132`) and applies an answer only when it is the latest (`:150-155`). An applied answer replaces `models` with the server's values. List requests come from:
+  - the reactive line on `page` and `viewOption` (`:69-71`);
+  - the search debounce (`:166`);
+  - the delete (`:194`);
+  - the clear button (`:256`).
+- **The defect.** If an answer is applied between a click and its failure, the item already holds the server's value, and the inversion turns it wrong (the issue's steps 1-4).
+- **Both cases still hold.** With a counter of applied answers recorded at each click:
+  - **One click.** A failure inverts only when the counter is unchanged.
+  - **Two quick failing clicks with no answer between.** Each inverts its own flip, as group 38 requires.
+  - **An answer applied between the two clicks.** The first failure is skipped (its flip was overwritten by the server value), and the second inverts its own flip.
+  - **An answer sent but not yet applied at the failure.** The failure inverts, and the answer, when it lands, brings the server's value anyway.
+- **The tests.** `AgentCenter.test.ts` has:
+  - `held()` deferred promises;
+  - the cases "shows a failed toggle and sets the card back" (`:432-458`) and "undoes each of two failed toggles" (`:462-491`);
+  - a debounce case driving the search input with real timers (`:145-166`).
+
+  `getModelItems` is the mocked list client.
+
+- **The size.** `AgentCenter.svelte` has 341 lines, under the 800-line limit.
+
+- [ ] 47.1 **Test first, shown red.** One case in `AgentCenter.test.ts`, written like `:432-458`:
+  1. Hold `toggleModelById` with a deferred promise.
+  2. Click the switch off (the card shows 已禁用).
+  3. While the toggle is pending, type a query. Use the existing `typeQuery` helper (`:85-89`). The persistent list answer from `beforeEach` (`:48-49`, `:100`) holds `agent('a')`, which is `is_active: true` (`:40`). Wait until `getModelItems` has been called twice, **and** until `disabledMark('a')` is null and the switch reads `aria-checked="true"`, so the answer has been applied. Only then reject. A call count alone proves the request was sent, not applied.
+  4. Reject the toggle.
+  5. Assert: the toast is shown; the switch ends on (`aria-checked="true"`); 已禁用 is gone; `Summon` is shown. Settle, then read once, as `:483-487` does.
+
+  The case is red on the current page, where the switch ends off. Log the red run to `.run/queue/1170/red.log`.
+
+- [ ] 47.2 **The page.**
+  - `getModelList` increments a new `listApplied` counter inside the `if (res && sent === listRequest)` block (`:150-155`), so a failed or superseded answer does not count.
+  - `toggleAgent` records `listApplied` at the click. On an error it inverts the item only if `listApplied` is unchanged; otherwise it leaves the item, which holds the server's value.
+  - The comment at `:79-80` says so.
+  - No new text and no new request.
+- [ ] 47.3 **Group 38's wording.** Its sentence "in whatever order their answers arrive" (38.2, `tasks.md:1713`) gains "while no list answer is applied between a click and its failure; an applied answer already holds the server's value (group 47)".
+
+Spec: `specs/webui-agent-center/spec.md`, requirement "A failed enable toggle is shown and undone" (`:131-138`). Its undo sentence gains the exception for an applied list answer, and the requirement gains the scenario "A failed toggle after the list was read again".
+
+**Not changed (stated in the pull request).** Two toggles of the same agent may be pending, one failing and one succeeding, while a list answer read before the success is applied after the clicks. The card can then keep the old value until the next list read. The page behaved the same before this change for a single successful click with a stale list answer.
+
+Estimated diff: about 45 lines (page 6, unit case 35, wording 4).
+
+Verify with:
+
+- `make doc-gate`, because the spec and tasks change;
+- `make test-frontend`;
+- `make typecheck`;
+- `make lint-scoped`;
+- `make coverage-gate PART=frontend`, because the page is held to 80%;
+- `make fmt-check`.
+
+The visible change shows only on the rare failure path, which the unit case drives. `make verify-ui` cannot run locally while port 5173 is held by a foreign listener (`make verify-ui` starts `dev-bg`, which refuses, `Makefile:188-192`). The pull request's Runtime evidence must say so, and must say that no browser case reaches this failure path, so CI's green browser shards do not prove it.
+
+Risk packs:
+
+- **Concurrency / ordering**: selected. The defect is an ordering one. Covered by 47.1 and group 38's two cases.
+- **Every other pack**: not selected.
+
+Suggested fixture level: compact - one counter and one condition on one page, and one unit case.
 
 Minimal mergeable slice: atomic.
