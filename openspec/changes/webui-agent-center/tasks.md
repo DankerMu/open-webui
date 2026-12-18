@@ -2619,3 +2619,88 @@ Risk packs:
 Suggested fixture level: compact - three functions of one shape after a merged precedent, one cache line moved in one route, and one test module.
 
 Minimal mergeable slice: atomic.
+
+## 50. A new knowledge base's, Skill's or tool's row and grants in one transaction (follow-up #1193)
+
+Depends on: 49.
+
+(#1193) was filed during group 49. Its scope is the three insert functions. Group 49 and its review set the shape of this one.
+
+Facts found before the work (2026-12-18), which the tasks below rest on.
+
+- **The three inserts commit the row, then write the grants in a second commit**, and each swallows a failure:
+  - `Knowledges.insert_new_knowledge` (`backend/open_webui/models/knowledge.py:203-229`): `db.add`, `commit()`, `refresh`, then `AccessGrants.set_access_grants('knowledge', …, db=db)`. Its `except Exception: return None` neither logs nor rolls back.
+  - `Skills.insert_new_skill` (`models/skills.py:122-147`): the same order, with `'skill'`; it logs.
+  - `Tools.insert_new_tool` (`models/tools.py:115-142`): the same order, with `'tool'`; it logs.
+  - Each has an `if result: … else: return None` whose `else` cannot run, because `result` is the ORM object just added.
+
+  With session sharing off (the default, group 41's facts), `set_access_grants` commits in its own session. With sharing on, the row is still committed first. So a failed grant write leaves the row stored without its grants, in every configuration.
+
+- **What the create routes answer when the insert returns `None`:**
+  - knowledge `POST /create` (`routers/knowledge.py:300`, the insert at `:326`) answers 400 `FILE_EXISTS`. The id is a fresh uuid, so each retry adds another row. The route passes no `db`.
+  - Skills `POST /create` (`routers/skills.py:151`, the insert at `:197`) answers 400 `DEFAULT('Error creating skill')`. A retry with the same id answers 400 `ID_TAKEN` (`:176-180`).
+  - tools `POST /create` (`routers/tools.py:350`, the insert at `:400`) answers 400 `DEFAULT('Error creating tools')`. A retry with the same id is refused, because `get_tool_by_id` (`:380`) finds the row.
+  - The external knowledge creates (`routers/knowledge.py:898`, `:961`) call the same insert with `db=db`. On `None` they answer 400 as before.
+- **Callers outside the routes** (tests only): `test_resource_write_transaction.py`, `test_models_access_update.py` and `test/utils/test_agent_publish.py` insert rows with valid grants, no grants or an empty list. Their behaviour does not change.
+- **The precedent.**
+  - `Models.insert_new_model` (`models/models.py:226-246`): `db.add`, `set_access_grants(..., db=db, commit=False)`, one `commit()`, and `rollback()` with a log in the `except`.
+  - Group 49's test module, `backend/open_webui/test/routers/test_resource_write_transaction.py`, has:
+    - the administrator caller;
+    - the `\ud800` grant posted as escaped JSON;
+    - the per-resource parameters;
+    - the shared-session `isolated` / `_usable` store cases;
+    - the `rows` cleanup.
+  - Only an administrator skips `filter_allowed_access_grants`, so the grant reaches the store unchanged.
+- **The tool create route** parses `content` before the insert, so its body needs a valid `class Tools` and `meta`. It also refuses an id that is not a Python identifier (`routers/tools.py:372`), so a tool id is a lowercase identifier such as `resource_write_<uuid hex>`, not `_unique(...)` with hyphens. A Skill id may hold hyphens (`routers/skills.py:170`). It sets `TOOLS[form_data.id]` (`routers/tools.py:396-397`) and creates the cache directory (`:402-403`) before it knows the insert succeeded. (#1193) leaves both out of scope: they happen on any insert failure, not only a grant failure. A retry parses again and overwrites the cache entry. Readers of the tool cache reach it only for a tool the database holds (`routers/tools.py:88`, `utils/tools.py:303-306`, `get_tool_module_from_cache`), so an entry without a row is never served. Group 49's "refused code served" case therefore does not arise on create.
+- **The sizes.**
+  - `models/knowledge.py` has 1089 lines (1094 at the fork base), so it may not grow. Its staged grant call is wider than the 120-column limit (`pyproject.toml:227`) and folds to three lines. Dropping `refresh` (no `Knowledge` column has a server default, `models/knowledge.py:48-60`) and the dead `else` keeps the count.
+  - `models/skills.py` has 363 lines and `models/tools.py` has 339, both under 800.
+  - `test_resource_write_transaction.py` has 257 lines.
+- **Siblings, out of scope.** Calendar, channels, notes and prompts (`models/calendar.py:360-362`, `models/channels.py:375-376`, `models/notes.py:185-186`, `models/prompts.py:134-136`) have the same commit-then-grants order on insert. (#1193) leaves them out, and this group does not touch them.
+
+- [ ] 50.1 **Tests first, shown red.** Extend `backend/open_webui/test/routers/test_resource_write_transaction.py`. The caller is an administrator. For each of knowledge, Skill and tool:
+  - **Route: a failed grant write on create.** Post a create, as escaped JSON, with a grant whose principal is `\ud800`.
+    - The answer is the route's 400 with its detail. Knowledge's detail is the inherited `FILE_EXISTS`; assert it as it is.
+    - No row is stored, looked up directly: by id for a Skill or a tool, and by the case's unique name for knowledge. For a Skill and a tool, no grant is stored under the id. For knowledge, the route returns no id, so the isolated store case proves that no grant is stored.
+    - For a Skill and a tool, a second create with the same id and a valid grant answers 200 and stores the row and the grant.
+    - This is red today: the row is stored.
+  - **Store: a shared session rolls back.** On an isolated engine with sharing on, as group 49's store cases do, `insert_new_*(..., db=session)` with a failing grant:
+    - returns `None`;
+    - stores no row and no grant;
+    - leaves the session usable.
+
+    This is red today, with the row stored and `PendingRollbackError`.
+
+  - **Red log.** The red run goes to `.run/queue/1193/red.log`.
+
+  Every row a case writes is cleaned up, including a row a red run leaves behind: a knowledge row is found by its name and added to the cleanup before the assertions. Each tool create also makes `CACHE_DIR/tools/<id>` under the shared `.run/data` (`routers/tools.py:402-403`), and the cleanup removes it. The module docstring names creation as well as update. Group 49's valid route and store cases still pass. A valid create is already exercised by the module's row fixture. The module may grow past its current 257 lines. It stays under 800.
+
+- [ ] 50.2 **The three inserts** follow the precedent:
+  1. `db.add(result)`;
+  2. `set_access_grants(..., db=db, commit=False)`;
+  3. one `commit()`;
+  4. return the converted model.
+
+  On an exception the function calls `await db.rollback()`, logs, and returns `None`. Knowledge drops its `refresh`: `expire_on_commit` is off (`internal/db.py:493`), and no column has a server default. The dead `else: return None` branches go. `models/knowledge.py` ends at 1089 lines or fewer.
+
+Spec: `specs/webui-agent-publish-rules/spec.md`. The requirement "A knowledge base's, Skill's or tool's columns and grants are written together" now covers creation as well as update. It gains a scenario for each resource's failed create.
+
+Estimated diff: about 160 lines (models 15, tests about 145).
+
+Verify with:
+
+- the extended pytest module and `test_models_write_transaction.py`;
+- `make test-backend`, which runs the other insert callers, `test_models_access_update.py` and `test/utils/test_agent_publish.py`;
+- `make lint-scoped`, `make coverage-gate PART=backend`, `make fmt-check`;
+- `make smoke`, which the issue asks for. Smoke does not reach these create routes, so it is not compatibility evidence for them.
+
+Risk packs:
+
+- **Data integrity**: selected. Stray rows are the defect. Covered by 50.1's failed cases.
+- **Auth / permissions**: not selected. The stray row has no grants, so it fails closed, and a rollback stores nothing.
+- **Legacy compatibility**: selected. Valid creates and the existing insert callers keep working. Covered by the module's row fixture, the retry cases and `make test-backend`.
+- **Every other pack**: not selected.
+
+Suggested fixture level: compact. The change is three functions of one shape after group 49, plus one test module extended.
+
+Minimal mergeable slice: atomic.
