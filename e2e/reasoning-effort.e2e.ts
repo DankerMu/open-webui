@@ -5,7 +5,7 @@ import { finishOnboarding, openAuthenticatedPage, test } from './ocu-auth';
 // Composer thinking-strength selector (openspec chat-reasoning-effort, evidence d). Models and the completion
 // endpoint are stubbed at the network boundary; chats, params saves and reloads are real.
 
-// Same seeded owner defaults as smoke.e2e.ts; ocu-auth signs in once per run (sign-in is rate limited).
+// Same seeded owner defaults as smoke.e2e.ts; owner-sign-in.ts signs in once per run (sign-in is rate limited).
 process.env.SEED_EMAIL ??= 'admin@harness.local';
 process.env.SEED_PASSWORD ??= 'harness-admin-pw';
 const evidence = '.run/ui-evidence';
