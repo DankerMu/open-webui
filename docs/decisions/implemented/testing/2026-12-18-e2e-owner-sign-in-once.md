@@ -33,5 +33,5 @@ The session stays valid for the run: `JWT_EXPIRES_IN` defaults to four weeks, re
 
 - One browser sign-in per run, whatever the number of repeats and worker restarts. A failed sign-in fails the whole run in global setup, before any case starts, instead of failing one case under its own name.
 - The session token is in the environment of the runner and of every worker. The harness's own child processes, such as the session mint, are spawned with an explicit `PATH`/`HOME` environment and do not receive it.
-- A spec that signs the shared owner out, changes the password or deletes the owner would invalidate the state for every later case in the run. No spec that uses `./ocu-auth` does this; `e2e/auth-bootstrap.e2e.ts` clears the cookie only in its own context.
+- A spec that signs the shared owner out, changes the password or deletes the owner would invalidate the state for every later case in the run. No spec does this to the shared owner: `e2e/auth-bootstrap.e2e.ts` clears the cookie only in its own context, and `e2e/skins.e2e.ts` signs out an account it signed in itself. Revoking a token also needs Redis, which the harness does not configure.
 - The production limiter, the backend and the harness's own proxy sign-in are unchanged.
