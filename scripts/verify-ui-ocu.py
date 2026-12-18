@@ -385,7 +385,11 @@ class BrowserHarness(Smoke):
         selected = []
         for case in cases:
             screenshots = sorted(case.glob('test-failed-*.png'))
-            texts = [case / name for name in ('error-context.md', 'wire-rows.json') if (case / name).is_file()]
+            texts = [
+                case / name
+                for name in ('error-context.md', 'wire-rows.json', 'dom-samples.json')
+                if (case / name).is_file()
+            ]
             if screenshots or (case / 'error-context.md').is_file():
                 selected.append((case.name, [*screenshots, *texts]))
         return selected
