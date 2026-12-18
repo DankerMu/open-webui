@@ -1,5 +1,5 @@
 # smoke/agent-publish.hurl — agent publish rules (AGENTS.md ## Verification Matrix;
-# openspec/changes/webui-agent-center, task 10.1). The seeded admin adds a role-`user` account
+# openspec/changes/archive/2026-12-18-webui-agent-center, task 10.1). The seeded admin adds a role-`user` account
 # under a generated address and makes the run's own LLM row L public. The user creates a private
 # native Skill S; a published agent A that binds S is refused (400, agent_publish_blocked); after S
 # is published, A is created published under the same id, and a published team B lists A as a

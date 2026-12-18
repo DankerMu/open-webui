@@ -18,7 +18,7 @@ import {
 	searchBox
 } from './agent-fixtures';
 
-// The publish switch of the agent editor (openspec/changes/webui-agent-center, task 20.3).
+// The publish switch of the agent editor (openspec/changes/archive/2026-12-18-webui-agent-center, task 20.3).
 // A member publishes their own agent on a public LLM row from its editor, in zh-CN; on a second
 // agent shared with a group, the switch and the 访问 dialog write the same grants (20B). A
 // published create on a private LLM row is refused and stores nothing (23.1); so is a published save

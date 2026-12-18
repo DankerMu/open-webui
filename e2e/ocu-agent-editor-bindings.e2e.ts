@@ -3,7 +3,7 @@ import { admin, post, test, type Admin } from './ocu-auth';
 import { cleanUp, collectErrors, createAgent, runPrefix } from './agent-fixtures';
 import { STUB_MODEL, enableStubProvider, openInChinese } from './ocu-skill-fixtures';
 
-// Characterisation of the bindings block of ModelEditor.svelte (openspec/changes/webui-agent-center,
+// Characterisation of the bindings block of ModelEditor.svelte (openspec/changes/archive/2026-12-18-webui-agent-center,
 // task 19.1): what the agent editor and the administrator's LLM settings store for knowledge, tools,
 // native Skills and filters. Green on the unchanged editor; it must stay green after the move (19.2).
 const SAVE = '保存并更新';

@@ -20,7 +20,7 @@ vi.mock(
 	() => import('../../../../../../test/ModelEditorDouble.svelte')
 );
 
-// A failed create (openspec/changes/webui-agent-center, task 39.1). `createNewModel` throws the
+// A failed create (openspec/changes/archive/2026-12-18-webui-agent-center, task 39.1). `createNewModel` throws the
 // body's `detail`, or the failure itself when there is none.
 const info = { id: 'new-agent', name: 'Agent', meta: { description: 'd' }, params: {} };
 let mounted: ReturnType<typeof mount> | undefined;

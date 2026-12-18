@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createNewModel, deleteModelById, updateModelAccessGrants, updateModelById } from './index';
 
-// The agent update client (openspec/changes/webui-agent-center, task 25.1): the confirmation of a
+// The agent update client (openspec/changes/archive/2026-12-18-webui-agent-center, task 25.1): the confirmation of a
 // refused unpublish travels as a query argument; without it the request is what it always was.
 const model = {
 	id: 'a1',

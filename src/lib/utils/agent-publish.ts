@@ -1,4 +1,4 @@
-// The client side of the publish rules (openspec/changes/webui-agent-center, task 20.1). The
+// The client side of the publish rules (openspec/changes/archive/2026-12-18-webui-agent-center, task 20.1). The
 // public test repeats the local copy in workspace/common/AccessControl.svelte, which this change
 // may not edit: known debt.
 

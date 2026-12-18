@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { getErrorMessage } from './index';
 
-// The error formatter of 19 callers (openspec/changes/webui-agent-center, task 39.1): a 422's
+// The error formatter of 19 callers (openspec/changes/archive/2026-12-18-webui-agent-center, task 39.1): a 422's
 // `detail` is a list of `{ loc, msg, type }`, in a body or thrown alone; its texts are the message.
 const invalid = [
 	{ loc: ['body', 'name'], msg: 'Field required', type: 'missing' },

@@ -1,5 +1,5 @@
 // The access and bulk targets of a row of the administrator's model list
-// (openspec/changes/webui-agent-center, groups 36 and 45): the page's label, colour and views, its
+// (openspec/changes/archive/2026-12-18-webui-agent-center, groups 36 and 45): the page's label, colour and views, its
 // menu and its bulk actions read them from here.
 import { modelKind } from '$lib/utils/agent-kind';
 import { isPublished, type AccessGrant } from '$lib/utils/agent-publish';

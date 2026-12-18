@@ -433,7 +433,7 @@ WP1 到 WP4 依次进行：它们先后改同一个编辑页，后一个用到�
 27. 批准 WP3 改写 `SettingsModal.svelte` 行数上限覆盖项的理由和退出条件。
 28. 内网实例是镜像部署。核对结果：`[ocu]` `deploy/up.sh` 用导入的镜像加 `deploy/production-like-test/compose.webui.override.yml` 起 WebUI，该文件的 `environment` 是 `!override`，所以 Ledger 23 的九个变量必须写在这个文件里，镜像本身不带。
 
-2026-12-09 追加（WP2 压测时用户拍板，细节见 `openspec/changes/webui-agent-center/design.md` 的 Decisions）：
+2026-12-09 追加（WP2 压测时用户拍板，细节见 `openspec/changes/archive/2026-12-18-webui-agent-center/design.md` 的 Decisions）：
 
 29. 发布规则在 WP2 一次做全：原生 Skill、上传 Skill、成员、知识库都校验。知识库在 WP4 之前一律按"随附"校验，`knowledgeMode` 的豁免随 WP4 的运行时一起加。
 30. 发布规则新增一条：基础模型链上的大模型必须所有人可读，没有数据库行的算不可读。规则对管理员同样生效，`POST /models/sync` 也校验。

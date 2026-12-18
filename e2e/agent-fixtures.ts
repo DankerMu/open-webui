@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { expect, type Browser, type Page } from '@playwright/test';
 import type { Admin } from './ocu-auth';
 
-// Shared rows and checks of the agent specs (openspec/changes/webui-agent-center, task 14.1).
+// Shared rows and checks of the agent specs (openspec/changes/archive/2026-12-18-webui-agent-center, task 14.1).
 // Loads in the baseline and the OCU run: it imports nothing that needs OCU_E2E_CONTEXT.
 const BASE_URL = process.env.BASE_URL ?? 'http://localhost:5173';
 const WILDCARD_READ = { principal_type: 'user', principal_id: '*', permission: 'read' };
