@@ -2307,3 +2307,70 @@ Minimal mergeable slice: atomic.
 Spec: `specs/webui-agent-publish-controls/spec.md`, the requirement on the administrator's model list, gains a sentence and the scenarios "Hide all and disable all leave agent rows alone" and "Hide all reports a failed row".
 
 Not in scope (reported): disable all still fails silently on an LLM row; enable all and show all ignore their results the same way.
+
+## 46. Administrator's model list: an LLM's first hide or enable makes its row stored (follow-up #1165)
+
+Depends on: 45.
+
+Facts found before the work (2026-12-17), which the tasks below rest on.
+
+- **The page.** `src/lib/components/admin/Settings/Models.svelte` has 1256 lines and may not grow (the ratchet; AGENTS.md note 4).
+  - `baseModels` (`:95`) is assigned only in `init()` (`:251`), from `GET /api/v1/models/base`.
+  - `isPresetModel` (`:118-119`) is true for a workspace model.
+- **Three copies of the "is it stored" check.**
+  - `upsertModelHandler` (`:449-480`) updates when `baseModels.find((m) => m.id === model.id) || isPresetModel(model)` (`:452`), and otherwise calls `createNewModel` with `...model` spread over the defaults. It calls `init()` after a create only when `showToast` is true.
+  - `toggleModelHandler` (`:482-506`) creates when the row has no `base_model_id` key and is not a preset, and otherwise calls `toggleModelById`. It sends a minimal create body and ignores the result. Then it refreshes only `_models`, not the row or `baseModels`.
+  - `getFullModel` (`:590-593`) repeats `baseModels.some(...) || isPresetModel(model)`.
+  - The checks agree after `init()`: a row merged with its base row has `base_model_id: null`, and a row without a base row has no such key (`:269-281`).
+- **The second click creates again.**
+  - `hideModelHandler` (`:508-539`) passes `showToast = false`. On success it replaces the row in `models` with `updatedModel` (`:522`), which is the old row plus `meta`. Neither `baseModels` nor the row's keys say "stored", and the server's returned row (with `params`) is dropped.
+  - So the next hide, show or toggle on an LLM that had no DB row takes the create path again. `POST /api/v1/models/create` answers 401 `MODEL_ID_TAKEN` for an existing id (`backend/open_webui/routers/models.py:278-283`).
+- **A row-less LLM row has no `params`.** It is built in `init()` only from `GET /api/models` (`:273-280`); an OpenAI row is the provider's fields plus `owned_by`, `openai` and `urlIdx` (`backend/open_webui/routers/openai.py:837-845`). `updateModelById` sends the row's `params` (`src/lib/apis/models/index.ts:299-300`), and `ModelForm.params` has no default (`backend/open_webui/models/models.py:185-194`). So an update built from such a row answers 422, until the row carries the stored model's fields. `ModelForm` ignores extra fields (`extra='ignore'`), so a create from such a row is accepted, with `meta`, `params` and `access_grants` defaulted.
+  - Since group 36 the hide reports 更新状态失败 and keeps the row. The toggle swallows the error, so the switch shows a state the server does not hold until a reload.
+- **The harness LLM has no DB row.** The stub provider's `STUB_MODEL` (`ocu-stub-model`) answers 404 on `GET /api/v1/models/model?id=` (asserted by `e2e/ocu-agent-editor-bindings.e2e.ts:218`, `ocu-agent-editor-wording.e2e.ts:131-134`, and group 45's case). Other specs rely on that, so a case that creates its row must delete it.
+  - `cleanUp` (`e2e/agent-fixtures.ts:205-240`) deletes a model with `confirm_dependents=true`. It accepts 401 for an id listed in `deleted`.
+- **The browser spec** `e2e/ocu-admin-model-list.e2e.ts` (groups 36 and 45) opens the page, turns on the stub provider, and searches by name. Its hide item is 隐藏模型 in a row's menu (`ModelMenu.svelte`), and the row's enable switch is the `Switch` with the tooltip 已启用/已禁用 (`Models.svelte:1183-1194`). Its `on:change` does not await the handler (`:1190-1192`), and `model.is_active` already holds the new value when it fires. The hidden row's menu item reads `Show Model` 显示模型 (`ModelMenu.svelte:115-118`).
+- **Why a browser case, not a component test.** The page has no unit test (an inherited 1256-line file with many clients; group 36). The defect is the page's state across two clicks against the real create and update routes, which the OCU run reaches.
+
+- [ ] 46.1 **Tests first, shown red.** Add a third `test(...)` to `e2e/ocu-admin-model-list.e2e.ts`, written like the others, against the real server.
+  - **Recording.** A pass-through `page.route` or `page.on('request')` records the path of every model write: `/api/v1/models/create`, `/api/v1/models/model/update` and `/api/v1/models/model/toggle`. Each click waits for a signal that the page has finished handling it, because the switch's `on:change` is not awaited. A response alone resolves before the page reads its body and updates its state. For the switch, wait for the `GET /api/models` refresh that follows; for hide and show, wait for the success toast.
+  - **Round A, from the switch.** Assert that `STUB_MODEL` has no DB row (404), then search `STUB_MODEL`.
+    - Toggle the enable switch off: the record is one create, and the stored `is_active` is `false`.
+    - Toggle it on: one toggle, and the stored `is_active` is `true`.
+    - Hide it through 隐藏模型: one update answering 200, and the stored `meta.hidden` is `true`.
+    - Show it through 显示模型: one update answering 200, and the stored `meta.hidden` is `false`.
+    - No 更新状态失败 toast.
+  - **Round B, from hide.** Delete the stub's row through the API, assert 404, and reload the page (`page.goto`, then search again).
+    - Hide: one create, and `meta.hidden` is `true`.
+    - Show: one update answering 200, and `meta.hidden` is `false`.
+    - Toggle off, then on: two toggles, and the stored `is_active` is `false`, then `true`.
+  - **Cleanup.** In `finally`, run `cleanUp(api, { llms: [STUB_MODEL], deleted: [STUB_MODEL] })`. Then assert 404 again, so the other specs still see no row.
+  - **Errors.** No page error and no console error.
+  - **Red.** Run against the unchanged page with `make verify-ui-ocu-repeat SPEC=ocu-admin-model-list.e2e.ts REPEAT=1 GREP="<title>"`. In round A, the toggle on creates again (401 `MODEL_ID_TAKEN`, swallowed) and the stored `is_active` stays `false`. Log the run to `.run/queue/1165/red-e2e.log`.
+- [ ] 46.2 **One predicate, and the stored row merged in.**
+  - **The predicate.** The page has one check, `stored(model)`: `isPresetModel(model) || baseModels.some((m) => m.id === model.id)`. `upsertModelHandler`, `toggleModelHandler` and `getFullModel` all use it.
+  - **On a successful create**, whether or not it toasts, `upsertModelHandler` adds the returned model to `baseModels`. It also merges the returned model into the row of `models` with that id (`{ ...row, ...res }`), so the row carries `params` and the stored fields.
+  - **`hideModelHandler`** replaces its row with `{ ...updatedModel, ...res }`, where `res` is `upsertModelHandler`'s result, in place of `updatedModel` alone (`:522`). Otherwise its replacement would drop the merged fields.
+  - **`toggleModelHandler`** toggles with `toggleModelById` when `stored(model)`. Otherwise it creates through `upsertModelHandler(model, { is_active: model.is_active }, false)`, so its key test and its own create call go. The `_models` refresh stays.
+  - **No other handler changes.**
+  - **Size.** `Models.svelte` ends at 1256 lines or fewer: the toggle's removed create call and `getFullModel`'s shorter check pay for the predicate and the merge. If it still grows, stop and report.
+
+Spec: `specs/webui-agent-publish-controls/spec.md` gains a scenario under the administrator's model list requirement, "An LLM's second switch updates the row its first created". `docs/agents/verification-matrix.md:36` names the surface, not its cases, so it does not change.
+
+Estimated diff: about 110 lines (page about 25, net zero or negative; browser case about 85).
+
+Verify with:
+
+- `make test-frontend`, `make typecheck` (ceiling 7600, so no new read of `$i18n`), `make lint-scoped` (the ratchet), `make anti-drift`, `make fmt-check`;
+- `make verify-ui-ocu-repeat SPEC=ocu-admin-model-list.e2e.ts REPEAT=3`;
+- `make verify-ui-ocu`.
+
+Risk packs:
+
+- **Legacy compatibility**: selected. Toggling a stored LLM and hiding through update keep their requests. The toggle's create now sends the row's fields, as hide's create already does, in place of a minimal body (`ModelForm` ignores the extras). Round A covers the create from the switch, and round B the create from hide. Group 45's case covers the bulk actions, which reload with `init()` after their writes.
+- **Data integrity**: selected. The case writes the shared stub's DB row, so the cleanup and its 404 assertion keep the other specs' precondition.
+- **Every other pack**: not selected.
+
+Suggested fixture level: compact - two handlers and one predicate on one page, and one browser case; no server change.
+
+Minimal mergeable slice: atomic.
