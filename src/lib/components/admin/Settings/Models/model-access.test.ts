@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { accessClass, accessState, grantsOf } from './model-access';
+import { accessClass, accessState, bulkTargets, grantsOf } from './model-access';
 
 // Row shapes of GET /api/models (backend/open_webui/utils/models.py): an agent or team row is a
 // preset whose stored grants are at `info.access_grants`; an LLM row merged with its DB row
@@ -77,5 +77,22 @@ describe('accessClass', () => {
 		expect(accessClass('public')).toBe('text-[#4f7a5a] dark:text-[#8db395]');
 		expect(accessClass('shared')).toBe('text-[#4f6f93] dark:text-[#8ba6c6]');
 		expect(accessClass('private')).toBe('text-gray-500 dark:text-gray-400');
+	});
+});
+
+describe('bulkTargets', () => {
+	// Hide all and disable all reach LLM and arena rows only (#1164).
+	const gpt = llm([]);
+	const helper = agent([]);
+	const crew = team([]);
+	const rows = [helper, gpt, crew, arena];
+
+	it('drops agent and team rows and keeps the order', () => {
+		expect(bulkTargets(rows, () => true)).toEqual([gpt, arena]);
+	});
+
+	it('keeps only the rows that pick selects', () => {
+		expect(bulkTargets(rows, (row) => row.id !== 'gpt')).toEqual([arena]);
+		expect(bulkTargets(rows, () => false)).toEqual([]);
 	});
 });

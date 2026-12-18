@@ -165,3 +165,98 @@ test('admin model list: agent rows read their stored access and offer the editor
 	expect(failures, 'cleanup').toEqual([]);
 	checkErrors(0);
 });
+
+// Task 45.1 (#1164): 全部隐藏 and 全部禁用 send no request for an agent or team row, and 全部隐藏
+// reports success only when every request succeeded. The stub has no DB row, so its request is a create.
+const WRITES = ['/api/v1/models/model/update', '/api/v1/models/create'];
+// The last request of the page's init(): the list is rebuilt right after it answers.
+const reloaded = (page: Page) =>
+	page.waitForResponse((response) => new URL(response.url()).pathname === '/api/models/base');
+
+async function bulk(page: Page, name: string) {
+	const done = reloaded(page);
+	// The trigger span also reads 操作 as a button; its inner button is clicked, as on a row.
+	await page.locator('[aria-haspopup="true"] button', { hasText: /^\s*操作\s*$/ }).click();
+	await menu(page).getByRole('button', { name, exact: true }).click();
+	await done;
+}
+
+test('admin model list: hide all and disable all send no request for agent rows', async ({
+	page
+}) => {
+	// Two rows, three bulk rounds with their reloads and the cleanup outlast 60 s on slow runners.
+	test.setTimeout(150_000);
+	const checkErrors = collectErrors(page, [
+		{ status: 500, path: '/api/v1/models/create', times: 2 }
+	]);
+	await openInChinese(page);
+	const api = await admin(page);
+	const prefix = runPrefix('admin-bulk');
+	const agentRow = { id: `${prefix}-agent`, name: `${STUB_MODEL} ${prefix} agent` };
+	const teamRow = { id: `${prefix}-team`, name: `${STUB_MODEL} ${prefix} team` };
+	let openai: unknown = null;
+	const failures: string[] = [];
+	const record: { path: string; id: unknown }[] = [];
+	let status = 500;
+	const toast = (text: string) => page.locator('[data-sonner-toast]', { hasText: text });
+	try {
+		openai = await enableStubProvider(api);
+		await createAgent(api, { ...agentRow, baseModelId: STUB_MODEL });
+		await createAgent(api, {
+			...teamRow,
+			baseModelId: agentRow.id,
+			meta: { team: { members: [agentRow.id] } }
+		});
+		const stored = await api.request.get(`/api/v1/models/model?id=${STUB_MODEL}`, {
+			headers: api.headers
+		});
+		expect(stored.status(), 'stub LLM row').toBe(404);
+
+		await page.route(
+			(url) => WRITES.includes(url.pathname),
+			async (route) => {
+				if (route.request().method() !== 'POST') return route.fallback();
+				const id = route.request().postDataJSON()?.id;
+				record.push({ path: new URL(route.request().url()).pathname, id });
+				await (status === 200
+					? route.fulfill({ status, json: { id } })
+					: route.fulfill({ status, json: { detail: { message: `${prefix} refused` } } }));
+			}
+		);
+		const created = [{ path: '/api/v1/models/create', id: STUB_MODEL }];
+		const threeRows = [STUB_MODEL, agentRow.id, teamRow.id];
+
+		await page.goto(LLM_SETTINGS);
+		await search(page).fill(STUB_MODEL);
+		await expectListed(page, threeRows);
+
+		await bulk(page, '全部隐藏');
+		expect(record, 'hide all, refused').toEqual(created);
+		await expect(toast('更新状态失败')).toHaveCount(1);
+		await expect(toast('已隐藏全部模型')).toHaveCount(0);
+
+		await expectListed(page, threeRows);
+		record.length = 0;
+		status = 200;
+		await bulk(page, '全部隐藏');
+		expect(record, 'hide all, accepted').toEqual(created);
+		await expect(toast('已隐藏全部模型')).toHaveCount(1);
+
+		await expectListed(page, threeRows);
+		record.length = 0;
+		status = 500;
+		await bulk(page, '全部禁用');
+		expect(record, 'disable all').toEqual(created);
+	} finally {
+		// The team before its base agent, then the provider; each step runs.
+		await cleanUp(api, { agents: [teamRow.id, agentRow.id] }).catch((error: unknown) =>
+			failures.push(String(error))
+		);
+		if (openai)
+			await post(api, '/openai/config/update', openai).catch((error: unknown) =>
+				failures.push(String(error))
+			);
+	}
+	expect(failures, 'cleanup').toEqual([]);
+	checkErrors();
+});

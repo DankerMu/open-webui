@@ -2229,3 +2229,81 @@ Risk packs: every pack not selected. The server is unchanged; the spec now state
 
 Suggested fixture level: compact - a spec sentence and one test.
 Minimal mergeable slice: atomic.
+
+## 45. Administrator's model list: hide all and disable all leave agent rows alone (follow-up #1164)
+
+Depends on: 36.
+
+Owner decision (#1164, 2026-12-17): disable all skips agent and team rows, as hide all does. A disabled agent drops out of `GET /api/models` (`backend/open_webui/utils/models.py:212`), so disabling it from this list could not be undone here; agents are switched one by one in the agent center.
+
+Facts found before the work (2026-12-17), which the tasks below rest on.
+
+- **The page.** `src/lib/components/admin/Settings/Models.svelte` has 1256 lines and may not grow (the ratchet; AGENTS.md note 4). It imports `accessClass`, `accessState` and `grantsOf` from `./Models/model-access` (`:32`) and `modelKind` (`:30`).
+- **Hide all** (`hideAllHandler`, `:209-226`) selects `filteredModels.filter((m) => !(m?.meta?.hidden ?? false))` (`:210`). An agent or team row has no top-level `meta` (its model is under `info`, and `info.params` is deleted, `utils/models.py:242-250`, `del info['params']` at `:250`), so every listed agent row counts as visible and is sent.
+  - The handler calls `upsertModelHandler(model, { meta: { ...model.meta, hidden: true } }, false)` (`:219-221`) for each row and ignores the results. It always toasts `All models are now hidden` 已隐藏全部模型 (`:223`), then `init()` reloads.
+  - `upsertModelHandler` (`:449-480`) returns the update or create result, or `null` on an error (group 36).
+- **Why an agent row fails.** `isPresetModel` is true for it, so the update path sends the row without `params`. `ModelForm` requires `params` (`backend/open_webui/models/models.py:185-194`, `params` at `:192`), so the answer is 422. The server would drop an agent's `hidden` anyway (#1073).
+- **Disable all** (`disableAllHandler`, `:176-188`) selects `filteredModels.filter((m) => m.is_active ?? true)` (`:177`). `init()` stamps `is_active: true` on every row without a base row (`:277-282`), so every listed agent row is sent as `{ is_active: false }` through the same update, gets the same 422, and fails silently. It has no toast.
+- **Not affected.**
+  - Show all (`:190-207`) selects `meta.hidden === true`, which an agent row never has.
+  - Enable all (`:162-174`) selects `is_active === false`, which an agent row never has after `init()`.
+- **The single hide item** returns early for a non-LLM row (`hideModelHandler`, `:509`; group 36). `modelKind` (`src/lib/utils/agent-kind.ts:11-15`) returns `agent`, `team` or `llm`; arena rows are `llm`.
+- **Where the id travels.** `updateModelById` (`src/lib/apis/models/index.ts:291-310`) and `createNewModel` (`:188-201`) both send the id in the JSON body. Update's only query parameter is `confirm_dependents`.
+- **The stub has no DB row.** `e2e/ocu-agent-editor-bindings.e2e.ts:218` and `e2e/ocu-agent-editor-wording.e2e.ts:131-134` assert 404 for it, and the OCU run uses one worker (`playwright.ocu.config.ts:11`). So an LLM-only bulk action on the stub row takes `createNewModel` (`/api/v1/models/create`), once, and never update.
+- **The bulk menu.** It opens from the 操作 button (`Models.svelte:798-907`). The trigger has `role="button"` and `aria-haspopup="true"`, and the menu has `role="menu"` (`src/lib/components/common/Dropdown.svelte:336-354`). Escape must not be used to close it, because it closes the settings dialog too (`e2e/ocu-admin-model-list.e2e.ts:53-54`).
+- **Console errors from a refusal.** `collectErrors` in its array form (`e2e/agent-fixtures.ts:20-61`) accepts a declared 500 per path and time. Each refusal must match exactly one client log line from `createNewModel`'s `console.error(err)`, which reads as an object only when `detail` is an object. The precedent is `e2e/agent-center.e2e.ts:637`.
+- **The reload.** `init()` sets `models` to `null` first (`Models.svelte:237`), while `filteredModels` keeps its old value until the list is rebuilt.
+- **Texts that exist** (no new key): `Hide All` 全部隐藏, `Disable All` 全部禁用, `All models are now hidden` 已隐藏全部模型, `Failed to update status` 更新状态失败 (used by the single hide since group 36).
+- **The browser spec** `e2e/ocu-admin-model-list.e2e.ts` (group 36) turns on the stub provider, whose model is `STUB_MODEL` = `ocu-stub-model` (`e2e/ocu-skill-fixtures.ts:17`). It makes agents through `e2e/agent-fixtures.ts` under a run prefix and searches the list by name (`:34`; the page filters by `name`, `Models.svelte:133`).
+  - It runs in the OCU run, and alone with `make verify-ui-ocu-repeat SPEC=ocu-admin-model-list.e2e.ts`.
+
+- [ ] 45.1 **Tests first, shown red.**
+  - **A unit case** in `src/lib/components/admin/Settings/Models/model-access.test.ts` for a new export `bulkTargets(rows, pick)`. Over a mixed list (an LLM row, an arena row, an agent row, a team row), it returns only the LLM and arena rows that `pick` selects, in order. It is red because the export is missing.
+  - **A browser case** in `e2e/ocu-admin-model-list.e2e.ts`, a second `test(...)` written like the first, with its own cleanup.
+    - **Rows.** One agent and one team, each named with `STUB_MODEL` first and the run prefix after it, for example `${STUB_MODEL} ${prefix} agent`. Searching `STUB_MODEL` then lists them next to the stub LLM row.
+      - The team lists the agent as a member and takes the agent as its base, `meta: { team: { members: [agentId] } }`, as `e2e/ocu-selector-kinds.e2e.ts:89-95` does.
+      - First assert that the stub has no DB row (404). Then assert that the search lists exactly three rows: the stub, the agent and the team.
+    - **Nothing is written.** `page.route` intercepts every `POST` to `/api/v1/models/model/update` and `/api/v1/models/create`.
+      - It records each request's path and the body's `id`.
+      - It answers with `route.fulfill({ status: 500, json: { detail: { message: … } } })`, or with 200 `{ id }` where a step says so.
+      - `api.request` does not pass through `page.route`, so setup and cleanup are unaffected. No row changes, and nothing needs restoring.
+    - **全部隐藏, refused.** With the list searched for `STUB_MODEL` and the route answering 500, open 操作 and click 全部隐藏.
+      - The record is exactly one create for `STUB_MODEL`.
+      - The toast 更新状态失败 shows, and 已隐藏全部模型 does not.
+    - **全部隐藏, accepted.** Wait until the reload has listed the three rows again. Then clear the record, switch the route to 200 `{ id }`, and click 全部隐藏 again.
+      - The record is again exactly one create for `STUB_MODEL`.
+      - The toast 已隐藏全部模型 shows.
+    - **全部禁用.** Wait for the reload, clear the record, switch the route back to 500, and click 全部禁用. The record is exactly one create for `STUB_MODEL`, with no request for the agent or the team.
+    - **Errors.** No page error. Console errors are declared with `collectErrors(page, [{ status: 500, path: '/api/v1/models/create', times: 2 }])`, one for each refused request.
+    - **Red.** The unchanged page sends update requests for the agent and team rows, and toasts success on a refusal. Run it with `make verify-ui-ocu-repeat SPEC=ocu-admin-model-list.e2e.ts REPEAT=1 GREP="<the new case's title>"`. Log it to `.run/queue/1164/red-e2e.log`; it shows the agent ids recorded and the success toast. Log the unit red to `.run/queue/1164/red-unit.log`.
+- [ ] 45.2 **The module.** `model-access.ts` exports `bulkTargets(rows, pick)`, the rows that `modelKind` reads as `llm` and `pick` selects. One line of doc comment cites #1164. The file's header comment (`:1-2`), which says the module is about a row's access, is widened to cover the row's bulk targets.
+- [ ] 45.3 **The page.**
+  - `hideAllHandler` and `disableAllHandler` select through `bulkTargets(filteredModels, <their current predicate>)`. The import joins the existing `./Models/model-access` line.
+  - `hideAllHandler` keeps the results of its `Promise.all`. It toasts `All models are now hidden` only when every result is truthy, and otherwise `toast.error($i18n.t('Failed to update status'))`. It still reloads with `init()` either way.
+  - `disableAllHandler` keeps its behaviour for LLM rows: no toast. Its silent failure on an LLM row is not this group's.
+  - Show all and enable all do not change.
+  - **Size.** `Models.svelte` ends at 1256 lines or fewer. Compact only inside the two handlers. For example, use a conditional expression whose branches each call `$i18n.t` with a literal key (never `$i18n.t(cond ? 'A' : 'B')`, which `i18n:parse` cannot extract), or join `hideAllHandler`'s optimistic `forEach` into one line. If it still grows, stop and report.
+
+Estimated diff: about 90 lines (module 4, unit case 15, page 8, browser case 60).
+
+Verify with:
+
+- `make test-frontend`, `make typecheck`, `make lint-scoped` (the page's ratchet), `make anti-drift`, `make fmt-check`;
+- `make verify-ui-ocu-repeat SPEC=ocu-admin-model-list.e2e.ts REPEAT=3` for the spec;
+- `make verify-ui-ocu` for the whole OCU run.
+
+The visible change is one toast on a failure path, which 45.1's browser case shows.
+
+Risk packs:
+
+- **Error handling**: selected. Hide all reported success for failed rows. Covered by 45.1's browser case.
+- **Legacy compatibility**: selected. LLM and arena rows are still hidden and disabled in bulk, and hide all still reports success. Covered by the unit case, by `STUB_MODEL` in the record, and by the accepted round's toast.
+- **Every other pack**: not selected. No request reaches the server that did not before, and the agent rows' requests are removed.
+
+Suggested fixture level: compact - two handlers on one page, one module export, and one browser case; no server change.
+
+Minimal mergeable slice: atomic.
+
+Spec: `specs/webui-agent-publish-controls/spec.md`, the requirement on the administrator's model list, gains a sentence and the scenarios "Hide all and disable all leave agent rows alone" and "Hide all reports a failed row".
+
+Not in scope (reported): disable all still fails silently on an LLM row; enable all and show all ignore their results the same way.

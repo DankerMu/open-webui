@@ -145,7 +145,7 @@ When unpublishing from the editor or a card, or deleting from a card, is refused
 
 ### Requirement: The administrator's model list shows an agent's stored access and does not publish it
 
-The administrator's model list SHALL read an agent or team row's access from the grants stored for that model, SHALL show the row's kind, and SHALL NOT offer to make an agent or team row public or private, or to hide it; it SHALL offer to open the agent editor instead. An LLM row's public switch SHALL show the server's refusal message when the update is refused, and an LLM row's hide switch SHALL report success only when the update succeeded.
+The administrator's model list SHALL read an agent or team row's access from the grants stored for that model, SHALL show the row's kind, and SHALL NOT offer to make an agent or team row public or private, or to hide it; it SHALL offer to open the agent editor instead. An LLM row's public switch SHALL show the server's refusal message when the update is refused, and an LLM row's hide switch SHALL report success only when the update succeeded. The list's 全部隐藏 and 全部禁用 SHALL send no request for an agent or team row, and 全部隐藏 SHALL report success only when every request it sent succeeded.
 
 #### Scenario: A published agent reads public
 
@@ -161,3 +161,13 @@ The administrator's model list SHALL read an agent or team row's access from the
 
 - **WHEN** an administrator switches an LLM row's access and the server refuses the update
 - **THEN** a toast shows the refusal's message and the row keeps its label
+
+#### Scenario: Hide all and disable all leave agent rows alone
+
+- **WHEN** an administrator uses 全部隐藏 or 全部禁用 on a list that shows LLM, agent and team rows
+- **THEN** requests are sent for the LLM rows only
+
+#### Scenario: Hide all reports a failed row
+
+- **WHEN** 全部隐藏 sends a request for an LLM row and the server refuses it
+- **THEN** the toast 更新状态失败 shows, not 已隐藏全部模型
