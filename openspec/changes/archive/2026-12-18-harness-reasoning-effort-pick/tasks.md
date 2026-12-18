@@ -13,7 +13,7 @@ Facts found before the work (2026-12-18):
 
   Owner decision (2026-12-18): CI only.
 
-- [ ] 1.1 `pick` asserts `await expect(trigger(page)).toHaveAttribute('aria-label', \`Thinking strength: ${label}\`)`after the menu is hidden. Nothing else in the file changes, apart from the comment at`:8`, which is corrected to "once per run".
+- [x] 1.1 `pick` asserts `await expect(trigger(page)).toHaveAttribute('aria-label', \`Thinking strength: ${label}\`)`after the menu is hidden. Nothing else in the file changes, apart from the comment at`:8`, which is corrected to "once per run".
 
 Verify with:
 
