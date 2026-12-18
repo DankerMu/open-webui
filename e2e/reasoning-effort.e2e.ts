@@ -5,7 +5,7 @@ import { finishOnboarding, openAuthenticatedPage, test } from './ocu-auth';
 // Composer thinking-strength selector (openspec chat-reasoning-effort, evidence d). Models and the completion
 // endpoint are stubbed at the network boundary; chats, params saves and reloads are real.
 
-// Same seeded owner defaults as smoke.e2e.ts; ocu-auth signs in once per worker (sign-in is rate limited).
+// Same seeded owner defaults as smoke.e2e.ts; ocu-auth signs in once per run (sign-in is rate limited).
 process.env.SEED_EMAIL ??= 'admin@harness.local';
 process.env.SEED_PASSWORD ??= 'harness-admin-pw';
 const evidence = '.run/ui-evidence';
@@ -84,6 +84,7 @@ async function pick(page: Page, label: string) {
 	await trigger(page).click();
 	await page.getByRole('menuitemradio', { name: label, exact: true }).click();
 	await expect(page.getByRole('menu')).toBeHidden();
+	await expect(trigger(page)).toHaveAttribute('aria-label', `Thinking strength: ${label}`);
 }
 
 async function selectModel(page: Page, name: string) {
