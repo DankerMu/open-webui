@@ -131,13 +131,11 @@ class ToolsTable:
                     }
                 )
                 db.add(result)
+                await AccessGrants.set_access_grants('tool', result.id, form_data.access_grants, db=db, commit=False)
                 await db.commit()
-                await AccessGrants.set_access_grants('tool', result.id, form_data.access_grants, db=db)
-                if result:
-                    return await self._to_tool_model(result, db=db)
-                else:
-                    return None
+                return await self._to_tool_model(result, db=db)
             except Exception as e:
+                await db.rollback()
                 log.exception(f'Error creating a new tool: {e}')
                 return None  # creation failed
 

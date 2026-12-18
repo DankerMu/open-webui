@@ -218,14 +218,14 @@ class KnowledgeTable:
             try:
                 result = Knowledge(**knowledge.model_dump(exclude={'access_grants'}))
                 db.add(result)
+                await AccessGrants.set_access_grants(
+                    'knowledge', result.id, form_data.access_grants, db=db, commit=False
+                )
                 await db.commit()
-                await db.refresh(result)
-                await AccessGrants.set_access_grants('knowledge', result.id, form_data.access_grants, db=db)
-                if result:
-                    return await self._to_knowledge_model(result, db=db)
-                else:
-                    return None
-            except Exception:
+                return await self._to_knowledge_model(result, db=db)
+            except Exception as e:
+                await db.rollback()
+                log.exception(f'Failed to insert a new knowledge base: {e}')
                 return None
 
     async def get_knowledge_bases(

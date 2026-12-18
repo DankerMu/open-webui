@@ -1,15 +1,19 @@
-"""A knowledge base's, Skill's or tool's columns and grants are written in one transaction on update (#1175).
+"""A knowledge base's, Skill's or tool's columns and grants are written in one transaction on create (#1193) and on
+update (#1175).
 
 The route cases write in the harness database shared with the development server; the ``rows`` fixture deletes every
-user, knowledge, Skill and tool row a case wrote, with their grants, and drops the tool modules a case left in the
-app's tools cache. The caller is an administrator, so the failing grant (principal ``\\ud800``, which the database
-cannot bind) reaches the store unfiltered. The store cases run on group 41's isolated engine with session sharing on.
+user, knowledge, Skill and tool row a case wrote, with their grants, and drops the tool modules and tool cache
+directories a case left behind. The caller is an administrator, so the failing grant (principal ``\\ud800``, which
+the database cannot bind) reaches the store unfiltered. The store cases run on group 41's isolated engine with
+session sharing on.
 """
 
 from __future__ import annotations
 
 import asyncio
+import shutil
 import sys
+import uuid
 from dataclasses import dataclass
 
 import pytest
@@ -54,6 +58,12 @@ TOOL = Kind(
     ('renamed', 'after', _tool_source('after')),
 )
 KINDS = pytest.mark.parametrize('kind', [KNOWLEDGE, SKILL, TOOL], ids=lambda kind: kind.name)
+# Each create route's url and the detail of its 400 when the insert returns None; knowledge's is the inherited one.
+CREATE = {
+    KNOWLEDGE: ('/api/v1/knowledge/create', ERROR_MESSAGES.FILE_EXISTS),
+    SKILL: ('/api/v1/skills/create', ERROR_MESSAGES.DEFAULT('Error creating skill')),
+    TOOL: ('/api/v1/tools/create', ERROR_MESSAGES.DEFAULT('Error creating tools')),
+}
 
 
 def _table(kind):
@@ -70,6 +80,7 @@ def _tools_cache():
 
 @pytest.fixture
 def rows():
+    from open_webui.config import CACHE_DIR
     from open_webui.models.knowledge import Knowledges
     from open_webui.models.skills import Skills
     from open_webui.models.tools import Tools
@@ -91,6 +102,9 @@ def rows():
     for tool_id in rows['tool']:
         _tools_cache().pop(tool_id, None)
         sys.modules.pop(f'tool_{tool_id}', None)
+        cache = CACHE_DIR / 'tools' / tool_id  # the create route makes it, even when the insert fails
+        if cache.is_dir():
+            shutil.rmtree(cache)
 
 
 def _admin(rows):
@@ -99,24 +113,26 @@ def _admin(rows):
     return admin
 
 
-def _insert(rows, kind, owner):
-    """Store a row through the model layer with one read grant to its owner, so a kept grant shows a rollback."""
+def _new(kind, owner_id, name, grants, db=None):
+    """The model-layer insert of a row named ``name`` (also the id of a Skill or tool), its columns set to 'before'."""
     from open_webui.models.knowledge import KnowledgeForm, Knowledges
     from open_webui.models.skills import SkillForm, Skills
     from open_webui.models.tools import ToolForm, ToolMeta, Tools
 
-    name, grants = _unique('resource-write'), [_read(owner.id)]
     if kind is KNOWLEDGE:
         form = KnowledgeForm(name=name, description='before', access_grants=grants)
-        row = Knowledges.insert_new_knowledge(owner.id, form)
-    elif kind is SKILL:
+        return Knowledges.insert_new_knowledge(owner_id, form, db=db)
+    if kind is SKILL:
         form = SkillForm(id=name, name=name, description='before', content='before', access_grants=grants)
-        row = Skills.insert_new_skill(owner.id, form)
-    else:
-        meta, content = ToolMeta(description='before'), _tool_source('before')
-        form = ToolForm(id=name, name=name, content=content, meta=meta, access_grants=grants)
-        row = Tools.insert_new_tool(owner.id, form, specs=[])
-    resource_id = asyncio.run(row).id
+        return Skills.insert_new_skill(owner_id, form, db=db)
+    meta, content = ToolMeta(description='before'), _tool_source('before')
+    form = ToolForm(id=name, name=name, content=content, meta=meta, access_grants=grants)
+    return Tools.insert_new_tool(owner_id, form, specs=[], db=db)
+
+
+def _insert(rows, kind, owner):
+    """Store a row through the model layer with one read grant to its owner, so a kept grant shows a rollback."""
+    resource_id = asyncio.run(_new(kind, owner.id, _unique('resource-write'), [_read(owner.id)])).id
     rows[kind.name].append(resource_id)
     return resource_id
 
@@ -131,26 +147,41 @@ def _body(kind, resource_id, grants):
     return body
 
 
-def _stored(kind, resource_id):
-    """The stored columns of ``kind.columns`` and the sorted (principal, permission) grants, read directly."""
+def _all(statement):
+    """The rows ``statement`` selects, read directly in a fresh harness session."""
     from open_webui.internal.db import get_async_db_context
-    from open_webui.models.access_grants import AccessGrant
-    from sqlalchemy import select
-
-    table = _table(kind)
 
     async def run():
         async with get_async_db_context() as db:
-            columns = [getattr(table, name) for name in kind.columns]
-            row = (await db.execute(select(*columns).filter_by(id=resource_id))).one()
-            grants = select(AccessGrant.principal_id, AccessGrant.permission).filter_by(
-                resource_type=kind.name, resource_id=resource_id
-            )
-            return row, sorted(map(tuple, (await db.execute(grants)).all()))
+            return (await db.execute(statement)).all()
 
-    row, grants = asyncio.run(run())
+    return asyncio.run(run())
+
+
+def _ids(kind, **where):
+    """The ids of the stored rows of ``kind`` that match ``where``."""
+    from sqlalchemy import select
+
+    return [row.id for row in _all(select(_table(kind).id).filter_by(**where))]
+
+
+def _grants(kind, resource_id):
+    """The sorted (principal, permission) grants stored under ``resource_id``."""
+    from open_webui.models.access_grants import AccessGrant
+    from sqlalchemy import select
+
+    grants = select(AccessGrant.principal_id, AccessGrant.permission)
+    return sorted(map(tuple, _all(grants.filter_by(resource_type=kind.name, resource_id=resource_id))))
+
+
+def _stored(kind, resource_id):
+    """The stored columns of ``kind.columns`` and the sorted (principal, permission) grants, read directly."""
+    from sqlalchemy import select
+
+    table = _table(kind)
+    (row,) = _all(select(*[getattr(table, name) for name in kind.columns]).filter_by(id=resource_id))
     values = tuple(value['description'] if name == 'meta' else value for name, value in zip(kind.columns, row))
-    return values, grants
+    return values, _grants(kind, resource_id)
 
 
 @KINDS
@@ -206,6 +237,41 @@ def test_a_grant_less_tool_update_stores_the_content_and_keeps_the_grants(rows):
     assert _stored(TOOL, tool_id) == ((tool_id, 'before', _tool_source('plugin')), [(admin.id, 'read')])
 
 
+def _create(rows, kind, admin, resource_id, grants):
+    """Post a create of ``resource_id``; return the answer and the ids of the rows stored under it.
+
+    Every row it may store is in the cleanup before any assertion: a Skill's or tool's id before the request, so the
+    tool's module and cache directory go too, and a knowledge row by its name, since the route draws its id.
+    """
+    body = _body(kind, resource_id, grants)
+    if kind is KNOWLEDGE:
+        body['name'] = resource_id
+    else:
+        rows[kind.name].append(resource_id)
+    response = _raw(admin, CREATE[kind][0], body)
+    if kind is KNOWLEDGE:
+        found = _ids(kind, name=resource_id)
+        rows[kind.name].extend(found)
+        return response, found
+    return response, _ids(kind, id=resource_id)
+
+
+@KINDS
+def test_a_failed_grant_write_on_create_answers_400_and_stores_nothing(rows, kind):
+    admin = _admin(rows)
+    # A tool id must be a Python identifier, so it takes no hyphens.
+    resource_id = f'resource_write_{uuid.uuid4().hex}' if kind is TOOL else _unique('resource-write')
+
+    response, found = _create(rows, kind, admin, resource_id, [*PUBLIC, BAD])
+
+    assert (response.status_code, response.json(), found) == (400, {'detail': CREATE[kind][1]}, [])
+    if kind is KNOWLEDGE:
+        return  # the route answers no id to look grants up by; the store case proves none is stored
+    assert _grants(kind, resource_id) == []
+    retried, _ = _create(rows, kind, admin, resource_id, PUBLIC)
+    assert (retried.status_code, _stored(kind, resource_id)) == (200, (kind.after, [('*', 'read')]))
+
+
 async def _seed(session, kind, resource_id):
     """Create the resource tables on the isolated connection, then store a row with one read grant to 'reader'."""
     from open_webui.internal.db import Base
@@ -245,11 +311,16 @@ def _update(kind, resource_id, grants, session):
 
 
 @KINDS
-def test_a_failed_grant_write_rolls_the_shared_session_back(isolated, kind):
+@pytest.mark.parametrize('write', ['update', 'create'])
+def test_a_failed_grant_write_rolls_the_shared_session_back(isolated, kind, write):
     async def scenario(session, sessions):
         await _seed(session, kind, 'kept')
         before = await _state(sessions, kind)
-        result = await _update(kind, 'kept', [_read('other'), BAD], session)
+        grants = [_read('other'), BAD]
+        if write == 'update':
+            result = await _update(kind, 'kept', grants, session)
+        else:
+            result = await _new(kind, 'owner', 'created', grants, db=session)
         return result, before, await _state(sessions, kind), await _usable(session)
 
     result, before, after, usable = isolated(scenario)
