@@ -1,26 +1,12 @@
-import {
-	test as base,
-	expect,
-	type APIRequestContext,
-	type BrowserContext,
-	type Page
-} from '@playwright/test';
+import { test as base, expect, type APIRequestContext, type Page } from '@playwright/test';
+import { readOwnerState, type OwnerState } from './owner-state';
 
-type OwnerState = Awaited<ReturnType<BrowserContext['storageState']>>;
-
+// The owner signed in once in global setup (owner-sign-in.ts); each context gets its own copy.
 export const test = base.extend<Record<string, never>, { ownerState: OwnerState }>({
 	ownerState: [
-		async ({ browser }, use) => {
-			const context = await browser.newContext({
-				baseURL: process.env.BASE_URL ?? 'http://localhost:5173'
-			});
-			try {
-				const page = await context.newPage();
-				await signIn(page);
-				await use(await context.storageState());
-			} finally {
-				await context.close();
-			}
+		// eslint-disable-next-line no-empty-pattern -- Playwright requires a destructured first argument
+		async ({}, use) => {
+			await use(readOwnerState());
 		},
 		{ scope: 'worker' }
 	],
@@ -41,7 +27,8 @@ export async function finishOnboarding(page: Page) {
 	});
 	if (await changelog.isVisible()) {
 		await changelog.getByRole('button', { name: "Okay, Let's Go!" }).click();
-		await expect(changelog).toBeHidden();
+		// Explicit: global setup (owner-sign-in.ts) ignores the config expect timeout.
+		await expect(changelog).toBeHidden({ timeout: 20_000 });
 	}
 }
 
@@ -64,27 +51,4 @@ export function ownerCredentials() {
 	const password = process.env.OCU_E2E_PASSWORD ?? process.env.SEED_PASSWORD;
 	if (!email || !password) throw new Error('Browser owner credentials are required');
 	return { email, password };
-}
-
-async function signIn(page: Page) {
-	await page.goto('/auth');
-	await expect(page.locator('input[type="email"], input[name="email"]').first()).toBeVisible();
-	// Native input events preserve bindings without credential-bearing locator.fill call logs.
-	await page.evaluate(({ email, password }) => {
-		for (const [selector, value] of [
-			['input[type="email"], input[name="email"]', email],
-			['input[type="password"]', password]
-		]) {
-			const input = document.querySelector<HTMLInputElement>(selector);
-			if (!input) throw new Error('Login input is unavailable');
-			const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
-			if (!setter) throw new Error('Login input value setter is unavailable');
-			setter.call(input, value);
-			input.dispatchEvent(new Event('input', { bubbles: true }));
-		}
-	}, ownerCredentials());
-	await page.locator('button[type="submit"]').first().click();
-	await page.waitForURL(/\/$|\/c\//, { timeout: 20_000 });
-	await expect(page.locator('button[aria-label="Controls"]')).toBeVisible();
-	await finishOnboarding(page);
 }

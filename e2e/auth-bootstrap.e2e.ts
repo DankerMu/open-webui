@@ -326,7 +326,7 @@ for (const completion of ['success', 'transport failure', '401', '401 confirmati
 test('auth bootstrap retains real backend 401 sign-out behavior', async ({ page }) => {
 	const diagnostics = watchErrors(page);
 	await openSession(page);
-	// The real sign-out must not revoke the worker session copied into other contexts.
+	// The real sign-out must not revoke the run's one session, copied into every other context.
 	await page.context().clearCookies({ name: 'token' });
 	diagnostics.allowAuthFailure(/token|Token|session|Session|authenticated|Unauthorized/, [
 		'unauthorized'

@@ -7,6 +7,8 @@ export default defineConfig({
 	testMatch: process.env.OCU_UI_SPEC
 		? [`**/${process.env.OCU_UI_SPEC}`]
 		: '**/ocu-{workspace,resources,controls,reconciliation,drawio,tree,office,video-switch,image-placeholder,skills,skill-display-name,selector-kinds,agent-editor-bindings,agent-editor-wording,admin-model-list}.e2e.ts',
+	// One browser sign-in per run, whatever the repeats and worker restarts (#1189).
+	globalSetup: './e2e/owner-sign-in.ts',
 	timeout: 60_000,
 	workers: 1,
 	expect: { timeout: 20_000 },
