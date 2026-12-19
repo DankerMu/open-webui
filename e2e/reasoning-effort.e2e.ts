@@ -316,6 +316,49 @@ test('switching between a saved Qwen chat and a saved generic XHigh chat keeps b
 	expect(effortKeys(await savedParams(page, qwen))).toEqual(MEDIUM);
 });
 
+test('a first message sent while the new chat is still opening stays and adopts its chat', async ({
+	page
+}) => {
+	// A draft makes the mount init and initNewChat each await a settings save (Chat.svelte restoreChatInput).
+	await page.evaluate(() =>
+		sessionStorage.setItem('chat-input', JSON.stringify({ prompt: '', toolApprovalMode: 'full' }))
+	);
+	let release!: () => void;
+	const released = new Promise<void>((resolve) => (release = resolve));
+	let reach!: () => void;
+	const reached = new Promise<void>((resolve) => (reach = resolve));
+	let held = 0;
+	const settingsSave = '**/api/v1/users/user/settings/update';
+	await page.route(settingsSave, async (route) => {
+		if (++held === 2) reach();
+		await released;
+		await route.fallback();
+	});
+	// One waiter counting answers: two identical waitForResponse calls would both settle on the first.
+	let answers = 0;
+	const bothAnswered = page.waitForResponse(
+		(response) => response.url().includes('/api/v1/users/user/settings/update') && ++answers === 2
+	);
+	// Registered after the beforeEach stub, so it runs first: the completion (and with it adoption)
+	// waits until both held saves have answered, past the point where initNewChat resumes.
+	await page.route('**/api/chat/completions', async (route) => {
+		await released;
+		await bothAnswered;
+		await route.fallback();
+	});
+	await page.goto('/?models=qwen3.8-27b');
+	await reached;
+	await finishOnboarding(page);
+	await page.locator('#chat-input').fill('sent while opening');
+	await page.locator('#send-message-button').click();
+	release();
+	await expect(page).toHaveURL(/\/c\/[^/]+$/);
+	await expect(page.getByText('sent while opening', { exact: true })).toBeVisible();
+	const stop = page.getByRole('button', { name: 'Stop', exact: true });
+	await stop.click();
+	await expect(stop).toBeHidden();
+});
+
 test('composer screenshots in light and dark and at 390 px', async ({ page }) => {
 	const composer = page.locator('#message-input-container');
 	for (const theme of ['light', 'dark']) {
