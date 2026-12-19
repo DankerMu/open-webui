@@ -344,7 +344,7 @@ async def create_new_knowledge(
     else:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=ERROR_MESSAGES.FILE_EXISTS,
+            detail=ERROR_MESSAGES.CREATE_KNOWLEDGE_ERROR,
         )
 
 
@@ -905,7 +905,7 @@ async def create_external_knowledge(
         db=db,
     )
     if not knowledge:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=ERROR_MESSAGES.FILE_EXISTS)
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=ERROR_MESSAGES.CREATE_KNOWLEDGE_ERROR)
 
     meta = {
         'source': 'external',
@@ -970,7 +970,7 @@ async def create_external_knowledge_source(
     if not knowledge:
         connections = [item for item in await _get_external_connections() if item.get('id') != connection.get('id')]
         await _set_external_connections(connections)
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=ERROR_MESSAGES.FILE_EXISTS)
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=ERROR_MESSAGES.CREATE_KNOWLEDGE_ERROR)
 
     meta = {
         'source': 'external',
