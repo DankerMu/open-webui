@@ -90,6 +90,18 @@ async function send(page: Page, text: string) {
 	await page.locator('#send-message-button').click();
 }
 
+/**
+ * Hold the HTTP answer of every chat completion for 1.5 s after it arrives, so the socket events of a
+ * new chat's first reply reach the page before the answer that carries the chat's id (#1132).
+ */
+async function delayCompletionAnswer(page: Page) {
+	await page.route('**/api/chat/completions', async (route) => {
+		const response = await route.fetch();
+		await new Promise((resolve) => setTimeout(resolve, 1_500));
+		await route.fulfill({ response });
+	});
+}
+
 /** The card is up: 16:9, labelled, no percentage, and its seconds keep counting. */
 async function expectRunningCard(page: Page) {
 	const placeholder = placeholderOf(page);
@@ -161,12 +173,47 @@ test('a running generate_image call shows a 16:9 placeholder until the image arr
 	});
 });
 
+test('a first send whose answer arrives after its stream still shows the running placeholder', async ({
+	page
+}) => {
+	await withImageStub(page, async () => {
+		await delayCompletionAnswer(page);
+		await send(page, 'Draw a wide picture');
+		await expectRunningCard(page);
+		await page.screenshot({ path: `${evidence}/ocu-image-placeholder-late-answer.png` });
+		await expectImageReplacesCard(page, 'ocu-image-placeholder-late-answer-done.png');
+	});
+});
+
+test('a first send whose reply finishes before its answer shows the reply as finished', async ({
+	page
+}) => {
+	await withImageStub(
+		page,
+		async () => {
+			// Image off: the stub answers in plain text at once, so the whole reply streams and ends
+			// inside the 1.5 s the answer carrying the chat id is held back.
+			await delayCompletionAnswer(page);
+			await send(page, 'Say hello');
+			await expect(page.locator('#messages-container').getByText(REPLY)).toBeVisible();
+			await expect(page.locator('button[aria-label="停止"]')).toHaveCount(0);
+			await page.screenshot({
+				path: `${evidence}/ocu-first-send-finished-late-answer.png`,
+				fullPage: true
+			});
+		},
+		false
+	);
+});
+
 test('a call after a thinking block shows the placeholder under the collapsed group', async ({
 	page
 }) => {
 	await withImageStub(page, async () => {
-		// Unsolved flake (#1132): on a failure keep the reply's structure over time, sampled from just
-		// before the send, to tell an unrendered streaming state from a call outside the group.
+		// The #1132 flake (events of a first send dropped before its chat id) is fixed and covered by the
+		// late-answer case above. The sampler stays as evidence for any later failure: it keeps the
+		// reply's structure over time, sampled from just before the send, to tell an unrendered
+		// streaming state from a call outside the group.
 		const sampler = sampleMessages(page);
 		try {
 			await send(page, 'Think, then draw a wide picture');

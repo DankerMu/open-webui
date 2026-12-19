@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { get } from 'svelte/store';
-import { createWorkspaceChatPersistence, persistInitialChat } from './workspace-chat-persistence';
+import {
+	createWorkspaceChatPersistence,
+	FIRST_SEND_EVENT_LIMIT,
+	persistInitialChat
+} from './workspace-chat-persistence';
 import { chatId, settings, temporaryChatEnabled } from '$lib/stores';
 
 const previousSettings = get(settings);
@@ -352,4 +356,127 @@ describe('workspace chat persistence boundary', () => {
 			expect(get(chatId)).toBe(transition === 'navigation' ? 'other-chat' : '');
 		}
 	);
+});
+
+describe('events that reach a first send before its chat id (#1132)', () => {
+	const startFirstSend = async (owner: ReturnType<typeof createWorkspaceChatPersistence>) => {
+		const source = {};
+		const send = await owner.beginSend(
+			() => get(chatId),
+			() => false,
+			false,
+			source,
+			() => source
+		);
+		expect(send?.first).toBe(true);
+		return send!;
+	};
+	const event = (chat_id: string | undefined, n: number) => ({ chat_id, message_id: 'm', n });
+	const collect = () => {
+		const seen: unknown[][] = [];
+		return { seen, handle: (e: unknown, cb: unknown) => void seen.push([e, cb]) };
+	};
+
+	it('holds events with a chat id and hands over only the adopted chat, in order, with each cb', async () => {
+		const owner = createWorkspaceChatPersistence();
+		await startFirstSend(owner);
+		const [a, b, other, c] = [
+			event('server-id', 1),
+			event('server-id', 2),
+			event('other', 3),
+			event('server-id', 4)
+		];
+		const cbA = vi.fn();
+		const cbC = vi.fn();
+		expect(owner.holdFirstSendEvent(a, cbA)).toBe(true);
+		expect(owner.holdFirstSendEvent(b, undefined)).toBe(true);
+		expect(owner.holdFirstSendEvent(other, vi.fn())).toBe(true);
+		expect(owner.holdFirstSendEvent(c, cbC)).toBe(true);
+		const { seen, handle } = collect();
+		owner.releaseFirstSendEvents('server-id', handle);
+		expect(seen).toEqual([
+			[a, cbA],
+			[b, undefined],
+			[c, cbC]
+		]);
+	});
+
+	it('hands every event over before release returns, and only once', async () => {
+		const owner = createWorkspaceChatPersistence();
+		await startFirstSend(owner);
+		const events = [event('server-id', 1), event('server-id', 2), event('server-id', 3)];
+		for (const e of events) owner.holdFirstSendEvent(e, undefined);
+		const handed: unknown[] = [];
+		const handle = (e: unknown) => {
+			handed.push(e);
+			owner.releaseFirstSendEvents('server-id', (again) => handed.push(['re-entrant', again]));
+			return new Promise<void>(() => {});
+		};
+		expect(owner.releaseFirstSendEvents('server-id', handle)).toBeUndefined();
+		expect(handed).toEqual(events);
+		const { seen, handle: second } = collect();
+		owner.releaseFirstSendEvents('server-id', second);
+		expect(seen).toEqual([]);
+	});
+
+	it('holds nothing without a pending first send, with a chat id, or for an event without chat_id', async () => {
+		const owner = createWorkspaceChatPersistence();
+		expect(owner.holdFirstSendEvent(event('server-id', 1), undefined)).toBe(false);
+		const send = await startFirstSend(owner);
+		expect(owner.holdFirstSendEvent(event(undefined, 2), undefined)).toBe(false);
+		chatId.set('server-id');
+		expect(owner.holdFirstSendEvent(event('server-id', 3), undefined)).toBe(false);
+		chatId.set('');
+		owner.finishSend(send.epoch);
+		expect(owner.holdFirstSendEvent(event('server-id', 4), undefined)).toBe(false);
+		const { seen, handle } = collect();
+		owner.releaseFirstSendEvents('server-id', handle);
+		expect(seen).toEqual([]);
+	});
+
+	it.each(['retire', 'finishSend'] as const)(
+		'drops the buffer on overflow and holds again after %s',
+		async (reset) => {
+			const owner = createWorkspaceChatPersistence();
+			const send = await startFirstSend(owner);
+			for (let n = 0; n < FIRST_SEND_EVENT_LIMIT; n++)
+				expect(owner.holdFirstSendEvent(event('server-id', n), undefined)).toBe(true);
+			expect(owner.holdFirstSendEvent(event('server-id', -1), undefined)).toBe(false);
+			expect(owner.holdFirstSendEvent(event('server-id', -2), undefined)).toBe(false);
+			const { seen, handle } = collect();
+			owner.releaseFirstSendEvents('server-id', handle);
+			expect(seen).toEqual([]);
+			if (reset === 'retire') owner.retire();
+			else owner.finishSend(send.epoch);
+			await startFirstSend(owner);
+			const next = event('server-id', 0);
+			expect(owner.holdFirstSendEvent(next, undefined)).toBe(true);
+			owner.releaseFirstSendEvents('server-id', handle);
+			expect(seen).toEqual([[next, undefined]]);
+		}
+	);
+
+	it.each(['retire', 'finishSend'] as const)('%s discards the held events', async (reset) => {
+		const owner = createWorkspaceChatPersistence();
+		const send = await startFirstSend(owner);
+		expect(owner.holdFirstSendEvent(event('server-id', 1), undefined)).toBe(true);
+		if (reset === 'retire') owner.retire();
+		else owner.finishSend(send.epoch);
+		const { seen, handle } = collect();
+		owner.releaseFirstSendEvents('server-id', handle);
+		expect(seen).toEqual([]);
+	});
+
+	it("keeps a newer first send's events when an older send finishes", async () => {
+		const owner = createWorkspaceChatPersistence();
+		const older = await startFirstSend(owner);
+		owner.retire();
+		await startFirstSend(owner);
+		const held = event('server-id', 1);
+		expect(owner.holdFirstSendEvent(held, undefined)).toBe(true);
+		owner.finishSend(older.epoch);
+		const { seen, handle } = collect();
+		owner.releaseFirstSendEvents('server-id', handle);
+		expect(seen).toEqual([[held, undefined]]);
+	});
 });
