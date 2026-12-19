@@ -185,6 +185,27 @@ test('a first send whose answer arrives after its stream still shows the running
 	});
 });
 
+test('a first send whose reply finishes before its answer shows the reply as finished', async ({
+	page
+}) => {
+	await withImageStub(
+		page,
+		async () => {
+			// Image off: the stub answers in plain text at once, so the whole reply streams and ends
+			// inside the 1.5 s the answer carrying the chat id is held back.
+			await delayCompletionAnswer(page);
+			await send(page, 'Say hello');
+			await expect(page.locator('#messages-container').getByText(REPLY)).toBeVisible();
+			await expect(page.locator('button[aria-label="停止"]')).toHaveCount(0);
+			await page.screenshot({
+				path: `${evidence}/ocu-first-send-finished-late-answer.png`,
+				fullPage: true
+			});
+		},
+		false
+	);
+});
+
 test('a call after a thinking block shows the placeholder under the collapsed group', async ({
 	page
 }) => {
