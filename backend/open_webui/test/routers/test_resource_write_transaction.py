@@ -102,7 +102,7 @@ def rows():
     for tool_id in rows['tool']:
         _tools_cache().pop(tool_id, None)
         sys.modules.pop(f'tool_{tool_id}', None)
-        cache = CACHE_DIR / 'tools' / tool_id  # the create route makes it, even when the insert fails
+        cache = CACHE_DIR / 'tools' / tool_id  # a successful create makes it
         if cache.is_dir():
             shutil.rmtree(cache)
 
@@ -270,6 +270,40 @@ def test_a_failed_grant_write_on_create_answers_400_and_stores_nothing(rows, kin
     assert _grants(kind, resource_id) == []
     retried, _ = _create(rows, kind, admin, resource_id, PUBLIC)
     assert (retried.status_code, _stored(kind, resource_id)) == (200, (kind.after, [('*', 'read')]))
+
+
+def test_a_failed_tool_create_leaves_no_cache_entry_or_directory(rows):
+    from open_webui.config import CACHE_DIR
+
+    admin = _admin(rows)
+    tool_id = f'resource_write_{uuid.uuid4().hex}'
+
+    response, _ = _create(rows, TOOL, admin, tool_id, [*PUBLIC, BAD])
+
+    assert (response.status_code, response.json()) == (400, {'detail': CREATE[TOOL][1]})
+    assert (tool_id in _tools_cache(), (CACHE_DIR / 'tools' / tool_id).exists()) == (False, False)
+
+
+def test_a_losing_tool_create_keeps_the_stored_tools_module_and_grants(rows, monkeypatch):
+    from open_webui.config import CACHE_DIR
+    from open_webui.models.tools import Tools
+
+    admin = _admin(rows)
+    tool_id = f'resource_write_{uuid.uuid4().hex}'
+    stored, _ = _create(rows, TOOL, admin, tool_id, PUBLIC)
+    assert stored.status_code == 200
+    winner = _tools_cache()[tool_id]
+    assert (winner.mark, (CACHE_DIR / 'tools' / tool_id).is_dir()) == ('after', True)
+
+    async def unseen(id, db=None):  # the losing create read the id before the winner stored it
+        return None
+
+    monkeypatch.setattr(Tools, 'get_tool_by_id', unseen)
+    response = _raw(admin, CREATE[TOOL][0], {**_body(TOOL, tool_id, PUBLIC), 'content': _tool_source('loser')})
+
+    assert (response.status_code, response.json()) == (400, {'detail': CREATE[TOOL][1]})
+    assert (_tools_cache()[tool_id] is winner, winner.mark) == (True, 'after')
+    assert _stored(TOOL, tool_id) == (TOOL.after, [('*', 'read')])
 
 
 async def _seed(session, kind, resource_id):
