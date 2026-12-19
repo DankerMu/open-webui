@@ -58,9 +58,9 @@ TOOL = Kind(
     ('renamed', 'after', _tool_source('after')),
 )
 KINDS = pytest.mark.parametrize('kind', [KNOWLEDGE, SKILL, TOOL], ids=lambda kind: kind.name)
-# Each create route's url and the detail of its 400 when the insert returns None; knowledge's is the inherited one.
+# Each create route's url and the detail of its 400 when the insert returns None.
 CREATE = {
-    KNOWLEDGE: ('/api/v1/knowledge/create', ERROR_MESSAGES.FILE_EXISTS),
+    KNOWLEDGE: ('/api/v1/knowledge/create', ERROR_MESSAGES.CREATE_KNOWLEDGE_ERROR),
     SKILL: ('/api/v1/skills/create', ERROR_MESSAGES.DEFAULT('Error creating skill')),
     TOOL: ('/api/v1/tools/create', ERROR_MESSAGES.DEFAULT('Error creating tools')),
 }
@@ -304,6 +304,73 @@ def test_a_losing_tool_create_keeps_the_stored_tools_module_and_grants(rows, mon
     assert (response.status_code, response.json()) == (400, {'detail': CREATE[TOOL][1]})
     assert (_tools_cache()[tool_id] is winner, winner.mark) == (True, 'after')
     assert _stored(TOOL, tool_id) == (TOOL.after, [('*', 'read')])
+
+
+def _create_external(rows, admin, url, name, body):
+    """Post an external create of the knowledge base ``name``; return the status, the body and the ids stored under it.
+
+    Every row found goes into the cleanup before any assertion. Each caller patches the connection lookup or store, so
+    no case reads or writes the real external connections config.
+    """
+    source = {'name': 'c', 'config': {'content_field': 'payload.text'}}
+    response = _raw(admin, url, {'name': name, 'source': source, 'access_grants': [*PUBLIC, BAD], **body})
+    found = _ids(KNOWLEDGE, name=name)
+    rows['knowledge'].extend(found)
+    return response.status_code, response.json(), found
+
+
+def test_a_failed_external_knowledge_create_answers_400_and_stores_nothing(rows, monkeypatch):
+    from open_webui.routers import knowledge as knowledge_router
+
+    connection_id = str(uuid.uuid4())
+
+    async def stored_connection(id):  # the route reads only the provider; qdrant needs no vector field
+        return {'id': id, 'provider': 'qdrant'} if id == connection_id else None
+
+    monkeypatch.setattr(knowledge_router, '_get_external_connection_by_id', stored_connection)
+    name = _unique('resource-write')
+
+    answer = _create_external(
+        rows, _admin(rows), '/api/v1/knowledge/external/knowledge/create', name, {'connection_id': connection_id}
+    )
+
+    assert answer == (400, {'detail': ERROR_MESSAGES.CREATE_KNOWLEDGE_ERROR}, [])
+
+
+def test_a_failed_external_source_create_removes_its_connection_and_answers_400(rows, monkeypatch):
+    from open_webui.routers import knowledge as knowledge_router
+
+    sentinel = {'id': 'kept'}  # the rollback reads every stored connection's id
+    store, calls = [sentinel], []
+
+    async def tested(request, connection, source, query, count, user):  # the provider is external
+        return {'documents': ['d']}
+
+    async def connections():
+        return list(store)
+
+    async def set_connections(connections):
+        calls.append(list(connections))
+        store[:] = list(connections)
+
+    monkeypatch.setattr(knowledge_router, '_get_external_source_test_result', tested)
+    monkeypatch.setattr(knowledge_router, '_get_external_connections', connections)
+    monkeypatch.setattr(knowledge_router, '_set_external_connections', set_connections)
+    name = _unique('resource-write')
+    connection = {'name': 'c', 'provider': 'qdrant', 'endpoint': 'http://unused'}
+
+    answer = _create_external(
+        rows,
+        _admin(rows),
+        '/api/v1/knowledge/external/source/create',
+        name,
+        {'connection': connection, 'test_query': 'q'},
+    )
+
+    assert answer == (400, {'detail': ERROR_MESSAGES.CREATE_KNOWLEDGE_ERROR}, [])
+    assert (store, len(calls), calls[1]) == ([sentinel], 2, [sentinel])
+    kept, added = calls[0]
+    assert (kept, {key: added[key] for key in connection}) == (sentinel, connection)
 
 
 async def _seed(session, kind, resource_id):

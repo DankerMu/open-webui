@@ -49,7 +49,7 @@ class ERROR_MESSAGES(str, Enum):
         'Uh-oh! The password you entered is too long. Please make sure your password is less than 72 bytes long.'
     )
     COMMAND_TAKEN = 'Uh-oh! This command is already registered. Please choose another command string.'
-    FILE_EXISTS = 'Uh-oh! This file is already registered. Please choose another file.'
+    CREATE_KNOWLEDGE_ERROR = 'Oops! Something went wrong while creating the knowledge base. Please try again.'
 
     ID_TAKEN = 'Uh-oh! This id is already registered. Please choose another id string.'
     MODEL_ID_TAKEN = 'Uh-oh! This model id is already registered. Please choose another model id string.'
