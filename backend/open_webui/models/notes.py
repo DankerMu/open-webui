@@ -182,8 +182,8 @@ class NoteTable:
             new_note = Note(**note.model_dump(exclude={'access_grants', 'is_pinned'}))
 
             db.add(new_note)
+            await AccessGrants.set_access_grants('note', note.id, form_data.access_grants, db=db, commit=False)
             await db.commit()
-            await AccessGrants.set_access_grants('note', note.id, form_data.access_grants, db=db)
             return await self._to_note_model(new_note, db=db)
 
     async def get_notes(self, skip: int = 0, limit: int = 50, db: Optional[AsyncSession] = None) -> list[NoteModel]:
