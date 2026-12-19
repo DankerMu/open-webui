@@ -1,6 +1,7 @@
 # webui-resource-create-transaction Specification
 
 ## Purpose
+
 Creating a calendar, channel, note or prompt stores its row, a channel's memberships and its access grants in one transaction, so a failed grant write leaves nothing behind and the create can be retried (#1200).
 
 ## Requirements
