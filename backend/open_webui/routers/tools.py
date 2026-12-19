@@ -393,16 +393,14 @@ async def create_new_tools(
             form_data.meta.manifest = frontmatter
             form_data.meta.has_user_valves = hasattr(tool_module, 'UserValves')
 
-            TOOLS = get_tools_cache(request)
-            TOOLS[form_data.id] = tool_module
-
-            specs = get_tool_specs(TOOLS[form_data.id])
+            specs = get_tool_specs(tool_module)
             tools = await Tools.insert_new_tool(user.id, form_data, specs, db=db)
 
-            tool_cache_dir = CACHE_DIR / 'tools' / form_data.id
-            tool_cache_dir.mkdir(parents=True, exist_ok=True)
-
             if tools:
+                get_tools_cache(request)[form_data.id] = tool_module
+                tool_cache_dir = CACHE_DIR / 'tools' / form_data.id
+                tool_cache_dir.mkdir(parents=True, exist_ok=True)
+
                 await publish_event(
                     request,
                     EVENTS.TOOL_CREATED,
