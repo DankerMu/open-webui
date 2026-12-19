@@ -1222,6 +1222,7 @@
 	const chatEventHandler = async (event, cb) => {
 		console.log(event);
 		if (workspaceReconciliation.acceptHint(event)) return;
+		if (workspaceChat.holdFirstSendEvent(event, cb)) return;
 
 		if (event.chat_id === $chatId) {
 			await tick();
@@ -1230,9 +1231,7 @@
 				await loadChat();
 				return;
 			}
-			if (type === 'chat:list') {
-				return;
-			}
+			if (type === 'chat:list') return;
 			let message = history.messages[event.message_id];
 
 			if (message) {
@@ -3705,6 +3704,7 @@
 						};
 					});
 					await chatId.set(res.chat_id);
+					workspaceChat.releaseFirstSendEvents(res.chat_id, chatEventHandler);
 					if (!$temporaryChatEnabled && !embedded) {
 						window.history.replaceState(history.state, '', `/c/${res.chat_id}`);
 						await refreshChatList(localStorage.token);

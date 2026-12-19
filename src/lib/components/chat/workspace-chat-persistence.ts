@@ -114,6 +114,16 @@ const isEmbeddedFirstMessage = (history: CompletionHistory, responseMessageId: s
 	(history.messages[history.messages[responseMessageId]?.parentId ?? '']?.parentId ?? null) ===
 		null && createMessagesList(history, responseMessageId).length === 2;
 
+/**
+ * Bound on the socket events a first send holds while it waits for its chat id. They go to the
+ * user's room, so other tabs' streams and per-token deltas share the buffer; without a bound a stuck
+ * answer would grow it without limit. On overflow the whole buffer is dropped and nothing more is
+ * held for that send, which is exactly the behaviour before holding existed (#1132).
+ */
+export const FIRST_SEND_EVENT_LIMIT = 5000;
+
+type SocketEvent = { chat_id?: string | null };
+
 export function createWorkspaceChatPersistence() {
 	let epoch = 0;
 	let pending: { epoch: number; promise: Promise<string | null> } | null = null;
@@ -121,6 +131,12 @@ export function createWorkspaceChatPersistence() {
 	let precreatedId: string | null = null;
 	const firstSendPending = writable(false);
 	let previousTemporary: boolean | null | undefined;
+	let heldEvents: { event: SocketEvent; cb: unknown }[] = [];
+	let heldOverflow = false;
+	const discardHeldEvents = () => {
+		heldEvents = [];
+		heldOverflow = false;
+	};
 
 	const current = (candidate: number) => candidate === epoch;
 	const retire = () => {
@@ -128,6 +144,7 @@ export function createWorkspaceChatPersistence() {
 		firstSendEpoch = null;
 		precreatedId = null;
 		firstSendPending.set(false);
+		discardHeldEvents();
 	};
 	const observeTemporary = (temporary: boolean | null) => {
 		if (previousTemporary !== undefined && previousTemporary !== temporary) retire();
@@ -212,7 +229,28 @@ export function createWorkspaceChatPersistence() {
 		if (firstSendEpoch === candidate) {
 			firstSendEpoch = null;
 			firstSendPending.set(false);
+			discardHeldEvents();
 		}
+	};
+	/** Keep an event of a pending first send that reaches the page before the chat id does. */
+	const holdFirstSendEvent = (event: SocketEvent, cb: unknown) => {
+		if (firstSendEpoch !== epoch || get(chatId) || !event?.chat_id || heldOverflow) return false;
+		if (heldEvents.length >= FIRST_SEND_EVENT_LIMIT) {
+			heldEvents = [];
+			heldOverflow = true;
+			return false;
+		}
+		heldEvents.push({ event, cb });
+		return true;
+	};
+	/** Hand the adopted chat's held events over synchronously, in arrival order; drop the rest. */
+	const releaseFirstSendEvents = (
+		id: string,
+		handle: (event: SocketEvent, cb: unknown) => unknown
+	): void => {
+		const held = heldEvents;
+		heldEvents = [];
+		for (const { event, cb } of held) if (event.chat_id === id) handle(event, cb);
 	};
 	const generationTasks = (
 		chatId: string | null,
@@ -311,6 +349,8 @@ export function createWorkspaceChatPersistence() {
 		beginSend,
 		persistSiblingMessages,
 		finishSend,
+		holdFirstSendEvent,
+		releaseFirstSendEvents,
 		firstSendPending,
 		generationTasks,
 		ensureSavedChat,
