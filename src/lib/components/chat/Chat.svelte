@@ -2027,6 +2027,16 @@
 		async () => {
 			workspaceChat.retire();
 			workspaceReconciliation.retire();
+			history = {
+				messages: {},
+				currentId: null
+			};
+
+			chatFiles = [];
+			chatVariables = {};
+			taskIds = null;
+			chatTasks = [];
+
 			console.log('initNewChat');
 			resetWebSearchConfirmation();
 
@@ -2163,16 +2173,6 @@
 			// resetInput() must stay last: the selected model's defaults override the draft's selection.
 			await restoreChatInput(sessionStorage.getItem('chat-input'));
 			await resetInput();
-
-			history = {
-				messages: {},
-				currentId: null
-			};
-
-			chatFiles = [];
-			chatVariables = {};
-			taskIds = null;
-			chatTasks = [];
 
 			if ($page.url.searchParams.get('youtube')) {
 				await uploadWeb(`https://www.youtube.com/watch?v=${$page.url.searchParams.get('youtube')}`);
