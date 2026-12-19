@@ -357,9 +357,9 @@ class CalendarTable:
                 updated_at=now,
             )
             db.add(cal)
-            await db.commit()
             if form_data.access_grants is not None:
-                await AccessGrants.set_access_grants('calendar', cal.id, form_data.access_grants, db=db)
+                await AccessGrants.set_access_grants('calendar', cal.id, form_data.access_grants, db=db, commit=False)
+            await db.commit()
             return await self._to_calendar_model(cal, db=db)
 
     async def update_calendar_by_id(
@@ -461,6 +461,30 @@ class CalendarEventTable:
             attendees if attendees is not None else await self._get_attendees(event_data['id'], db=db)
         )
         return CalendarEventModel.model_validate(event_data)
+
+    async def _to_event_responses(
+        self, db: AsyncSession, items: list[tuple[CalendarEvent, User | None]]
+    ) -> list[CalendarEventUserResponse]:
+        """The (event, user) rows as responses, their attendees batch-loaded in one query (avoid N+1)."""
+        event_ids = [event.id for event, _user in items]
+        att_result = await db.execute(
+            select(CalendarEventAttendee).filter(CalendarEventAttendee.event_id.in_(event_ids))
+        )
+        att_map: dict[str, list[CalendarEventAttendeeModel]] = {}
+        for a in att_result.scalars().all():
+            att_map.setdefault(a.event_id, []).append(CalendarEventAttendeeModel.model_validate(a))
+
+        events = []
+        for event, user in items:
+            event_data = CalendarEventModel.model_validate(event).model_dump(exclude={'attendees'})
+            event_data['attendees'] = att_map.get(event.id, [])
+            events.append(
+                CalendarEventUserResponse(
+                    **event_data,
+                    user=(UserResponse(**UserModel.model_validate(user).model_dump()) if user else None),
+                )
+            )
+        return events
 
     async def insert_new_event(
         self, user_id: str, form_data: CalendarEventForm, db: Optional[AsyncSession] = None
@@ -584,28 +608,7 @@ class CalendarEventTable:
             if not items:
                 return []
 
-            # Batch-load attendees for all events in one query (avoid N+1)
-            event_ids = [event.id for event, _user in items]
-            att_result = await db.execute(
-                select(CalendarEventAttendee).filter(CalendarEventAttendee.event_id.in_(event_ids))
-            )
-            att_rows = att_result.scalars().all()
-            att_map: dict[str, list[CalendarEventAttendeeModel]] = {}
-            for a in att_rows:
-                att_map.setdefault(a.event_id, []).append(CalendarEventAttendeeModel.model_validate(a))
-
-            events = []
-            for event, user in items:
-                event_data = CalendarEventModel.model_validate(event).model_dump(exclude={'attendees'})
-                event_data['attendees'] = att_map.get(event.id, [])
-                events.append(
-                    CalendarEventUserResponse(
-                        **event_data,
-                        user=(UserResponse(**UserModel.model_validate(user).model_dump()) if user else None),
-                    )
-                )
-
-            return events
+            return await self._to_event_responses(db, items)
 
     async def search_events(
         self,
@@ -669,28 +672,7 @@ class CalendarEventTable:
             if not items:
                 return CalendarEventListResponse(items=[], total=total)
 
-            # Batch-load attendees
-            event_ids = [event.id for event, _user in items]
-            att_result = await db.execute(
-                select(CalendarEventAttendee).filter(CalendarEventAttendee.event_id.in_(event_ids))
-            )
-            att_rows = att_result.scalars().all()
-            att_map: dict[str, list[CalendarEventAttendeeModel]] = {}
-            for a in att_rows:
-                att_map.setdefault(a.event_id, []).append(CalendarEventAttendeeModel.model_validate(a))
-
-            events = []
-            for event, user in items:
-                event_data = CalendarEventModel.model_validate(event).model_dump(exclude={'attendees'})
-                event_data['attendees'] = att_map.get(event.id, [])
-                events.append(
-                    CalendarEventUserResponse(
-                        **event_data,
-                        user=(UserResponse(**UserModel.model_validate(user).model_dump()) if user else None),
-                    )
-                )
-
-            return CalendarEventListResponse(items=events, total=total)
+            return CalendarEventListResponse(items=await self._to_event_responses(db, items), total=total)
 
     async def update_event_by_id(
         self, id: str, form_data: CalendarEventUpdateForm, db: Optional[AsyncSession] = None

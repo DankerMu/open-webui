@@ -131,14 +131,14 @@ class PromptsTable:
                     updated_at=now,
                 )
                 session.add(record)
-                await session.commit()
-
                 await AccessGrants.set_access_grants(
                     'prompt',
                     prompt_id,
                     form_data.access_grants,
                     db=session,
+                    commit=False,
                 )  # persist sharing rules
+                await session.commit()
 
                 if not record:  # shouldn't happen, but guard anyway
                     return None
@@ -171,6 +171,7 @@ class PromptsTable:
 
                 return await self._to_prompt_model(record, db=session)
             except Exception as e:
+                await session.rollback()
                 log.exception('Error creating prompt: %s', e)
                 return None
 
