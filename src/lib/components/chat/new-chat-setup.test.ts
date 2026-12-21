@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { NEW_CHAT_SETUP_WAIT_MS, createSetupGate } from './new-chat-setup';
+import { NEW_CHAT_SETUP_WAIT_MS, createSetupGate, moveRequestQueue } from './new-chat-setup';
 
 const deferred = <T = void>() => {
 	let resolve!: (value: T) => void;
@@ -155,5 +155,37 @@ describe('new chat setup gate', () => {
 		step.resolve();
 		await Promise.all([first, second]);
 		expect(gate.waiting()).toBe(false);
+	});
+});
+
+describe('moving a request queue to the chat id a send settles on', () => {
+	const queued = (id: string) => ({ id, prompt: id, files: [] });
+
+	it('puts the queued requests in front of those already under the new id and drops the old key', () => {
+		const queues = {
+			'': [queued('second'), queued('third')],
+			'local:a': [queued('later')],
+			other: [queued('elsewhere')]
+		};
+		expect(moveRequestQueue(queues, '', 'local:a')).toEqual({
+			'local:a': [queued('second'), queued('third'), queued('later')],
+			other: [queued('elsewhere')]
+		});
+		expect(queues[''].map((m) => m.id)).toEqual(['second', 'third']);
+	});
+
+	it('creates the new key when nothing is queued under it yet', () => {
+		expect(moveRequestQueue({ '': [queued('second')] }, '', 'chat-1')).toEqual({
+			'chat-1': [queued('second')]
+		});
+	});
+
+	it('returns the same queues when nothing is queued under the old id or the id does not change', () => {
+		const empty = { '': [], 'chat-1': [queued('kept')] };
+		expect(moveRequestQueue(empty, '', 'chat-1')).toBe(empty);
+		const missing = { 'chat-1': [queued('kept')] };
+		expect(moveRequestQueue(missing, '', 'chat-1')).toBe(missing);
+		const same = { '': [queued('second')] };
+		expect(moveRequestQueue(same, '', '')).toBe(same);
 	});
 });

@@ -52,3 +52,17 @@ export function createSetupGate() {
 
 	return { run, wrap, ready, waiting: () => waiters > 0 };
 }
+
+/**
+ * Moves the requests queued under `from` in front of those under `to`, dropping `from`. Returns
+ * `queues` itself when nothing is queued under `from` or the id does not change.
+ */
+export function moveRequestQueue<T>(
+	queues: Record<string, T[]>,
+	from: string,
+	to: string
+): Record<string, T[]> {
+	if (from === to || !queues[from]?.length) return queues;
+	const { [from]: moved, ...rest } = queues;
+	return { ...rest, [to]: [...moved, ...(rest[to] ?? [])] };
+}

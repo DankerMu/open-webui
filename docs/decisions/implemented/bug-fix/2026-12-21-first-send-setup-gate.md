@@ -29,12 +29,13 @@ The owner decided (2026-12-20) that a send made before the setup finishes waits 
   - A second message sent during the wait sees a generating reply and is queued, as before.
   - After the wait, a send that was retired is dropped and is never sent into the chat now on screen. A send is retired by opening another chat or a new chat, or by toggling a temporary chat.
     - A first send asks `canAdopt`.
-    - A later send, in a saved or temporary chat, is dropped when its epoch is no longer current (`workspaceChat.current(sendEpoch)`) or its `history` changed. Without the epoch test, turning a temporary chat off during the wait kept the same `history`, so the message went out without a `local:` id, and the backend saved it as a new chat (PR #1225 review).
+    - A later send, in a saved or temporary chat, is dropped when its epoch is no longer current (`workspaceChat.current(sendEpoch)`) or its `history` changed. Without the epoch test, turning a temporary chat off during the wait kept the same `history`, so the message went out without a temporary id, and the backend saved it as a new chat (PR #1225 review).
   - When the same `history` is still on screen, the drop marks the placeholder done.
 - The `''` request queue is cleared when the epoch retires, not in the drop. `createWorkspaceChatPersistence` takes an `onRetire` callback that `retire()` calls synchronously, and `Chat.svelte` passes one that clears the queue.
   - One place covers every retirement: `initNewChat`, `navigateHandler`, the temporary-mode change and unmount.
   - A queued message therefore cannot move into the next new chat when that chat is adopted.
   - A clear in the drop branch ran late: a send released after the next new chat had queued a message would have deleted that message.
+- A temporary or embedded first send gets its id only after the wait, so `sendMessage` then moves the `''` queue to that id with `moveRequestQueue` (`new-chat-setup.ts`), the helper the adoption move also uses; otherwise a message queued during the wait was never sent (PR #1225 review).
 - While a send is waiting, `setDefaults` does not start the OAuth redirect for an unauthorized default tool. The redirect would navigate away and lose the pending message.
 
 ## Alternatives considered
@@ -48,5 +49,5 @@ The owner decided (2026-12-20) that a send made before the setup finishes waits 
 - Stop during the wait does not cancel the send. It goes out when the wait ends, as a send already did in the window before the chat id was adopted.
 - A setup step that hangs delays a send by up to 10 seconds. The send then goes with the selection the page has, which was the behaviour before the gate.
 - The mount `init()` of a page also restores the draft, outside the gate. That save writes the selection before its own await, so it cannot overwrite the defaults applied inside the gate.
-- `Chat.svelte` stays at 4679 lines. The added lines were paid back inside `initNewChat`: the `history` literal on one line, one `urlTools` branch, one-line URL flags, and a `query` alias.
+- `Chat.svelte` is at 4673 lines. The added lines were paid back inside `initNewChat`: the `history` literal on one line, one `urlTools` branch, one-line URL flags, and a `query` alias. The adoption move's inline queue code became a `moveRequestQueue` call.
 - The typecheck ceiling dropped from 7600 to the measured 7599.

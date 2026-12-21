@@ -35,11 +35,12 @@
     - After the drop, New Chat does not show it, and a message sent there, ended with Stop after the URL becomes `/c/<id>`, is the only one sent: no completion request carries either held message.
   - **(e) Temporary-chat toggle during the wait.** As (b), but toggle the temporary chat on the home page while it is held, then release. No completion request carries the message. The placeholder is shown as done, and a new message can be sent.
   - **(f) Temporary chat turned off during the wait.** As (b), but load with `?temporary-chat=true`, send, and turn the temporary chat off while it is held, then release. No completion request carries the message, no chat is created (the URL never becomes `/c/<id>`), and a new message can be sent.
+  - **(g) Second send in a temporary chat during the wait.** As (f), but send a second message while it is held and assert it is shown as queued. Release; after the first completion answers, click Stop to drain the queue. A second completion request carries the second message with the first request's `temporary:` chat id.
 
   Run them red on `main` (Playwright against `make dev-bg`, as #1207 did) and save `.run/queue/1219/red-e2e.log`. (a) and (b) must be red for the stated reason: the request lacks the defaults. If (c), (d) or (e) are green on `main`, they stay as guards; say so. If (a) or (b) are not red, stop and report what the request carried.
 
 - [x] 1.3 Review fix pass 1 (PR #1225), red before each fix:
-  - (f) red on the PR head: the held temporary message went out without a `local:` id (`red-f.log`).
+  - (f) red on the PR head: the held temporary message went out without a temporary id (`red-f.log`).
   - the extended (d) red with the `''` queue clear removed: New Chat still showed the queued message (`red-d3.log`).
   - `workspace-chat-persistence.test.ts`: the retire callback runs on every retirement, including a temporary-mode change, and `current(epoch)` turns false for a later send once its context retires (`red-unit-3.log`).
 
@@ -64,6 +65,10 @@
   - `createWorkspaceChatPersistence(onRetire)` calls `onRetire` synchronously in `retire()` and returns `current`. `Chat.svelte` passes a callback that clears the `''` request queue, so the queue is cleared when the epoch retires, and the clear in the drop branch is gone. A late drop can no longer clear a queue that the next new chat has filled.
   - A later send (in a saved or temporary chat) is dropped when `!workspaceChat.current(sendEpoch)` or its `history` changed, so turning the temporary chat off during the wait no longer sends the message as a saved chat.
   - `wc -l Chat.svelte` stays at 4679.
+- [x] 2.5 Review fix pass 2 (PR #1225), red before the fix:
+  - `moveRequestQueue(queues, from, to)` in `new-chat-setup.ts` moves the requests queued under `from` in front of those under `to`, and returns `queues` itself when nothing is queued under `from` or the id does not change. Unit tests in `new-chat-setup.test.ts` were red first (`red-unit-4.log`).
+  - `sendMessage` moves the `''` queue to the temporary or embedded id it settles on, and the adoption move uses the same helper. (g) was red without the move: the queued second message was never sent (`red-g.log`).
+  - `wc -l Chat.svelte` is 4673.
 
 ## 3. Verification
 
@@ -73,6 +78,6 @@
 
 ## Risk packs
 
-- Compatibility: later sends resolve `ready()` immediately; queue, chat switches and temporary toggles are guarded (1.1; 1.2 c, d, e, f; 1.3; the 2.3 repeats; 3.2).
+- Compatibility: later sends resolve `ready()` immediately; queue, chat switches and temporary toggles are guarded (1.1; 1.2 c, d, e, f, g; 1.3; 2.5; the 2.3 repeats; 3.2).
 - Concurrency: steps added while waiting, failures, the bound, no self-wait through `uploadWeb` (1.1, 2.2).
 - UI: the message appears at once, and the request carries the defaults (1.2).

@@ -661,6 +661,36 @@ test('turning a temporary chat off while its first message waits for setup sends
 	await expect(stop).toBeHidden();
 });
 
+test("a second message sent while a temporary chat's first message waits for setup follows it into the same temporary chat", async ({
+	page
+}) => {
+	const requests = sent.get(page)!;
+	const functions = await freshLoadHeld(page, '/?temporary-chat=true&models=fixture-defaults');
+	await sendNow(page, 'temporary first while held');
+	await page.locator('#chat-input').fill('temporary second while held');
+	await page.locator('#send-message-button').click();
+	await expect(page.getByText('temporary second while held', { exact: true })).toBeVisible();
+	await page.screenshot({ path: `${evidence}/first-send-defaults-temporary-queued.png` });
+	const completed = page.waitForResponse(
+		(response) => new URL(response.url()).pathname === '/api/chat/completions'
+	);
+	functions.release();
+	await completed;
+	expect(requests).toHaveLength(1);
+	// The stubbed completion sends no done event: Stop ends the turn and drains the queue.
+	const stop = page.getByRole('button', { name: 'Stop', exact: true });
+	await stop.click();
+	await expect.poll(() => requests.length).toBe(2);
+	// The beforeEach stub answers a temporary id with itself, as the backend does: no chat is created.
+	expect(requests[0].chat_id).toMatch(/^temporary:/);
+	expect(requests[1].chat_id).toBe(requests[0].chat_id);
+	expect(carrying(requests, 'temporary second while held')).toEqual([requests[1]]);
+	expect(requests.map(selection)).toEqual([DEFAULTS, DEFAULTS]);
+	expect(page.url()).not.toMatch(/\/c\//);
+	await stop.click();
+	await expect(stop).toBeHidden();
+});
+
 test('composer screenshots in light and dark and at 390 px', async ({ page }) => {
 	const composer = page.locator('#message-input-container');
 	for (const theme of ['light', 'dark']) {

@@ -68,7 +68,7 @@
 	import { createTemporaryChatId, isTemporaryChatId } from '$lib/utils/chatId';
 	import { defaultSkillIds } from '$lib/utils/default-skill-ids';
 	import { applyResponseStreamEvent, getOutputText } from './Messages/structuredOutput';
-	import { createSetupGate } from './new-chat-setup';
+	import { createSetupGate, moveRequestQueue } from './new-chat-setup';
 	import {
 		bindWorkspaceChatPersistence,
 		createWorkspaceChatPersistence
@@ -3338,6 +3338,8 @@
 				_chatId = createTemporaryChatId($socket?.id);
 				await chatId.set(_chatId);
 			}
+			// Messages queued during the wait or the embedded create follow the send to its new id.
+			if (_chatId) chatRequestQueues.update((q) => moveRequestQueue(q, '', _chatId));
 			await tick();
 		}
 
@@ -3694,15 +3696,7 @@
 					$chatId === _chatId &&
 					(!canAdopt || canAdopt())
 				) {
-					chatRequestQueues.update((q) => {
-						if (!q[_chatId]?.length) return q;
-
-						const { [_chatId]: pendingQueue, ...rest } = q;
-						return {
-							...rest,
-							[res.chat_id]: [...pendingQueue, ...(rest[res.chat_id] ?? [])]
-						};
-					});
+					chatRequestQueues.update((q) => moveRequestQueue(q, _chatId, res.chat_id));
 					await chatId.set(res.chat_id);
 					workspaceChat.releaseFirstSendEvents(res.chat_id, chatEventHandler);
 					if (!$temporaryChatEnabled && !embedded) {
