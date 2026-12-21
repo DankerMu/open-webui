@@ -1,6 +1,7 @@
 import { expect, type Page } from '@playwright/test';
 import * as fs from 'node:fs';
 import { NEW_CHAT_SETUP_WAIT_MS } from '../src/lib/components/chat/new-chat-setup';
+import { createChat, hold, token } from './chat-send-fixtures';
 import { finishOnboarding, openAuthenticatedPage, test } from './ocu-auth';
 
 // Composer thinking-strength selector (openspec chat-reasoning-effort, evidence d). Models and the completion
@@ -32,51 +33,6 @@ type Sent = {
 };
 const sent = new WeakMap<Page, Sent[]>();
 const problems = new WeakMap<Page, string[]>();
-
-async function token(page: Page) {
-	return page.evaluate(() => localStorage.token as string);
-}
-
-async function createChat(
-	page: Page,
-	model: string,
-	params: Record<string, unknown>,
-	title: string
-) {
-	const user = {
-		id: 'u1',
-		parentId: null,
-		childrenIds: ['a1'],
-		role: 'user',
-		content: 'hi',
-		timestamp: 1,
-		models: [model]
-	};
-	const reply = {
-		id: 'a1',
-		parentId: 'u1',
-		childrenIds: [],
-		role: 'assistant',
-		content: 'hello',
-		model,
-		done: true,
-		timestamp: 2
-	};
-	const response = await page.request.post('/api/v1/chats/new', {
-		headers: { Authorization: `Bearer ${await token(page)}` },
-		data: {
-			chat: {
-				title,
-				models: [model],
-				params,
-				history: { messages: { u1: user, a1: reply }, currentId: 'a1' },
-				messages: [user, reply]
-			}
-		}
-	});
-	expect(response.ok()).toBe(true);
-	return (await response.json()).id as string;
-}
 
 async function savedParams(page: Page, id: string) {
 	const response = await page.request.get(`/api/v1/chats/${id}`, {
@@ -430,26 +386,6 @@ async function stubDefaults(page: Page) {
 		(route) =>
 			route.fulfill({ json: [{ id: 'fixture-skill', name: 'Fixture skill', is_active: true }] })
 	);
-}
-
-// Holds every matching request until release(); reached settles on the reachAt-th one.
-async function hold(page: Page, path: string, method: string, reachAt = 1) {
-	let seen = 0;
-	let release!: () => void;
-	const released = new Promise<void>((resolve) => (release = resolve));
-	let reach!: () => void;
-	const reached = new Promise<void>((resolve) => (reach = resolve));
-	await page.route(
-		(url) => url.pathname === path,
-		async (route) => {
-			if (route.request().method() === method) {
-				if (++seen === reachAt) reach();
-				await released;
-			}
-			await route.fallback();
-		}
-	);
-	return { reached, release };
 }
 
 // A fresh load whose setup is held at the first list setDefaults awaits (tools come from the layout).
