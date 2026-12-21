@@ -405,6 +405,14 @@ expect_reject "eslint exit 1 with unparseable output" "eslint did not run to com
 expect_reject_without "eslint exit 2 without the crash banner" "eslint did not run to completion on $lints_clean (exit 2)" \
   "eslint crashed on" shim_gate npx "printf 'TypeError: x\n'; exit 2"
 sized_svelte "$lints_clean" 3
+# (n) The same failure on an untracked, fork-added file: no baseline side to blame, still never a pass.
+tool_added="src/lib/components/chat/ToolAdded.svelte"
+sized_svelte "$tool_added" 3
+expect_reject_without "eslint fails on a fork-added file" "eslint did not run to completion on $tool_added (exit 1)" \
+  "all conform
+baseline of $tool_added" \
+  shim_gate npx "printf 'npm error could not determine executable to run\n' >&2; exit 1"
+rm -f "$size_fixture/$tool_added"
 # (k) A uv shim stands in for ruff: real ruff is absent here (no uv project; not on PATH on CI).
 printf 'value = 2\n' > "$size_fixture/$ruff_py"
 expect_accept_with "ruff exit 0 without findings" "1 scoped file(s) checked, all conform" shim_gate uv "exit 0"

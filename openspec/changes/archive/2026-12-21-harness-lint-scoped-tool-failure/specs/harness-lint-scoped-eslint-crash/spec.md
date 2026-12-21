@@ -11,7 +11,7 @@ When eslint crashes on a file in the change scope, or on that file's baseline ve
 
 #### Scenario: An exempted crash
 
-- **WHEN** eslint crashes on a file listed in the crash exemptions
+- **WHEN** eslint crashes on a file listed in the crash exemptions, and on each side of the file eslint either crashed or ran to completion
 - **THEN** the gate passes that file's lint check, says it was waived, and still enforces the file's line limit
 
 #### Scenario: Only the baseline crashes

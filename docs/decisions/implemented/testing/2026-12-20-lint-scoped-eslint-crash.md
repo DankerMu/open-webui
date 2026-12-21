@@ -56,7 +56,7 @@ The decision above widens from "eslint crashed" to "a linter did not run to comp
 
 - **A tool failure is its own verdict.** `count_violations` prints `failed:<exit>`. `check_file` checks for it before `crash_verdict` and before any numeric comparison, on both the fork-added and the modified path. The current version fails with `<tool> did not run to completion on <path> (exit <n>) — check the toolchain`, and the baseline copy with `… on the baseline of <path> …`. The violation comparison is skipped and the line limit still runs. A value that is neither a count nor `crashed`, an empty one included, takes the same branch, so the old `${cur_v:-0}` default is gone.
 - **It is never waived.** When either side failed, `crash_verdict` does not run. A crash-exempt path is then neither waived nor reported stale, because the gate cannot tell whether the file still crashes. A crash on one side and a failure on the other gives the failure, not a waived note.
-- `scripts/test-guardrails.sh` section 9 proves each verdict with `npx` and `uv` shims placed first on `PATH` for one gate run in a subshell. `lint-scoped.sh` has no test hook.
+- `scripts/test-guardrails.sh` section 9 proves each verdict with `npx` and `uv` shims placed first on `PATH` for one gate run in a subshell, the eslint tool failure on both a modified and a fork-added file. `lint-scoped.sh` has no test hook.
 
 ### Alternatives considered
 
