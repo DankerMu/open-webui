@@ -509,16 +509,19 @@ test('(C3b) with the queue off, a send after adoption stops the reply and sends 
 // A send in a chat that has its id, or a new chat's first send, still unanswered: Edit then Send on
 // a user message and a follow-up click wait for the answer (#1239).
 
-// Opens a saved chat with one finished turn (u1/a1) at /c/<id>. The chat GET adds `followUps` to a1.
-async function openSavedChat(page: Page, followUps: string[] = []) {
+type Messages = Record<string, Record<string, unknown>>;
+
+// Opens a saved chat with one finished turn (u1/a1) at /c/<id>. `patch` edits the messages the
+// chat GET returns.
+async function openSavedChat(page: Page, patch?: (messages: Messages) => void) {
 	const id = await createChat(page, MODEL, {}, 'Stop fixture saved');
 	await page.route(
 		(url) => url.pathname === `/api/v1/chats/${id}`,
 		async (route) => {
-			if (route.request().method() !== 'GET' || !followUps.length) return route.fallback();
+			if (route.request().method() !== 'GET' || !patch) return route.fallback();
 			const response = await route.fetch();
 			const chat = await response.json();
-			chat.chat.history.messages.a1.followUps = followUps;
+			patch(chat.chat.history.messages);
 			await route.fulfill({ response, json: chat });
 		}
 	);
@@ -611,7 +614,9 @@ test('(D3) a follow-up click after an early Stop in a saved chat waits for the a
 }) => {
 	const fx = fixtures.get(page)!;
 	const writes = await uiSettings(page, { keepFollowUpPrompts: true });
-	const chatId = await openSavedChat(page, ['d3 follow-up']);
+	const chatId = await openSavedChat(page, (messages) => {
+		messages.a1.followUps = ['d3 follow-up'];
+	});
 	const followUp = page.getByRole('button', { name: 'Follow up: d3 follow-up', exact: true });
 	await expect(followUp, 'a1 shows its follow-up').toBeVisible();
 	await sendAndStop(page, 'd3 first');
@@ -629,3 +634,34 @@ test('(D3) a follow-up click after an early Stop in a saved chat waits for the a
 	await sentOnce(page, 'd3 follow-up', chatId);
 	soft(writes, 'the shared settings are not written').toEqual([]);
 });
+
+// A user message with a sibling (a second root turn u2/a2) shows Previous, its position and Next
+// in both layouts, and Next moves to the sibling.
+for (const chatBubble of [true, false]) {
+	test(`(D4) a user message's sibling navigation, chat bubble ${chatBubble ? 'on' : 'off'}`, async ({
+		page
+	}, testInfo) => {
+		const writes = await uiSettings(page, { chatBubble });
+		await openSavedChat(page, (messages) => {
+			messages.u2 = { ...messages.u1, id: 'u2', childrenIds: ['a2'], content: 'hi again' };
+			messages.a2 = { ...messages.a1, id: 'a2', parentId: 'u2', content: 'hello again' };
+		});
+		const button = (id: string, name: string) =>
+			page.locator(`#message-${id}`).getByRole('button', { name, exact: true });
+		await expect(button('u1', 'Previous message')).toBeVisible();
+		await expect(button('u1', 'Next message')).toBeVisible();
+		await expect(button('u1', 'Previous message').locator('..')).toHaveText('1/2');
+		const beforeEdit = await button('u1', 'Previous message').evaluate((previous) => {
+			const edit = document.querySelector('#message-u1 .edit-user-message-button')!;
+			return !!(previous.compareDocumentPosition(edit) & Node.DOCUMENT_POSITION_FOLLOWING);
+		});
+		expect(beforeEdit, 'the navigation comes before Edit only without bubbles').toBe(!chatBubble);
+		await page.screenshot({
+			path: testInfo.outputPath(`sibling-navigation-bubble-${chatBubble ? 'on' : 'off'}.png`)
+		});
+		await button('u1', 'Next message').click();
+		await expect(page.locator('#message-u2')).toBeVisible();
+		await expect(button('u2', 'Previous message').locator('..')).toHaveText('2/2');
+		soft(writes, 'the shared settings are not written').toEqual([]);
+	});
+}
