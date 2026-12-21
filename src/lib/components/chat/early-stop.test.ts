@@ -140,6 +140,30 @@ describe('early stop busy', () => {
 	});
 });
 
+describe('early stop unnamed', () => {
+	it('is true only while the chat has no id and a send of this history is pending (#1236)', () => {
+		const early = createEarlyStop();
+		const messages = history();
+		expect(early.unnamed('', { messages }), 'nothing pending').toBe(false);
+		early.mark(['a1', 'a2']);
+		expect(early.unnamed('', { messages }), 'no id, a pending send').toBe(true);
+		expect(early.unnamed('chat-1', { messages }), 'the chat has its id').toBe(false);
+		expect(early.unnamed('', { messages: { n0: { id: 'n0' } } }), 'another history').toBe(false);
+		early.consume(['a1', 'a2'], messages);
+		expect(early.unnamed('', { messages }), 'the send exited').toBe(false);
+	});
+
+	it('covers a send stopped before its answer', () => {
+		const early = createEarlyStop();
+		const messages = history();
+		early.mark(['a1', 'a2']);
+		early.stop(messages, messages.a1);
+		markRepliesDone(messages, messages.a1);
+		expect(early.held(messages)).toBe(true);
+		expect(early.unnamed('', { messages })).toBe(true);
+	});
+});
+
 describe('markRepliesDone', () => {
 	it('marks every reply of the parent done and leaves other turns alone', () => {
 		const messages = history();
