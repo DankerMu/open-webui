@@ -68,6 +68,7 @@
 	import { createTemporaryChatId, isTemporaryChatId } from '$lib/utils/chatId';
 	import { defaultSkillIds } from '$lib/utils/default-skill-ids';
 	import { applyResponseStreamEvent, getOutputText } from './Messages/structuredOutput';
+	import { createEarlyStop, markRepliesDone } from './early-stop';
 	import { createSetupGate, moveRequestQueue } from './new-chat-setup';
 	import {
 		bindWorkspaceChatPersistence,
@@ -161,6 +162,7 @@
 
 	let loading = true;
 	const setupGate = createSetupGate();
+	const earlyStop = createEarlyStop(); // a Stop pressed before the answer (#1229)
 	const workspaceChat = createWorkspaceChatPersistence(() => {
 		chatRequestQueues.update((q) => ({ ...q, '': [] })); // a retired send's queue is dropped,
 		setupGate.cancelWaiters(); // and its wait no longer defers the OAuth redirect (#1228)
@@ -1272,10 +1274,7 @@
 					dismissContextCompactionToast();
 					if (event.message_id === history.currentId) {
 						taskIds = null;
-						// Set all response messages to done
-						for (const messageId of history.messages[message.parentId].childrenIds) {
-							history.messages[messageId].done = true;
-						}
+						markRepliesDone(history.messages, message);
 						await processNextInQueue($chatId);
 					} else {
 						message.done = true;
@@ -2490,15 +2489,13 @@
 
 		const queue = $chatRequestQueues[targetChatId];
 		if (!queue || queue.length === 0) return;
-		const lastMessage = history.currentId ? history.messages[history.currentId] : null;
 		if (
-			(lastMessage && lastMessage.role === 'assistant' && !lastMessage.done) ||
+			earlyStop.busy(history) ||
 			queue.some((m) =>
 				(m.files ?? []).some((file) => ['uploading', 'error'].includes(file.status))
 			)
-		) {
+		)
 			return;
-		}
 
 		processingQueueChats.add(targetChatId);
 		const queuedMessages = [...queue];
@@ -2513,6 +2510,9 @@
 			}));
 
 			await submitPrompt(combinedPrompt, combinedFiles);
+			// The send's own advance found the chat locked here, as one stopped before its answer (#1229)
+			processingQueueChats.delete(targetChatId);
+			if (targetChatId === $chatId) await processNextInQueue(targetChatId);
 		} catch (error) {
 			console.error(error);
 			chatRequestQueues.update((q) => ({
@@ -3174,8 +3174,8 @@
 
 		// Check if the assistant is still generating the main response
 		// (don't block on background tasks like title gen, follow-ups, tags)
-		const lastMessage = history.currentId ? history.messages[history.currentId] : null;
-		const isGenerating = lastMessage && lastMessage.role === 'assistant' && !lastMessage.done;
+		// or a send stopped before its answer (#1229) holds the chat
+		const isGenerating = earlyStop.busy(history);
 
 		if (isGenerating) {
 			if ($settings?.enableMessageQueue ?? true) {
@@ -3306,105 +3306,110 @@
 		}
 		history = history;
 		const held = history;
-		await setupGate.ready();
-		if (firstSend ? !canAdoptSend() : !workspaceChat.current(sendEpoch) || history !== held) {
-			if (history === held) {
-				for (const { message_id } of messageIdsList) history.messages[message_id].done = true;
-				history = history;
-			}
-			return workspaceChat.finishSend(sendEpoch);
-		}
-
-		// Empty embedded drafts create their backing chat only when the first message is sent.
-		if (!_chatId) {
-			if (embedded && onCreateEmbeddedChat) {
-				const createdChat = await onCreateEmbeddedChat();
-				if (!createdChat?.id) {
-					toast.error($i18n.t('Failed to create chat'));
-					return;
+		const ids = earlyStop.mark(messageIdsList.map(({ message_id }) => message_id));
+		try {
+			await setupGate.ready();
+			if (firstSend ? !canAdoptSend() : !workspaceChat.current(sendEpoch) || history !== held) {
+				if (history === held) {
+					for (const { message_id } of messageIdsList) history.messages[message_id].done = true;
+					history = history;
 				}
-
-				chat = createdChat;
-				_chatId = createdChat.id;
-				loadedChatIdProp = _chatId;
-				await chatId.set(_chatId);
-				await chatTitle.set(createdChat?.chat?.title ?? createdChat?.title ?? $i18n.t('Chat'));
-
-				params = structuredClone(createdChat?.chat?.params ?? {});
-				delete params.note_id;
-				chatFiles = mergeFiles(chatFiles, createdChat?.chat?.files ?? []);
-				await onSelectEmbeddedChat?.(_chatId);
-			} else if ($temporaryChatEnabled) {
-				_chatId = createTemporaryChatId($socket?.id);
-				await chatId.set(_chatId);
+				return workspaceChat.finishSend(sendEpoch);
 			}
-			// Messages queued during the wait or the embedded create follow the send to its new id.
-			if (_chatId) chatRequestQueues.update((q) => moveRequestQueue(q, '', _chatId));
-			await tick();
-		}
 
-		await tick();
-
-		// Re-clone history so sendMessageSocket gets the response messages we just added
-		_history = structuredClone(history);
-
-		// Vision capability check
-		for (const mid of selectedModelIds) {
-			const model = $models.filter((m) => m.id === mid).at(0);
-			if (model) {
-				const hasImages = createMessagesList(_history, parentId).some((message) =>
-					message.files?.some(
-						(file) => file.type === 'image' || (file?.content_type ?? '').startsWith('image/')
-					)
-				);
-
-				if (
-					hasImages &&
-					!(model.info?.meta?.capabilities?.vision ?? true) &&
-					!imageGenerationEnabled
-				) {
-					toast.error(
-						$i18n.t('Model {{modelName}} is not vision capable', {
-							modelName: model.name ?? model.id
-						})
-					);
-				}
-			}
-		}
-
-		// Single request — backend fans out to all models
-		const primaryModelId = selectedModelIds[0];
-		const primaryModel = $models.filter((m) => m.id === primaryModelId).at(0);
-		const primaryResponseMessageId = messageIdsList[0]?.message_id;
-
-		if (primaryModel && primaryResponseMessageId) {
-			const chatEventEmitter = await getChatEventEmitter(primaryModel.id, _chatId);
-
-			try {
-				scrollToBottom();
-				await sendMessageSocket(
-					primaryModel,
-					messages && messages.length > 0
-						? messages
-						: createMessagesList(_history, primaryResponseMessageId),
-					_history,
-					primaryResponseMessageId,
-					_chatId,
-					{
-						// Always forward the message_ids list (not just for multi-model sends) so the
-						// backend persists each response's modelIdx — including single-column
-						// regenerations in a duplicate-model chat, which would otherwise lose their
-						// column identity and collapse on reload.
-						messageIdsList: messageIdsList.length > 0 ? messageIdsList : undefined,
-						regenerationPrompt,
-						canAdopt: firstSend ? canAdoptSend : undefined
+			// Empty embedded drafts create their backing chat only when the first message is sent.
+			if (!_chatId) {
+				if (embedded && onCreateEmbeddedChat) {
+					const createdChat = await onCreateEmbeddedChat();
+					if (!createdChat?.id) {
+						toast.error($i18n.t('Failed to create chat'));
+						return;
 					}
-				);
-			} finally {
-				if (chatEventEmitter) clearInterval(chatEventEmitter);
-				workspaceChat.finishSend(sendEpoch);
+
+					chat = createdChat;
+					_chatId = createdChat.id;
+					loadedChatIdProp = _chatId;
+					await chatId.set(_chatId);
+					await chatTitle.set(createdChat?.chat?.title ?? createdChat?.title ?? $i18n.t('Chat'));
+
+					params = structuredClone(createdChat?.chat?.params ?? {});
+					delete params.note_id;
+					chatFiles = mergeFiles(chatFiles, createdChat?.chat?.files ?? []);
+					await onSelectEmbeddedChat?.(_chatId);
+				} else if ($temporaryChatEnabled) {
+					_chatId = createTemporaryChatId($socket?.id);
+					await chatId.set(_chatId);
+				}
+				// Messages queued during the wait or the embedded create follow the send to its new id.
+				if (_chatId) chatRequestQueues.update((q) => moveRequestQueue(q, '', _chatId));
+				await tick();
 			}
-		} else workspaceChat.finishSend(sendEpoch);
+
+			await tick();
+
+			// Re-clone history so sendMessageSocket gets the response messages we just added
+			_history = structuredClone(history);
+
+			// Vision capability check
+			for (const mid of selectedModelIds) {
+				const model = $models.filter((m) => m.id === mid).at(0);
+				if (model) {
+					const hasImages = createMessagesList(_history, parentId).some((message) =>
+						message.files?.some(
+							(file) => file.type === 'image' || (file?.content_type ?? '').startsWith('image/')
+						)
+					);
+
+					if (
+						hasImages &&
+						!(model.info?.meta?.capabilities?.vision ?? true) &&
+						!imageGenerationEnabled
+					) {
+						toast.error(
+							$i18n.t('Model {{modelName}} is not vision capable', {
+								modelName: model.name ?? model.id
+							})
+						);
+					}
+				}
+			}
+
+			// Single request — backend fans out to all models
+			const primaryModelId = selectedModelIds[0];
+			const primaryModel = $models.filter((m) => m.id === primaryModelId).at(0);
+			const primaryResponseMessageId = messageIdsList[0]?.message_id;
+
+			if (primaryModel && primaryResponseMessageId) {
+				const chatEventEmitter = await getChatEventEmitter(primaryModel.id, _chatId);
+
+				try {
+					scrollToBottom();
+					await sendMessageSocket(
+						primaryModel,
+						messages && messages.length > 0
+							? messages
+							: createMessagesList(_history, primaryResponseMessageId),
+						_history,
+						primaryResponseMessageId,
+						_chatId,
+						{
+							// Always forward the message_ids list (not just for multi-model sends) so the
+							// backend persists each response's modelIdx — including single-column
+							// regenerations in a duplicate-model chat, which would otherwise lose their
+							// column identity and collapse on reload.
+							messageIdsList: messageIdsList.length > 0 ? messageIdsList : undefined,
+							regenerationPrompt,
+							canAdopt: firstSend ? canAdoptSend : undefined
+						}
+					);
+				} finally {
+					if (chatEventEmitter) clearInterval(chatEventEmitter);
+					workspaceChat.finishSend(sendEpoch);
+				}
+			} else workspaceChat.finishSend(sendEpoch);
+		} finally {
+			if (earlyStop.consume(ids, history.messages) && $chatId) await processNextInQueue($chatId);
+		}
 	};
 
 	const getFeatures = () => {
@@ -3683,8 +3688,9 @@
 			if (res.error) {
 				await handleOpenAIError(res.error, responseMessage);
 			} else {
-				// Backend returns task_ids (multi-model) or task_id (single model)
-				onToolCallResolved(res);
+				// Backend returns task_ids (multi-model) or task_id (single model); none after an early Stop (#1229)
+				if (!earlyStop.stopped(responseMessageId)) onToolCallResolved(res);
+				else if (res.chat_id || _chatId) await stopChat(res.chat_id || _chatId);
 
 				// Backend returns chat_id for new chats — set store + URL.
 				// Only update if the user hasn't navigated to a different chat
@@ -3765,20 +3771,21 @@
 		history.messages[responseMessage.id] = responseMessage;
 	};
 
+	const stopChat = (id) =>
+		stopTasksByChatId(localStorage.token, id).catch((e) => toast.error(`${e}`));
+
 	const stopResponse = async (processQueue = true) => {
 		const responseMessage = history.currentId ? history.messages[history.currentId] : null;
 		const hasTaskIds = (taskIds?.length ?? 0) > 0;
 		const hasPendingAssistantResponse =
 			!!$chatId &&
 			(hasTaskIds || (responseMessage?.role === 'assistant' && responseMessage?.done !== true));
+		const early = earlyStop.stop(history.messages, responseMessage); // not answered yet (#1229)
 
-		if (hasTaskIds || hasPendingAssistantResponse) {
+		if (hasTaskIds || hasPendingAssistantResponse || early) {
 			if ($chatId) {
-				await stopTasksByChatId(localStorage.token, $chatId).catch((error) => {
-					toast.error(`${error}`);
-					return null;
-				});
-			} else {
+				await stopChat($chatId);
+			} else if (!early) {
 				for (const taskId of taskIds) {
 					const res = await stopTask(localStorage.token, taskId).catch((error) => {
 						toast.error(`${error}`);
@@ -3789,12 +3796,7 @@
 
 			taskIds = null;
 
-			// Set all response messages to done
-			if (responseMessage?.parentId && history.messages[responseMessage.parentId]) {
-				for (const messageId of history.messages[responseMessage.parentId].childrenIds) {
-					history.messages[messageId].done = true;
-				}
-			}
+			markRepliesDone(history.messages, responseMessage);
 
 			if (responseMessage) {
 				history.messages[history.currentId] = responseMessage;
@@ -3850,9 +3852,7 @@
 	};
 
 	const regenerateResponse = async (message, suggestionPrompt = null) => {
-		console.log('regenerateResponse');
-
-		if (history.currentId) {
+		if (history.currentId && !earlyStop.held(history.messages)) {
 			let userMessage = history.messages[message.parentId];
 
 			if (!userMessage) {
@@ -3883,7 +3883,7 @@
 	};
 
 	const continueResponse = async () => {
-		console.log('continueResponse');
+		if (earlyStop.held(history.messages)) return; // the stopped send is unanswered (#1229)
 		const _chatId = JSON.parse(JSON.stringify($chatId));
 
 		if (history.currentId && history.messages[history.currentId].done == true) {

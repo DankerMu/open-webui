@@ -1,0 +1,391 @@
+import { expect, type Page, type Request } from '@playwright/test';
+import * as fs from 'node:fs';
+import { createChat, hold } from './chat-send-fixtures';
+import { finishOnboarding, openAuthenticatedPage, test } from './ocu-auth';
+
+// Stop pressed before the completion request answers (openspec webui-stop-before-answer, #1229).
+// The models list and the completion boundary are stubbed; the completion answer is held until the
+// case releases it. Chats, the stop routes and the socket are the real backend.
+
+// Same seeded owner defaults as smoke.e2e.ts; owner-sign-in.ts signs in once per run.
+process.env.SEED_EMAIL ??= 'admin@harness.local';
+process.env.SEED_PASSWORD ??= 'harness-admin-pw';
+
+const MODEL = 'fixture-generic';
+const soft = expect.configure({ soft: true });
+
+type Body = { chat_id?: string; parent_id?: string | null; model: string };
+type StopEntry = { kind: 'stop-chat' | 'stop-task'; id: string; status?: number };
+// One ordered log of what crossed the network: completion requests and answers, and stop requests.
+type Entry =
+	| { kind: 'completion'; index: number; chatId?: string }
+	| { kind: 'answer'; index: number; chatId?: string }
+	| StopEntry;
+type Fixture = {
+	bodies: Body[];
+	created: string[];
+	log: Entry[];
+	errors: string[];
+	// The answer carries a task id unless a case turns it off, as case (e)'s stub did.
+	withTaskId: boolean;
+	release: (index: number) => Promise<void>;
+};
+const fixtures = new WeakMap<Page, Fixture>();
+
+function stopEntry(url: string): StopEntry | null {
+	const { pathname } = new URL(url);
+	const byChat = pathname.match(/^\/api\/tasks\/chat\/(.+)\/stop$/);
+	if (byChat) return { kind: 'stop-chat', id: decodeURIComponent(byChat[1]) };
+	const byTask = pathname.match(/^\/api\/tasks\/stop\/(.+)$/);
+	if (byTask) return { kind: 'stop-task', id: decodeURIComponent(byTask[1]) };
+	return null;
+}
+
+test.beforeEach(async ({ page }) => {
+	const gates: Array<() => void> = [];
+	const held: Array<Promise<void>> = [];
+	const fx: Fixture = {
+		bodies: [],
+		created: [],
+		log: [],
+		errors: [],
+		withTaskId: true,
+		release: async (index) => {
+			gates[index]();
+			await expect
+				.poll(() => fx.log.some((entry) => entry.kind === 'answer' && entry.index === index))
+				.toBe(true);
+		}
+	};
+	fixtures.set(page, fx);
+	page.on('console', (message) => {
+		if (message.type() === 'error') fx.errors.push(message.text());
+	});
+	page.on('pageerror', (error) => fx.errors.push(String(error)));
+	const stops = new Map<Request, StopEntry>();
+	page.on('request', (request) => {
+		const entry = request.method() === 'POST' ? stopEntry(request.url()) : null;
+		if (!entry) return;
+		stops.set(request, entry);
+		fx.log.push(entry);
+	});
+	page.on('response', (response) => {
+		const entry = stops.get(response.request());
+		if (entry) entry.status = response.status();
+	});
+	await page.route('**/api/models*', (route) =>
+		route.fulfill({
+			json: {
+				data: [{ id: MODEL, name: 'Generic fixture' }].map((model) => ({
+					...model,
+					owned_by: 'openai',
+					info: { meta: { capabilities: {} } }
+				}))
+			}
+		})
+	);
+	await page.route('**/api/chat/completions', async (route) => {
+		const body = route.request().postDataJSON() as Body;
+		const index = fx.bodies.push(body) - 1;
+		fx.log.push({ kind: 'completion', index, chatId: body.chat_id });
+		held[index] = new Promise<void>((resolve) => (gates[index] = resolve));
+		// As the backend does (main.py is_new_chat): a sent id, temporary or saved, is answered with
+		// itself; a root request (parent_id null) without one creates the chat row before the answer;
+		// a follow-up without one takes the legacy direct branch: no chat row, no task, a completion.
+		const root = !body.chat_id && body.parent_id === null;
+		const chatId = root ? await createChat(page, body.model, {}, 'Stop fixture') : body.chat_id;
+		if (root) fx.created.push(chatId!);
+		await held[index];
+		const answer = !chatId
+			? { object: 'chat.completion', model: body.model, choices: [{ index: 0, message: {} }] }
+			: fx.withTaskId
+				? { chat_id: chatId, task_id: `fixture-task-${index}` }
+				: { chat_id: chatId };
+		await route.fulfill({ json: answer });
+		fx.log.push({ kind: 'answer', index, chatId });
+	});
+	await openAuthenticatedPage(page);
+});
+
+test.afterEach(async ({ page }, testInfo) => {
+	const fx = fixtures.get(page)!;
+	// What crossed the network, kept next to the trace for the diagnosis.
+	const path = testInfo.outputPath('send-log.json');
+	fs.writeFileSync(path, JSON.stringify({ log: fx.log, created: fx.created, errors: fx.errors }));
+	await testInfo.attach('send-log', { path, contentType: 'application/json' });
+	expect(fx.errors, 'console and page errors').toEqual([]);
+});
+
+const stopButton = (page: Page) => page.getByRole('button', { name: 'Stop', exact: true });
+
+async function sendText(page: Page, text: string) {
+	await page.locator('#chat-input').fill(text);
+	await page.locator('#send-message-button').click();
+}
+
+// Stops by chat id requested after the answer to request `index`.
+function stopsAfterAnswer(fx: Fixture, index = 0) {
+	const mark = fx.log.findIndex((entry) => entry.kind === 'answer' && entry.index === index);
+	return mark < 0 ? [] : stopIds(fx.log.slice(mark), 'stop-chat');
+}
+
+const stopIds = (log: Entry[], kind: 'stop-chat' | 'stop-task') =>
+	log.flatMap((entry) => (entry.kind === kind ? [entry.id] : []));
+
+const carrying = (bodies: Body[], text: string) =>
+	bodies.filter((body) => JSON.stringify(body).includes(text));
+
+async function openNewChat(page: Page, path = `/?models=${MODEL}`) {
+	await page.goto(path);
+	await finishOnboarding(page);
+}
+
+// Sends the first message and presses Stop while its completion request is held.
+async function sendAndStop(page: Page, text: string) {
+	const fx = fixtures.get(page)!;
+	await sendText(page, text);
+	await expect.poll(() => fx.bodies.length).toBe(1);
+	await stopButton(page).click();
+}
+
+test('(A) Stop before the answer in a new saved chat ends the turn', async ({ page }) => {
+	const fx = fixtures.get(page)!;
+	await openNewChat(page);
+	await sendAndStop(page, 'a first');
+	await soft(stopButton(page), 'Stop is hidden at once').toBeHidden({ timeout: 3000 });
+	await fx.release(0);
+	await soft(page, 'the new chat is adopted').toHaveURL(`/c/${fx.created[0]}`);
+	await page.waitForTimeout(1000);
+	soft(await stopButton(page).isVisible(), 'Stop is still hidden 1 s after the answer').toBe(false);
+	await soft
+		.poll(() => stopIds(fx.log, 'stop-chat'), {
+			message: 'exactly one stop by chat id, for the adopted chat',
+			timeout: 3000
+		})
+		.toEqual([fx.created[0]]);
+	soft(stopIds(fx.log, 'stop-task'), 'no POST /api/tasks/stop/*').toEqual([]);
+});
+
+test('(A2) a message queued before an early Stop follows into the adopted chat', async ({
+	page
+}) => {
+	const fx = fixtures.get(page)!;
+	await openNewChat(page);
+	await sendText(page, 'a2 first');
+	await expect.poll(() => fx.bodies.length).toBe(1);
+	await sendText(page, 'a2 queued');
+	await stopButton(page).click();
+	await soft(stopButton(page), 'Stop is hidden at once').toBeHidden({ timeout: 3000 });
+	await page.waitForTimeout(1000);
+	soft(carrying(fx.bodies, 'a2 queued'), 'S2 is not sent before the answer').toEqual([]);
+	await fx.release(0);
+	await soft(page, 'the new chat is adopted').toHaveURL(`/c/${fx.created[0]}`);
+	await soft
+		.poll(() => carrying(fx.bodies, 'a2 queued').length, {
+			message: 'S2 is sent after adoption',
+			timeout: 5000
+		})
+		.toBe(1);
+	soft(carrying(fx.bodies, 'a2 queued')[0]?.chat_id, 'S2 carries the adopted chat id').toBe(
+		fx.created[0]
+	);
+	soft(
+		fx.bodies.slice(1).filter((body) => !body.chat_id),
+		'no request after S1 goes without a chat id'
+	).toEqual([]);
+	soft(fx.created, 'createChat runs exactly once (secondary)').toHaveLength(1);
+});
+
+test('(A5) a message sent after an early Stop follows into the adopted chat', async ({ page }) => {
+	const fx = fixtures.get(page)!;
+	await openNewChat(page);
+	await sendAndStop(page, 'a5 first');
+	await sendText(page, 'a5 after stop');
+	await page.waitForTimeout(1000);
+	soft(carrying(fx.bodies, 'a5 after stop'), 'S2 is not sent before the answer').toEqual([]);
+	await fx.release(0);
+	await soft(page, 'the new chat is adopted').toHaveURL(`/c/${fx.created[0]}`);
+	await soft
+		.poll(() => carrying(fx.bodies, 'a5 after stop').length, {
+			message: 'S2 is sent after adoption',
+			timeout: 5000
+		})
+		.toBe(1);
+	soft(carrying(fx.bodies, 'a5 after stop')[0]?.chat_id, 'S2 carries the adopted chat id').toBe(
+		fx.created[0]
+	);
+	soft(
+		fx.bodies.slice(1).filter((body) => !body.chat_id),
+		'no request after S1 goes without a chat id'
+	).toEqual([]);
+	soft(fx.created, 'createChat runs exactly once (secondary)').toHaveLength(1);
+});
+
+test('(A3) an early Stop survives New Chat in place', async ({ page }) => {
+	const fx = fixtures.get(page)!;
+	await openNewChat(page);
+	await sendAndStop(page, 'a3 first');
+	await soft(stopButton(page), 'Stop is hidden at once').toBeHidden({ timeout: 3000 });
+	await page.locator('a[href="/"][aria-label="New Chat"]:visible').first().click();
+	await expect(page.getByText('a3 first', { exact: true })).toBeHidden();
+	await fx.release(0);
+	await soft
+		.poll(() => stopsAfterAnswer(fx), {
+			message: 'a stop by chat id is requested for the answered chat',
+			timeout: 3000
+		})
+		.toEqual([fx.created[0]]);
+	await page.waitForTimeout(1000);
+	soft(page.url(), 'the retired send is not adopted').not.toMatch(/\/c\//);
+	soft(await stopButton(page).isVisible(), 'the new chat shows no Stop after the answer').toBe(
+		false
+	);
+	soft(stopIds(fx.log, 'stop-task'), 'no POST /api/tasks/stop/*').toEqual([]);
+});
+
+test('(A4) Stop during the setup wait is kept until the answer', async ({ page }) => {
+	const fx = fixtures.get(page)!;
+	// A fresh load holds its setup at the first list setDefaults awaits (as reasoning-effort freshLoadHeld).
+	const functions = await hold(page, '/api/v1/functions/', 'GET');
+	await page.goto(`/?models=${MODEL}`);
+	await functions.reached;
+	await finishOnboarding(page);
+	await sendText(page, 'a4 first');
+	await expect(page.getByText('a4 first', { exact: true })).toBeVisible();
+	expect(fx.bodies, 'the send waits for the setup').toEqual([]);
+	await stopButton(page).click();
+	await soft(stopButton(page), 'Stop is hidden at once').toBeHidden({ timeout: 3000 });
+	functions.release();
+	await expect
+		.poll(() => carrying(fx.bodies, 'a4 first').length, {
+			message: 'the completion request is still made (#1219)',
+			timeout: 15_000
+		})
+		.toBe(1);
+	await fx.release(0);
+	await soft(page, 'the new chat is adopted').toHaveURL(`/c/${fx.created[0]}`);
+	await soft
+		.poll(() => stopsAfterAnswer(fx), {
+			message: 'a stop by chat id is requested for the adopted chat after the answer',
+			timeout: 3000
+		})
+		.toEqual([fx.created[0]]);
+	soft(stopIds(fx.log, 'stop-task'), 'no POST /api/tasks/stop/*').toEqual([]);
+});
+
+async function temporaryCase(page: Page, text: string) {
+	const fx = fixtures.get(page)!;
+	await openNewChat(page, `/?temporary-chat=true&models=${MODEL}`);
+	await sendAndStop(page, text);
+	const temporaryId = fx.bodies[0].chat_id;
+	expect(temporaryId, 'the request carries a temporary id').toMatch(/^temporary:/);
+	await soft(stopButton(page), 'Stop is hidden at once').toBeHidden({ timeout: 3000 });
+	await fx.release(0);
+	await page.waitForTimeout(1000);
+	soft(await stopButton(page).isVisible(), 'Stop stays hidden after the answer').toBe(false);
+	await soft
+		.poll(() => stopsAfterAnswer(fx), {
+			message: 'a stop by chat id is requested for the temporary id after the answer',
+			timeout: 3000
+		})
+		.toContain(temporaryId);
+	soft(stopIds(fx.log, 'stop-task'), 'no POST /api/tasks/stop/*').toEqual([]);
+	soft(page.url(), 'a temporary chat is not saved').not.toMatch(/\/c\//);
+}
+
+test('(B) Stop before an answer with a task id in a temporary chat ends the turn', async ({
+	page
+}) => {
+	await temporaryCase(page, 'b first');
+});
+
+test('(B2) Stop before an answer without task ids in a temporary chat ends the turn', async ({
+	page
+}) => {
+	// Case (e)'s stub answered `{ chat_id }` only.
+	fixtures.get(page)!.withTaskId = false;
+	await temporaryCase(page, 'b2 first');
+});
+
+// Presses a done-gated reply action while an early-stopped first send is unanswered, then releases
+// every held answer. The action must wait for the answer: it would go out as a second first send.
+async function heldReplyAction(page: Page, text: string, act: () => Promise<void>) {
+	const fx = fixtures.get(page)!;
+	await openNewChat(page);
+	await sendAndStop(page, text);
+	await expect(stopButton(page), 'Stop is hidden at once').toBeHidden({ timeout: 3000 });
+	await act();
+	await page.waitForTimeout(1000);
+	soft(fx.bodies.slice(1), 'no completion goes out before the answer').toEqual([]);
+	for (let index = 0; index < fx.bodies.length; index++) await fx.release(index);
+	await soft(page, 'the new chat is adopted').toHaveURL(`/c/${fx.created[0]}`);
+	soft(
+		fx.bodies.slice(1).filter((body) => !body.chat_id),
+		'no request after S1 goes without a chat id'
+	).toEqual([]);
+	soft(fx.created, 'exactly one chat row is created').toHaveLength(1);
+	await page.waitForTimeout(1000);
+	soft(await stopButton(page).isVisible(), 'the reply ends done').toBe(false);
+}
+
+test('(A6) Regenerate after an early Stop waits for the answer', async ({ page }) => {
+	await heldReplyAction(page, 'a6 first', async () => {
+		await page.getByLabel('Regenerate', { exact: true }).click();
+		await page.getByRole('button', { name: 'Try Again' }).click();
+	});
+});
+
+test('(A7) Continue after an early Stop waits for the answer', async ({ page }) => {
+	await heldReplyAction(page, 'a7 first', () =>
+		page.getByRole('button', { name: 'Continue Response', exact: true }).click()
+	);
+});
+
+test('(A8) a queued send stopped before its answer moves the queue on', async ({ page }) => {
+	const fx = fixtures.get(page)!;
+	await openNewChat(page);
+	await sendText(page, 'a8 first');
+	await expect.poll(() => fx.bodies.length).toBe(1);
+	await sendText(page, 'a8 queued');
+	await fx.release(0);
+	await expect(page).toHaveURL(`/c/${fx.created[0]}`);
+	// The stub emits no socket events, so S0 generates until Stop, and the Stop dispatches S1 from
+	// the queue; processNextInQueue holds the chat until S1's answer.
+	await stopButton(page).click();
+	await expect.poll(() => carrying(fx.bodies, 'a8 queued').length).toBe(1);
+	await stopButton(page).click();
+	await expect(stopButton(page), 'Stop is hidden at once').toBeHidden({ timeout: 3000 });
+	await sendText(page, 'a8 after stop');
+	await page.waitForTimeout(1000);
+	soft(carrying(fx.bodies, 'a8 after stop'), 'S2 is not sent before the answer').toEqual([]);
+	await fx.release(1);
+	await soft
+		.poll(() => carrying(fx.bodies, 'a8 after stop').length, {
+			message: 'S2 is sent after the answer',
+			timeout: 5000
+		})
+		.toBe(1);
+	soft(carrying(fx.bodies, 'a8 after stop')[0]?.chat_id, 'S2 carries the chat id').toBe(
+		fx.created[0]
+	);
+});
+
+test('(A9) a reply edit after an early Stop is not saved without a chat id', async ({ page }) => {
+	const fx = fixtures.get(page)!;
+	const updates: string[] = [];
+	page.on('request', (request) => {
+		const { pathname } = new URL(request.url());
+		if (request.method() === 'POST' && pathname.startsWith('/api/v1/chats/'))
+			updates.push(pathname);
+	});
+	await openNewChat(page);
+	await sendAndStop(page, 'a9 first');
+	await expect(stopButton(page), 'Stop is hidden at once').toBeHidden({ timeout: 3000 });
+	await page.getByLabel('Edit', { exact: true }).last().click(); // the reply's, after the user message's
+	await page.locator('#confirm-edit-message-button').click();
+	await page.waitForTimeout(1000);
+	soft(updates, 'no chat update goes out without a chat id').not.toContain('/api/v1/chats/');
+	await fx.release(0);
+	await soft(page, 'the new chat is adopted').toHaveURL(`/c/${fx.created[0]}`);
+	soft(fx.created, 'exactly one chat row is created').toHaveLength(1);
+});
