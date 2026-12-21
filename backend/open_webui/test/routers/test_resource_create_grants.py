@@ -6,14 +6,15 @@ calendars and channels on for the case, deletes every calendar, channel (with it
 case wrote, with their grants, and puts both flags back. The caller is an administrator, so the failing grant
 (principal ``\\ud800``, which the database cannot bind) reaches the store unfiltered. An update fails on its row
 instead: the column it sets to ``\\ud800``. The store cases run on group 41's isolated engine with session sharing on.
-The note route matrix pins each note route's 401, 404 and 403 answers and their order (#1213).
+The note route matrix pins each note route's 401, 404 and 403 answers and their order (#1213). A failed note delete
+answers 400, publishes nothing and keeps the note's grants and pins (#1220).
 """
 
 from __future__ import annotations
 
 import asyncio
 import json
-from contextlib import closing
+from contextlib import closing, contextmanager
 from dataclasses import dataclass
 
 import pytest
@@ -317,6 +318,85 @@ def test_a_read_grant_opens_the_note_reading_routes_and_no_writing_route(rows, d
     assert answers == expected | {(method, url): 200 for method, url, _body in NOTE_READ_ROUTES}
 
 
+@contextmanager
+def _failing_note_delete(engine, note_id):
+    """Fail every ``DELETE FROM note`` of ``note_id`` on ``engine`` while open; yield the list of its hits.
+
+    The listener is removed on exit, inside the case, so the ``rows`` cleanup deletes the note.
+    """
+    from sqlalchemy import event
+
+    hits = []
+
+    def fail(_conn, _cursor, statement, parameters, _context, _many):
+        if statement.lstrip().upper().startswith('DELETE FROM NOTE WHERE') and note_id in parameters:
+            hits.append(statement)
+            raise RuntimeError('injected note delete failure')
+
+    event.listen(engine, 'before_cursor_execute', fail)
+    try:
+        yield hits
+    finally:
+        event.remove(engine, 'before_cursor_execute', fail)
+
+
+def _pins(note_id):
+    from open_webui.models.notes import PinnedNote
+    from sqlalchemy import select
+
+    return [row.id for row in _all(select(PinnedNote.id).filter_by(note_id=note_id))]
+
+
+def _pinned_note(rows, monkeypatch):
+    """The admin, the invited reader and the admin's note that reader may read, pinned once by the admin, with the
+    ids of the notes the delete route announces as deleted from then on."""
+    from open_webui.events import EVENTS
+    from open_webui.routers import notes as router
+
+    admin, invited = _admin(rows), _invited(rows)
+    note_id = _made(rows, NOTE, admin, invited)
+    pinned = get_client().post(f'/api/v1/notes/{note_id}/pin', headers=_session_headers(admin.id))
+    assert (pinned.status_code, len(_pins(note_id))) == (200, 1)
+    deleted = []
+
+    async def record(_request, event, **kwargs):
+        if event == EVENTS.NOTE_DELETED:  # pin publishes too
+            deleted.append(kwargs.get('subject_id'))
+
+    monkeypatch.setattr(router, 'publish_event', record)
+    return admin, invited, note_id, deleted
+
+
+def _delete_note(caller, note_id):
+    return get_client().request('DELETE', f'/api/v1/notes/{note_id}/delete', headers=_session_headers(caller.id))
+
+
+def test_a_failed_note_delete_answers_400_publishes_nothing_and_keeps_the_notes_grants_and_pins(rows, monkeypatch):
+    from open_webui.internal.db import async_engine
+
+    admin, invited, note_id, deleted = _pinned_note(rows, monkeypatch)
+    before = _row(NOTE, note_id)
+
+    with _failing_note_delete(async_engine.sync_engine, note_id) as hits:
+        response = _delete_note(admin, note_id)
+
+    assert before[1] == [(invited.id, 'read')]
+    after = (_answer(response), deleted, len(hits), _row(NOTE, note_id), len(_pins(note_id)))
+    assert after == ((400, DEFAULT), [], 1, before, 1)
+
+
+def test_a_note_delete_removes_the_note_its_pins_and_its_grants(rows, monkeypatch):
+    from open_webui.models.notes import Note
+    from sqlalchemy import select
+
+    admin, _invited_user, note_id, deleted = _pinned_note(rows, monkeypatch)
+
+    response = _delete_note(admin, note_id)
+
+    assert (response.status_code, response.json(), deleted) == (200, True, [note_id])
+    assert (_all(select(Note.id).filter_by(id=note_id)), _pins(note_id), _grants(NOTE, note_id)) == ([], [], [])
+
+
 def test_a_prompt_updates_history_snapshot_records_the_new_grants(rows):
     from open_webui.models.prompt_history import PromptHistories
 
@@ -410,10 +490,11 @@ async def _tables(session):
     from open_webui.internal.db import Base
     from open_webui.models.access_grants import AccessGrant
     from open_webui.models.channels import ChannelMember
+    from open_webui.models.notes import PinnedNote
     from open_webui.models.prompt_history import PromptHistory
 
     kinds = [_table(each) for each in (CALENDAR, CHANNEL, NOTE, PROMPT)]
-    tables = [table.__table__ for table in [*kinds, ChannelMember, PromptHistory, AccessGrant]]
+    tables = [table.__table__ for table in [*kinds, ChannelMember, PinnedNote, PromptHistory, AccessGrant]]
     await (await session.connection()).run_sync(Base.metadata.create_all, tables=tables)
     await session.commit()
 
@@ -469,6 +550,30 @@ def test_a_failed_prompt_update_rolls_the_shared_session_back(isolated):
     result, before, after, usable = isolated(scenario)
     assert [len(ids) for ids in before] == [1, 1, 0]
     assert (result, after, usable) == (None, before, 'usable')
+
+
+def test_a_failed_note_delete_rolls_the_shared_session_back(isolated):
+    from open_webui.models.notes import Notes, PinnedNote
+    from sqlalchemy import select
+
+    async def pins(sessions):
+        async with sessions() as db:
+            return (await db.execute(select(PinnedNote.id))).scalars().all()
+
+    async def scenario(session, sessions):
+        await _tables(session)
+        note_id = (await _insert(NOTE, [_read('other')], session)).id
+        session.add(PinnedNote(id=_unique('pin'), user_id='owner', note_id=note_id, created_at=0))
+        await session.commit()
+        before = await _state(sessions, NOTE), await pins(sessions)
+        with _failing_note_delete(session.bind.sync_engine, note_id) as hits:
+            result = await Notes.delete_note_by_id(note_id, db=session)
+        after = await _state(sessions, NOTE)  # read first: closing a fresh session may reset the shared connection
+        return result, len(hits), before, (after, await pins(sessions))
+
+    result, hits, before, after = isolated(scenario)
+    assert [len(ids) for ids in before[0]] + [len(before[1])] == [1, 1, 0, 1]
+    assert (result, hits, after) == (False, 1, before)
 
 
 @pytest.mark.parametrize('kind', [CALENDAR, CHANNEL, NOTE], ids=lambda kind: kind.name)

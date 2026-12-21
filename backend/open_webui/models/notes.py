@@ -418,15 +418,16 @@ class NoteTable:
             return [await self._to_note_model(note, access_grants=grants_map.get(note.id, []), db=db) for note in notes]
 
     async def delete_note_by_id(self, id: str, db: Optional[AsyncSession] = None) -> bool:
-        try:
-            async with get_async_db_context(db) as db:
-                await AccessGrants.revoke_all_access('note', id, db=db)
+        async with get_async_db_context(db) as db:
+            try:
+                await AccessGrants.revoke_all_access('note', id, db=db, commit=False)
                 await db.execute(delete(PinnedNote).filter(PinnedNote.note_id == id))
                 await db.execute(delete(Note).filter(Note.id == id))
                 await db.commit()
                 return True
-        except Exception:
-            return False
+            except Exception:
+                await db.rollback()
+                return False
 
     async def get_pinned_note_ids(self, user_id: str, db: Optional[AsyncSession] = None) -> list[str]:
         async with get_async_db_context(db) as db:

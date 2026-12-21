@@ -539,7 +539,8 @@ async def delete_note_by_id(
     await _get_note_with_access(id, user, 'write', db)
 
     try:
-        await Notes.delete_note_by_id(id, db=db)
+        if not await Notes.delete_note_by_id(id, db=db):
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=ERROR_MESSAGES.DEFAULT())
         await publish_event(
             request,
             EVENTS.NOTE_DELETED,
