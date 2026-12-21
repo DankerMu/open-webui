@@ -28,6 +28,7 @@
 	export let updateChat;
 
 	export let editMessage;
+	export let held: () => boolean = () => false;
 	export let saveMessage;
 	export let deleteMessage;
 	export let rateMessage;
@@ -77,6 +78,7 @@
 				{showPreviousMessage}
 				{showNextMessage}
 				{editMessage}
+				{held}
 				{deleteMessage}
 				{allowDelete}
 				{readOnly}

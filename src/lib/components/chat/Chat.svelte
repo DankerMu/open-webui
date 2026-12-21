@@ -3819,6 +3819,7 @@
 	};
 
 	const submitMessage = async (parentId, prompt) => {
+		if (earlyStop.waits($chatId, history)) return; // (#1239)
 		let userPrompt = prompt;
 		let userMessageId = uuidv4();
 
@@ -4388,9 +4389,8 @@
 										bind:history
 										bind:autoScroll
 										bind:prompt
-										setInputText={(text) => {
-											messageInput?.setText(text);
-										}}
+										setInputText={(text) => messageInput?.setText(text)}
+										held={() => earlyStop.waits($chatId, history)}
 										bind:selectedModels
 										{atSelectedModel}
 										className={embedded ? 'h-full flex pt-4' : 'h-full flex pt-18'}

@@ -164,6 +164,39 @@ describe('early stop unnamed', () => {
 	});
 });
 
+describe('early stop waits', () => {
+	it('waits while a stopped send of this history is unanswered, in a chat with its id', () => {
+		const early = createEarlyStop();
+		const messages = history();
+		early.mark(['a1', 'a2']);
+		early.stop(messages, messages.a1);
+		expect(early.waits('chat-1', { messages }), 'held').toBe(true);
+		early.consume(['a1', 'a2'], messages);
+		expect(early.waits('chat-1', { messages }), 'answered').toBe(false);
+	});
+
+	it('waits while a chat without an id has a pending send, stopped or not', () => {
+		const early = createEarlyStop();
+		const messages = history();
+		early.mark(['a1', 'a2']);
+		expect(early.waits('', { messages }), 'unnamed').toBe(true);
+	});
+
+	it('does not wait when nothing is pending', () => {
+		const early = createEarlyStop();
+		const messages = history();
+		expect(early.waits('', { messages })).toBe(false);
+		expect(early.waits('chat-1', { messages })).toBe(false);
+	});
+
+	it('does not wait for a send pending without a stop in a chat with its id', () => {
+		const early = createEarlyStop();
+		const messages = history();
+		early.mark(['a1', 'a2']);
+		expect(early.waits('chat-1', { messages })).toBe(false);
+	});
+});
+
 describe('markRepliesDone', () => {
 	it('marks every reply of the parent done and leaves other turns alone', () => {
 		const messages = history();

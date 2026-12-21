@@ -394,9 +394,9 @@ test('(A9) a reply edit after an early Stop is not saved without a chat id', asy
 
 const sendNow = (page: Page) => page.getByRole('button', { name: 'Send now', exact: true });
 
-// Turns the message queue off for this page only: spec files share the seeded admin, and
+// Patches the `ui` settings for this page only: spec files share the seeded admin, and
 // settings/update replaces `ui` whole. Returns the settings writes the page makes (none expected).
-async function queueOff(page: Page) {
+async function uiSettings(page: Page, patch: Record<string, unknown>) {
 	const writes: string[] = [];
 	page.on('request', (request) => {
 		if (request.method() === 'POST' && request.url().includes('/api/v1/users/user/settings/update'))
@@ -406,11 +406,13 @@ async function queueOff(page: Page) {
 		if (route.request().method() !== 'GET') return route.fallback();
 		const response = await route.fetch();
 		const settings = await response.json();
-		const ui = { ...settings?.ui, enableMessageQueue: false };
+		const ui = { ...settings?.ui, ...patch };
 		await route.fulfill({ response, json: { ...settings, ui } });
 	});
 	return writes;
 }
+
+const queueOff = (page: Page) => uiSettings(page, { enableMessageQueue: false });
 
 // S1's completion is held; S2 must not go out before the answer names the chat, then goes out once
 // with that id. The stub emits no socket events, so S1 generates until Stop, and the Stop sends S2
@@ -501,5 +503,129 @@ test('(C3b) with the queue off, a send after adoption stops the reply and sends 
 }) => {
 	const writes = await queueOff(page);
 	await sendAfterAdoption(page, 'c3b', () => sendText(page, 'c3b second'));
+	soft(writes, 'the shared settings are not written').toEqual([]);
+});
+
+// A send in a chat that has its id, or a new chat's first send, still unanswered: Edit then Send on
+// a user message and a follow-up click wait for the answer (#1239).
+
+// Opens a saved chat with one finished turn (u1/a1) at /c/<id>. The chat GET adds `followUps` to a1.
+async function openSavedChat(page: Page, followUps: string[] = []) {
+	const id = await createChat(page, MODEL, {}, 'Stop fixture saved');
+	await page.route(
+		(url) => url.pathname === `/api/v1/chats/${id}`,
+		async (route) => {
+			if (route.request().method() !== 'GET' || !followUps.length) return route.fallback();
+			const response = await route.fetch();
+			const chat = await response.json();
+			chat.chat.history.messages.a1.followUps = followUps;
+			await route.fulfill({ response, json: chat });
+		}
+	);
+	await openNewChat(page, `/c/${id}`);
+	await expect(page.locator('#message-u1')).toBeVisible();
+	return id;
+}
+
+// Opens the editor of a user message (its Edit shows on hover) and types `text` into it.
+async function editUserMessage(page: Page, message: string, text: string) {
+	await page.locator(message).hover();
+	await page.locator(`${message} .edit-user-message-button`).click();
+	await page.locator(`${message} textarea`).fill(text);
+}
+
+// Releases the stopped send's answer and waits until its stop by chat id is answered: `held` clears
+// only after that `stopChat` and the `consume` that follows it.
+async function answerStopped(page: Page) {
+	const fx = fixtures.get(page)!;
+	await fx.release(0);
+	await expect
+		.poll(
+			() => {
+				const mark = fx.log.findIndex((entry) => entry.kind === 'answer' && entry.index === 0);
+				return fx.log
+					.slice(mark)
+					.some((entry) => entry.kind === 'stop-chat' && entry.status !== undefined);
+			},
+			{ message: 'the answer-time stop by chat id is answered' }
+		)
+		.toBe(true);
+}
+
+// The single completion carrying `text`, with the chat id, and no stop by chat id after S1's
+// answer-time stop: the first send's stop did not reach it.
+async function sentOnce(page: Page, text: string, chatId: string) {
+	const fx = fixtures.get(page)!;
+	await page.waitForTimeout(1000);
+	soft(carrying(fx.bodies, text), `exactly one completion carries "${text}"`).toHaveLength(1);
+	soft(carrying(fx.bodies, text)[0]?.chat_id, 'it carries the chat id').toBe(chatId);
+	soft(stopsAfterAnswer(fx, 0), 'only the answer-time stop follows the answer').toEqual([chatId]);
+}
+
+test('(D1) Edit then Send after an early Stop in a saved chat waits for the answer', async ({
+	page
+}) => {
+	const fx = fixtures.get(page)!;
+	const chatId = await openSavedChat(page);
+	await sendAndStop(page, 'd1 first');
+	await expect(stopButton(page), 'Stop is hidden at once').toBeHidden({ timeout: 3000 });
+	const users = await page.locator('.user-message').count();
+	const editor = page.locator('#message-edit-u1');
+	const confirm = page.locator('#confirm-edit-message-button');
+	await editUserMessage(page, '#message-u1', 'd1 edited');
+	await confirm.click();
+	await page.waitForTimeout(1000);
+	expect(fx.bodies.slice(1), 'no completion goes out during the hold').toEqual([]);
+	soft(await page.locator('.user-message').count(), 'no user message is added').toBe(users);
+	await soft(page.getByText('d1 first', { exact: true }), 'S1 stays shown').toBeVisible();
+	await soft(editor, 'the editor keeps the typed text').toHaveValue('d1 edited');
+	await answerStopped(page);
+	await expect(async () => {
+		if (await confirm.isVisible()) await confirm.click({ timeout: 1000 });
+		await expect(editor).toBeHidden({ timeout: 1000 });
+	}, 'Send goes through after the answer').toPass({ timeout: 10_000 });
+	await expect.poll(() => carrying(fx.bodies, 'd1 edited').length).toBeGreaterThan(0);
+	await sentOnce(page, 'd1 edited', chatId);
+});
+
+test("(D2) Edit then Send before a new chat's first answer waits for the answer", async ({
+	page
+}) => {
+	const fx = fixtures.get(page)!;
+	await openNewChat(page);
+	await sendText(page, 'd2 first');
+	await expect.poll(() => fx.bodies.length).toBe(1);
+	const editor = page.locator('textarea[id^="message-edit-"]');
+	await editUserMessage(page, '.user-message', 'd2 edited');
+	await page.locator('#confirm-edit-message-button').click();
+	await page.waitForTimeout(1000);
+	expect(fx.bodies.slice(1), "no second completion goes out before S1's answer").toEqual([]);
+	soft(fx.created, 'exactly one chat row is created').toHaveLength(1);
+	await soft(editor, 'the editor keeps the typed text').toHaveValue('d2 edited');
+	await fx.release(0);
+	await soft(page, 'the new chat is adopted').toHaveURL(`/c/${fx.created[0]}`);
+});
+
+test('(D3) a follow-up click after an early Stop in a saved chat waits for the answer', async ({
+	page
+}) => {
+	const fx = fixtures.get(page)!;
+	const writes = await uiSettings(page, { keepFollowUpPrompts: true });
+	const chatId = await openSavedChat(page, ['d3 follow-up']);
+	const followUp = page.getByRole('button', { name: 'Follow up: d3 follow-up', exact: true });
+	await expect(followUp, 'a1 shows its follow-up').toBeVisible();
+	await sendAndStop(page, 'd3 first');
+	await expect(stopButton(page), 'Stop is hidden at once').toBeHidden({ timeout: 3000 });
+	await followUp.click();
+	await page.waitForTimeout(1000);
+	expect(fx.bodies.slice(1), 'no completion goes out during the hold').toEqual([]);
+	await answerStopped(page);
+	// The follow-up stays clickable: click again only until submitMessage adds its user message.
+	const sent = page.locator('.user-message').getByText('d3 follow-up', { exact: true });
+	await expect(async () => {
+		if (!(await sent.count())) await followUp.click({ timeout: 1000 });
+		expect(carrying(fx.bodies, 'd3 follow-up').length).toBeGreaterThan(0);
+	}, 'the follow-up goes out after the answer').toPass({ timeout: 10_000 });
+	await sentOnce(page, 'd3 follow-up', chatId);
 	soft(writes, 'the shared settings are not written').toEqual([]);
 });

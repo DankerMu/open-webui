@@ -35,6 +35,7 @@
 	export let showNextMessage: Function;
 
 	export let editMessage: Function;
+	export let held: () => boolean = () => false;
 	export let deleteMessage: Function;
 
 	export let isFirstMessage: boolean;
@@ -98,6 +99,8 @@
 			toast.error($i18n.t('Please enter a message or attach a file.'));
 			return;
 		}
+		// A send of the chat is unanswered: keep the editor and its text until the answer (#1239).
+		if (submit && held()) return;
 
 		editMessage(message.id, { content: editedContent, files: editedFiles }, submit);
 
