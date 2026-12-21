@@ -486,8 +486,8 @@ class PromptsTable:
         user_id: str,
         db: AsyncSession | None = None,
     ) -> PromptModel | None:
-        try:
-            async with get_async_db_context(db) as session:
+        async with get_async_db_context(db) as session:
+            try:
                 result = await session.execute(select(Prompt).filter_by(id=prompt_id))
                 prompt = result.scalars().first()
                 if not prompt:
@@ -495,7 +495,6 @@ class PromptsTable:
 
                 latest_history = await PromptHistories.get_latest_history_entry(prompt.id, db=session)
                 parent_id = latest_history.id if latest_history else None
-                current_access_grants = await self._get_access_grants(prompt.id, db=session)
 
                 # Check if content changed to decide on history creation
                 content_changed = (
@@ -517,12 +516,14 @@ class PromptsTable:
                     prompt.tags = form_data.tags
 
                 if form_data.access_grants is not None:
-                    await AccessGrants.set_access_grants('prompt', prompt.id, form_data.access_grants, db=session)
-                    current_access_grants = await self._get_access_grants(prompt.id, db=session)
+                    await AccessGrants.set_access_grants(
+                        'prompt', prompt.id, form_data.access_grants, db=session, commit=False
+                    )
 
                 prompt.updated_at = int(time.time())
 
                 await session.commit()
+                current_access_grants = await self._get_access_grants(prompt.id, db=session)
 
                 # Create history entry only if content changed
                 if content_changed:
@@ -551,8 +552,9 @@ class PromptsTable:
                         await session.commit()
 
                 return await self._to_prompt_model(prompt, db=session)
-        except Exception:
-            return None
+            except Exception:
+                await session.rollback()
+                return None
 
     async def update_prompt_metadata(
         self,

@@ -844,7 +844,7 @@ class ChannelTable:
             channel.meta = form_data.meta
 
             if form_data.access_grants is not None:
-                await AccessGrants.set_access_grants('channel', id, form_data.access_grants, db=db)
+                await AccessGrants.set_access_grants('channel', id, form_data.access_grants, db=db, commit=False)
             channel.updated_at = int(time.time_ns())
 
             await db.commit()
