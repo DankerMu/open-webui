@@ -148,10 +148,10 @@ test.beforeEach(async ({ page }) => {
 		const body = route.request().postDataJSON() as Sent;
 		requests.push(body);
 		// The completion boundary is stubbed; a new chat gets a real id from the authenticated backend.
-		const chatId =
-			body.chat_id && !body.chat_id.startsWith('local:')
-				? body.chat_id
-				: await createChat(page, body.model, {}, 'Thinking strength fixture');
+		// Any sent id, temporary or saved, is answered with itself, as the backend does; a chat is created only when no id is sent.
+		const chatId = body.chat_id
+			? body.chat_id
+			: await createChat(page, body.model, {}, 'Thinking strength fixture');
 		await route.fulfill({
 			contentType: 'application/json',
 			body: JSON.stringify({ chat_id: chatId })
@@ -572,8 +572,8 @@ test('a second message sent while the first waits for setup follows it into the 
 	expect(carrying(requests, 'second while held')).toEqual([requests[1]]);
 	expect(requests.map(selection)).toEqual([DEFAULTS, DEFAULTS]);
 	expect(requests[1].chat_id).toBe(adopted);
-	// The beforeEach stub creates a chat only for a request without a saved chat id.
-	expect(requests.filter((r) => !r.chat_id || r.chat_id.startsWith('local:'))).toHaveLength(1);
+	// The beforeEach stub creates a chat only for a request without a chat id.
+	expect(requests.filter((r) => !r.chat_id)).toHaveLength(1);
 	await expect(page.getByText('second while held', { exact: true })).toBeVisible();
 	const stop = page.getByRole('button', { name: 'Stop', exact: true });
 	await stop.click();
