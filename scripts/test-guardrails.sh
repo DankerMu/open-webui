@@ -192,6 +192,8 @@ lints_clean="src/lib/components/chat/LintsClean.svelte"
 crash_svelte "$crash_both"
 crash_svelte "$crash_base"
 sized_svelte "$lints_clean" 3
+ruff_py="backend/ruff_sample.py"
+mkdir -p "$size_fixture/backend" && printf 'value = 1\n' > "$size_fixture/$ruff_py"
 git -C "$size_fixture" add . || exit 1
 git -C "$size_fixture" commit --quiet -m "test: freeze scoped gate fixture" || exit 1
 size_base="$(git -C "$size_fixture" rev-parse HEAD)"
@@ -254,6 +256,40 @@ NODE
 }
 
 scoped_size_gate() { (cd "$size_fixture" && bash scripts/lint-scoped.sh); }
+
+# shim_gate TOOL BODY: one gate run with a /bin/sh TOOL running BODY first on PATH (#1227). PATH changes
+# only inside the subshell, and the shim is deleted after the run, so no later case sees it.
+shim_dir="$tmp/lint-shim"
+shim_gate() {
+  local rc
+  { mkdir -p "$shim_dir" && printf '#!/bin/sh\n%s\n' "$2" > "$shim_dir/$1" && chmod +x "$shim_dir/$1"; } || return 125
+  (PATH="$shim_dir:$PATH" && cd "$size_fixture" && bash scripts/lint-scoped.sh); rc=$?
+  rm -f "$shim_dir/$1"
+  return "$rc"
+}
+
+# names_none OUTPUT FORBIDDEN — true when OUTPUT contains no line of FORBIDDEN (one string per line).
+names_none() {
+  local r
+  while IFS= read -r r; do
+    printf '%s\n' "$1" | grep -qF -- "$r" && return 1
+  done <<EOF
+$2
+EOF
+  return 0
+}
+
+# expect_reject_without NAME REQUIRED FORBIDDEN CMD...: expect_reject that also fails on any FORBIDDEN line.
+expect_reject_without() {
+  name="$1"; reason="$2"; forbidden="$3"; shift 3
+  out=$("$@" 2>&1); rc=$?
+  if [ "$rc" -ne 0 ] && [ "$rc" -ne 126 ] && [ "$rc" -ne 127 ] && names_all "$out" "$reason" && names_none "$out" "$forbidden"; then
+    echo "PASS  $name — guard rejected the violation for the named reason only (exit $rc)"; pass=$((pass + 1))
+  else
+    echo "FAIL  $name — exited $rc; required a rejection naming \"$reason\" and none of \"$forbidden\":"
+    printf '%s\n' "$out" | sed 's/^/        /'; fail=$((fail + 1))
+  fi
+}
 
 sized_svelte "$chat_path" 4688
 for style in double single plain formatted; do
@@ -330,12 +366,63 @@ $crash_added  801 lines, expected <= 800" scoped_size_gate
   crash_svelte "$crash_base"
   crash_exemption_variant "[$(crash_entry src/lib/components/chat/Missing.svelte)]" || exit 1
   expect_reject "dangling eslint crash exemption" "eslint crash exemption for src/lib/components/chat/Missing.svelte matches no scoped eslint file" scoped_size_gate
+  # (m) The current version really crashes while eslint fails on the baseline copy (under $tmp/cmp/):
+  # a failed side is never waived, so the crash on the other side yields no waived note.
+  real_npx="$(command -v npx)"
+  crash_svelte "$crash_base" 4
+  crash_exemption_variant "[$(crash_entry "$crash_base")]" || exit 1
+  expect_reject_without "eslint fails on the baseline of a crash-exempt file" \
+    "eslint did not run to completion on the baseline of $crash_base (exit 1)" "eslint check waived
+stale eslint crash exemption
+eslint did not run to completion on $crash_base (exit" \
+    shim_gate npx "case \"\$*\" in */cmp/*) exit 1 ;; esac
+exec \"$real_npx\" \"\$@\""
+  crash_svelte "$crash_base"
   crash_exemption_variant '[]' || exit 1
 else
   echo "FAIL  eslint crash fixture — the \$: sample no longer crashes eslint; replace it before trusting the crash cases"
   printf '%s\n' "$crash_probe"
   fail=$((fail + 1))
 fi
+
+# A linter that did not run to completion is a failure, never a count of 0 and never waived (#1227).
+# (i) npx cannot start eslint, on a crash-exempt modified file: not stale, not waived, not dangling.
+crash_svelte "$crash_both" 4
+crash_exemption_variant "[$(crash_entry "$crash_both")]" || exit 1
+expect_reject_without "eslint fails without the crash banner on a crash-exempt file" \
+  "eslint did not run to completion on $crash_both (exit 1)
+eslint did not run to completion on the baseline of $crash_both (exit 1)" "all conform
+stale eslint crash exemption
+eslint check waived
+matches no scoped eslint file" \
+  shim_gate npx "printf 'npm error could not determine executable to run\n' >&2; exit 1"
+crash_svelte "$crash_both"
+crash_exemption_variant '[]' || exit 1
+sized_svelte "$lints_clean" 4
+# (j) exit 1 with no path:line:col: line, (l) exit 2 without the Oops banner.
+expect_reject "eslint exit 1 with unparseable output" "eslint did not run to completion on $lints_clean (exit 1)" \
+  shim_gate npx "printf 'eslint: unexpected output\n'; exit 1"
+expect_reject_without "eslint exit 2 without the crash banner" "eslint did not run to completion on $lints_clean (exit 2)" \
+  "eslint crashed on" shim_gate npx "printf 'TypeError: x\n'; exit 2"
+sized_svelte "$lints_clean" 3
+# (n) The same failure on an untracked, fork-added file: no baseline side to blame, still never a pass.
+tool_added="src/lib/components/chat/ToolAdded.svelte"
+sized_svelte "$tool_added" 3
+expect_reject_without "eslint fails on a fork-added file" "eslint did not run to completion on $tool_added (exit 1)" \
+  "all conform
+baseline of $tool_added" \
+  shim_gate npx "printf 'npm error could not determine executable to run\n' >&2; exit 1"
+rm -f "$size_fixture/$tool_added"
+# (k) A uv shim stands in for ruff: real ruff is absent here (no uv project; not on PATH on CI).
+printf 'value = 2\n' > "$size_fixture/$ruff_py"
+expect_accept_with "ruff exit 0 without findings" "1 scoped file(s) checked, all conform" shim_gate uv "exit 0"
+expect_reject "ruff findings keep the ratchet" "ruff violations rose 0 -> 1" shim_gate uv 'for a; do f="$a"; done
+case "$f" in */cmp/*) exit 0 ;; esac
+printf "%s:1:1: F401 x\n" "$f"; exit 1'
+expect_reject "ruff exit 1 without a finding line" "ruff did not run to completion on $ruff_py (exit 1)" shim_gate uv "exit 1"
+expect_reject_without "ruff exit 2" "ruff did not run to completion on $ruff_py (exit 2)" "all conform" \
+  shim_gate uv "printf 'error: ruff failed\n' >&2; exit 2"
+printf 'value = 1\n' > "$size_fixture/$ruff_py"
 
 # 10. dev-bg touches only listeners this checkout owns (#667). Runs inside $wt on free
 # high ports chosen at run time, never 8080/5173 or the real pidfiles. Every stand-in
