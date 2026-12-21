@@ -699,6 +699,29 @@ test('a first message waiting for setup defers the OAuth redirect until it is se
 	await expect(stop).toBeHidden();
 });
 
+test('leaving the home page while its setup loads starts no OAuth redirect', async ({ page }) => {
+	const starts = await stubOAuthStart(page);
+	const functions = await freshLoadHeld(page, '/?models=fixture-oauth');
+	// In-app navigation: a full page load would discard the held setDefaults continuation.
+	const sidebar = page.getByRole('button', { name: 'Open Sidebar' }).first();
+	if (await sidebar.isVisible()) await sidebar.click();
+	await page.locator('button[aria-label="User menu"]:visible').first().click();
+	await page.locator('a[href="/admin"]').click();
+	await expect(page).toHaveURL(/\/admin\/users/);
+	await expect(page.locator('#chat-input')).toBeHidden();
+	const answered = page.waitForResponse(
+		(response) => new URL(response.url()).pathname === '/api/v1/functions/'
+	);
+	functions.release();
+	await answered;
+	// Past the destroyed page's setDefaults tail, where the redirect would start.
+	await page.waitForTimeout(1000);
+	// Soft: a failure reports the start, the URL and the redirect flag together.
+	expect.soft(starts).toEqual([]);
+	await expect.soft(page).toHaveURL(/\/admin\/users/);
+	expect.soft(await redirectFlag(page)).toBeNull();
+});
+
 test('composer screenshots in light and dark and at 390 px', async ({ page }) => {
 	const composer = page.locator('#message-input-container');
 	for (const theme of ['light', 'dark']) {

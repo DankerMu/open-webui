@@ -161,6 +161,7 @@
 		null;
 
 	let loading = true;
+	let destroyed = false; // a left page's setDefaults never starts the OAuth redirect (#1234)
 	const setupGate = createSetupGate();
 	const earlyStop = createEarlyStop(); // a Stop pressed before the answer (#1229)
 	const workspaceChat = createWorkspaceChatPersistence(() => {
@@ -983,9 +984,7 @@
 			return;
 		}
 
-		if (chatIdProp) {
-			return;
-		}
+		if (chatIdProp || destroyed) return;
 
 		const nextTool = pendingOAuthTools[0];
 		if (sessionStorage.getItem('oauthRedirectInProgressToolId') === nextTool.id) {
@@ -1642,6 +1641,7 @@
 		init();
 
 		return () => {
+			destroyed = true;
 			workspaceChat.retire();
 			stopWorkspaceReconciliation();
 			try {
