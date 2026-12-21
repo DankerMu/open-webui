@@ -1,11 +1,12 @@
 """A calendar's, channel's, note's or prompt's row and grants are written in one transaction, on create (#1200)
-and on update (#1211).
+and on update (#1211); a note update that sends no grants keeps the note's grants (#1213).
 
 The route cases write in the harness database shared with the development server; the ``rows`` fixture turns
 calendars and channels on for the case, deletes every calendar, channel (with its members), note, prompt and user a
 case wrote, with their grants, and puts both flags back. The caller is an administrator, so the failing grant
 (principal ``\\ud800``, which the database cannot bind) reaches the store unfiltered. An update fails on its row
 instead: the column it sets to ``\\ud800``. The store cases run on group 41's isolated engine with session sharing on.
+The note route matrix pins each note route's 401, 404 and 403 answers and their order (#1213).
 """
 
 from __future__ import annotations
@@ -18,13 +19,15 @@ from dataclasses import dataclass
 import pytest
 from open_webui.constants import ERROR_MESSAGES
 from open_webui.test.ocu_harness import _delete_user, _insert_user, _session_headers, _unique, get_client
-from open_webui.test.routers import test_models_write_transaction
+from open_webui.test.routers import test_models_access_update, test_models_write_transaction
 from open_webui.test.routers.test_models_access_update import PUBLIC, _read
 from open_webui.test.routers.test_models_write_transaction import BAD, _raw, _usable
 from open_webui.test.routers.test_resource_write_transaction import _admin, _all, _grants
 
 # Group 41's fixture, bound by name so pytest resolves it here; its module owns its definition.
 isolated = test_models_write_transaction.isolated
+# Its module's per-process permission override: the stored ``user.permissions`` row stays as the dev server needs it.
+denied = test_models_access_update.denied
 
 FLAGS = ('calendar.enable', 'channels.enable')  # channels default to off; each route answers 403 without its flag
 _ABSENT = object()
@@ -235,6 +238,83 @@ def test_a_valid_update_stores_the_row_and_its_new_grants_together(rows, kind):
     response = _update(admin, kind, resource_id, renamed, PUBLIC)
 
     assert (response.status_code, _row(kind, resource_id)) == (200, (renamed, [('*', 'read')]))
+
+
+def test_a_note_update_without_access_grants_keeps_the_notes_grants(rows):
+    admin, invited = _admin(rows), _invited(rows)
+    resource_id = _made(rows, NOTE, admin, invited)
+    before = _row(NOTE, resource_id)
+    renamed = _unique('resource-update')
+
+    response = _raw(admin, f'/api/v1/notes/{resource_id}/update', {'title': renamed})
+
+    assert before[1] == [(invited.id, 'read')]
+    assert (response.status_code, _row(NOTE, resource_id)) == (200, (renamed, before[1]))
+
+
+# Every note route, as (method, url, body); a body is the smallest valid one, so validation never answers first.
+NOTE_LIST_ROUTES = [('GET', '/api/v1/notes/', None), ('GET', '/api/v1/notes/pinned', None)]
+NOTE_LIST_ROUTES += [('GET', '/api/v1/notes/search', None), ('POST', '/api/v1/notes/create', {'title': 'matrix'})]
+# The ``{id}`` routes, writers first so the read-grant case keeps its note until the readers ran.
+NOTE_WRITE_ROUTES = [('POST', '/api/v1/notes/{}/update', {'title': 'matrix'})]
+NOTE_WRITE_ROUTES += [('POST', '/api/v1/notes/{}/access/update', {'access_grants': []})]
+NOTE_WRITE_ROUTES += [('DELETE', '/api/v1/notes/{}/delete', None)]
+NOTE_READ_ROUTES = [('GET', '/api/v1/notes/{}', None), ('GET', '/api/v1/notes/{}/chat', None)]
+NOTE_READ_ROUTES += [('GET', '/api/v1/notes/{}/chats', None), ('POST', '/api/v1/notes/{}/chat', None)]
+NOTE_READ_ROUTES += [('POST', '/api/v1/notes/{}/pin', None)]
+UNAUTHORIZED = (401, {'detail': ERROR_MESSAGES.UNAUTHORIZED})
+NOT_FOUND = (404, {'detail': ERROR_MESSAGES.NOT_FOUND})
+FORBIDDEN = (403, DEFAULT)
+
+
+def _note_answers(caller, routes, note_id):
+    """``(method, url)`` to the answer of each route sent by ``caller``; a 200 answers its status alone."""
+    answers = {}
+    for method, url, body in routes:
+        response = get_client().request(method, url.format(note_id), json=body, headers=_session_headers(caller.id))
+        answers[method, url] = 200 if response.status_code == 200 else _answer(response)
+    return answers
+
+
+def test_every_note_route_answers_401_without_the_notes_feature_before_looking_up_the_note(rows, denied):
+    denied['features', 'notes'] = False
+    routes = NOTE_LIST_ROUTES + NOTE_WRITE_ROUTES + NOTE_READ_ROUTES
+
+    answers = _note_answers(_invited(rows), routes, _unique('missing-note'))
+
+    assert answers == {(method, url): UNAUTHORIZED for method, url, _body in routes}
+
+
+def test_every_note_id_route_answers_404_for_a_missing_note(rows, denied):
+    denied['features', 'notes'] = True
+    routes = NOTE_WRITE_ROUTES + NOTE_READ_ROUTES
+
+    answers = _note_answers(_invited(rows), routes, _unique('missing-note'))
+
+    assert answers == {(method, url): NOT_FOUND for method, url, _body in routes}
+
+
+def test_every_note_id_route_answers_403_for_another_users_note_without_a_grant(rows, denied):
+    denied['features', 'notes'] = True
+    admin, caller = _admin(rows), _invited(rows)
+    response, found = _create(rows, NOTE, admin, _unique('resource-matrix'), None)
+    routes = NOTE_WRITE_ROUTES + NOTE_READ_ROUTES
+
+    answers = _note_answers(caller, routes, found[0])
+
+    assert (response.status_code, _grants(NOTE, found[0])) == (200, [])
+    assert answers == {(method, url): FORBIDDEN for method, url, _body in routes}
+
+
+def test_a_read_grant_opens_the_note_reading_routes_and_no_writing_route(rows, denied):
+    denied['features', 'notes'] = True
+    admin, invited = _admin(rows), _invited(rows)
+    resource_id = _made(rows, NOTE, admin, invited)
+
+    answers = _note_answers(invited, NOTE_WRITE_ROUTES + NOTE_READ_ROUTES, resource_id)
+
+    expected = {(method, url): FORBIDDEN for method, url, _body in NOTE_WRITE_ROUTES}
+    assert answers == expected | {(method, url): 200 for method, url, _body in NOTE_READ_ROUTES}
 
 
 def test_a_prompt_updates_history_snapshot_records_the_new_grants(rows):
