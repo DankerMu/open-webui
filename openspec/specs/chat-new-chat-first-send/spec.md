@@ -90,7 +90,7 @@ When the user sends the first message of a new chat while the page is still sett
 
 ### Requirement: A second message waits for the new chat's first send to name the chat
 
-While a new chat's first send has not yet received the answer that names the chat, a second message SHALL NOT be sent without a chat id. That holds for "send now" on a queued message and for a send with the message queue turned off. The message SHALL stay queued and follow the first send into the chat its answer names.
+While a new chat's first completion request is in flight, before its answer names the chat, a second message SHALL NOT be sent without a chat id. A first send that fails names no chat and is not covered here. That holds for "send now" on a queued message and for a send with the message queue turned off. The message SHALL stay queued and follow the first send into the chat its answer names.
 
 #### Scenario: Send now before the first answer
 
@@ -104,5 +104,5 @@ While a new chat's first send has not yet received the answer that names the cha
 
 #### Scenario: After the chat is named
 
-- **WHEN** the first answer has named the chat and its reply is still generating, and the user presses "send now" or sends with the message queue turned off
+- **WHEN** the first answer has named the chat, its reply is still generating, nothing queued before the answer is waiting, and the user presses "send now" or sends with the message queue turned off
 - **THEN** the current generation is stopped and the message is sent at once with the chat id, as before
