@@ -2,11 +2,9 @@ import logging
 from typing import Optional
 from uuid import uuid4
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from open_webui.config import (
     BYPASS_ADMIN_ACCESS_CONTROL,
-    ENABLE_ADMIN_CHAT_ACCESS,
-    ENABLE_ADMIN_EXPORT,
 )
 from open_webui.constants import ERROR_MESSAGES
 from open_webui.events import EVENTS, publish_event
@@ -27,10 +25,9 @@ from open_webui.socket.main import sio
 from open_webui.utils.access_control import (
     filter_allowed_access_grants,
     has_permission,
-    has_public_read_access_grant,
     has_public_write_access_grant,
 )
-from open_webui.utils.auth import get_admin_user, get_verified_user
+from open_webui.utils.auth import get_verified_user
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -539,10 +536,10 @@ async def delete_note_by_id(
 ):
     await _check_notes_feature(user, db)
 
-    note = await _get_note_with_access(id, user, 'write', db)
+    await _get_note_with_access(id, user, 'write', db)
 
     try:
-        note = await Notes.delete_note_by_id(id, db=db)
+        await Notes.delete_note_by_id(id, db=db)
         await publish_event(
             request,
             EVENTS.NOTE_DELETED,
