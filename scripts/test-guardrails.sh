@@ -173,8 +173,25 @@ sized_svelte() {
   } > "$size_fixture/$path"
 }
 
+# crash_svelte PATH [LINES]: a real eslint crash, a Svelte `$:` declaration that
+# @typescript-eslint/no-unused-vars cannot type (#1218), padded to LINES lines.
+crash_svelte() {
+  local path="$1" lines="${2:-3}" i
+  {
+    printf '<script lang="ts">\n$: unusedComputed = 1;\n</script>\n'
+    for ((i = 3; i < lines; i++)); do printf '\n'; done
+  } > "$size_fixture/$path"
+}
+
 chat_path="src/lib/components/chat/Chat.svelte"
 sized_svelte "$chat_path" 3
+# Committed in the freeze commit, so a changed copy has status M; unchanged, each stays out of scope.
+crash_both="src/lib/components/chat/CrashBoth.svelte"
+crash_base="src/lib/components/chat/CrashBaseline.svelte"
+lints_clean="src/lib/components/chat/LintsClean.svelte"
+crash_svelte "$crash_both"
+crash_svelte "$crash_base"
+sized_svelte "$lints_clean" 3
 git -C "$size_fixture" add . || exit 1
 git -C "$size_fixture" commit --quiet -m "test: freeze scoped gate fixture" || exit 1
 size_base="$(git -C "$size_fixture" rev-parse HEAD)"
@@ -184,6 +201,26 @@ awk -v rev="$size_base" '
 ' "$repo_root/constraints.yaml" > "$size_fixture/constraints.yaml"
 size_template="$tmp/line-ceiling-template.yaml"
 cp "$size_fixture/constraints.yaml" "$size_template"
+
+# crash_exemption_variant ENTRIES_JSON [OUTPUT]: the template with size_limits.eslint_crash_exemptions
+# set to ENTRIES_JSON, written with the yaml library into OUTPUT (default: the fixture's constraints.yaml).
+crash_exemption_variant() {
+  local output="${2:-$size_fixture/constraints.yaml}"
+  (cd "$size_fixture" && node --input-type=module - "$size_template" "$output" "$1" <<'NODE'
+import { readFileSync, writeFileSync } from 'node:fs';
+import { parseDocument } from 'yaml';
+
+const [template, output, entries] = process.argv.slice(2);
+const doc = parseDocument(readFileSync(template, 'utf8'));
+doc.setIn(['size_limits', 'eslint_crash_exemptions'], doc.createNode(JSON.parse(entries)));
+writeFileSync(output, doc.toString({ lineWidth: 0 }));
+NODE
+  )
+}
+crash_entry() { printf '{"path":"%s","reason":"Guardrail crash sample.","exit_condition":"Remove with the sample."}' "$1"; }
+# The real list names files this fixture lacks, so the template starts with an empty one.
+crash_exemption_variant '[]' "$tmp/crash-template.yaml" && mv "$tmp/crash-template.yaml" "$size_template" || exit 1
+cp "$size_template" "$size_fixture/constraints.yaml"
 
 override_variant() {
   local style="$1" fragment="$tmp/bounded-stanza.yaml"
@@ -244,6 +281,58 @@ if [ "$complexity_status" -eq 1 ] && printf '%s\n' "$complexity_output" | grep -
 else
   echo "FAIL  bounded Chat complexity fixture — expected a real complexity violation, not another lint failure"
   printf '%s\n' "$complexity_output"
+  fail=$((fail + 1))
+fi
+sized_svelte "$chat_path" 3
+
+# A crashed eslint is its own verdict (#1218). Each case changes only its own file and list, then restores both.
+# expect_config_error NAME REASON CMD...: exit status exactly 2 (expect_reject accepts any non-zero).
+expect_config_error() {
+  name="$1"; reason="$2"; shift 2
+  out=$("$@" 2>&1); rc=$?
+  if [ "$rc" -eq 2 ] && names_all "$out" "$reason"; then
+    echo "PASS  $name — guard refused the configuration (exit 2)"; pass=$((pass + 1))
+  else
+    echo "FAIL  $name — exited $rc; required exit 2 and \"$reason\":"
+    printf '%s\n' "$out" | sed 's/^/        /'; fail=$((fail + 1))
+  fi
+}
+crash_probe="$(cd "$size_fixture" && npx --no-install eslint --no-eslintrc -c .eslintrc.cjs -f unix "$crash_both" 2>&1)"
+if printf '%s\n' "$crash_probe" | grep -qF 'Oops! Something went wrong'; then
+  crash_added="src/lib/components/chat/CrashAdded.svelte"
+  crash_svelte "$crash_both" 4
+  expect_reject "eslint crash on both sides, no entry" "eslint crashed on $crash_both — add a documented eslint_crash_exemptions entry
+eslint crashed on the baseline of $crash_both — add a documented eslint_crash_exemptions entry" scoped_size_gate
+  crash_exemption_variant "[$(crash_entry "$crash_both")]" || exit 1
+  expect_accept_with "eslint crash with an entry" "$crash_both  eslint check waived" scoped_size_gate
+  crash_svelte "$crash_both"
+  sized_svelte "$lints_clean" 4
+  crash_exemption_variant "[$(crash_entry "$lints_clean")]" || exit 1
+  expect_reject "stale eslint crash exemption" "stale eslint crash exemption for $lints_clean" scoped_size_gate
+  sized_svelte "$lints_clean" 3
+  crash_exemption_variant '[]' || exit 1
+  crash_svelte "$crash_added"
+  expect_reject "fork-added eslint crash" "eslint crashed on $crash_added — add a documented" scoped_size_gate
+  for malformed in "{\"path\":\"$crash_added\",\"exit_condition\":\"Remove.\"}" "{\"path\":\"$crash_added\",\"reason\":\"Crash.\"}" \
+    "$(crash_entry "$crash_added"),$(crash_entry "$crash_added")"; do
+    crash_exemption_variant "[$malformed]" || exit 1
+    expect_config_error "malformed eslint crash exemption [$malformed]" "lint-scoped:
+eslint_crash_exemptions" scoped_size_gate
+  done
+  crash_svelte "$crash_added" 801
+  crash_exemption_variant "[$(crash_entry "$crash_added")]" || exit 1
+  expect_reject "exempted eslint crash keeps the line limit" "801 lines, expected <= 800" scoped_size_gate
+  rm -f "$size_fixture/$crash_added"
+  crash_exemption_variant '[]' || exit 1
+  sized_svelte "$crash_base" 3
+  expect_reject "baseline-only eslint crash" "eslint crashed on the baseline of $crash_base" scoped_size_gate
+  crash_svelte "$crash_base"
+  crash_exemption_variant "[$(crash_entry src/lib/components/chat/Missing.svelte)]" || exit 1
+  expect_reject "dangling eslint crash exemption" "eslint crash exemption for src/lib/components/chat/Missing.svelte matches no scoped eslint file" scoped_size_gate
+  crash_exemption_variant '[]' || exit 1
+else
+  echo "FAIL  eslint crash fixture — the \$: sample no longer crashes eslint; replace it before trusting the crash cases"
+  printf '%s\n' "$crash_probe"
   fail=$((fail + 1))
 fi
 
