@@ -1,0 +1,53 @@
+---
+id: 2026-12-21-first-send-setup-gate
+title: Hold a new chat's first send until its setup is ready
+kind: bug-fix
+status: implemented
+date: 2026-12-21
+supersedes: none
+references: 'https://github.com/DankerMu/open-webui/issues/1219; openspec/changes/archive/2026-12-21-webui-first-send-defaults'
+---
+
+# Hold a new chat's first send until its setup is ready
+
+## Problem
+
+A new chat sets up its composer selection asynchronously. `initNewChat` restores the draft, applies the model's defaults through `setDefaults`, and then reads the URL parameters and the pending OAuth tool. `setDefaults` awaits settings saves and the functions list. `sendMessage` reads `selectedToolIds`, `selectedSkillIds` and `selectedFilterIds` when it runs. So a message sent before that work finished went out without the model's default tools, Skills and filters, or with the draft's selection (#1219). The button is enabled the whole time, and nothing on screen showed that the selection was not final.
+
+## Decision
+
+The owner decided (2026-12-20) that a send made before the setup finishes waits for it, and that the send button is not disabled.
+
+- `createSetupGate()` (`src/lib/components/chat/new-chat-setup.ts`) counts the setup steps in flight.
+  - `run(fn)` and `wrap(fn)` count a step until it settles, even when it throws.
+  - `ready()` resolves when none is in flight, or after `NEW_CHAT_SETUP_WAIT_MS = 10000`, so a hung request cannot hang the send.
+  - `waiting()` says whether a send is waiting.
+- `Chat.svelte` creates one gate per instance.
+  - `setDefaults` is wrapped.
+  - The `initNewChat` tail, from the draft restore through the pending OAuth tool, runs in `setupGate.run`. The `uploadWeb` calls run after it, so a send never waits on a page fetch.
+- `sendMessage` waits after it shows the placeholder and calls `beginSend`, so a click is visible at once.
+  - A second message sent during the wait sees a generating reply and is queued, as before.
+  - After the wait, a send that was retired is dropped and is never sent into the chat now on screen. A send is retired by opening another chat or a new chat, or by toggling a temporary chat.
+    - A first send asks `canAdopt`.
+    - A later send, in a saved or temporary chat, is dropped when its epoch is no longer current (`workspaceChat.current(sendEpoch)`) or its `history` changed. Without the epoch test, turning a temporary chat off during the wait kept the same `history`, so the message went out without a temporary id, and the backend saved it as a new chat (PR #1225 review).
+  - When the same `history` is still on screen, the drop marks the placeholder done.
+- The `''` request queue is cleared when the epoch retires, not in the drop. `createWorkspaceChatPersistence` takes an `onRetire` callback that `retire()` calls synchronously, and `Chat.svelte` passes one that clears the queue.
+  - One place covers every retirement: `initNewChat`, `navigateHandler`, the temporary-mode change and unmount.
+  - A queued message therefore cannot move into the next new chat when that chat is adopted.
+  - A clear in the drop branch ran late: a send released after the next new chat had queued a message would have deleted that message.
+- A temporary or embedded first send gets its id only after the wait, so `sendMessage` then moves the `''` queue to that id with `moveRequestQueue` (`new-chat-setup.ts`), the helper the adoption move also uses; otherwise a message queued during the wait was never sent (PR #1225 review).
+- While a send is waiting, `setDefaults` does not start the OAuth redirect for an unauthorized default tool. The redirect would navigate away and lose the pending message.
+
+## Alternatives considered
+
+- **Disable the send button until the setup is ready**: the owner chose holding the send instead (2026-12-20). The click is accepted, and the user does not have to retry it.
+- **Wait in `submitPrompt` before the placeholder**: the click would show nothing for up to the wait. A second click could also start a second first send, which the queue does not see.
+- **Snapshot the selection at send time and patch it later**: the request body has already gone by then. The backend uses the ids it receives.
+
+## Consequences
+
+- Stop during the wait does not cancel the send. It goes out when the wait ends, as a send already did in the window before the chat id was adopted.
+- A setup step that hangs delays a send by up to 10 seconds. The send then goes with the selection the page has, which was the behaviour before the gate.
+- The mount `init()` of a page also restores the draft, outside the gate. That save writes the selection before its own await, so it cannot overwrite the defaults applied inside the gate.
+- `Chat.svelte` is at 4673 lines. The added lines were paid back inside `initNewChat`: the `history` literal on one line, one `urlTools` branch, one-line URL flags, and a `query` alias. The adoption move's inline queue code became a `moveRequestQueue` call.
+- The typecheck ceiling dropped from 7600 to the measured 7599.

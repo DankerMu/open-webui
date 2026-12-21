@@ -173,6 +173,34 @@ describe('workspace chat persistence boundary', () => {
 		expect(first?.canAdopt()).toBe(false);
 		expect(get(owner.firstSendPending)).toBe(false);
 	});
+	it('runs the retire callback on every retirement, including a temporary-mode change', () => {
+		const onRetire = vi.fn();
+		const owner = createWorkspaceChatPersistence(onRetire);
+		owner.observeTemporary(false);
+		expect(onRetire).not.toHaveBeenCalled();
+		owner.retire();
+		expect(onRetire).toHaveBeenCalledTimes(1);
+		owner.observeTemporary(true);
+		owner.observeTemporary(true);
+		expect(onRetire).toHaveBeenCalledTimes(2);
+	});
+	it('reports a later send in a saved or temporary chat as retired once its context retires', () => {
+		const owner = createWorkspaceChatPersistence();
+		const source = {};
+		const send = owner.beginSend(
+			() => 'saved-chat',
+			() => false,
+			false,
+			source,
+			() => source
+		);
+		expect(send instanceof Promise).toBe(false);
+		const { epoch, first } = send as Exclude<typeof send, Promise<unknown>>;
+		expect(first).toBe(false);
+		expect(owner.current(epoch)).toBe(true);
+		owner.retire();
+		expect(owner.current(epoch)).toBe(false);
+	});
 	it('keeps first-message generation eligible after an unsuccessful workspace-precreated send', async () => {
 		const owner = createWorkspaceChatPersistence();
 		const id = 'server-chat';

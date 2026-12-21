@@ -68,6 +68,7 @@
 	import { createTemporaryChatId, isTemporaryChatId } from '$lib/utils/chatId';
 	import { defaultSkillIds } from '$lib/utils/default-skill-ids';
 	import { applyResponseStreamEvent, getOutputText } from './Messages/structuredOutput';
+	import { createSetupGate, moveRequestQueue } from './new-chat-setup';
 	import {
 		bindWorkspaceChatPersistence,
 		createWorkspaceChatPersistence
@@ -159,8 +160,12 @@
 		null;
 
 	let loading = true;
-	const workspaceChat = createWorkspaceChatPersistence();
+	// A message queued behind a retired new-chat send must not move into the next new chat.
+	const workspaceChat = createWorkspaceChatPersistence(() =>
+		chatRequestQueues.update((q) => ({ ...q, '': [] }))
+	);
 	const firstSendPending = workspaceChat.firstSendPending;
+	const setupGate = createSetupGate();
 	$: workspaceEnabled = workspaceFilesEnabled($config) && !$temporaryChatEnabled && !embedded;
 	const workspaceReconciliation = createWorkspaceReconciliation({
 		token: () => localStorage.token,
@@ -1020,7 +1025,7 @@
 	}
 
 	let settingDefaults = false;
-	const setDefaults = async () => {
+	const setDefaults = setupGate.wrap(async () => {
 		if (settingDefaults) return;
 		settingDefaults = true;
 
@@ -1067,7 +1072,7 @@
 					}
 					selectedToolIds = authed;
 					pendingOAuthTools = unauthed;
-					await continueOAuthRedirect();
+					if (!setupGate.waiting()) await continueOAuthRedirect();
 				} else if ($settings?.tools) {
 					selectedToolIds = $settings.tools;
 				} else {
@@ -1122,7 +1127,7 @@
 		} finally {
 			settingDefaults = false;
 		}
-	};
+	});
 
 	const showMessage = async (message, scroll = true, save = true) => {
 		const _chatId = JSON.parse(JSON.stringify($chatId));
@@ -2027,10 +2032,7 @@
 		async () => {
 			workspaceChat.retire();
 			workspaceReconciliation.retire();
-			history = {
-				messages: {},
-				currentId: null
-			};
+			history = { messages: {}, currentId: null };
 
 			chatFiles = [];
 			chatVariables = {};
@@ -2171,8 +2173,32 @@
 			autoScroll = true;
 
 			// resetInput() must stay last: the selected model's defaults override the draft's selection.
-			await restoreChatInput(sessionStorage.getItem('chat-input'));
-			await resetInput();
+			await setupGate.run(async () => {
+				await restoreChatInput(sessionStorage.getItem('chat-input'));
+				await resetInput();
+
+				const query = $page.url.searchParams;
+				if (query.get('web-search') === 'true') webSearchEnabled = true;
+				if (query.get('image-generation') === 'true') imageGenerationEnabled = true;
+				if (query.get('code-interpreter') === 'true') codeInterpreterEnabled = true;
+
+				const urlTools = query.get('tools') || query.get('tool-ids');
+				if (urlTools) {
+					selectedToolIds = urlTools
+						.split(',')
+						.map((id) => id.trim())
+						.filter((id) => id);
+				}
+
+				// Restore tool selection after OAuth redirect
+				const pendingToolId = sessionStorage.getItem('pendingOAuthToolId');
+				if (pendingToolId) {
+					sessionStorage.removeItem('pendingOAuthToolId');
+					if (!selectedToolIds.includes(pendingToolId)) {
+						selectedToolIds = [...selectedToolIds, pendingToolId];
+					}
+				}
+			});
 
 			if ($page.url.searchParams.get('youtube')) {
 				await uploadWeb(`https://www.youtube.com/watch?v=${$page.url.searchParams.get('youtube')}`);
@@ -2180,41 +2206,6 @@
 
 			if ($page.url.searchParams.get('load-url')) {
 				await uploadWeb($page.url.searchParams.get('load-url'));
-			}
-
-			if ($page.url.searchParams.get('web-search') === 'true') {
-				webSearchEnabled = true;
-			}
-
-			if ($page.url.searchParams.get('image-generation') === 'true') {
-				imageGenerationEnabled = true;
-			}
-
-			if ($page.url.searchParams.get('code-interpreter') === 'true') {
-				codeInterpreterEnabled = true;
-			}
-
-			if ($page.url.searchParams.get('tools')) {
-				selectedToolIds = $page.url.searchParams
-					.get('tools')
-					?.split(',')
-					.map((id) => id.trim())
-					.filter((id) => id);
-			} else if ($page.url.searchParams.get('tool-ids')) {
-				selectedToolIds = $page.url.searchParams
-					.get('tool-ids')
-					?.split(',')
-					.map((id) => id.trim())
-					.filter((id) => id);
-			}
-
-			// Restore tool selection after OAuth redirect
-			const pendingToolId = sessionStorage.getItem('pendingOAuthToolId');
-			if (pendingToolId) {
-				sessionStorage.removeItem('pendingOAuthToolId');
-				if (!selectedToolIds.includes(pendingToolId)) {
-					selectedToolIds = [...selectedToolIds, pendingToolId];
-				}
 			}
 
 			if ($page.url.searchParams.get('call') === 'true') {
@@ -3314,6 +3305,15 @@
 			}
 		}
 		history = history;
+		const held = history;
+		await setupGate.ready();
+		if (firstSend ? !canAdoptSend() : !workspaceChat.current(sendEpoch) || history !== held) {
+			if (history === held) {
+				for (const { message_id } of messageIdsList) history.messages[message_id].done = true;
+				history = history;
+			}
+			return workspaceChat.finishSend(sendEpoch);
+		}
 
 		// Empty embedded drafts create their backing chat only when the first message is sent.
 		if (!_chatId) {
@@ -3338,6 +3338,8 @@
 				_chatId = createTemporaryChatId($socket?.id);
 				await chatId.set(_chatId);
 			}
+			// Messages queued during the wait or the embedded create follow the send to its new id.
+			if (_chatId) chatRequestQueues.update((q) => moveRequestQueue(q, '', _chatId));
 			await tick();
 		}
 
@@ -3694,15 +3696,7 @@
 					$chatId === _chatId &&
 					(!canAdopt || canAdopt())
 				) {
-					chatRequestQueues.update((q) => {
-						if (!q[_chatId]?.length) return q;
-
-						const { [_chatId]: pendingQueue, ...rest } = q;
-						return {
-							...rest,
-							[res.chat_id]: [...pendingQueue, ...(rest[res.chat_id] ?? [])]
-						};
-					});
+					chatRequestQueues.update((q) => moveRequestQueue(q, _chatId, res.chat_id));
 					await chatId.set(res.chat_id);
 					workspaceChat.releaseFirstSendEvents(res.chat_id, chatEventHandler);
 					if (!$temporaryChatEnabled && !embedded) {
