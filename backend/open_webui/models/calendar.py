@@ -381,7 +381,7 @@ class CalendarTable:
             if 'meta' in update_data:
                 cal.meta = {**(cal.meta or {}), **update_data['meta']}
             if 'access_grants' in update_data:
-                await AccessGrants.set_access_grants('calendar', id, update_data['access_grants'], db=db)
+                await AccessGrants.set_access_grants('calendar', id, update_data['access_grants'], db=db, commit=False)
 
             cal.updated_at = int(time.time_ns())
             await db.commit()

@@ -1,10 +1,11 @@
-"""A new calendar's, channel's, note's or prompt's row and grants are written in one transaction (#1200).
+"""A calendar's, channel's, note's or prompt's row and grants are written in one transaction, on create (#1200)
+and on update (#1211).
 
 The route cases write in the harness database shared with the development server; the ``rows`` fixture turns
 calendars and channels on for the case, deletes every calendar, channel (with its members), note, prompt and user a
 case wrote, with their grants, and puts both flags back. The caller is an administrator, so the failing grant
-(principal ``\\ud800``, which the database cannot bind) reaches the store unfiltered. The store cases run on group
-41's isolated engine with session sharing on.
+(principal ``\\ud800``, which the database cannot bind) reaches the store unfiltered. An update fails on its row
+instead: the column it sets to ``\\ud800``. The store cases run on group 41's isolated engine with session sharing on.
 """
 
 from __future__ import annotations
@@ -178,6 +179,78 @@ def test_a_valid_create_stores_the_row_with_exactly_its_grants(rows, kind):
     assert ([response.json()['id']], [_grants(kind, each) for each in found]) == (found, [[('*', 'read')]])
 
 
+# The update route of each kind and the stored column its failing update sets. A prompt fails on its name: a
+# '\ud800' command fails in the route's own command lookup before any grant is written.
+UPDATES = {'calendar': ('/api/v1/calendars/{}/update', 'name'), 'channel': ('/api/v1/channels/{}/update', 'name')}
+UPDATES |= {'note': ('/api/v1/notes/{}/update', 'title'), 'prompt': ('/api/v1/prompts/id/{}/update', 'name')}
+
+
+def _made(rows, kind, admin, invited):
+    """Create a row of ``kind`` readable by ``invited`` through its create route; return its id."""
+    response, found = _create(rows, kind, admin, _unique('resource-update'), [_read(invited.id)], invited.id)
+    assert (response.status_code, len(found)) == (200, 1)
+    return found[0]
+
+
+def _row(kind, resource_id):
+    """The stored value of the column an update of ``kind`` sets, with the stored grants."""
+    from sqlalchemy import select
+
+    table = _table(kind)
+    (row,) = _all(select(getattr(table, UPDATES[kind.name][1])).filter_by(id=resource_id))
+    return row[0], _grants(kind, resource_id)
+
+
+def _update(admin, kind, resource_id, value, grants):
+    """Post the update route of ``kind`` setting its column to ``value`` and its grants; a prompt keeps its command."""
+    from sqlalchemy import select
+
+    url, column = UPDATES[kind.name]
+    body = {column: value, 'access_grants': grants}
+    if kind is PROMPT:
+        (row,) = _all(select(_table(kind).command).filter_by(id=resource_id))
+        body |= {'command': row.command, 'content': 'content'}
+    send = _post if kind is CALENDAR else _raw
+    return send(admin, url.format(resource_id), body)
+
+
+@KINDS
+def test_an_update_whose_row_write_fails_keeps_the_row_and_its_grants(rows, kind):
+    admin, invited = _admin(rows), _invited(rows)
+    resource_id = _made(rows, kind, admin, invited)
+    before = _row(kind, resource_id)
+
+    response = _update(admin, kind, resource_id, '\ud800', PUBLIC)
+
+    assert before[1] == [(invited.id, 'read')]
+    assert (_answer(response), _row(kind, resource_id)) == (kind.failed, before)
+
+
+@KINDS
+def test_a_valid_update_stores_the_row_and_its_new_grants_together(rows, kind):
+    admin, invited = _admin(rows), _invited(rows)
+    resource_id = _made(rows, kind, admin, invited)
+    renamed = _unique('resource-update')
+
+    response = _update(admin, kind, resource_id, renamed, PUBLIC)
+
+    assert (response.status_code, _row(kind, resource_id)) == (200, (renamed, [('*', 'read')]))
+
+
+def test_a_prompt_updates_history_snapshot_records_the_new_grants(rows):
+    from open_webui.models.prompt_history import PromptHistories
+
+    admin, invited = _admin(rows), _invited(rows)
+    resource_id = _made(rows, PROMPT, admin, invited)
+
+    response = _update(admin, PROMPT, resource_id, _unique('resource-update'), PUBLIC)
+
+    assert response.status_code == 200
+    entry = asyncio.run(PromptHistories.get_history_entry_by_id(response.json()['version_id']))
+    grants = [(grant['principal_id'], grant['permission']) for grant in entry.snapshot['access_grants']]
+    assert grants == [('*', 'read')]
+
+
 def test_a_calendar_created_without_grants_stores_no_grant(rows):
     admin = _admin(rows)
 
@@ -300,6 +373,22 @@ def test_a_failed_grant_write_on_prompt_create_rolls_the_shared_session_back(iso
         return result, await _state(sessions, PROMPT), await _usable(session)
 
     assert isolated(scenario) == (None, [[], [], []], 'usable')
+
+
+def test_a_failed_prompt_update_rolls_the_shared_session_back(isolated):
+    from open_webui.models.prompts import PromptForm, Prompts
+
+    async def scenario(session, sessions):
+        await _tables(session)
+        prompt = await _insert(PROMPT, [_read('other')], session)
+        before = await _state(sessions, PROMPT)
+        form = PromptForm(command=prompt.command, name='\ud800', content='', access_grants=PUBLIC)
+        result = await Prompts.update_prompt_by_id(prompt.id, form, 'owner', db=session)
+        return result, before, await _state(sessions, PROMPT), await _usable(session)
+
+    result, before, after, usable = isolated(scenario)
+    assert [len(ids) for ids in before] == [1, 1, 0]
+    assert (result, after, usable) == (None, before, 'usable')
 
 
 @pytest.mark.parametrize('kind', [CALENDAR, CHANNEL, NOTE], ids=lambda kind: kind.name)

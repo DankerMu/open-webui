@@ -359,7 +359,7 @@ class NoteTable:
                 return await self._to_note_model(note, db=db)
 
             if 'access_grants' in form_data:
-                await AccessGrants.set_access_grants('note', id, form_data['access_grants'], db=db)
+                await AccessGrants.set_access_grants('note', id, form_data['access_grants'], db=db, commit=False)
 
             note.updated_at = int(time.time_ns())
 
