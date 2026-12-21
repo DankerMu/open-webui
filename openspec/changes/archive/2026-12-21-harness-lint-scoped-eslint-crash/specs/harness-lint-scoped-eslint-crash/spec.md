@@ -1,0 +1,30 @@
+## ADDED Requirements
+
+### Requirement: The scoped lint gate never passes a file eslint could not check
+
+When eslint crashes on a file in the change scope, or on that file's baseline version, the scoped lint gate SHALL fail that file with a message naming it. The only exception is a path listed in the documented eslint crash exemptions, with a reason and an exit condition; the gate SHALL then say the check is waived and still enforce the file's line limit. A listed path on which eslint crashes on neither side, or that matches no file the gate checks with eslint, SHALL fail the gate until its entry is removed.
+
+#### Scenario: A modified file whose baseline also crashes
+
+- **WHEN** eslint crashes on both the current and the baseline version of a modified file that has no crash exemption
+- **THEN** the gate fails and names the file as one eslint crashed on
+
+#### Scenario: An exempted crash
+
+- **WHEN** eslint crashes on a file listed in the crash exemptions
+- **THEN** the gate passes that file's lint check, says it was waived, and still enforces the file's line limit
+
+#### Scenario: Only the baseline crashes
+
+- **WHEN** eslint crashes on the baseline version of a modified file but not on its current version, and the file has no crash exemption
+- **THEN** the gate fails and names the file's baseline as one eslint crashed on
+
+#### Scenario: A stale exemption
+
+- **WHEN** a file listed in the crash exemptions crashes eslint on neither its current nor its baseline version, or matches no file the gate checks with eslint
+- **THEN** the gate fails and asks for the entry to be removed
+
+#### Scenario: A fork-added file crashes
+
+- **WHEN** eslint crashes on a file the fork added
+- **THEN** the gate fails

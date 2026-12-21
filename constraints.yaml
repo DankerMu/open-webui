@@ -101,6 +101,8 @@ code_canonicality:
 # ── Size Limits ────────────────────────────────────────────────
 # Scope: files in scripts/change-scope.sh (fork vs baseline.rev). Added files:
 # full gate. Modified upstream files: ratchet (may not grow while over limit).
+# An eslint crash on a file or its baseline fails it unless eslint_crash_exemptions
+# lists it (MessageInput.svelte, ConsecutiveDetailsGroup.svelte); stale entries fail.
 size_limits:
   max_file_lines:
     value: 800
@@ -136,6 +138,13 @@ size_limits:
     description: "PRs exceeding this require justification or splitting; lockfiles, snapshots, i18n catalogs and openspec/changes/** are not counted"
     severity: "review-only"
     enforced_by: "ci.yml layer6-diff-size-guard on pull_request (label diff-limit-exempt bypasses); .github/PULL_REQUEST_TEMPLATE.md checklist"
+  eslint_crash_exemptions:
+    - path: "src/lib/components/chat/MessageInput.svelte"
+      reason: "Upstream @typescript-eslint/no-unused-vars crashes on Svelte $: declarations (TypeError reading 'type'), on the file and on its baseline (#1218)."
+      exit_condition: "Remove when eslint no longer crashes on either the file or its upstream baseline."
+    - path: "src/lib/components/chat/Messages/Markdown/ConsecutiveDetailsGroup.svelte"
+      reason: "Upstream @typescript-eslint/no-unused-vars crashes on Svelte $: declarations (TypeError reading 'type'), on the file and on its baseline (#1218)."
+      exit_condition: "Remove when eslint no longer crashes on either the file or its upstream baseline."
 
 # ── Test Discipline ────────────────────────────────────────────
 testing:
