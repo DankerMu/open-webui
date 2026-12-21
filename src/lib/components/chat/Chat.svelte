@@ -160,7 +160,10 @@
 		null;
 
 	let loading = true;
-	const workspaceChat = createWorkspaceChatPersistence();
+	// A message queued behind a retired new-chat send must not move into the next new chat.
+	const workspaceChat = createWorkspaceChatPersistence(() =>
+		chatRequestQueues.update((q) => ({ ...q, '': [] }))
+	);
 	const firstSendPending = workspaceChat.firstSendPending;
 	const setupGate = createSetupGate();
 	$: workspaceEnabled = workspaceFilesEnabled($config) && !$temporaryChatEnabled && !embedded;
@@ -3302,11 +3305,10 @@
 			}
 		}
 		history = history;
-		const heldHistory = history;
+		const held = history;
 		await setupGate.ready();
-		if (firstSend ? !canAdoptSend() : history !== heldHistory) {
-			if (firstSend) chatRequestQueues.update((q) => ({ ...q, [_chatId]: [] }));
-			if (history === heldHistory) {
+		if (firstSend ? !canAdoptSend() : !workspaceChat.current(sendEpoch) || history !== held) {
+			if (history === held) {
 				for (const { message_id } of messageIdsList) history.messages[message_id].done = true;
 				history = history;
 			}

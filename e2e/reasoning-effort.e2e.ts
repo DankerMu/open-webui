@@ -441,10 +441,10 @@ async function hold(page: Page, path: string, method: string, reachAt = 1) {
 }
 
 // A fresh load whose setup is held at the first list setDefaults awaits (tools come from the layout).
-async function freshLoadHeld(page: Page) {
+async function freshLoadHeld(page: Page, path = '/?models=fixture-defaults') {
 	await stubDefaults(page);
 	const functions = await hold(page, '/api/v1/functions/', 'GET');
-	await page.goto('/?models=fixture-defaults');
+	await page.goto(path);
 	await functions.reached;
 	await finishOnboarding(page);
 	return functions;
@@ -564,6 +564,7 @@ test('leaving for a saved chat while the first message waits for setup sends nei
 	await sendNow(page, 'leave first');
 	await page.locator('#chat-input').fill('leave second');
 	await page.locator('#send-message-button').click();
+	await expect(page.getByText('leave second', { exact: true })).toBeVisible();
 	const sidebar = page.getByRole('button', { name: 'Open Sidebar' }).first();
 	if (await sidebar.isVisible()) await sidebar.click();
 	await page.locator(`a[href="/c/${other}"]`).first().click();
@@ -584,6 +585,17 @@ test('leaving for a saved chat while the first message waits for setup sends nei
 	await expect(page.getByText('leave first', { exact: true })).toBeHidden();
 	await expect(page.getByText('leave second', { exact: true })).toBeHidden();
 	await expect(page.getByRole('button', { name: 'Stop', exact: true })).toBeHidden();
+	// The message queued behind the dropped send does not wait in the next new chat either.
+	await page.locator('a[href="/"][aria-label="New Chat"]:visible').first().click();
+	await expect(page).toHaveURL('/');
+	await expect(page.locator('#chat-input')).toBeVisible();
+	await expect(page.getByText('leave second', { exact: true })).toBeHidden();
+	await send(page, 'sent in the next new chat');
+	// Past the drain that Stop starts: a queue carried over would have been sent by now.
+	await page.waitForTimeout(1000);
+	expect(carrying(requests, 'leave first')).toEqual([]);
+	expect(carrying(requests, 'leave second')).toEqual([]);
+	expect(carrying(requests, 'sent in the next new chat')).toHaveLength(1);
 });
 
 test('toggling a temporary chat while the first message waits for setup drops it and frees the composer', async ({
@@ -605,10 +617,46 @@ test('toggling a temporary chat while the first message waits for setup drops it
 	expect(carrying(requests, 'sent before the toggle')).toEqual([]);
 	await page.screenshot({ path: `${evidence}/first-send-defaults-temporary.png` });
 	await page.locator('#chat-input').fill('sent after the toggle');
+	// Stop after the completion answers: a Stop before it does not end the stubbed turn.
+	const completed = page.waitForResponse(
+		(response) => new URL(response.url()).pathname === '/api/chat/completions'
+	);
 	await page.locator('#send-message-button').click();
+	await completed;
 	await expect.poll(() => requests.length).toBe(1);
 	expect(carrying(requests, 'sent after the toggle')).toEqual([requests[0]]);
 	expect(selection(requests[0])).toEqual(DEFAULTS);
+	await stop.click();
+	await expect(stop).toBeHidden();
+});
+
+test('turning a temporary chat off while its first message waits for setup sends nothing and creates no chat', async ({
+	page
+}) => {
+	const functions = await freshLoadHeld(page, '/?temporary-chat=true&models=fixture-defaults');
+	await sendNow(page, 'sent in the temporary chat');
+	const requests = sent.get(page)!;
+	expect(carrying(requests, 'sent in the temporary chat')).toEqual([]);
+	await page.locator('#temporary-chat-button').click();
+	const answered = page.waitForResponse(
+		(response) => new URL(response.url()).pathname === '/api/v1/functions/'
+	);
+	functions.release();
+	await answered;
+	// Past the held send's drop: it neither goes out nor creates a saved chat.
+	await page.waitForTimeout(1500);
+	expect(carrying(requests, 'sent in the temporary chat')).toEqual([]);
+	expect(page.url()).not.toMatch(/\/c\//);
+	const stop = page.getByRole('button', { name: 'Stop', exact: true });
+	await expect(stop).toBeHidden();
+	await page.screenshot({ path: `${evidence}/first-send-defaults-temporary-off.png` });
+	await page.locator('#chat-input').fill('sent after turning temporary off');
+	await page.locator('#send-message-button').click();
+	await expect.poll(() => requests.length).toBe(1);
+	expect(carrying(requests, 'sent after turning temporary off')).toEqual([requests[0]]);
+	expect(selection(requests[0])).toEqual(DEFAULTS);
+	// As send(): Stop once the new chat is adopted, after the completion has answered.
+	await expect(page).toHaveURL(/\/c\/[^/]+$/);
 	await stop.click();
 	await expect(stop).toBeHidden();
 });

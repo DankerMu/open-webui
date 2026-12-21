@@ -124,7 +124,8 @@ export const FIRST_SEND_EVENT_LIMIT = 5000;
 
 type SocketEvent = { chat_id?: string | null };
 
-export function createWorkspaceChatPersistence() {
+/** `onRetire` runs synchronously on every retirement, so state tied to the retired context is dropped at once. */
+export function createWorkspaceChatPersistence(onRetire: () => void = () => {}) {
 	let epoch = 0;
 	let pending: { epoch: number; promise: Promise<string | null> } | null = null;
 	let firstSendEpoch: number | null = null;
@@ -145,6 +146,7 @@ export function createWorkspaceChatPersistence() {
 		precreatedId = null;
 		firstSendPending.set(false);
 		discardHeldEvents();
+		onRetire();
 	};
 	const observeTemporary = (temporary: boolean | null) => {
 		if (previousTemporary !== undefined && previousTemporary !== temporary) retire();
@@ -343,6 +345,7 @@ export function createWorkspaceChatPersistence() {
 	}
 
 	return {
+		current,
 		guard,
 		retire,
 		observeTemporary,
