@@ -321,7 +321,8 @@ eslint_crash_exemptions" scoped_size_gate
   done
   crash_svelte "$crash_added" 801
   crash_exemption_variant "[$(crash_entry "$crash_added")]" || exit 1
-  expect_reject "exempted eslint crash keeps the line limit" "801 lines, expected <= 800" scoped_size_gate
+  expect_reject "exempted eslint crash keeps the line limit" "$crash_added  eslint check waived
+$crash_added  801 lines, expected <= 800" scoped_size_gate
   rm -f "$size_fixture/$crash_added"
   crash_exemption_variant '[]' || exit 1
   sized_svelte "$crash_base" 3
