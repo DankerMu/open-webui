@@ -5,7 +5,7 @@ kind: testing
 status: implemented
 date: 2026-12-20
 supersedes: none
-references: issue-1218, openspec change harness-lint-scoped-eslint-crash
+references: issue-1218, issue-1227, openspec changes harness-lint-scoped-eslint-crash and harness-lint-scoped-tool-failure
 ---
 
 # An eslint crash in the scoped lint gate fails the file unless a documented exemption lists it
@@ -33,3 +33,38 @@ Two scoped files are in that state: `src/lib/components/chat/MessageInput.svelte
 - **Hold the file to 0 violations**: rejected. eslint produces no count for a crashed file, so there is nothing to compare with 0. A modified upstream file would also fail for violations it inherited.
 - **Upgrade the eslint plugin**: rejected here. A dependency upgrade needs explicit confirmation and can change verdicts on every file. The exit condition records when an upgrade removes the entries.
 - **Override the rule for the two files** in `.eslintrc.cjs`: rejected. Turning off `no-unused-vars` would hide the switch in the lint config, not in a list that names a reason and an exit condition, and nothing would ever fail it as stale.
+
+## Extension: a linter that did not finish (2026-12-21, #1227)
+
+### Problem
+
+`count_violations` threw away the linter's exit code. When eslint printed no Oops banner and no `path:line:col:` line, the count was 0. That covered an `npx --no-install` npm error when eslint is missing, a killed process and a Node fatal error. The ruff branch dropped stderr and counted `:` lines, so a failing `uv` or ruff also gave 0. With an `npx` shim that exits 1, the gate printed "all conform" for a file with real eslint errors. On the real tree, the same shim made the two crash-exempt files fail as stale exemptions, and no message named the files eslint never checked.
+
+### Decision
+
+The decision above widens from "eslint crashed" to "a linter did not run to completion". A file conforms only when its linter checked it, on the current version and on the baseline copy.
+
+| Tool                            | Exit                                                         | Output                                | Result              |
+| ------------------------------- | ------------------------------------------------------------ | ------------------------------------- | ------------------- |
+| eslint (`-f unix`)              | any                                                          | contains `Oops! Something went wrong` | `crashed`, as above |
+| eslint                          | 0                                                            | any number of `path:line:col:` lines  | count               |
+| eslint                          | 1                                                            | 1 or more `path:line:col:` lines      | count               |
+| eslint                          | 1 with no such line, 2 without the banner, or any other code | —                                     | tool failure        |
+| ruff (`uv run`, stderr dropped) | 0                                                            | no finding line                       | 0                   |
+| ruff                            | 1                                                            | 1 or more finding lines               | count               |
+| ruff                            | 0 with a finding line, 1 with none, 2, or any other code     | —                                     | tool failure        |
+
+- **A tool failure is its own verdict.** `count_violations` prints `failed:<exit>`. `check_file` checks for it before `crash_verdict` and before any numeric comparison, on both the fork-added and the modified path. The current version fails with `<tool> did not run to completion on <path> (exit <n>) — check the toolchain`, and the baseline copy with `… on the baseline of <path> …`. The violation comparison is skipped and the line limit still runs. A value that is neither a count nor `crashed`, an empty one included, takes the same branch, so the old `${cur_v:-0}` default is gone.
+- **It is never waived.** When either side failed, `crash_verdict` does not run. A crash-exempt path is then neither waived nor reported stale, because the gate cannot tell whether the file still crashes. A crash on one side and a failure on the other gives the failure, not a waived note.
+- `scripts/test-guardrails.sh` section 9 proves each verdict with `npx` and `uv` shims placed first on `PATH` for one gate run in a subshell. `lint-scoped.sh` has no test hook.
+
+### Alternatives considered
+
+- **The exit code with `-f unix`** (chosen): it gives the verdicts in the table with no parser change, and the crash detection stays as it was.
+- **`-f json`**, which the issue recommended: rejected. For every row of the table it gives the same verdict as the exit code with `-f unix`, and it needs a JSON parser in every worker. Its one gain is the blind spot below.
+- **A preflight `npx --no-install eslint --version`** that exits 2: rejected. It does not cover an eslint run killed partway through for one file under the parallel workers.
+
+### Consequences
+
+- A broken toolchain now fails every scoped file by name instead of passing them or blaming the crash exemptions.
+- Remaining blind spot: under `-f unix`, a linter that exits 0 with no output looks the same as a clean file. A format that lists every checked file, such as eslint's `-f json`, would tell them apart.
