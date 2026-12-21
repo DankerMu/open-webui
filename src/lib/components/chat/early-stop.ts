@@ -1,0 +1,65 @@
+type Message = {
+	id: string;
+	role?: string;
+	parentId?: string | null;
+	childrenIds?: string[];
+	done?: boolean;
+};
+type Messages = Record<string, Message & { error?: unknown }>;
+
+/** Every reply of `message`'s parent: all the columns of one multi-model send. */
+const replies = (messages: Messages, message: Message | null | undefined): string[] =>
+	(message?.parentId ? messages[message.parentId]?.childrenIds : undefined) ?? [];
+
+/** Marks every reply of `message`'s parent done (a Stop, or the backend cancelling the tasks). */
+export function markRepliesDone(messages: Messages, message: Message | null | undefined) {
+	for (const id of replies(messages, message)) if (messages[id]) messages[id].done = true;
+}
+
+/**
+ * A Stop pressed before a send's completion request answers (#1229). `sendMessage` marks its
+ * response ids pending before the setup wait; `stopResponse` records a stop for a pending send.
+ * Until the answer names the chat, the stopped send holds its chat's queue: a new message queues
+ * instead of going out as a second first send. The answer requests the stop for the answered chat;
+ * every exit of the send consumes its ids. Response ids are fresh uuids, so an entry cannot match a
+ * later send, and a retired send keeps its stop until its own answer.
+ */
+export function createEarlyStop() {
+	const pending = new Set<string>();
+	const stops = new Set<string>();
+
+	return {
+		mark: (ids: string[]) => {
+			ids.forEach((id) => pending.add(id));
+			return ids;
+		},
+		/** Records a stop for the pending replies of `message`; true when one was pending. */
+		stop: (messages: Messages, message: Message | null | undefined) => {
+			const ids = replies(messages, message).filter((id) => pending.has(id));
+			ids.forEach((id) => stops.add(id));
+			return ids.length > 0;
+		},
+		stopped: (id: string) => stops.has(id),
+		/**
+		 * The chat's current reply is still generating, or one of its sends was stopped before its
+		 * answer and is not answered yet: a new message queues and the queue waits.
+		 */
+		busy: ({ messages, currentId }: { messages: Messages; currentId?: string | null }) => {
+			const last = currentId ? messages[currentId] : null;
+			return (last?.role === 'assistant' && !last.done) || [...stops].some((id) => id in messages);
+		},
+		/**
+		 * Every exit of the send consumes its ids. True when its stop was recorded and its reply,
+		 * still in `messages` (not retired), did not fail: the caller then moves the adopted chat's
+		 * queue on.
+		 */
+		consume: (ids: string[], messages: Messages) => {
+			const stopped = ids.some((id) => stops.has(id));
+			for (const id of ids) {
+				pending.delete(id);
+				stops.delete(id);
+			}
+			return stopped && !!messages[ids[0]] && !messages[ids[0]].error;
+		}
+	};
+}
