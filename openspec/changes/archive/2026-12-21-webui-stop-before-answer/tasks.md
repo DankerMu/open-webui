@@ -22,7 +22,7 @@
     - S2 is not sent before the answer.
     - S2 is sent after adoption, and its request carries the adopted `chat_id`.
 
-    Diagnosis result: on `main` this case is red at "S2 is sent after adoption". S2 is queued under `''` and moves to the adopted id, but the stub emits no done event, so nothing advances the queue. With the fix, the queue advances under the adopted id after the recorded stop. The guard role is carried by "not before the answer" and "createChat once": an implementation that gates queueing only on `done` turns those red.
+    Diagnosis result: on `main` this case is red at "S2 is sent after adoption". S2 is queued under `''` and moves to the adopted id, but the stub emits no done event, so nothing advances the queue. With the fix, the queue advances under the adopted id after the recorded stop. The guard role is carried by "S2 is not sent before the answer", "S2 carries the adopted chat id" and "no request after S1 goes without a chat id" (`mutant-busy.log`). Under the corrected stub, "createChat once" cannot fail: a second message always has a parent_id. It is a secondary assertion only.
 
   - **(A3) Early Stop, then New Chat.** Send, press Stop while held, click New Chat in place, then release the answer. Expected after the fix: a stop by chat id is still requested for the answered chat id. A retirement must not lose a Stop the user pressed.
   - **(A4) Stop during the setup wait.** Hold the setup the way the #1219 cases do (`freshLoadHeld` in `reasoning-effort.e2e.ts`; move that helper to a shared module if needed). Send, press Stop while the send waits, release the setup, then release the answer. Expected after the fix:

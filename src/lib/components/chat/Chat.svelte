@@ -2494,9 +2494,8 @@
 			queue.some((m) =>
 				(m.files ?? []).some((file) => ['uploading', 'error'].includes(file.status))
 			)
-		) {
+		)
 			return;
-		}
 
 		processingQueueChats.add(targetChatId);
 		const queuedMessages = [...queue];
@@ -2511,6 +2510,9 @@
 			}));
 
 			await submitPrompt(combinedPrompt, combinedFiles);
+			// The send's own advance found the chat locked here, as one stopped before its answer (#1229)
+			processingQueueChats.delete(targetChatId);
+			if (targetChatId === $chatId) await processNextInQueue(targetChatId);
 		} catch (error) {
 			console.error(error);
 			chatRequestQueues.update((q) => ({
@@ -3850,9 +3852,7 @@
 	};
 
 	const regenerateResponse = async (message, suggestionPrompt = null) => {
-		console.log('regenerateResponse');
-
-		if (history.currentId) {
+		if (history.currentId && !earlyStop.held(history.messages)) {
 			let userMessage = history.messages[message.parentId];
 
 			if (!userMessage) {
@@ -3883,7 +3883,7 @@
 	};
 
 	const continueResponse = async () => {
-		console.log('continueResponse');
+		if (earlyStop.held(history.messages)) return; // the stopped send is unanswered (#1229)
 		const _chatId = JSON.parse(JSON.stringify($chatId));
 
 		if (history.currentId && history.messages[history.currentId].done == true) {

@@ -120,6 +120,21 @@ describe('early stop busy', () => {
 		expect(early.busy({ messages, currentId: 'a2' })).toBe(false);
 	});
 
+	it('holds only while a stopped send of this history is unanswered, generating or not', () => {
+		const early = createEarlyStop();
+		const messages = history();
+		expect(early.held(messages)).toBe(false);
+		early.mark(['a1', 'a2']);
+		expect(early.held(messages), 'pending without a stop').toBe(false);
+		early.stop(messages, messages.a1);
+		expect(early.held(messages)).toBe(true);
+		expect(early.held({ n0: { id: 'n0', parentId: null, childrenIds: [] } })).toBe(false);
+		early.consume(['a1', 'a2'], messages);
+		expect(early.held(messages)).toBe(false);
+		expect(early.busy({ messages, currentId: 'a1' }), 'generating is not held').toBe(true);
+		expect(early.held(messages)).toBe(false);
+	});
+
 	it('mark returns the ids it marked', () => {
 		expect(createEarlyStop().mark(['a1', 'a2'])).toEqual(['a1', 'a2']);
 	});

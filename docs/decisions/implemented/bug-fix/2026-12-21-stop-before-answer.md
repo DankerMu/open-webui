@@ -5,7 +5,7 @@ kind: bug-fix
 status: implemented
 date: 2026-12-21
 supersedes: none
-references: 'https://github.com/DankerMu/open-webui/issues/1229; openspec/changes/webui-stop-before-answer; docs/decisions/implemented/bug-fix/2026-12-21-first-send-setup-gate.md'
+references: 'https://github.com/DankerMu/open-webui/issues/1229; openspec/changes/archive/2026-12-21-webui-stop-before-answer; docs/decisions/implemented/bug-fix/2026-12-21-first-send-setup-gate.md'
 ---
 
 # Keep a Stop pressed before the completion request answers
@@ -55,6 +55,8 @@ The fix is frontend only. One per-send flag remembers the Stop until the answer 
 - A stopped send's task may still stream socket events into the done reply until the stop by chat id arrives. `chatCompletionEventHandler` does not check `done`. The e2e stubs emit no socket events, so this path is not tested against a real backend.
 - Out of scope, filed separately: "send now" (`sendQueuedMessageNow`) and `enableMessageQueue === false` both send at once after `stopResponse`. While a first send is unanswered, both still go out with `$chatId === ''`, as on `main`.
 - `e2e/stop-before-answer.e2e.ts` holds the completion answer. Its stub creates a chat row only for a root request without a chat id, as `main.py` `is_new_chat` does. A follow-up without a chat id gets the legacy direct answer: no chat row and no task. Cases (A2) and (A5) assert that no request after the first goes out without a chat id.
-- `Chat.svelte` stays at 4673 lines. The added lines were paid back by moving the generating check and both "mark replies done" loops into `early-stop.ts`, and by a `stopChat` helper for the two stop-by-chat-id calls.
+- The reply of a stopped, unanswered send is done, so its done-gated actions show. `regenerateResponse` and `continueResponse` return at once while `earlyStop.held(messages)` is true; otherwise they would go out as a second first send without a chat id. `Messages.svelte` `updateChat` writes nothing without a chat id (it posted to `/api/v1/chats/`, a 405), so an edit or rating made then stays local. Cases (A6), (A7) and (A9) cover them.
+- A queued send runs inside `processNextInQueue`, which holds its chat's lock until the send's answer. A stopped send's own advance therefore found the chat locked, and a message queued after the Stop waited. After a successful dispatch, `processNextInQueue` releases the lock and runs once more for the chat still on screen. A queued send whose answer is an error leaves its reply done, so the re-entry also sends the next queued message at once. Case (A8) covers the stall; it came with the early Stop and did not exist on `main`.
+- `Chat.svelte` stays at 4673 lines. The added lines were paid back by moving the generating check and both "mark replies done" loops into `early-stop.ts`, and by a `stopChat` helper for the two stop-by-chat-id calls. The guards and the queue re-entry were paid by the two `console.log` lines of `regenerateResponse` and `continueResponse` and the braces of one `if`.
 - The typecheck ceiling dropped from 7599 to the measured 7588.
 - The setup-gate decision still holds: a Stop during the wait does not cancel the send. The recorded stop now follows the send's answer.

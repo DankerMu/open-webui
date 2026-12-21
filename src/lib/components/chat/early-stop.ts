@@ -27,6 +27,7 @@ export function markRepliesDone(messages: Messages, message: Message | null | un
 export function createEarlyStop() {
 	const pending = new Set<string>();
 	const stops = new Set<string>();
+	const held = (messages: Messages) => [...stops].some((id) => id in messages);
 
 	return {
 		mark: (ids: string[]) => {
@@ -41,12 +42,17 @@ export function createEarlyStop() {
 		},
 		stopped: (id: string) => stops.has(id),
 		/**
-		 * The chat's current reply is still generating, or one of its sends was stopped before its
-		 * answer and is not answered yet: a new message queues and the queue waits.
+		 * A send in `messages` was stopped before its answer and is not answered yet. Its reply is
+		 * done, so Regenerate and Continue show; they wait for the answer, which names the chat.
+		 */
+		held,
+		/**
+		 * The chat's current reply is still generating, or the chat is `held`: a new message queues
+		 * and the queue waits.
 		 */
 		busy: ({ messages, currentId }: { messages: Messages; currentId?: string | null }) => {
 			const last = currentId ? messages[currentId] : null;
-			return (last?.role === 'assistant' && !last.done) || [...stops].some((id) => id in messages);
+			return (last?.role === 'assistant' && !last.done) || held(messages);
 		},
 		/**
 		 * Every exit of the send consumes its ids. True when its stop was recorded and its reply,

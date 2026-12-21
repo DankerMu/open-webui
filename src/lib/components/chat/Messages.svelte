@@ -174,7 +174,8 @@
 	};
 
 	const updateChat = async () => {
-		if (!$temporaryChatEnabled) {
+		// No chat id before a first send's answer (an early Stop shows the edits, #1229): no row to write.
+		if (!$temporaryChatEnabled && chatId) {
 			history = history;
 			await tick();
 			const res = await updateChatById(localStorage.token, chatId, {
