@@ -291,7 +291,8 @@ for (const [id, name, mode] of SKINS) {
 			(r) => new URL(r.url()).pathname === `/skins/${id}.webp`
 		);
 		await pick(name);
-		expect((await wallpaper).status()).toBe(200);
+		// 304 too: earlier tests in the shared context cached the wallpaper, so it is revalidated.
+		expect([200, 304]).toContain((await wallpaper).status());
 		expect(await skinOf()).toBe(id);
 		await expect(page.locator('html')).toHaveClass(new RegExp(`\\b${mode}\\b`));
 		await shoot(`${id}-${mode}-chat`, id);
