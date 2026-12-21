@@ -82,3 +82,8 @@ When the user sends the first message of a new chat while the page is still sett
 
 - **WHEN** the model's default tools include one that needs an OAuth sign-in while a first message waits
 - **THEN** the message is sent first, and the sign-in redirect is left to a later setup
+
+#### Scenario: A new chat opened in place after a waiting first message
+
+- **WHEN** a first message is still waiting for the setup, the user opens a new chat in place, and the model's default tools include one that needs an OAuth sign-in
+- **THEN** the waiting message is not sent, and the new chat's setup starts the sign-in redirect as it would without the dropped message
