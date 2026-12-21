@@ -156,6 +156,87 @@ describe('new chat setup gate', () => {
 		await Promise.all([first, second]);
 		expect(gate.waiting()).toBe(false);
 	});
+
+	it('keeps a live waiter counted while the step runs and nothing cancels it', async () => {
+		const gate = createSetupGate();
+		const step = deferred();
+		gate.run(() => step.promise);
+		const ready = track(gate.ready());
+		await settle();
+		expect(ready.settled).toBe(false);
+		expect(gate.waiting()).toBe(true);
+		step.resolve();
+		await settle();
+		expect(ready.settled).toBe(true);
+	});
+
+	it('releases every pending waiter on cancel while the step still runs', async () => {
+		const gate = createSetupGate();
+		const step = deferred<string>();
+		const result = gate.run(() => step.promise);
+		const first = track(gate.ready());
+		const second = track(gate.ready());
+		gate.cancelWaiters();
+		expect(gate.waiting()).toBe(false);
+		await settle();
+		expect([first.settled, second.settled]).toEqual([true, true]);
+		step.resolve('still running');
+		await expect(result).resolves.toBe('still running');
+	});
+
+	it('holds a send that starts after a cancel until the running step ends', async () => {
+		const gate = createSetupGate();
+		const step = deferred();
+		gate.run(() => step.promise);
+		gate.ready();
+		gate.cancelWaiters();
+		const later = track(gate.ready());
+		expect(gate.waiting()).toBe(true);
+		await settle();
+		expect(later.settled).toBe(false);
+		step.resolve();
+		await settle();
+		expect(later.settled).toBe(true);
+		expect(gate.waiting()).toBe(false);
+	});
+
+	it('leaves no timer to fire after a cancel, so a later waiter is counted once', async () => {
+		vi.useFakeTimers();
+		const gate = createSetupGate();
+		const step = deferred();
+		gate.run(() => step.promise);
+		const cancelled = track(gate.ready());
+		gate.cancelWaiters();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(cancelled.settled).toBe(true);
+		expect(vi.getTimerCount()).toBe(0);
+		await vi.advanceTimersByTimeAsync(NEW_CHAT_SETUP_WAIT_MS + 1);
+		expect(gate.waiting()).toBe(false);
+		// A double release would leave the count at -1, which also reads as not waiting.
+		const fresh = track(gate.ready());
+		expect(gate.waiting()).toBe(true);
+		step.resolve();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(fresh.settled).toBe(true);
+		expect(gate.waiting()).toBe(false);
+		expect(vi.getTimerCount()).toBe(0);
+	});
+
+	it('does nothing on cancel when no send is waiting', async () => {
+		const gate = createSetupGate();
+		gate.cancelWaiters();
+		expect(gate.waiting()).toBe(false);
+		const step = deferred();
+		gate.run(() => step.promise);
+		gate.cancelWaiters();
+		expect(gate.waiting()).toBe(false);
+		const ready = track(gate.ready());
+		expect(gate.waiting()).toBe(true);
+		step.resolve();
+		await settle();
+		expect(ready.settled).toBe(true);
+		expect(gate.waiting()).toBe(false);
+	});
 });
 
 describe('moving a request queue to the chat id a send settles on', () => {

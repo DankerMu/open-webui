@@ -1,5 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import * as fs from 'node:fs';
+import { NEW_CHAT_SETUP_WAIT_MS } from '../src/lib/components/chat/new-chat-setup';
 import { finishOnboarding, openAuthenticatedPage, test } from './ocu-auth';
 
 // Composer thinking-strength selector (openspec chat-reasoning-effort, evidence d). Models and the completion
@@ -373,6 +374,9 @@ const DEFAULTS = {
 	skill_ids: ['fixture-skill'],
 	filter_ids: ['fixture-filter']
 };
+// A default tool that needs OAuth sign-in; a colon-free id opens this URL (initiateOAuthRedirect).
+const OAUTH_TOOL = 'fixture-oauth-tool';
+const OAUTH_START = `/oauth/clients/mcp:${OAUTH_TOOL}/authorize`;
 const selection = ({ tool_ids, skill_ids, filter_ids }: Sent) => ({
 	tool_ids,
 	skill_ids,
@@ -394,6 +398,7 @@ async function stubDefaults(page: Page) {
 		},
 		filters: [{ id: 'fixture-filter', name: 'Fixture filter' }]
 	};
+	const oauthModel = { id: 'fixture-oauth', name: 'OAuth fixture', owned_by: 'openai' };
 	await page.route('**/api/models*', (route) =>
 		route.fulfill({
 			json: {
@@ -403,7 +408,8 @@ async function stubDefaults(page: Page) {
 						owned_by: 'openai',
 						info: { meta: { capabilities: {} } }
 					})),
-					defaultsModel
+					defaultsModel,
+					{ ...oauthModel, info: { meta: { capabilities: {}, toolIds: [OAUTH_TOOL] } } }
 				]
 			}
 		})
@@ -411,7 +417,13 @@ async function stubDefaults(page: Page) {
 	// The list URLs end in `/?`: match on the path.
 	await page.route(
 		(url) => url.pathname === '/api/v1/tools/',
-		(route) => route.fulfill({ json: [{ id: 'fixture-tool', name: 'Fixture tool', meta: {} }] })
+		(route) =>
+			route.fulfill({
+				json: [
+					{ id: 'fixture-tool', name: 'Fixture tool', meta: {} },
+					{ id: OAUTH_TOOL, name: 'Fixture OAuth tool', meta: {}, authenticated: false }
+				]
+			})
 	);
 	await page.route(
 		(url) => url.pathname === '/api/v1/skills/',
@@ -458,6 +470,18 @@ async function sendNow(page: Page, text: string) {
 
 const carrying = (requests: Sent[], text: string) =>
 	requests.filter((request) => JSON.stringify(request).includes(text));
+
+// Records each OAuth start the page opens in place; a 204 answer leaves the page where it is.
+async function stubOAuthStart(page: Page) {
+	const starts: string[] = [];
+	await page.route(
+		(url) => url.pathname === OAUTH_START,
+		(route) => (starts.push(route.request().url()), route.fulfill({ status: 204 }))
+	);
+	return starts;
+}
+const redirectFlag = (page: Page) =>
+	page.evaluate(() => sessionStorage.getItem('oauthRedirectInProgressToolId'));
 
 test('a first message sent while New Chat restores a draft carries the model defaults', async ({
 	page
@@ -687,6 +711,54 @@ test("a second message sent while a temporary chat's first message waits for set
 	expect(carrying(requests, 'temporary second while held')).toEqual([requests[1]]);
 	expect(requests.map(selection)).toEqual([DEFAULTS, DEFAULTS]);
 	expect(page.url()).not.toMatch(/\/c\//);
+	await stop.click();
+	await expect(stop).toBeHidden();
+});
+
+test('New Chat in place while a first message waits for setup starts the OAuth redirect for the next chat', async ({
+	page
+}) => {
+	const starts = await stubOAuthStart(page);
+	const functions = await freshLoadHeld(page, '/?models=fixture-oauth');
+	expect(await redirectFlag(page)).toBeNull();
+	const sentAt = Date.now();
+	await sendNow(page, 'dropped by New Chat');
+	// submitPrompt saved the selection in sessionStorage.selectedModels; New Chat on `/` reads it back.
+	await page.locator('a[href="/"][aria-label="New Chat"]:visible').first().click();
+	await expect(page).toHaveURL(/\/$/);
+	await expect(page.getByText('dropped by New Chat', { exact: true })).toBeHidden();
+	await expect(page.locator('#model-selector-model-button')).toHaveAttribute(
+		'aria-label',
+		'Selected model: OAuth fixture'
+	);
+	// Released past the wait bound, the dropped send would let the redirect go without the fix.
+	expect(Date.now() - sentAt).toBeLessThan(NEW_CHAT_SETUP_WAIT_MS);
+	functions.release();
+	await expect(page.getByRole('button', { name: 'Fixture OAuth tool' })).toBeVisible();
+	await page.waitForTimeout(1000);
+	expect(carrying(sent.get(page)!, 'dropped by New Chat')).toEqual([]);
+	await expect.poll(() => starts.length).toBe(1);
+	expect(await redirectFlag(page)).toBe(OAUTH_TOOL);
+});
+
+test('a first message waiting for setup defers the OAuth redirect until it is sent', async ({
+	page
+}) => {
+	const starts = await stubOAuthStart(page);
+	const functions = await freshLoadHeld(page, '/?models=fixture-oauth');
+	await sendNow(page, 'sent before the redirect');
+	const completed = page.waitForResponse(
+		(response) => new URL(response.url()).pathname === '/api/chat/completions'
+	);
+	// setDefaults is held before it reads the tools: only from here on can it start the redirect.
+	functions.release();
+	await completed;
+	// Past the send's own settle: still no OAuth start, so the redirect waited for the send.
+	await page.waitForTimeout(1000);
+	expect(starts).toEqual([]);
+	expect(carrying(sent.get(page)!, 'sent before the redirect')).toHaveLength(1);
+	await expect(page).toHaveURL(/\/c\/[^/]+$/);
+	const stop = page.getByRole('button', { name: 'Stop', exact: true });
 	await stop.click();
 	await expect(stop).toBeHidden();
 });

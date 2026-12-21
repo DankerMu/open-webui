@@ -9,6 +9,8 @@ export const NEW_CHAT_SETUP_WAIT_MS = 10_000;
 /**
  * Tracks the async steps that set up a new chat's composer selection, so a send can wait until
  * none is in flight. A failing step never rejects a waiter; its own caller still sees the error.
+ * `cancelWaiters()` releases every pending waiter at once and leaves the steps in flight alone: a
+ * retired send can never be sent, so it must not keep `waiting()` true (#1228).
  */
 export function createSetupGate() {
 	let inFlight = 0;
@@ -50,7 +52,7 @@ export function createSetupGate() {
 		});
 	};
 
-	return { run, wrap, ready, waiting: () => waiters > 0 };
+	return { run, wrap, ready, waiting: () => waiters > 0, cancelWaiters: releaseAll };
 }
 
 /**
