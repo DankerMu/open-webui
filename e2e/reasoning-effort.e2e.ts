@@ -21,7 +21,14 @@ const MEDIUM = { reasoning_effort: 'medium', thinking: null };
 const HIGH = { reasoning_effort: 'high', thinking: null };
 const OFF = { reasoning_effort: null, thinking: { type: 'disabled' } };
 
-type Sent = { chat_id?: string; model: string; params: Record<string, unknown> };
+type Sent = {
+	chat_id?: string;
+	model: string;
+	params: Record<string, unknown>;
+	tool_ids?: string[];
+	skill_ids?: string[];
+	filter_ids?: string[];
+};
 const sent = new WeakMap<Page, Sent[]>();
 const problems = new WeakMap<Page, string[]>();
 
@@ -355,6 +362,253 @@ test('a first message sent while the new chat is still opening stays and adopts 
 	await expect(page).toHaveURL(/\/c\/[^/]+$/);
 	await expect(page.getByText('sent while opening', { exact: true })).toBeVisible();
 	const stop = page.getByRole('button', { name: 'Stop', exact: true });
+	await stop.click();
+	await expect(stop).toBeHidden();
+});
+
+// A model with default tools, Skills and filters (Chat.svelte setDefaults), and the lists they are
+// checked against. Registered after the beforeEach stubs, so these answer first.
+const DEFAULTS = {
+	tool_ids: ['fixture-tool'],
+	skill_ids: ['fixture-skill'],
+	filter_ids: ['fixture-filter']
+};
+const selection = ({ tool_ids, skill_ids, filter_ids }: Sent) => ({
+	tool_ids,
+	skill_ids,
+	filter_ids
+});
+
+async function stubDefaults(page: Page) {
+	const defaultsModel = {
+		id: 'fixture-defaults',
+		name: 'Defaults fixture',
+		owned_by: 'openai',
+		info: {
+			meta: {
+				capabilities: {},
+				toolIds: DEFAULTS.tool_ids,
+				skillIds: DEFAULTS.skill_ids,
+				defaultFilterIds: DEFAULTS.filter_ids
+			}
+		},
+		filters: [{ id: 'fixture-filter', name: 'Fixture filter' }]
+	};
+	await page.route('**/api/models*', (route) =>
+		route.fulfill({
+			json: {
+				data: [
+					...MODELS.map((model) => ({
+						...model,
+						owned_by: 'openai',
+						info: { meta: { capabilities: {} } }
+					})),
+					defaultsModel
+				]
+			}
+		})
+	);
+	// The list URLs end in `/?`: match on the path.
+	await page.route(
+		(url) => url.pathname === '/api/v1/tools/',
+		(route) => route.fulfill({ json: [{ id: 'fixture-tool', name: 'Fixture tool', meta: {} }] })
+	);
+	await page.route(
+		(url) => url.pathname === '/api/v1/skills/',
+		(route) =>
+			route.fulfill({ json: [{ id: 'fixture-skill', name: 'Fixture skill', is_active: true }] })
+	);
+}
+
+// Holds every matching request until release(); reached settles on the reachAt-th one.
+async function hold(page: Page, path: string, method: string, reachAt = 1) {
+	let seen = 0;
+	let release!: () => void;
+	const released = new Promise<void>((resolve) => (release = resolve));
+	let reach!: () => void;
+	const reached = new Promise<void>((resolve) => (reach = resolve));
+	await page.route(
+		(url) => url.pathname === path,
+		async (route) => {
+			if (route.request().method() === method) {
+				if (++seen === reachAt) reach();
+				await released;
+			}
+			await route.fallback();
+		}
+	);
+	return { reached, release };
+}
+
+// A fresh load whose setup is held at the first list setDefaults awaits (tools come from the layout).
+async function freshLoadHeld(page: Page) {
+	await stubDefaults(page);
+	const functions = await hold(page, '/api/v1/functions/', 'GET');
+	await page.goto('/?models=fixture-defaults');
+	await functions.reached;
+	await finishOnboarding(page);
+	return functions;
+}
+
+async function sendNow(page: Page, text: string) {
+	await page.locator('#chat-input').fill(text);
+	await page.locator('#send-message-button').click();
+	await expect(page.getByText(text, { exact: true })).toBeVisible();
+}
+
+const carrying = (requests: Sent[], text: string) =>
+	requests.filter((request) => JSON.stringify(request).includes(text));
+
+test('a first message sent while New Chat restores a draft carries the model defaults', async ({
+	page
+}) => {
+	await stubDefaults(page);
+	const saved = await createChat(page, 'fixture-defaults', {}, 'Saved defaults chat');
+	const skillsLoaded = page.waitForResponse(
+		(response) => new URL(response.url()).pathname === '/api/v1/skills/'
+	);
+	await page.goto(`/c/${saved}`);
+	await finishOnboarding(page);
+	await skillsLoaded;
+	await page.evaluate(() =>
+		sessionStorage.setItem(
+			'chat-input',
+			JSON.stringify({
+				prompt: '',
+				selectedToolIds: ['fixture-draft-tool'],
+				selectedSkillIds: [],
+				selectedFilterIds: [],
+				toolApprovalMode: 'full'
+			})
+		)
+	);
+	// New Chat from /c/<id> mounts a new Chat: its mount init() and initNewChat both restore the
+	// draft and each save the settings. Both saves are held; the second means initNewChat is in it.
+	const save = '/api/v1/users/user/settings/update';
+	const settingsSave = await hold(page, save, 'POST', 2);
+	let savesReleased = false;
+	const releasedAtSend: boolean[] = [];
+	await page.route('**/api/chat/completions', async (route) => {
+		releasedAtSend.push(savesReleased);
+		await route.fallback();
+	});
+	const sidebar = page.getByRole('button', { name: 'Open Sidebar' }).first();
+	if (await sidebar.isVisible()) await sidebar.click();
+	await page.locator('a[href="/"][aria-label="New Chat"]:visible').first().click();
+	await settingsSave.reached;
+	await sendNow(page, 'sent while the draft restores');
+	await page.screenshot({ path: `${evidence}/first-send-defaults-draft.png` });
+	savesReleased = true;
+	settingsSave.release();
+	const requests = sent.get(page)!;
+	await expect.poll(() => requests.length).toBe(1);
+	// The request left only after the held saves were let go: it waited for initNewChat's.
+	expect(releasedAtSend).toEqual([true]);
+	expect(selection(requests[0])).toEqual(DEFAULTS);
+	await expect(page).toHaveURL(/\/c\/[^/]+$/);
+	expect(page.url()).not.toContain(saved);
+	const stop = page.getByRole('button', { name: 'Stop', exact: true });
+	await stop.click();
+	await expect(stop).toBeHidden();
+});
+
+test('a first message sent while a fresh load fetches its lists carries the model defaults', async ({
+	page
+}) => {
+	const functions = await freshLoadHeld(page);
+	await sendNow(page, 'sent while the lists load');
+	await page.screenshot({ path: `${evidence}/first-send-defaults-fresh.png` });
+	functions.release();
+	const requests = sent.get(page)!;
+	await expect.poll(() => requests.length).toBe(1);
+	expect(selection(requests[0])).toEqual(DEFAULTS);
+	await expect(page).toHaveURL(/\/c\/[^/]+$/);
+	const stop = page.getByRole('button', { name: 'Stop', exact: true });
+	await stop.click();
+	await expect(stop).toBeHidden();
+});
+
+test('a second message sent while the first waits for setup follows it into the same chat', async ({
+	page
+}) => {
+	const functions = await freshLoadHeld(page);
+	await sendNow(page, 'first while held');
+	await page.locator('#chat-input').fill('second while held');
+	await page.locator('#send-message-button').click();
+	await page.screenshot({ path: `${evidence}/first-send-defaults-queued.png` });
+	functions.release();
+	const requests = sent.get(page)!;
+	await expect.poll(() => requests.length).toBe(1);
+	await expect(page).toHaveURL(/\/c\/[^/]+$/);
+	const adopted = page.url().split('/c/')[1];
+	// The stubbed completion sends no done event: Stop ends the turn and drains the moved queue.
+	await page.getByRole('button', { name: 'Stop', exact: true }).click();
+	await expect.poll(() => requests.length).toBe(2);
+	expect(carrying(requests, 'first while held')).toEqual([requests[0]]);
+	expect(carrying(requests, 'second while held')).toEqual([requests[1]]);
+	expect(requests.map(selection)).toEqual([DEFAULTS, DEFAULTS]);
+	expect(requests[1].chat_id).toBe(adopted);
+	// The beforeEach stub creates a chat only for a request without a saved chat id.
+	expect(requests.filter((r) => !r.chat_id || r.chat_id.startsWith('local:'))).toHaveLength(1);
+	await expect(page.getByText('second while held', { exact: true })).toBeVisible();
+	const stop = page.getByRole('button', { name: 'Stop', exact: true });
+	await stop.click();
+	await expect(stop).toBeHidden();
+});
+
+test('leaving for a saved chat while the first message waits for setup sends neither message', async ({
+	page
+}) => {
+	const other = await createChat(page, 'qwen3.8-27b', {}, 'Chat opened while held');
+	const functions = await freshLoadHeld(page);
+	await sendNow(page, 'leave first');
+	await page.locator('#chat-input').fill('leave second');
+	await page.locator('#send-message-button').click();
+	const sidebar = page.getByRole('button', { name: 'Open Sidebar' }).first();
+	if (await sidebar.isVisible()) await sidebar.click();
+	await page.locator(`a[href="/c/${other}"]`).first().click();
+	await expect(page).toHaveURL(`/c/${other}`);
+	await expect(page.getByText('hello', { exact: true })).toBeVisible();
+	const answered = page.waitForResponse(
+		(response) => new URL(response.url()).pathname === '/api/v1/functions/'
+	);
+	functions.release();
+	await answered;
+	// Past the held send's drop: nothing is sent and nothing joins the opened chat.
+	await page.waitForTimeout(1500);
+	await page.screenshot({ path: `${evidence}/first-send-defaults-left.png` });
+	const requests = sent.get(page)!;
+	expect(carrying(requests, 'leave first')).toEqual([]);
+	expect(carrying(requests, 'leave second')).toEqual([]);
+	await expect(page).toHaveURL(`/c/${other}`);
+	await expect(page.getByText('leave first', { exact: true })).toBeHidden();
+	await expect(page.getByText('leave second', { exact: true })).toBeHidden();
+	await expect(page.getByRole('button', { name: 'Stop', exact: true })).toBeHidden();
+});
+
+test('toggling a temporary chat while the first message waits for setup drops it and frees the composer', async ({
+	page
+}) => {
+	const functions = await freshLoadHeld(page);
+	await sendNow(page, 'sent before the toggle');
+	const requests = sent.get(page)!;
+	expect(carrying(requests, 'sent before the toggle')).toEqual([]);
+	await page.locator('#temporary-chat-button').click();
+	const answered = page.waitForResponse(
+		(response) => new URL(response.url()).pathname === '/api/v1/functions/'
+	);
+	functions.release();
+	await answered;
+	const stop = page.getByRole('button', { name: 'Stop', exact: true });
+	await expect(stop).toBeHidden();
+	await page.waitForTimeout(1500);
+	expect(carrying(requests, 'sent before the toggle')).toEqual([]);
+	await page.screenshot({ path: `${evidence}/first-send-defaults-temporary.png` });
+	await page.locator('#chat-input').fill('sent after the toggle');
+	await page.locator('#send-message-button').click();
+	await expect.poll(() => requests.length).toBe(1);
+	expect(carrying(requests, 'sent after the toggle')).toEqual([requests[0]]);
+	expect(selection(requests[0])).toEqual(DEFAULTS);
 	await stop.click();
 	await expect(stop).toBeHidden();
 });
