@@ -389,3 +389,117 @@ test('(A9) a reply edit after an early Stop is not saved without a chat id', asy
 	await soft(page, 'the new chat is adopted').toHaveURL(`/c/${fx.created[0]}`);
 	soft(fx.created, 'exactly one chat row is created').toHaveLength(1);
 });
+
+// "Send now" and the no-queue send before and after a new chat's first answer (#1236).
+
+const sendNow = (page: Page) => page.getByRole('button', { name: 'Send now', exact: true });
+
+// Turns the message queue off for this page only: spec files share the seeded admin, and
+// settings/update replaces `ui` whole. Returns the settings writes the page makes (none expected).
+async function queueOff(page: Page) {
+	const writes: string[] = [];
+	page.on('request', (request) => {
+		if (request.method() === 'POST' && request.url().includes('/api/v1/users/user/settings/update'))
+			writes.push(request.url());
+	});
+	await page.route('**/api/v1/users/user/settings*', async (route) => {
+		if (route.request().method() !== 'GET') return route.fallback();
+		const response = await route.fetch();
+		const settings = await response.json();
+		const ui = { ...settings?.ui, enableMessageQueue: false };
+		await route.fulfill({ response, json: { ...settings, ui } });
+	});
+	return writes;
+}
+
+// S1's completion is held; S2 must not go out before the answer names the chat, then goes out once
+// with that id. The stub emits no socket events, so S1 generates until Stop, and the Stop sends S2
+// from the adopted chat's queue (as A8).
+async function sendBeforeAdoption(page: Page, text: string, sendSecond: () => Promise<void>) {
+	const fx = fixtures.get(page)!;
+	const second = `${text} second`;
+	await openNewChat(page);
+	await sendText(page, `${text} first`);
+	await expect.poll(() => fx.bodies.length).toBe(1);
+	await sendSecond();
+	await page.waitForTimeout(1000);
+	expect(
+		carrying(fx.bodies, second).map((body) => body.chat_id ?? null),
+		'no completion carrying S2 goes out while S1 is held'
+	).toEqual([]);
+	await soft(sendNow(page), 'S2 waits in the queue').toBeVisible();
+	await fx.release(0);
+	await expect(page).toHaveURL(`/c/${fx.created[0]}`);
+	await stopButton(page).click();
+	await expect.poll(() => carrying(fx.bodies, second).length).toBe(1);
+	await page.waitForTimeout(1000);
+	soft(carrying(fx.bodies, second), 'exactly one S2 completion').toHaveLength(1);
+	soft(carrying(fx.bodies, second)[0]?.chat_id, 'S2 carries the adopted chat id').toBe(
+		fx.created[0]
+	);
+	soft(
+		fx.bodies.slice(1).filter((body) => !body.chat_id),
+		'no request after S1 goes without a chat id'
+	).toEqual([]);
+	soft(fx.created, 'exactly one chat row is created').toHaveLength(1);
+}
+
+test('(C1) "send now" before the first answer waits for the chat id', async ({ page }) => {
+	await sendBeforeAdoption(page, 'c1', async () => {
+		await sendText(page, 'c1 second');
+		await sendNow(page).click();
+	});
+});
+
+test('(C2) with the queue off, a send before the first answer waits for the chat id', async ({
+	page
+}) => {
+	const writes = await queueOff(page);
+	await sendBeforeAdoption(page, 'c2', () => sendText(page, 'c2 second'));
+	soft(writes, 'the shared settings are not written').toEqual([]);
+});
+
+// After the answer names the chat, with S1 still generating: a stop by chat id, then S2 at once with
+// the chat id, as before #1236.
+async function sendAfterAdoption(page: Page, text: string, sendSecond: () => Promise<void>) {
+	const fx = fixtures.get(page)!;
+	const second = `${text} second`;
+	await openNewChat(page);
+	await sendText(page, `${text} first`);
+	await expect.poll(() => fx.bodies.length).toBe(1);
+	await fx.release(0);
+	await expect(page).toHaveURL(`/c/${fx.created[0]}`);
+	await expect(stopButton(page), 'S1 is still generating').toBeVisible();
+	await sendSecond();
+	await expect
+		.poll(() => carrying(fx.bodies, second).length, {
+			message: 'S2 goes out at once',
+			timeout: 3000
+		})
+		.toBe(1);
+	const index = fx.bodies.indexOf(carrying(fx.bodies, second)[0]);
+	const order = fx.log.flatMap((entry) =>
+		entry.kind === 'stop-chat' && entry.id === fx.created[0]
+			? ['stop']
+			: entry.kind === 'completion' && entry.index === index
+				? ['S2']
+				: []
+	);
+	soft(order, 'a stop by chat id, then S2').toEqual(['stop', 'S2']);
+	soft(fx.bodies[index]?.chat_id, 'S2 carries the chat id').toBe(fx.created[0]);
+}
+
+test('(C3) "send now" after adoption stops the reply and sends at once', async ({ page }) => {
+	await sendAfterAdoption(page, 'c3', async () => {
+		await sendText(page, 'c3 second');
+		await sendNow(page).click();
+	});
+});
+
+test('(C3b) with the queue off, a send after adoption stops the reply and sends at once', async ({
+	page
+}) => {
+	const writes = await queueOff(page);
+	await sendAfterAdoption(page, 'c3b', () => sendText(page, 'c3b second'));
+	soft(writes, 'the shared settings are not written').toEqual([]);
+});

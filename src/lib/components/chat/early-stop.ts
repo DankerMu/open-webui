@@ -55,6 +55,13 @@ export function createEarlyStop() {
 			return (last?.role === 'assistant' && !last.done) || held(messages);
 		},
 		/**
+		 * The chat has no id yet and a send of `messages` is pending: its answer has not named the
+		 * chat. A second message queues and follows that send into the named chat (#1236). Stopped
+		 * ids are pending too, so a `held` chat is covered.
+		 */
+		unnamed: (chatId: string, { messages }: { messages: Messages }) =>
+			!chatId && [...pending].some((id) => id in messages),
+		/**
 		 * Every exit of the send consumes its ids. True when its stop was recorded and its reply,
 		 * still in `messages` (not retired), did not fail: the caller then moves the adopted chat's
 		 * queue on.

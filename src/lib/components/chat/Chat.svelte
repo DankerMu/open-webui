@@ -2525,7 +2525,7 @@
 	};
 
 	const sendQueuedMessageNow = async (id) => {
-		const queue = $chatRequestQueues[$chatId] ?? [];
+		const queue = earlyStop.unnamed($chatId, history) ? [] : ($chatRequestQueues[$chatId] ?? []);
 		const item = queue.find((m) => m.id === id);
 		if (!item || (item.files ?? []).some((file) => ['uploading', 'error'].includes(file.status))) {
 			return;
@@ -3174,11 +3174,11 @@
 
 		// Check if the assistant is still generating the main response
 		// (don't block on background tasks like title gen, follow-ups, tags)
-		// or a send stopped before its answer (#1229) holds the chat
+		// or a send stopped before its answer (#1229) holds the chat; no chat id yet: queue (#1236)
 		const isGenerating = earlyStop.busy(history);
 
 		if (isGenerating) {
-			if ($settings?.enableMessageQueue ?? true) {
+			if (($settings?.enableMessageQueue ?? true) || earlyStop.unnamed($chatId, history)) {
 				// Enqueue the request
 				const _files = structuredClone(files);
 				chatRequestQueues.update((q) => ({
