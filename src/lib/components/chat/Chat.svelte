@@ -160,12 +160,12 @@
 		null;
 
 	let loading = true;
-	// A message queued behind a retired new-chat send must not move into the next new chat.
-	const workspaceChat = createWorkspaceChatPersistence(() =>
-		chatRequestQueues.update((q) => ({ ...q, '': [] }))
-	);
-	const firstSendPending = workspaceChat.firstSendPending;
 	const setupGate = createSetupGate();
+	const workspaceChat = createWorkspaceChatPersistence(() => {
+		chatRequestQueues.update((q) => ({ ...q, '': [] })); // a retired send's queue is dropped,
+		setupGate.cancelWaiters(); // and its wait no longer defers the OAuth redirect (#1228)
+	});
+	const firstSendPending = workspaceChat.firstSendPending;
 	$: workspaceEnabled = workspaceFilesEnabled($config) && !$temporaryChatEnabled && !embedded;
 	const workspaceReconciliation = createWorkspaceReconciliation({
 		token: () => localStorage.token,

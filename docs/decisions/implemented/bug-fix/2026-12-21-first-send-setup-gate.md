@@ -37,6 +37,7 @@ The owner decided (2026-12-20) that a send made before the setup finishes waits 
   - A clear in the drop branch ran late: a send released after the next new chat had queued a message would have deleted that message.
 - A temporary or embedded first send gets its id only after the wait, so `sendMessage` then moves the `''` queue to that id with `moveRequestQueue` (`new-chat-setup.ts`), the helper the adoption move also uses; otherwise a message queued during the wait was never sent (PR #1225 review).
 - While a send is waiting, `setDefaults` does not start the OAuth redirect for an unauthorized default tool. The redirect would navigate away and lose the pending message.
+  - Retirement also cancels the gate's waiters: the `onRetire` callback calls `setupGate.cancelWaiters()`. A dropped send therefore never defers the redirect; before, it stayed counted for the whole of the next new chat's setup, and that chat lost its redirect (#1228).
 
 ## Alternatives considered
 
