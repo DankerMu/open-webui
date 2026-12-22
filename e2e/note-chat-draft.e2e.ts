@@ -1,11 +1,11 @@
 import { expect, type Page } from '@playwright/test';
 import {
-	type Body,
 	carrying,
 	finishedTurn,
 	fixtures,
 	hold,
 	MODEL,
+	prompt,
 	queueOff,
 	sendText,
 	stopButton,
@@ -262,10 +262,6 @@ test('(N3) New Chat drops a message queued behind its upload', async ({ page }) 
 		soft(creations, 'no note chat is created').toEqual([]);
 	});
 });
-
-// The user message a completion request sends: its own prompt, not the history it carries.
-const prompt = (body: Body) =>
-	(body as Body & { user_message?: { content?: string } }).user_message?.content;
 
 test("(N4) New Chat keeps a saved note chat's queue behind a stopped send", async ({ page }) => {
 	const fx = fixtures.get(page)!;

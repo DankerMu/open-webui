@@ -163,7 +163,7 @@
 	let loading = true;
 	let destroyed = false; // a left page's setDefaults never starts the OAuth redirect (#1234)
 	const setupGate = createSetupGate();
-	const earlyStop = createEarlyStop(); // a Stop pressed before the answer (#1229)
+	const earlyStop = createEarlyStop((id) => !loading && id === $chatId && processNextInQueue(id)); // a Stop pressed before the answer (#1229)
 	const workspaceChat = createWorkspaceChatPersistence(() => {
 		chatRequestQueues.update((q) => ({ ...q, '': [] })); // a retired send's queue is dropped,
 		setupGate.cancelWaiters(); // and its wait no longer defers the OAuth redirect (#1228)
@@ -1640,6 +1640,7 @@
 
 		return () => {
 			destroyed = true;
+			earlyStop.dispose();
 			workspaceChat.retire();
 			stopWorkspaceReconciliation();
 			try {
@@ -2483,12 +2484,12 @@
 	let processingQueueChats = new Set<string>();
 
 	const processNextInQueue = async (targetChatId: string) => {
-		if (processingQueueChats.has(targetChatId)) return;
+		if (destroyed || processingQueueChats.has(targetChatId)) return;
 
 		const queue = $chatRequestQueues[targetChatId];
 		if (!queue || queue.length === 0) return;
 		if (
-			earlyStop.busy(history) ||
+			earlyStop.busy(history, $chatId) ||
 			queue.some((m) =>
 				(m.files ?? []).some((file) => ['uploading', 'error'].includes(file.status))
 			)
@@ -3173,7 +3174,7 @@
 		// Check if the assistant is still generating the main response
 		// (don't block on background tasks like title gen, follow-ups, tags)
 		// or a send stopped before its answer (#1229) holds the chat; no chat id yet: queue (#1236)
-		const isGenerating = earlyStop.busy(history);
+		const isGenerating = earlyStop.busy(history, $chatId);
 
 		if (isGenerating) {
 			if (($settings?.enableMessageQueue ?? true) || earlyStop.unnamed($chatId, history)) {
@@ -3308,6 +3309,7 @@
 		try {
 			await setupGate.ready();
 			if (firstSend ? !canAdoptSend() : !workspaceChat.current(sendEpoch) || history !== held) {
+				earlyStop.drop(ids);
 				if (history === held) {
 					for (const { message_id } of messageIdsList) history.messages[message_id].done = true;
 					history = history;
@@ -3778,7 +3780,7 @@
 		const hasPendingAssistantResponse =
 			!!$chatId &&
 			(hasTaskIds || (responseMessage?.role === 'assistant' && responseMessage?.done !== true));
-		const early = earlyStop.stop(history.messages, responseMessage); // not answered yet (#1229)
+		const early = earlyStop.stop(history.messages, responseMessage, $chatId); // not answered yet (#1229)
 
 		if (hasTaskIds || hasPendingAssistantResponse || early) {
 			if ($chatId) {
@@ -3851,7 +3853,7 @@
 	};
 
 	const regenerateResponse = async (message, suggestionPrompt = null) => {
-		if (history.currentId && !earlyStop.held(history.messages)) {
+		if (history.currentId && !earlyStop.held(history.messages, $chatId)) {
 			let userMessage = history.messages[message.parentId];
 
 			if (!userMessage) {
@@ -3882,7 +3884,7 @@
 	};
 
 	const continueResponse = async () => {
-		if (earlyStop.held(history.messages)) return; // the stopped send is unanswered (#1229)
+		if (earlyStop.held(history.messages, $chatId)) return; // the stopped send is unanswered (#1229)
 		const _chatId = JSON.parse(JSON.stringify($chatId));
 
 		if (history.currentId && history.messages[history.currentId].done == true) {

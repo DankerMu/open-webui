@@ -66,3 +66,9 @@ The fix is frontend only. One per-send flag remembers the Stop until the answer 
 - `Chat.svelte` stays at 4673 lines. The added lines were paid back by moving the generating check and both "mark replies done" loops into `early-stop.ts`, and by a `stopChat` helper for the two stop-by-chat-id calls. The guards and the queue re-entry were paid by the two `console.log` lines of `regenerateResponse` and `continueResponse` and the braces of one `if`.
 - The typecheck ceiling dropped from 7599 to the measured 7588.
 - The setup-gate decision still holds: a Stop during the wait does not cancel the send. The recorded stop now follows the send's answer.
+- The hold belongs to the chat id (#1245). A delete, a return to the chat or a remount of `Chat` lifted the hold, and the late stop then cancelled the next send.
+  - `early-stop.ts` keeps a stop recorded in a chat that has an id at module level, reply id to chat id. `held`, `busy` and `waits` are true for that chat id in every `Chat` instance, whatever the history shows. A chat with no id keeps the reply-id match.
+  - The late stop still goes by chat id: the per-task stop is admin-only. Stopping only the answered task would need a change to who may call that route.
+  - When `consume` removes a chat's last stop, every live instance is told. The one that shows the chat and is not loading moves its queue on. A failed send ends the hold and tells no instance. A destroyed instance's `processNextInQueue` returns at once.
+  - A send that leaves at the retire check made no request, so no late stop comes. It drops its record with `drop`, with no release. Its queue stays with its chat and is sent on the return (#1249).
+  - A hold whose request never settles lasts until the page is reloaded. `fetch` rejects on a network failure, and a reload clears the record.

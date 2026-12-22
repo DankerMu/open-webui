@@ -7,6 +7,7 @@ import {
 	hold,
 	MODEL,
 	openNewChat,
+	prompt,
 	queueOff,
 	sendAndStop,
 	sendText,
@@ -464,13 +465,7 @@ test('(D1) Edit then Send after an early Stop in a saved chat waits for the answ
 	soft(await page.locator('.user-message').count(), 'no user message is added').toBe(users);
 	await soft(page.getByText('d1 first', { exact: true }), 'S1 stays shown').toBeVisible();
 	await soft(editor, 'the editor keeps the typed text').toHaveValue('d1 edited');
-	await answerStopped(page);
-	await expect(async () => {
-		if (await confirm.isVisible()) await confirm.click({ timeout: 1000 });
-		await expect(editor).toBeHidden({ timeout: 1000 });
-	}, 'Send goes through after the answer').toPass({ timeout: 10_000 });
-	await expect.poll(() => carrying(fx.bodies, 'd1 edited').length).toBeGreaterThan(0);
-	await sentOnce(page, 'd1 edited', chatId);
+	await editSentAfterAnswer(page, 'd1 edited', chatId);
 });
 
 test("(D2) Edit then Send before a new chat's first answer waits for the answer", async ({
@@ -547,3 +542,156 @@ for (const chatBubble of [true, false]) {
 		soft(writes, 'the shared settings are not written').toEqual([]);
 	});
 }
+
+// A Stop before the answer holds saved chat C by its id until that answer, whatever the page shows of
+// C (#1245). S1's completion is held, so the backend never stores S1.
+
+// Releases S1's answer, confirms the edit of u1 again until it goes out, and checks it went out once.
+async function editSentAfterAnswer(page: Page, text: string, chatId: string) {
+	const fx = fixtures.get(page)!;
+	const confirm = page.locator('#confirm-edit-message-button');
+	await answerStopped(page);
+	await expect(async () => {
+		if (await confirm.isVisible()) await confirm.click({ timeout: 1000 });
+		await expect(page.locator('#message-edit-u1')).toBeHidden({ timeout: 1000 });
+	}, 'Send goes through after the answer').toPass({ timeout: 10_000 });
+	await expect.poll(() => carrying(fx.bodies, text).length).toBeGreaterThan(0);
+	await sentOnce(page, text, chatId);
+}
+
+// Over 1 s, no completion request goes out beyond S1's.
+async function holds(page: Page) {
+	await page.waitForTimeout(1000);
+	expect(fixtures.get(page)!.bodies.slice(1), 'no completion goes out during the hold').toEqual([]);
+}
+
+// Opens saved chat C and stops S1 before its answer.
+async function stoppedSend(page: Page, text: string) {
+	const chatId = await openSavedChat(page);
+	await sendAndStop(page, text);
+	await expect(stopButton(page), 'Stop is hidden at once').toBeHidden({ timeout: 3000 });
+	return chatId;
+}
+
+// Deletes S1's user message (Shift skips the confirm dialog) and waits for the server's copy of C.
+async function deleteStopped(page: Page, text: string, chatId: string) {
+	const message = page.locator('.user-message').filter({ hasText: text });
+	const deleted = page.waitForResponse(
+		(response) =>
+			response.request().method() === 'DELETE' &&
+			new URL(response.url()).pathname.startsWith(`/api/v1/chats/${chatId}/messages/`)
+	);
+	await message.hover();
+	await message
+		.getByRole('button', { name: 'Delete', exact: true })
+		.click({ modifiers: ['Shift'] });
+	expect((await deleted).ok(), 'the delete is answered').toBe(true);
+	await expect(page.getByText(text, { exact: true }), 'S1 is gone').toBeHidden();
+}
+
+// Clicks a chat's sidebar link: an in-app navigation, no page load.
+async function sidebarLink(page: Page, chatId: string) {
+	const open = page.getByRole('button', { name: 'Open Sidebar' }).first();
+	if (await open.isVisible()) await open.click();
+	await page.locator(`a[href="/c/${chatId}"]`).first().click();
+	await expect(page).toHaveURL(`/c/${chatId}`);
+}
+
+// Leaves C for New Chat and returns through the sidebar: `/` and `/c/[id]` mount separate `Chat`
+// instances, and S1's request stays in flight.
+async function remount(page: Page, text: string, chatId: string) {
+	await page.locator('a[href="/"][aria-label="New Chat"]:visible').first().click();
+	await expect(page.getByText(text, { exact: true }), 'New Chat is shown').toBeHidden();
+	await sidebarLink(page, chatId);
+	await expect(page.locator('#message-a1'), 'C shows its finished turn').toBeVisible();
+	const answered = fixtures.get(page)!.log.some((entry) => entry.kind === 'answer');
+	expect(answered, "S1's completion is still unanswered").toBe(false);
+}
+
+// Edit then Send on u1 waits during the hold and keeps its text, then goes out once.
+async function editWaits(page: Page, text: string, chatId: string) {
+	await editUserMessage(page, '#message-u1', text);
+	await page.locator('#confirm-edit-message-button').click();
+	await holds(page);
+	await soft(page.locator('#message-edit-u1'), 'the editor keeps the typed text').toHaveValue(text);
+	await editSentAfterAnswer(page, text, chatId);
+}
+
+// A composer message Q queues during the hold, then goes out once in C after S1's answer.
+async function queuedWaits(page: Page, text: string, chatId: string) {
+	const fx = fixtures.get(page)!;
+	await sendText(page, text);
+	await holds(page);
+	await soft(sendNow(page), 'Q waits in the queue').toBeVisible();
+	await answerStopped(page);
+	await expect
+		.poll(() => carrying(fx.bodies, text).length, { message: 'Q is sent after the answer' })
+		.toBeGreaterThan(0);
+	const shown = page.locator('.user-message').getByText(text, { exact: true });
+	await soft(shown, 'Q shows as a user message').toBeVisible();
+	await sentOnce(page, text, chatId);
+}
+
+test('(F1) after the stopped message is deleted, reply actions and Edit then Send wait', async ({
+	page
+}) => {
+	const chatId = await stoppedSend(page, 'f1 first');
+	await deleteStopped(page, 'f1 first', chatId);
+	await page.getByLabel('Regenerate', { exact: true }).click();
+	await page.getByRole('button', { name: 'Try Again' }).click();
+	await holds(page);
+	await page.getByRole('button', { name: 'Continue Response', exact: true }).click();
+	await holds(page);
+	await editWaits(page, 'f1 edited', chatId);
+});
+
+test('(F2) after leaving the held chat and returning, Edit then Send waits', async ({ page }) => {
+	const chatId = await stoppedSend(page, 'f2 first');
+	await remount(page, 'f2 first', chatId);
+	await editWaits(page, 'f2 edited', chatId);
+});
+
+test('(F3) after the stopped message is deleted, a composer message is queued', async ({
+	page
+}) => {
+	const chatId = await stoppedSend(page, 'f3 first');
+	await deleteStopped(page, 'f3 first', chatId);
+	await queuedWaits(page, 'f3 queued', chatId);
+});
+
+test('(F4) after leaving the held chat and returning, a composer message is queued', async ({
+	page
+}) => {
+	const chatId = await stoppedSend(page, 'f4 first');
+	await remount(page, 'f4 first', chatId);
+	await queuedWaits(page, 'f4 queued', chatId);
+});
+
+test('(F5) a stopped send dropped by a chat switch keeps the queue with its chat (#1249)', async ({
+	page
+}) => {
+	const fx = fixtures.get(page)!;
+	const other = await createChat(page, MODEL, {}, 'Stop fixture other');
+	// The fresh load of C holds its setup, so S waits for it (at most 10 s, as A4).
+	const functions = await hold(page, '/api/v1/functions/', 'GET');
+	const chatId = await openSavedChat(page);
+	await functions.reached;
+	await sendText(page, 'f5 stopped');
+	await stopButton(page).click();
+	await sendText(page, 'f5 queued');
+	await expect(sendNow(page), 'Q is in the queue').toBeVisible();
+	expect(fx.bodies, 'no completion goes out during the setup wait').toEqual([]);
+	await sidebarLink(page, other);
+	await expect(page.getByText('f5 stopped', { exact: true }), "B's messages show").toBeHidden();
+	await expect(page.locator('#message-a1'), "B's messages show").toBeVisible();
+	functions.release();
+	await page.waitForTimeout(1000);
+	expect(fx.bodies, 'no completion goes out in B').toEqual([]);
+	await sidebarLink(page, chatId);
+	await expect
+		.poll(() => fx.bodies.length, { message: 'Q is sent in C after the return', timeout: 10_000 })
+		.toBe(1);
+	await page.waitForTimeout(1000);
+	soft(fx.bodies.map(prompt), "exactly one completion request, Q's own").toEqual(['f5 queued']);
+	soft(fx.bodies[0]?.chat_id, 'Q is sent in C').toBe(chatId);
+});
