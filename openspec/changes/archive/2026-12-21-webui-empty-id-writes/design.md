@@ -33,5 +33,9 @@ Alternatives considered:
 
 ## Risks
 
-- Local-only edits made before adoption may not reach the chat row. This is review-only and stated in the PR.
-- A rating made before adoption is not sent as feedback. The thumbs show locally.
+- Adoption does not carry the local effects to the server. The post-adoption save writes only `params` (`Chat.svelte:3716-3720`), and the server merges history by message id, never inferring deletes (`models/chats.py` `merge_history`).
+  - A copy, a rating annotation, a branch switch, a merge or an action output made before adoption reaches the chat row only with the next full-history write after adoption.
+  - A delete made before adoption never reaches it. A later Delete replaces the page's history with the server's (`Messages.svelte:502-503`). The deleted reply then reappears, and unsynced local copies and ratings disappear.
+  - On `main` the same writes failed with a 405, so the server state is unchanged. This is review-only.
+- A rating made before adoption is not sent as feedback, and the RateComment panel does not open. The thumbs show locally.
+- Covered by code reading only: `UserMessage` Delete, `RateComment`, temporary chats, `saveExisting` with `''`, which now resolves without a write, and the `feedbackLoading` reset after a failed `getChatById`.
