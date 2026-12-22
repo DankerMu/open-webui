@@ -2,7 +2,9 @@
 
 ## Change surface
 
-`src/lib/components/chat/Chat.svelte` `initEmbeddedDraft` (`:907-947`): one added call, `workspaceChat.retire()`, at the top of the guarded callback. It sits inside `guardOfficeAction`, like the calls in `navigateHandler` and `initNewChat`, so a cancelled action retires nothing.
+`src/lib/components/chat/Chat.svelte` `initEmbeddedDraft` (`:907-947`): one added call, `workspaceChat.retire()`, directly above the `history` reset, so that the retirement and the reset are one synchronous step (as in `initNewChat`, `:2030-2032`). It sits inside `guardOfficeAction`, like the calls in `navigateHandler` and `initNewChat`, so a cancelled action retires nothing.
+
+Why not at the top of the callback (review round 1): `retire()` releases a waiting send through `setupGate.cancelWaiters()`, and the callback's first `await saveControls()` lets that send resume before `history` and `$chatId` change. In a saved note chat C, a send stopped before its answer then passes `earlyStop.consume` in its `finally` (`:3411`, the reply is still in `history`), and `processNextInQueue(C)` takes the next queued message out of C's queue. That message waits at the gate, finds a new `history` and is dropped. With the call next to the reset, the released send resumes only after the reset: `history !== held`, `consume` is false, and C's queue is untouched.
 
 ## Governing invariant
 
@@ -21,7 +23,7 @@ A note chat draft D1, first send S1, second message S2. "Queue" is `chatRequestQ
 | 5   | S1 waits for setup, S2 queued behind its own upload (`:3160-3171`)                                                             | S2 stays in the queue and shows in D2. When the upload ends, `onUpdate` (`:1882-1897`) runs `processNextInQueue('')`. D2 is not busy, so S2 is sent as D2's first send. | The queue is emptied at New Chat. The upload's `onUpdate` finds no item, and `processNextInQueue('')` returns on the empty queue.                         |
 | 5a  | Draft with no send, an upload-queued item                                                                                      | New Chat is not offered (`:4287-4288`).                                                                                                                                 | Same.                                                                                                                                                     |
 | 5b  | `onCreateEmbeddedChat` failed (`:3324-3327`): the draft keeps its messages, no send is in flight, a later item sits under `''` | The item survives New Chat.                                                                                                                                             | The queue is emptied at New Chat. Not tested.                                                                                                             |
-| 6   | Saved note chat C with items queued under `C`                                                                                  | New Chat keeps `C`'s queue under `C`.                                                                                                                                   | Same. `retire()` clears only `''`.                                                                                                                        |
+| 6   | Saved note chat C with items queued under `C`, also behind a send stopped before its answer that still waits for setup         | New Chat keeps `C`'s queue under `C`. The items are sent when the user returns to C.                                                                                    | Same. `retire()` clears only `''`, and it runs in one step with the `history` reset, so the released send cannot move `C`'s queue on (N4).                |
 
 ## What `retire()` does here
 
@@ -62,6 +64,7 @@ Cases:
   - Before New Chat: S2 shows in the queue, and no completion request or note chat creation has gone out.
   - Click New Chat (D2). Expected: the queue is empty. On `main` it still shows S2.
   - Release the upload, then the functions request. Send nothing in D2. Expected: no completion request and no `POST /api/v1/notes/{id}/chat` up to a settle window. On `main` S2 goes out as D2's first send: one note chat creation and one completion carrying S2.
+- **(N4) a saved note chat's queue stays (review round 1).** Stay on C. Send S (it waits for setup), press Stop, then send Q, which is queued under `C`. Click New Chat, release the held request and wait the settle window. Expected: no completion request. Select C in the history dropdown. Expected: exactly one completion request, it is Q's own request (its user message is Q) with `chat_id` C, and no request is sent for S. With `retire()` at the top of the callback Q is lost: no completion follows the return to C.
 - Must preserve, inside N1 and N2: S3 is sent once, in a chat created for D2. Every case: the page logs no console error.
 
 ## Non-goals
@@ -70,7 +73,7 @@ See the proposal's Out of scope.
 
 ## Review focus
 
-- `retire()` is the first statement of the callback and inside `guardOfficeAction`.
+- `retire()` is directly above the `history` reset, with no `await` between them, and inside `guardOfficeAction`.
 - Nothing else in the embedded flow reads the epoch in a way that New Chat now breaks (a streaming reply of a saved note chat when New Chat is clicked).
 - N1, N2 and N3 fail on `main` at the queue assertion and at the S2 completion, not on setup.
 - `persistSiblingMessages` and a streaming reply of a saved note chat at New Chat: the epoch change matches what a chat switch already does.

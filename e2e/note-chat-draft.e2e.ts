@@ -1,5 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import {
+	type Body,
 	carrying,
 	finishedTurn,
 	fixtures,
@@ -101,21 +102,31 @@ function noteChatCreations(page: Page, note: Note) {
 	return creations;
 }
 
-// Opens the note with the functions request held, opens its chat panel on C, then New Chat (D1).
-async function openDraft(page: Page, note: Note) {
+// Opens the note with the functions request held and its chat panel on C.
+async function openNoteChat(page: Page, note: Note) {
 	const functions = await hold(page, '/api/v1/functions/', 'GET');
 	await page.goto(`/notes/${note.id}`);
 	await page.getByRole('button', { name: 'Chat', exact: true }).click();
 	await functions.reached;
 	await expect(page.locator('#message-a1'), 'the panel shows C').toBeVisible();
+	return functions;
+}
+
+// As openNoteChat, then New Chat (D1).
+async function openDraft(page: Page, note: Note) {
+	const functions = await openNoteChat(page, note);
 	await newChat(page);
 	await expect(page.locator('#message-a1'), 'D1 starts empty').toBeHidden();
 	return functions;
 }
 
+// The note chat panel's history dropdown.
+const historyMenu = (page: Page) =>
+	page.locator('#note-chat-container button[aria-label="Chat history"]').click();
+
 // The note chat panel's New Chat, in its history dropdown.
 async function newChat(page: Page) {
-	await page.locator('#note-chat-container button[aria-label="Chat history"]').click();
+	await historyMenu(page);
 	await page.getByRole('button', { name: 'New chat', exact: true }).click();
 }
 
@@ -151,7 +162,17 @@ for (const queue of ['on', 'off'] as const) {
 		const [first, second, third] = [`${tag} first`, `${tag} second`, `${tag} third`];
 		await withNote(page, async (note) => {
 			const creations = noteChatCreations(page, note);
+			// The settings the note page loads: queue off must reach the page, or N2 tests queue on.
+			const settings = page.waitForResponse(
+				(response) =>
+					new URL(response.url()).pathname === '/api/v1/users/user/settings' &&
+					response.request().method() === 'GET'
+			);
+			// Swallows only the rejection at page close when openDraft fails first; that failure is the case's.
+			settings.catch(() => {});
 			const functions = await openDraft(page, note);
+			const ui = (await (await settings).json())?.ui;
+			expect(ui?.enableMessageQueue ?? true, `the page loads queue ${queue}`).toBe(queue === 'on');
 			await sendText(page, first);
 			await sendText(page, second);
 			await beforeNewChat(page, creations, first, second);
@@ -238,6 +259,44 @@ test('(N3) New Chat drops a message queued behind its upload', async ({ page }) 
 		functions.release();
 		await page.waitForTimeout(SETTLE_MS);
 		soft(fx.bodies, 'no completion request').toEqual([]);
+		soft(creations, 'no note chat is created').toEqual([]);
+	});
+});
+
+// The user message a completion request sends: its own prompt, not the history it carries.
+const prompt = (body: Body) =>
+	(body as Body & { user_message?: { content?: string } }).user_message?.content;
+
+test("(N4) New Chat keeps a saved note chat's queue behind a stopped send", async ({ page }) => {
+	const fx = fixtures.get(page)!;
+	await withNote(page, async (note) => {
+		const creations = noteChatCreations(page, note);
+		const functions = await openNoteChat(page, note);
+		await sendText(page, 'n4 stopped');
+		await stopButton(page).click();
+		await sendText(page, 'n4 queued');
+		await beforeNewChat(page, creations, 'n4 stopped', 'n4 queued');
+		await newChat(page);
+		await expect(page.locator('#message-a1'), 'D1 starts empty').toBeHidden();
+		await expect(queueRows(page), "D1's queue is empty").toHaveCount(0);
+		functions.release();
+		await page.waitForTimeout(SETTLE_MS);
+		expect(fx.bodies, 'no completion goes out in D1').toEqual([]);
+		await historyMenu(page);
+		const rows = page
+			.locator('.app-dropdown-menu')
+			.getByRole('button', { name: 'Chat', exact: true });
+		await expect(rows, 'the history lists C alone').toHaveCount(1);
+		await rows.click();
+		await expect(page.locator('#message-a1'), 'the panel shows C again').toBeVisible();
+		await expect
+			.poll(() => fx.bodies.length, { message: 'Q is sent in C after the return', timeout: 10_000 })
+			.toBe(1);
+		await fx.release(0);
+		await stopButton(page).click();
+		await page.waitForTimeout(SETTLE_MS);
+		soft(fx.bodies.map(prompt), "exactly one completion request, Q's own").toEqual(['n4 queued']);
+		soft(fx.bodies[0]?.chat_id, 'Q is sent in C').toBe(note.chatId);
 		soft(creations, 'no note chat is created').toEqual([]);
 	});
 });

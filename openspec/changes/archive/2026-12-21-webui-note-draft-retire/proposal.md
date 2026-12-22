@@ -16,7 +16,7 @@ Reachability, read from the code on `main` (`eeec23c4a0`):
 
 ## What Changes
 
-- `initEmbeddedDraft` calls `workspaceChat.retire()` first, as `navigateHandler` and `initNewChat` do. That one call empties the `''` queue, releases the setup waiters and advances the epoch, so the waiting S1 leaves at `:3312` at once.
+- `initEmbeddedDraft` calls `workspaceChat.retire()` in the same synchronous step as its `history` reset, as `initNewChat` does. That one call empties the `''` queue, releases the setup waiters and advances the epoch, so the waiting S1 leaves at `:3312` at once. The call does not sit before the `await saveControls()` above the reset: a released send would then still find the old `history` and chat id (review round 1, `design.md`).
 - `Chat.svelte` stays at 4673 lines or fewer. The added line is paid back in the same function: the `history` literal goes on one line, as #1219 did in `initNewChat`.
 - A new browser spec for the note chat. No e2e spec covers it today.
 
