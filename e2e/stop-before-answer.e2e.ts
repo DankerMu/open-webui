@@ -1,8 +1,8 @@
 import { expect, type Page } from '@playwright/test';
-import * as fs from 'node:fs';
 import {
 	carrying,
 	createChat,
+	failureLogged,
 	FAILURE_TEXT,
 	fixtures,
 	hold,
@@ -11,6 +11,8 @@ import {
 	prompt,
 	queueOff,
 	sendAndStop,
+	sendLog,
+	sendNow,
 	sendText,
 	stopButton,
 	stubSend,
@@ -18,8 +20,7 @@ import {
 	type Body,
 	type Entry,
 	type Failure,
-	type Fixture,
-	type PageError
+	type Fixture
 } from './chat-send-fixtures';
 import { finishOnboarding, test } from './ocu-auth';
 
@@ -37,14 +38,7 @@ test.beforeEach(async ({ page }) => {
 	await stubSend(page);
 });
 
-test.afterEach(async ({ page }, testInfo) => {
-	const fx = fixtures.get(page)!;
-	// What crossed the network, kept next to the trace for the diagnosis.
-	const path = testInfo.outputPath('send-log.json');
-	fs.writeFileSync(path, JSON.stringify({ log: fx.log, created: fx.created, errors: fx.errors }));
-	await testInfo.attach('send-log', { path, contentType: 'application/json' });
-	expect(fx.errors, 'console and page errors').toEqual([]);
-});
+test.afterEach(({ page }, testInfo) => sendLog(page, testInfo));
 
 // Stops by chat id requested after the answer to request `index`.
 function stopsAfterAnswer(fx: Fixture, index = 0) {
@@ -298,8 +292,6 @@ test('(A9) a reply edit after an early Stop is not saved without a chat id', asy
 });
 
 // "Send now" and the no-queue send before and after a new chat's first answer (#1236).
-
-const sendNow = (page: Page) => page.getByRole('button', { name: 'Send now', exact: true });
 
 // S1's completion is held; S2 must not go out before the answer names the chat, then goes out once
 // with that id. The stub emits no socket events, so S1 generates until Stop, and the Stop sends S2
@@ -714,21 +706,6 @@ async function queuedThenFails(page: Page, text: string, failure: Failure) {
 	await holds(page);
 	await soft(sendNow(page), 'Q waits in the queue').toBeVisible();
 	await fixtures.get(page)!.release(0, failure);
-}
-
-// Waits for the one console error S1's failure logs and removes it, so the file-level check sees the
-// rest: a rejection logs a failed-resource line for the completion, an error answer the
-// `console.error` of handleOpenAIError.
-async function failureLogged(page: Page, failure: Failure) {
-	const fx = fixtures.get(page)!;
-	const expected = ({ text, url }: PageError) =>
-		failure === 'reject'
-			? url.endsWith('/api/chat/completions') && text.includes('status of 500')
-			: url.includes('/chat/Chat.svelte') && text.includes(FAILURE_TEXT.error);
-	await expect
-		.poll(() => fx.errors.filter(expected).length, { message: `the ${failure} is logged once` })
-		.toBe(1);
-	fx.errors.splice(fx.errors.findIndex(expected), 1);
 }
 
 // The page shows no failed reply when S1 fails: Q goes out once in C, and no stop by chat id follows.

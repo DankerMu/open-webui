@@ -2525,12 +2525,18 @@
 		}
 	};
 
+	// The composer and "Send now" send nothing when `blocked`: shows the error, returns `blocked` (#1243)
+	const refuses = (blocked: boolean) =>
+		blocked && (toast.error($i18n.t(`Oops! There was an error in the previous response.`)), true);
+
 	const sendQueuedMessageNow = async (id) => {
 		const queue = earlyStop.unnamed($chatId, history) ? [] : ($chatRequestQueues[$chatId] ?? []);
 		const item = queue.find((m) => m.id === id);
 		if (!item || (item.files ?? []).some((file) => ['uploading', 'error'].includes(file.status))) {
 			return;
 		}
+		// Messages but no id: a failed first send. Note drafts and temporary chats get an id on sending.
+		if (refuses(!$chatId && !embedded && !$temporaryChatEnabled && !!history.currentId)) return;
 
 		chatRequestQueues.update((q) => ({
 			...q,
@@ -3179,7 +3185,8 @@
 		const isGenerating = earlyStop.busy(history, $chatId);
 
 		if (isGenerating) {
-			if (($settings?.enableMessageQueue ?? true) || earlyStop.unnamed($chatId, history)) {
+			const queues = ($settings?.enableMessageQueue ?? true) || earlyStop.unnamed($chatId, history);
+			if (queues || ($chatId && $chatRequestQueues[$chatId]?.length)) {
 				// Enqueue the request
 				const _files = structuredClone(files);
 				chatRequestQueues.update((q) => ({
@@ -3190,6 +3197,7 @@
 				messageInput?.setText('');
 				prompt = '';
 				files = [];
+				if (!queues) await stopResponse(); // queue off: the stop sends the queue, in order (#1243)
 				return;
 			} else {
 				// Interrupt: stop current generation and proceed
@@ -3198,15 +3206,7 @@
 			}
 		}
 
-		if (history?.currentId) {
-			const currentMessage = history.messages[history.currentId];
-
-			if (currentMessage.error && !currentMessage.content) {
-				// Error in response
-				toast.error($i18n.t(`Oops! There was an error in the previous response.`));
-				return;
-			}
-		}
+		if (refuses(earlyStop.failed(history))) return;
 
 		// Clear input and submit
 		messageInput?.setText('');
@@ -3801,7 +3801,7 @@
 			markRepliesDone(history.messages, responseMessage);
 
 			if (responseMessage) {
-				history.messages[history.currentId] = responseMessage;
+				history.messages[responseMessage.id] = responseMessage;
 			}
 
 			if (shouldAutoScrollResponse()) {
