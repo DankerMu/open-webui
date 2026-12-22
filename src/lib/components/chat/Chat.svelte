@@ -2492,6 +2492,7 @@
 		if (!queue || queue.length === 0) return;
 		if (
 			earlyStop.busy(history, $chatId) ||
+			earlyStop.orphan($chatId, history, embedded || $temporaryChatEnabled) ||
 			queue.some((m) =>
 				(m.files ?? []).some((file) => ['uploading', 'error'].includes(file.status))
 			)
@@ -2535,8 +2536,7 @@
 		if (!item || (item.files ?? []).some((file) => ['uploading', 'error'].includes(file.status))) {
 			return;
 		}
-		// Messages but no id: a failed first send. Note drafts and temporary chats get an id on sending.
-		if (refuses(!$chatId && !embedded && !$temporaryChatEnabled && !!history.currentId)) return;
+		if (refuses(earlyStop.orphan($chatId, history, embedded || $temporaryChatEnabled))) return;
 
 		chatRequestQueues.update((q) => ({
 			...q,

@@ -7,6 +7,9 @@ type Message = {
 };
 type Messages = Record<string, Message & { error?: unknown; content?: string }>;
 
+/** A reply that failed: an error and no content. */
+const failedReply = (message?: Messages[string] | null) => !!message?.error && !message.content;
+
 /** Every reply of `message`'s parent: all the columns of one multi-model send. */
 const replies = (messages: Messages, message: Message | null | undefined): string[] =>
 	(message?.parentId ? messages[message.parentId]?.childrenIds : undefined) ?? [];
@@ -122,10 +125,18 @@ export function createEarlyStop(onRelease?: (chatId: string) => unknown) {
 		 * The current reply has an error and no content: the composer refuses to send under it
 		 * (`submitHandler`), so a release does not move the queue on either (#1252).
 		 */
-		failed: ({ messages, currentId }: { messages: Messages; currentId?: string | null }) => {
-			const current = currentId ? messages[currentId] : null;
-			return !!current?.error && !current.content;
-		},
+		failed: ({ messages, currentId }: { messages: Messages; currentId?: string | null }) =>
+			failedReply(currentId ? messages[currentId] : null),
+		/**
+		 * The chat has no id, a send would not give it one, and it holds a failed reply: its first send
+		 * failed and nothing has named it since. A failed reply anywhere counts: the current one,
+		 * another column of the same send, or one further up (a message pair generated under it). A
+		 * send from its queue would carry a parent and no chat id, which the backend answers without a
+		 * chat row, so the queue and "Send now" stop (#1243, #1252). `namesItself`: a note chat draft
+		 * or a temporary chat, whose send creates the id.
+		 */
+		orphan: (chatId: string, { messages }: { messages: Messages }, namesItself: boolean) =>
+			!chatId && !namesItself && Object.values(messages).some(failedReply),
 		/**
 		 * A send that leaves before its request (a retired setup wait or note chat create) drops its
 		 * ids: no release. With `messages`, the history still on screen, it also marks each id's

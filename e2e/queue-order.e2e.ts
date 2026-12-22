@@ -3,7 +3,9 @@ import {
 	createChat,
 	failureLogged,
 	FAILURE_TEXT,
+	FILE_ID,
 	finishedTurn,
+	heldUpload,
 	hold,
 	MODEL,
 	openNewChat,
@@ -16,13 +18,15 @@ import {
 	stopButton,
 	stubSend,
 	type Body,
-	type Failure
+	type Failure,
+	type Fixture
 } from './chat-send-fixtures';
 import { test } from './ocu-auth';
 
 // Messages queued before a new chat is named keep their order, and "Send now" sends nothing without
-// a chat id (openspec webui-queue-order-after-adoption, #1243). Each case calls `stubSend` itself:
-// Q3 routes the socket before the page opens.
+// a chat id (openspec webui-queue-order-after-adoption, #1243). In a chat whose first send failed,
+// the queue sends nothing on its own (openspec webui-orphan-queue-drain, #1252). Each case calls
+// `stubSend` itself: Q3 routes the socket before the page opens.
 
 // Same seeded owner defaults as smoke.e2e.ts; owner-sign-in.ts signs in once per run.
 process.env.SEED_EMAIL ??= 'admin@harness.local';
@@ -31,6 +35,31 @@ process.env.SEED_PASSWORD ??= 'harness-admin-pw';
 const soft = expect.configure({ soft: true });
 const REFUSAL = 'Oops! There was an error in the previous response.';
 const id = (body: Body) => (body as Body & { id: string }).id;
+const files = (body: Body) => (body as Body & { files?: { id: string }[] }).files?.map((f) => f.id);
+
+// The completions after S1's, as the backend branches on them; S1's failed reply named as parent.
+const sentAfter = (fx: Fixture) =>
+	fx.bodies.slice(1).map((body) => ({
+		prompt: prompt(body),
+		chat_id: body.chat_id,
+		parent: body.parent_id === id(fx.bodies[0]) ? "S1's reply" : body.parent_id
+	}));
+
+// Over 1 s, no completion goes out after S1's.
+async function nothingSent(page: Page, fx: Fixture) {
+	await page.waitForTimeout(1000);
+	expect(sentAfter(fx), 'no completion goes out').toEqual([]);
+}
+
+// Attaches file `name` in the composer; `heldUpload` holds its upload.
+async function attach(page: Page, name: string) {
+	await page.locator('div:has(> form #chat-input) > input[type="file"]').setInputFiles({
+		name,
+		mimeType: 'text/plain',
+		buffer: Buffer.from('queue order attachment\n')
+	});
+	await expect(page.getByText(name, { exact: true }), 'the file is attached').toBeVisible();
+}
 
 test.afterEach(({ page }, testInfo) => sendLog(page, testInfo));
 
@@ -104,7 +133,65 @@ test('(Q3) the cancel event before the stop answers sends S2 and S3, and the pag
 	await soft(page.locator(`#message-${id(fx.bodies[1])}`), 'its reply shows').toBeVisible();
 });
 
-// Queue on: S1 fails, S2 is queued behind it in the new chat that has no id.
+// S1's request fails; waits for the failed reply's text.
+async function s1Fails(page: Page, fx: Fixture, failure: Failure) {
+	await fx.release(0, failure);
+	await failureLogged(page, failure);
+	await expect(page.locator(`#message-${id(fx.bodies[0])}`)).toContainText(FAILURE_TEXT[failure]);
+}
+
+// Queue on: S1 is sent and held, S2 is queued behind it, then S1 fails in the new chat that has no
+// id. `beforeS2` runs just before S2 is sent.
+async function failedWithQueue(
+	page: Page,
+	text: string,
+	failure: Failure,
+	beforeS2 = async () => {}
+) {
+	const fx = await stubSend(page);
+	await openNewChat(page);
+	await sendText(page, `${text} S1`);
+	await expect.poll(() => fx.bodies.length).toBe(1);
+	await beforeS2();
+	await sendText(page, `${text} S2`);
+	await s1Fails(page, fx, failure);
+	return fx;
+}
+
+// The exit of a failed first send: Regenerate, "Try Again" sends S1 again as a first send, its answer
+// names chat C, and the Stop sends the queued S2 once with C's id. Returns S2's request.
+async function regenerateExit(page: Page, fx: Fixture, text: string) {
+	await page.getByRole('button', { name: 'Regenerate' }).first().click();
+	await page.getByText('Try Again', { exact: true }).click();
+	await expect.poll(() => fx.bodies.length, { message: 'Try Again sends S1 again' }).toBe(2);
+	soft(fx.bodies[1].chat_id, 'with no chat id').toBeUndefined();
+	soft(fx.bodies[1].parent_id, 'and no parent').toBeNull();
+	await fx.release(1);
+	await expect(page, 'its answer names chat C').toHaveURL(`/c/${fx.created[1]}`);
+	await stopButton(page).click();
+	await expect.poll(() => fx.bodies.length, { message: 'S2 goes out after the Stop' }).toBe(3);
+	await page.waitForTimeout(1000);
+	soft(fx.bodies.map(prompt), 'S2 goes out once').toEqual([
+		`${text} S1`,
+		`${text} S1`,
+		`${text} S2`
+	]);
+	soft(fx.bodies[2].chat_id, "with C's id").toBe(fx.created[1]);
+	soft(
+		fx.bodies.filter((body) => !body.chat_id),
+		'only the first sends go without a chat id'
+	).toEqual(fx.bodies.slice(0, 2));
+	return fx.bodies[2];
+}
+
+// "Send now" on S2 sends nothing: the refusal shows and S2 stays queued.
+async function refusedNow(page: Page, fx: Fixture) {
+	await sendNow(page).click();
+	await nothingSent(page, fx);
+	await expect(page.getByText(REFUSAL, { exact: true }), 'the refusal shows').toBeVisible();
+	await soft(sendNow(page), 'S2 is still queued').toBeVisible();
+}
+
 for (const [name, failure] of [
 	['Q4', 'reject'],
 	['Q5', 'error']
@@ -112,43 +199,10 @@ for (const [name, failure] of [
 	test(`(${name}) "Send now" after a failed first send (${failure}) sends nothing`, async ({
 		page
 	}) => {
-		const fx = await stubSend(page);
 		const text = name.toLowerCase();
-		await openNewChat(page);
-		await sendText(page, `${text} S1`);
-		await expect.poll(() => fx.bodies.length).toBe(1);
-		await sendText(page, `${text} S2`);
-		await fx.release(0, failure);
-		await failureLogged(page, failure);
-		await expect(page.locator(`#message-${id(fx.bodies[0])}`)).toContainText(FAILURE_TEXT[failure]);
-		await sendNow(page).click();
-		await page.waitForTimeout(1000);
-		const sent = fx.bodies
-			.slice(1)
-			.map((body) => ({ chat_id: body.chat_id, parent: body.parent_id }));
-		soft(sent, 'no completion goes out').toEqual([]);
-		await expect(page.getByText(REFUSAL, { exact: true }), 'the refusal shows').toBeVisible();
-		await soft(sendNow(page), 'S2 is still queued').toBeVisible();
-		await page.getByRole('button', { name: 'Regenerate' }).first().click();
-		await page.getByText('Try Again', { exact: true }).click();
-		await expect.poll(() => fx.bodies.length, { message: 'Try Again sends S1 again' }).toBe(2);
-		soft(fx.bodies[1].chat_id, 'with no chat id').toBeUndefined();
-		soft(fx.bodies[1].parent_id, 'and no parent').toBeNull();
-		await fx.release(1);
-		await expect(page, 'its answer names chat C').toHaveURL(`/c/${fx.created[1]}`);
-		await stopButton(page).click();
-		await expect.poll(() => fx.bodies.length, { message: 'S2 goes out after the Stop' }).toBe(3);
-		await page.waitForTimeout(1000);
-		soft(fx.bodies.map(prompt), 'S2 goes out once').toEqual([
-			`${text} S1`,
-			`${text} S1`,
-			`${text} S2`
-		]);
-		soft(fx.bodies[2].chat_id, "with C's id").toBe(fx.created[1]);
-		soft(
-			fx.bodies.filter((body) => !body.chat_id),
-			'only the first sends go without a chat id'
-		).toEqual(fx.bodies.slice(0, 2));
+		const fx = await failedWithQueue(page, text, failure);
+		await refusedNow(page, fx);
+		await regenerateExit(page, fx, text);
 	});
 }
 
@@ -169,4 +223,103 @@ test('(Q6) the composer refuses under a failed reply on a fresh load', async ({ 
 	await expect(page.getByText(REFUSAL, { exact: true }), 'the refusal shows').toBeVisible();
 	await page.waitForTimeout(1000);
 	expect(fx.bodies.map(prompt), 'no completion goes out').toEqual([]);
+});
+
+// S2 waits for its upload behind S1; S1 fails, then the upload ends and its drain finds the queue.
+for (const [name, failure] of [
+	['Q7', 'reject'],
+	['Q8', 'error']
+] as [string, Failure][]) {
+	test(`(${name}) an upload that ends after a failed first send (${failure}) sends nothing`, async ({
+		page
+	}) => {
+		const text = name.toLowerCase();
+		const upload = await heldUpload(page, `${text}.txt`);
+		const fx = await failedWithQueue(page, text, failure, () => attach(page, `${text}.txt`));
+		upload.release();
+		await expect
+			.poll(() => upload.status.length, { message: "the upload's status is read" })
+			.toBeGreaterThan(0);
+		await nothingSent(page, fx);
+		await expect(sendNow(page), 'S2 is still queued').toBeVisible();
+		const s2 = await regenerateExit(page, fx, text);
+		soft(files(s2), 'S2 carries the uploaded file').toEqual([FILE_ID]);
+	});
+}
+
+// A new chat without messages: S1 waits for its own upload, then goes out as the first send, or in
+// the chat that `name` named while S1 waited.
+async function firstBehindUpload(
+	page: Page,
+	text: string,
+	name = async (): Promise<string | undefined> => undefined
+) {
+	const upload = await heldUpload(page, `${text}.txt`);
+	const fx = await stubSend(page);
+	await openNewChat(page);
+	await attach(page, `${text}.txt`);
+	await sendText(page, `${text} S1`);
+	await page.waitForTimeout(1000);
+	expect(fx.bodies.map(prompt), 'no completion goes out during the upload').toEqual([]);
+	const chat = await name();
+	upload.release();
+	await expect.poll(() => fx.bodies.length, { message: 'S1 goes out' }).toBe(1);
+	soft(fx.bodies[0].chat_id, "S1 has the named chat's id, or none").toBe(chat);
+	soft(fx.bodies[0].parent_id === null, 'S1 is a root message only without a name').toBe(!chat);
+	soft(files(fx.bodies[0]), 'S1 carries the uploaded file').toEqual([FILE_ID]);
+	return fx;
+}
+
+// Generate Message Pair (its button is hidden; the shortcut clicks it) saves and names the chat.
+async function generatedPair(page: Page) {
+	await page.locator('#generate-message-pair-button').evaluate((el) => (el as HTMLElement).click());
+	await expect(page, 'the message pair names the chat').toHaveURL(/\/c\/[^/]+$/);
+	return new URL(page.url()).pathname.slice('/c/'.length);
+}
+
+for (const [name, title, naming] of [
+	['Q9', 'goes out when the upload ends', undefined],
+	['Q12', 'follows a message pair into the chat it names', generatedPair]
+] as const) {
+	test(`(${name}) a first message queued behind its upload ${title}`, async ({ page }) => {
+		const text = name.toLowerCase();
+		const fx = await firstBehindUpload(page, text, naming && (() => naming(page)));
+		await page.waitForTimeout(1000);
+		soft(fx.bodies.map(prompt), 'S1 goes out once').toEqual([`${text} S1`]);
+	});
+}
+
+test('(Q10) Escape after a failed first send sends nothing', async ({ page }) => {
+	const fx = await failedWithQueue(page, 'q10', 'reject');
+	await page.locator('#chat-input').press('Escape');
+	await nothingSent(page, fx);
+	await expect(sendNow(page), 'S2 is still queued').toBeVisible();
+});
+
+test('(Q11) a failed first send from the queue does not send the next queued message', async ({
+	page
+}) => {
+	const fx = await firstBehindUpload(page, 'q11');
+	await sendText(page, 'q11 S2');
+	await expect(sendNow(page), 'S2 is queued').toBeVisible();
+	await s1Fails(page, fx, 'reject');
+	await nothingSent(page, fx);
+	await expect(sendNow(page), 'S2 is still queued').toBeVisible();
+});
+
+test('(Q13) "Send now" after an error answer to two models sends nothing', async ({ page }) => {
+	const models = ['fixture-a', 'fixture-b'];
+	const fx = await stubSend(
+		page,
+		models.map((id) => ({ id, name: id }))
+	);
+	await openNewChat(page, `/?models=${models.join(',')}`);
+	await sendText(page, 'q13 S1');
+	await expect.poll(() => fx.bodies.length, { message: 'one request for both models' }).toBe(1);
+	await fx.release(0, 'error');
+	await failureLogged(page, 'error');
+	await expect(page.getByText(FAILURE_TEXT.error).first(), 'one column fails').toBeVisible();
+	await sendText(page, 'q13 S2');
+	await expect(sendNow(page), 'S2 is queued').toBeVisible();
+	await refusedNow(page, fx);
 });

@@ -139,6 +139,8 @@ export async function stubSend(
 ) {
 	const gates: Array<(failure?: Failure) => void> = [];
 	const held: Array<Promise<Failure | undefined>> = [];
+	// Requests whose answer the page has received: `release` resolves after the fulfil.
+	const fulfilled = new Set<number>();
 	const fx: Fixture = {
 		bodies: [],
 		created: [],
@@ -147,9 +149,7 @@ export async function stubSend(
 		withTaskId: true,
 		release: async (index, failure) => {
 			gates[index](failure);
-			await expect
-				.poll(() => fx.log.some((entry) => entry.kind === 'answer' && entry.index === index))
-				.toBe(true);
+			await expect.poll(() => fulfilled.has(index)).toBe(true);
 		}
 	};
 	fixtures.set(page, fx);
@@ -197,8 +197,10 @@ export async function stubSend(
 			: fx.withTaskId
 				? { chat_id: chatId, task_id: `fixture-task-${index}` }
 				: { chat_id: chatId };
-		await route.fulfill(failure ? failures[failure] : { json: answer });
+		// Logged before the fulfil: a stop the answer triggers is logged after it.
 		fx.log.push({ kind: 'answer', index, chatId });
+		await route.fulfill(failure ? failures[failure] : { json: answer });
+		fulfilled.add(index);
 	});
 	await openAuthenticatedPage(page);
 	return fx;
@@ -283,4 +285,36 @@ export async function sendAndStop(page: Page, text: string) {
 	await sendText(page, text);
 	await expect.poll(() => fx.bodies.length).toBe(1);
 	await stopButton(page).click();
+}
+
+export const FILE_ID = 'fixture-upload-file';
+
+// Answers the upload of file `name` in the case: the harness has no embedding service, so a real
+// upload would end in a processing error and leave a file row. Returns the release and the status
+// requests made.
+export async function heldUpload(page: Page, name: string) {
+	let release!: () => void;
+	const released = new Promise<void>((resolve) => (release = resolve));
+	const status: string[] = [];
+	await page.route(
+		(url) => url.pathname === '/api/v1/files/', // the URL carries `?process=true`
+		async (route) => {
+			if (route.request().method() !== 'POST') return route.fallback();
+			await released;
+			await route.fulfill({
+				json: { id: FILE_ID, filename: name, meta: { content_type: 'text/plain' } }
+			});
+		}
+	);
+	await page.route(
+		(url) => url.pathname === `/api/v1/files/${FILE_ID}/process/status`,
+		(route) => {
+			status.push(route.request().url());
+			return route.fulfill({
+				contentType: 'text/event-stream',
+				body: 'data: {"status": "completed"}\n\n'
+			});
+		}
+	);
+	return { release, status };
 }

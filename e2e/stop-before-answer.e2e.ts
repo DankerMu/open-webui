@@ -419,8 +419,13 @@ async function editUserMessage(page: Page, message: string, text: string) {
 // Releases the stopped send's answer and waits until its stop by chat id is answered: `held` clears
 // only after that `stopChat` and the `consume` that follows it.
 async function answerStopped(page: Page) {
+	await fixtures.get(page)!.release(0);
+	await stopAnswered(page);
+}
+
+// Waits until a stop by chat id logged after S1's answer is answered.
+async function stopAnswered(page: Page) {
 	const fx = fixtures.get(page)!;
-	await fx.release(0);
 	await expect
 		.poll(
 			() => {
@@ -619,7 +624,17 @@ async function queuedWaits(page: Page, text: string, chatId: string) {
 	await sendText(page, text);
 	await holds(page);
 	await soft(sendNow(page), 'Q waits in the queue').toBeVisible();
-	await answerStopped(page);
+	// The early Stop's request has left: the first one held is the answer-time stop.
+	const stop = await hold(page, `/api/tasks/chat/${chatId}/stop`, 'POST');
+	await fx.release(0);
+	await stop.reached;
+	await page.waitForTimeout(1000);
+	expect(
+		carrying(fx.bodies, text),
+		'Q is not sent while the answer-time stop is unanswered'
+	).toEqual([]);
+	stop.release();
+	await stopAnswered(page);
 	await expect
 		.poll(() => carrying(fx.bodies, text).length, { message: 'Q is sent after the answer' })
 		.toBeGreaterThan(0);

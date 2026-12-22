@@ -4,6 +4,7 @@ import { createNewChat } from '$lib/apis/chats';
 import { workspaceFilesEnabled } from '$lib/apis/ocu';
 import {
 	chatId,
+	chatRequestQueues,
 	config,
 	selectedFolder,
 	settings,
@@ -13,6 +14,7 @@ import {
 import { refreshChatList, refreshFolderChatLists } from '$lib/stores/chatList';
 import { createTemporaryChatId, isSavedChatId } from '$lib/utils/chatId';
 import { createMessagesList } from '$lib/utils';
+import { moveRequestQueue } from './new-chat-setup';
 
 function initialChatPayload(options: {
 	id: string | null;
@@ -78,6 +80,8 @@ export function persistWebUIChat(options: {
 		isCurrent: o.isCurrent,
 		adopt: async (created) => {
 			o.onCreated(created);
+			// The queue of the new chat follows its id, as in the send's own adoption (#1252)
+			chatRequestQueues.update((q) => moveRequestQueue(q, '', created.id));
 			await chatId.set(created.id);
 		},
 		updateUrl: (id) => window.history.replaceState(window.history.state, '', `/c/${id}`),
