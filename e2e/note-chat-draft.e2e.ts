@@ -4,6 +4,7 @@ import {
 	carrying,
 	finishedTurn,
 	fixtures,
+	heldUpload,
 	hold,
 	MODEL,
 	prompt,
@@ -203,40 +204,9 @@ for (const queue of ['on', 'off'] as const) {
 	});
 }
 
-const FILE_ID = 'fixture-note-draft-file';
-
-// Answers the upload in the case: the harness has no embedding service, so a real upload would end
-// in a processing error and leave a file row. Returns the release and the status requests made.
-async function heldUpload(page: Page) {
-	let release!: () => void;
-	const released = new Promise<void>((resolve) => (release = resolve));
-	const status: string[] = [];
-	await page.route(
-		(url) => url.pathname === '/api/v1/files/', // the URL carries `?process=true`
-		async (route) => {
-			if (route.request().method() !== 'POST') return route.fallback();
-			await released;
-			await route.fulfill({
-				json: { id: FILE_ID, filename: 'n3.txt', meta: { content_type: 'text/plain' } }
-			});
-		}
-	);
-	await page.route(
-		(url) => url.pathname === `/api/v1/files/${FILE_ID}/process/status`,
-		(route) => {
-			status.push(route.request().url());
-			return route.fulfill({
-				contentType: 'text/event-stream',
-				body: 'data: {"status": "completed"}\n\n'
-			});
-		}
-	);
-	return { release, status };
-}
-
 test('(N3) New Chat drops a message queued behind its upload', async ({ page }) => {
 	const fx = fixtures.get(page)!;
-	const upload = await heldUpload(page);
+	const upload = await heldUpload(page, 'n3.txt');
 	await withNote(page, async (note) => {
 		const creations = noteChatCreations(page, note);
 		const functions = await openDraft(page, note);

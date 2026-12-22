@@ -44,6 +44,10 @@ export function createEarlyStop(onRelease?: (chatId: string) => unknown) {
 		(!!chatId && [...chatStops.values()].includes(chatId));
 	const unnamed = (chatId: string, { messages }: { messages: Messages }) =>
 		!chatId && [...pending].some((id) => id in messages);
+	const failed = ({ messages, currentId }: { messages: Messages; currentId?: string | null }) => {
+		const current = currentId ? messages[currentId] : null;
+		return !!current?.error && !current.content;
+	};
 	/** Removes `ids` from this instance and from the chat record; returns the chats left unheld. */
 	const remove = (ids: string[]) => {
 		const chats = new Set(ids.flatMap((id) => chatStops.get(id) ?? []));
@@ -122,10 +126,19 @@ export function createEarlyStop(onRelease?: (chatId: string) => unknown) {
 		 * The current reply has an error and no content: the composer refuses to send under it
 		 * (`submitHandler`), so a release does not move the queue on either (#1252).
 		 */
-		failed: ({ messages, currentId }: { messages: Messages; currentId?: string | null }) => {
-			const current = currentId ? messages[currentId] : null;
-			return !!current?.error && !current.content;
-		},
+		failed,
+		/**
+		 * The chat has no id, its current reply failed, and a send would not give it an id: its first
+		 * send failed. A send from its queue would carry a parent and no chat id, which the backend
+		 * answers without a chat row, so the queue and "Send now" stop where the composer refuses
+		 * (#1243, #1252). `namesItself`: a note chat draft or a temporary chat, whose send creates the
+		 * id.
+		 */
+		orphan: (
+			chatId: string,
+			history: { messages: Messages; currentId?: string | null },
+			namesItself: boolean
+		) => !chatId && !namesItself && failed(history),
 		/**
 		 * A send that leaves before its request (a retired setup wait or note chat create) drops its
 		 * ids: no release. With `messages`, the history still on screen, it also marks each id's

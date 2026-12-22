@@ -373,7 +373,7 @@ describe('early stop held by chat id', () => {
 });
 
 describe('early stop failed', () => {
-	const { failed } = createEarlyStop();
+	const { failed, orphan } = createEarlyStop();
 	const error = { content: 'boom' };
 	// u1's reply a1 is the current reply unless `currentId` says otherwise.
 	const withA1 = (a1: Record<string, unknown>, currentId = 'a1') => ({
@@ -387,5 +387,22 @@ describe('early stop failed', () => {
 		expect(failed(withA1({ content: 'hello' })), 'a finished reply').toBe(false);
 		expect(failed(withA1({ error }, 'a0')), 'the failed reply is not current').toBe(false);
 		expect(failed({ messages: {}, currentId: null }), 'an empty history').toBe(false);
+	});
+
+	it('(U12) orphan: no chat id, a failed current reply, and a send that names nothing', () => {
+		expect(orphan('', withA1({ error }), false), 'a failed first send').toBe(true);
+		expect(orphan('c1', withA1({ error }), false), 'a chat with an id').toBe(false);
+		expect(orphan('', withA1({ error }), true), 'a note draft or temporary chat').toBe(false);
+		expect(orphan('', withA1({ content: 'hello' }), false), 'a reply with no error').toBe(false);
+		expect(orphan('', withA1({ error, content: 'partial' }), false), 'an error with content').toBe(
+			false
+		);
+		expect(orphan('', withA1({ error }, 'u1'), false), 'a user message is current').toBe(false);
+		expect(orphan('', { ...withA1({ error }), currentId: null }, false), 'no current id').toBe(
+			false
+		);
+		expect(orphan('', { messages: withA1({ error }).messages }, false), 'no currentId key').toBe(
+			false
+		);
 	});
 });
