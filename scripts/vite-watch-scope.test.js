@@ -67,13 +67,15 @@ function startVite(port, env) {
 	return { child, lines };
 }
 
+// SIGKILL at once: after the generated module is loaded, a SIGTERM to Vite alone did not
+// end it within 5 s (measured; the cause is not established). Its esbuild child exits by
+// itself when Vite's end closes its stdin. The server is disposable and its scratch
+// directory is removed right after.
 async function stopVite({ child }) {
 	if (child.exitCode !== null || child.signalCode !== null) return;
 	const exited = once(child, 'exit');
-	child.kill('SIGTERM');
-	const timer = setTimeout(() => child.kill('SIGKILL'), 5000);
+	child.kill('SIGKILL');
 	await exited;
-	clearTimeout(timer);
 }
 
 async function waitForLine(vite, from, test, ms) {
