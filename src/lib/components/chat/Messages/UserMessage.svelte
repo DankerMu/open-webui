@@ -20,6 +20,7 @@
 	import Image from '$lib/components/common/Image.svelte';
 	import DeleteConfirmDialog from '$lib/components/common/ConfirmDialog.svelte';
 	import SubagentResultRow from './SubagentResultRow.svelte';
+	import SiblingNavigation from './SiblingNavigation.svelte';
 
 	const i18n = getContext('i18n');
 	export let user;
@@ -30,11 +31,12 @@
 
 	export let siblings;
 
-	export let gotoMessage: Function;
-	export let showPreviousMessage: Function;
-	export let showNextMessage: Function;
+	export let gotoMessage: (message: { id: string }, index: number) => void;
+	export let showPreviousMessage: (message: { id: string }) => void;
+	export let showNextMessage: (message: { id: string }) => void;
 
 	export let editMessage: Function;
+	export let held: () => boolean = () => false;
 	export let deleteMessage: Function;
 
 	export let isFirstMessage: boolean;
@@ -45,8 +47,6 @@
 	export let topPadding = false;
 
 	let showDeleteConfirm = false;
-
-	let messageIndexEdit = false;
 
 	let edit = false;
 	let editedContent = '';
@@ -98,6 +98,8 @@
 			toast.error($i18n.t('Please enter a message or attach a file.'));
 			return;
 		}
+		// A send of the chat is unanswered: keep the editor and its text until the answer (#1239).
+		if (submit && held()) return;
 
 		editMessage(message.id, { content: editedContent, files: editedFiles }, submit);
 
@@ -436,100 +438,13 @@
 					{/if}
 
 					{#if !compactPreview && !($settings?.chatBubble ?? true)}
-						{#if siblings.length > 1}
-							<div class="flex self-center" dir="ltr">
-								<button
-									aria-label={$i18n.t('Previous message')}
-									class="self-center p-1 hover:bg-black/5 dark:hover:bg-white/5 dark:hover:text-white hover:text-black rounded-md transition"
-									on:click={() => {
-										showPreviousMessage(message);
-									}}
-								>
-									<svg
-										xmlns="http://www.w3.org/2000/svg"
-										fill="none"
-										viewBox="0 0 24 24"
-										stroke="currentColor"
-										stroke-width="2.5"
-										class="size-3.5"
-									>
-										<path
-											stroke-linecap="round"
-											stroke-linejoin="round"
-											d="M15.75 19.5 8.25 12l7.5-7.5"
-										/>
-									</svg>
-								</button>
-
-								{#if messageIndexEdit}
-									<div
-										class="text-sm flex justify-center font-normal self-center dark:text-gray-100 min-w-fit"
-									>
-										<input
-											id="message-index-input-{message.id}"
-											type="number"
-											value={siblings.indexOf(message.id) + 1}
-											min="1"
-											max={siblings.length}
-											on:focus={(e) => {
-												e.target.select();
-											}}
-											on:blur={(e) => {
-												gotoMessage(message, e.target.value - 1);
-												messageIndexEdit = false;
-											}}
-											on:keydown={(e) => {
-												if (e.key === 'Enter') {
-													gotoMessage(message, e.target.value - 1);
-													messageIndexEdit = false;
-												}
-											}}
-											class="bg-transparent font-normal self-center dark:text-gray-100 min-w-fit outline-hidden"
-										/>/{siblings.length}
-									</div>
-								{:else}
-									<!-- svelte-ignore a11y-no-static-element-interactions -->
-									<div
-										class="text-sm tracking-widest font-normal self-center dark:text-gray-100 min-w-fit"
-										on:dblclick={async () => {
-											messageIndexEdit = true;
-
-											await tick();
-											const input = document.getElementById(`message-index-input-${message.id}`);
-											if (input) {
-												input.focus();
-												input.select();
-											}
-										}}
-									>
-										{siblings.indexOf(message.id) + 1}/{siblings.length}
-									</div>
-								{/if}
-
-								<button
-									aria-label={$i18n.t('Next message')}
-									class="self-center p-1 hover:bg-black/5 dark:hover:bg-white/5 dark:hover:text-white hover:text-black rounded-md transition"
-									on:click={() => {
-										showNextMessage(message);
-									}}
-								>
-									<svg
-										xmlns="http://www.w3.org/2000/svg"
-										fill="none"
-										viewBox="0 0 24 24"
-										stroke="currentColor"
-										stroke-width="2.5"
-										class="size-3.5"
-									>
-										<path
-											stroke-linecap="round"
-											stroke-linejoin="round"
-											d="m8.25 4.5 7.5 7.5-7.5 7.5"
-										/>
-									</svg>
-								</button>
-							</div>
-						{/if}
+						<SiblingNavigation
+							{message}
+							{siblings}
+							{gotoMessage}
+							{showPreviousMessage}
+							{showNextMessage}
+						/>
 					{/if}
 					{#if !compactPreview && !readOnly}
 						<Tooltip content={$i18n.t('Edit')} placement="bottom">
@@ -625,100 +540,13 @@
 					{/if}
 
 					{#if !compactPreview && ($settings?.chatBubble ?? true)}
-						{#if siblings.length > 1}
-							<div class="flex self-center" dir="ltr">
-								<button
-									aria-label={$i18n.t('Previous message')}
-									class="self-center p-1 hover:bg-black/5 dark:hover:bg-white/5 dark:hover:text-white hover:text-black rounded-md transition"
-									on:click={() => {
-										showPreviousMessage(message);
-									}}
-								>
-									<svg
-										xmlns="http://www.w3.org/2000/svg"
-										fill="none"
-										viewBox="0 0 24 24"
-										stroke="currentColor"
-										stroke-width="2.5"
-										class="size-3.5"
-									>
-										<path
-											stroke-linecap="round"
-											stroke-linejoin="round"
-											d="M15.75 19.5 8.25 12l7.5-7.5"
-										/>
-									</svg>
-								</button>
-
-								{#if messageIndexEdit}
-									<div
-										class="text-sm flex justify-center font-normal self-center dark:text-gray-100 min-w-fit"
-									>
-										<input
-											id="message-index-input-{message.id}"
-											type="number"
-											value={siblings.indexOf(message.id) + 1}
-											min="1"
-											max={siblings.length}
-											on:focus={(e) => {
-												e.target.select();
-											}}
-											on:blur={(e) => {
-												gotoMessage(message, e.target.value - 1);
-												messageIndexEdit = false;
-											}}
-											on:keydown={(e) => {
-												if (e.key === 'Enter') {
-													gotoMessage(message, e.target.value - 1);
-													messageIndexEdit = false;
-												}
-											}}
-											class="bg-transparent font-normal self-center dark:text-gray-100 min-w-fit outline-hidden"
-										/>/{siblings.length}
-									</div>
-								{:else}
-									<!-- svelte-ignore a11y-no-static-element-interactions -->
-									<div
-										class="text-sm tracking-widest font-normal self-center dark:text-gray-100 min-w-fit"
-										on:dblclick={async () => {
-											messageIndexEdit = true;
-
-											await tick();
-											const input = document.getElementById(`message-index-input-${message.id}`);
-											if (input) {
-												input.focus();
-												input.select();
-											}
-										}}
-									>
-										{siblings.indexOf(message.id) + 1}/{siblings.length}
-									</div>
-								{/if}
-
-								<button
-									aria-label={$i18n.t('Next message')}
-									class="self-center p-1 hover:bg-black/5 dark:hover:bg-white/5 dark:hover:text-white hover:text-black rounded-md transition"
-									on:click={() => {
-										showNextMessage(message);
-									}}
-								>
-									<svg
-										xmlns="http://www.w3.org/2000/svg"
-										fill="none"
-										viewBox="0 0 24 24"
-										stroke="currentColor"
-										stroke-width="2.5"
-										class="size-3.5"
-									>
-										<path
-											stroke-linecap="round"
-											stroke-linejoin="round"
-											d="m8.25 4.5 7.5 7.5-7.5 7.5"
-										/>
-									</svg>
-								</button>
-							</div>
-						{/if}
+						<SiblingNavigation
+							{message}
+							{siblings}
+							{gotoMessage}
+							{showPreviousMessage}
+							{showNextMessage}
+						/>
 					{/if}
 				</div>
 			{/if}

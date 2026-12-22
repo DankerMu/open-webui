@@ -28,6 +28,8 @@ export function createEarlyStop() {
 	const pending = new Set<string>();
 	const stops = new Set<string>();
 	const held = (messages: Messages) => [...stops].some((id) => id in messages);
+	const unnamed = (chatId: string, { messages }: { messages: Messages }) =>
+		!chatId && [...pending].some((id) => id in messages);
 
 	return {
 		mark: (ids: string[]) => {
@@ -59,8 +61,14 @@ export function createEarlyStop() {
 		 * chat. A second message queues and follows that send into the named chat (#1236). Stopped
 		 * ids are pending too, so a `held` chat is covered.
 		 */
-		unnamed: (chatId: string, { messages }: { messages: Messages }) =>
-			!chatId && [...pending].some((id) => id in messages),
+		unnamed,
+		/**
+		 * The chat is `held` or `unnamed`: a send that bypasses the queue (Edit then Send on a user
+		 * message, a follow-up click) waits. Otherwise the answer's stop by chat id would cancel it,
+		 * or it would go out as a second first send (#1239).
+		 */
+		waits: (chatId: string, history: { messages: Messages }) =>
+			held(history.messages) || unnamed(chatId, history),
 		/**
 		 * Every exit of the send consumes its ids. True when its stop was recorded and its reply,
 		 * still in `messages` (not retired), did not fail: the caller then moves the adopted chat's

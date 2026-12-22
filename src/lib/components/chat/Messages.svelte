@@ -39,6 +39,7 @@
 	export let chatActionHandler: Function;
 	export let showMessage: Function = () => {};
 	export let submitMessage: Function = () => {};
+	export let held: () => boolean = () => false; // Edit then Send waits (#1239)
 	export let addMessages: Function = () => {};
 	export let onToolCallResolved: Function = () => {};
 	export let forkHandler: Function | null = null;
@@ -554,6 +555,7 @@
 								{showNextMessage}
 								{updateChat}
 								{editMessage}
+								{held}
 								{deleteMessage}
 								{rateMessage}
 								{actionMessage}
