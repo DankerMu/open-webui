@@ -1,4 +1,5 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type Page, type Request } from '@playwright/test';
+import { finishOnboarding, openAuthenticatedPage } from './ocu-auth';
 
 // Send-path helpers shared by the specs that stub the completion boundary against the real backend.
 
@@ -66,4 +67,131 @@ export async function hold(page: Page, path: string, method: string, reachAt = 1
 		}
 	);
 	return { reached, release };
+}
+
+// The completion stub of the send specs (stop-before-answer, empty-chat-id-writes). The models list
+// and the completion boundary are stubbed; the completion answer is held until the case releases it.
+// Chats, the stop routes and the socket are the real backend.
+
+export const MODEL = 'fixture-generic';
+
+export type Body = { chat_id?: string; parent_id?: string | null; model: string };
+type StopEntry = { kind: 'stop-chat' | 'stop-task'; id: string; status?: number };
+// One ordered log of what crossed the network: completion requests and answers, and stop requests.
+export type Entry =
+	| { kind: 'completion'; index: number; chatId?: string }
+	| { kind: 'answer'; index: number; chatId?: string }
+	| StopEntry;
+// A console error keeps its location: a failed resource line names the resource there.
+export type PageError = { text: string; url: string };
+export type Fixture = {
+	bodies: Body[];
+	created: string[];
+	log: Entry[];
+	errors: PageError[];
+	// The answer carries a task id unless a case turns it off, as case (e)'s stub did.
+	withTaskId: boolean;
+	release: (index: number) => Promise<void>;
+};
+export const fixtures = new WeakMap<Page, Fixture>();
+
+function stopEntry(url: string): StopEntry | null {
+	const { pathname } = new URL(url);
+	const byChat = pathname.match(/^\/api\/tasks\/chat\/(.+)\/stop$/);
+	if (byChat) return { kind: 'stop-chat', id: decodeURIComponent(byChat[1]) };
+	const byTask = pathname.match(/^\/api\/tasks\/stop\/(.+)$/);
+	if (byTask) return { kind: 'stop-task', id: decodeURIComponent(byTask[1]) };
+	return null;
+}
+
+// Installs the stubs and the logs on `page`, then opens it signed in.
+export async function stubSend(
+	page: Page,
+	models: Record<string, unknown>[] = [{ id: MODEL, name: 'Generic fixture' }]
+) {
+	const gates: Array<() => void> = [];
+	const held: Array<Promise<void>> = [];
+	const fx: Fixture = {
+		bodies: [],
+		created: [],
+		log: [],
+		errors: [],
+		withTaskId: true,
+		release: async (index) => {
+			gates[index]();
+			await expect
+				.poll(() => fx.log.some((entry) => entry.kind === 'answer' && entry.index === index))
+				.toBe(true);
+		}
+	};
+	fixtures.set(page, fx);
+	page.on('console', (message) => {
+		if (message.type() === 'error')
+			fx.errors.push({ text: message.text(), url: message.location().url });
+	});
+	page.on('pageerror', (error) => fx.errors.push({ text: String(error), url: '' }));
+	const stops = new Map<Request, StopEntry>();
+	page.on('request', (request) => {
+		const entry = request.method() === 'POST' ? stopEntry(request.url()) : null;
+		if (!entry) return;
+		stops.set(request, entry);
+		fx.log.push(entry);
+	});
+	page.on('response', (response) => {
+		const entry = stops.get(response.request());
+		if (entry) entry.status = response.status();
+	});
+	await page.route('**/api/models*', (route) =>
+		route.fulfill({
+			json: {
+				data: models.map((model) => ({
+					...model,
+					owned_by: 'openai',
+					info: { meta: { capabilities: {} } }
+				}))
+			}
+		})
+	);
+	await page.route('**/api/chat/completions', async (route) => {
+		const body = route.request().postDataJSON() as Body;
+		const index = fx.bodies.push(body) - 1;
+		fx.log.push({ kind: 'completion', index, chatId: body.chat_id });
+		held[index] = new Promise<void>((resolve) => (gates[index] = resolve));
+		// As the backend does (main.py is_new_chat): a sent id, temporary or saved, is answered with
+		// itself; a root request (parent_id null) without one creates the chat row before the answer;
+		// a follow-up without one takes the legacy direct branch: no chat row, no task, a completion.
+		const root = !body.chat_id && body.parent_id === null;
+		const chatId = root ? await createChat(page, body.model, {}, 'Stop fixture') : body.chat_id;
+		if (root) fx.created.push(chatId!);
+		await held[index];
+		const answer = !chatId
+			? { object: 'chat.completion', model: body.model, choices: [{ index: 0, message: {} }] }
+			: fx.withTaskId
+				? { chat_id: chatId, task_id: `fixture-task-${index}` }
+				: { chat_id: chatId };
+		await route.fulfill({ json: answer });
+		fx.log.push({ kind: 'answer', index, chatId });
+	});
+	await openAuthenticatedPage(page);
+	return fx;
+}
+
+export const stopButton = (page: Page) => page.getByRole('button', { name: 'Stop', exact: true });
+
+export async function sendText(page: Page, text: string) {
+	await page.locator('#chat-input').fill(text);
+	await page.locator('#send-message-button').click();
+}
+
+export async function openNewChat(page: Page, path = `/?models=${MODEL}`) {
+	await page.goto(path);
+	await finishOnboarding(page);
+}
+
+// Sends the first message and presses Stop while its completion request is held.
+export async function sendAndStop(page: Page, text: string) {
+	const fx = fixtures.get(page)!;
+	await sendText(page, text);
+	await expect.poll(() => fx.bodies.length).toBe(1);
+	await stopButton(page).click();
 }

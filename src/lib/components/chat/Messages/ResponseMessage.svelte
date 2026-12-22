@@ -451,9 +451,6 @@
 	let feedbackLoading = false;
 
 	const feedbackHandler = async (rating: number | null = null, details: object | null = null) => {
-		feedbackLoading = true;
-		console.log('Feedback', rating, details);
-
 		const updatedMessage = {
 			...message,
 			annotation: {
@@ -463,12 +460,15 @@
 			}
 		};
 
+		// No chat id before a new chat's first answer (#1238): no chat to snapshot, the rating stays local.
+		if (!chatId) return saveMessage(message.id, updatedMessage);
+		feedbackLoading = true;
+		console.log('Feedback', rating, details);
+
 		const chat = await getChatById(localStorage.token, chatId).catch((error) => {
 			toast.error(`${error}`);
 		});
-		if (!chat) {
-			return;
-		}
+		if (!chat) return (feedbackLoading = false);
 
 		const messages = createMessagesList(history, message.id);
 
