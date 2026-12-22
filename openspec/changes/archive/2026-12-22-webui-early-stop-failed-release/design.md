@@ -68,7 +68,7 @@ Red and green:
 - On `48a265809a`: G1 and G2 fail at "Q is sent after the failure" (it stays queued); G3 passes.
 - With the change: all three pass. G3 is then shown to be sensitive: with `!earlyStop.failed(history) &&` taken out of the callback (the `consume` change kept), G3 fails at "no completion request carries Q", because Q is sent under the failed reply. That mutation is reverted.
 
-Not covered at runtime, stated in the PR: row 4; a same-instance return; a release after an answered send under an older failed reply; the A8 shape.
+Not covered at runtime, stated in the PR: row 4; a same-instance return; a release after an answered send under an older failed reply; the A8 shape; several models with an error answer in the sending instance (review round 1 of the PR).
 
 ## Non-goals
 
