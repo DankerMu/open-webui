@@ -5,7 +5,7 @@ type Message = {
 	childrenIds?: string[];
 	done?: boolean;
 };
-type Messages = Record<string, Message & { error?: unknown }>;
+type Messages = Record<string, Message & { error?: unknown; content?: string }>;
 
 /** Every reply of `message`'s parent: all the columns of one multi-model send. */
 const replies = (messages: Messages, message: Message | null | undefined): string[] =>
@@ -32,7 +32,8 @@ const releases = new Set<(chatId: string) => unknown>();
  * In a chat that has an id, the stop is also recorded for that chat id at module level (#1245): the
  * chat stays held in every instance, whatever its history shows, after a delete, a history reload
  * in the same instance or a remount. When a chat's last stop is consumed, every instance's
- * `onRelease` gets its id.
+ * `onRelease` gets its id, also when the send failed (#1252): the instance that shows the chat
+ * moves its queue on unless its page shows a `failed` reply as current.
  */
 export function createEarlyStop(onRelease?: (chatId: string) => unknown) {
 	const pending = new Set<string>();
@@ -108,15 +109,22 @@ export function createEarlyStop(onRelease?: (chatId: string) => unknown) {
 		 * Every exit of the send consumes its ids (none are left after a `drop`). True when its stop
 		 * was recorded and its reply, still in `messages` (not retired), did not fail: the caller then
 		 * moves the adopted chat's queue on. Each chat this leaves unheld is passed to every
-		 * `onRelease`, unless the reply failed; the chat is already unheld then.
+		 * `onRelease`, also when the reply failed; the chat is already unheld then.
 		 */
 		consume: (ids: string[], messages: Messages) => {
 			const stopped = ids.some((id) => stops.has(id));
 			const released = remove(ids);
 			const failed = !!messages[ids[0]]?.error;
-			if (!failed)
-				for (const chatId of released) [...releases].forEach((release) => release(chatId));
+			for (const chatId of released) [...releases].forEach((release) => release(chatId));
 			return stopped && !!messages[ids[0]] && !failed;
+		},
+		/**
+		 * The current reply has an error and no content: the composer refuses to send under it
+		 * (`submitHandler`), so a release does not move the queue on either (#1252).
+		 */
+		failed: ({ messages, currentId }: { messages: Messages; currentId?: string | null }) => {
+			const current = currentId ? messages[currentId] : null;
+			return !!current?.error && !current.content;
 		},
 		/** A send that leaves before its request (a retired setup wait) drops its ids: no release. */
 		drop: (ids: string[]) => {

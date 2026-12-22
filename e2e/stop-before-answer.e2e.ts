@@ -3,6 +3,7 @@ import * as fs from 'node:fs';
 import {
 	carrying,
 	createChat,
+	FAILURE_TEXT,
 	fixtures,
 	hold,
 	MODEL,
@@ -14,8 +15,11 @@ import {
 	stopButton,
 	stubSend,
 	uiSettings,
+	type Body,
 	type Entry,
-	type Fixture
+	type Failure,
+	type Fixture,
+	type PageError
 } from './chat-send-fixtures';
 import { finishOnboarding, test } from './ocu-auth';
 
@@ -699,4 +703,74 @@ test('(F5) a stopped send dropped by a chat switch keeps the queue with its chat
 	await page.waitForTimeout(1000);
 	soft(fx.bodies.map(prompt), "exactly one completion request, Q's own").toEqual(['f5 queued']);
 	soft(fx.bodies[0]?.chat_id, 'Q is sent in C').toBe(chatId);
+});
+
+// A stopped send that fails (#1252 item 1). The stub ends S1's request with a failure instead of its
+// answer, and logs that end as its answer. No stop by chat id follows a failure.
+
+// Q is queued during the hold, then S1's request fails.
+async function queuedThenFails(page: Page, text: string, failure: Failure) {
+	await sendText(page, text);
+	await holds(page);
+	await soft(sendNow(page), 'Q waits in the queue').toBeVisible();
+	await fixtures.get(page)!.release(0, failure);
+}
+
+// Waits for the one console error S1's failure logs and removes it, so the file-level check sees the
+// rest: a rejection logs a failed-resource line for the completion, an error answer the
+// `console.error` of handleOpenAIError.
+async function failureLogged(page: Page, failure: Failure) {
+	const fx = fixtures.get(page)!;
+	const expected = ({ text, url }: PageError) =>
+		failure === 'reject'
+			? url.endsWith('/api/chat/completions') && text.includes('status of 500')
+			: url.includes('/chat/Chat.svelte') && text.includes(FAILURE_TEXT.error);
+	await expect
+		.poll(() => fx.errors.filter(expected).length, { message: `the ${failure} is logged once` })
+		.toBe(1);
+	fx.errors.splice(fx.errors.findIndex(expected), 1);
+}
+
+// The page shows no failed reply when S1 fails: Q goes out once in C, and no stop by chat id follows.
+async function failedSendMovesQueue(page: Page, text: string, chatId: string, failure: Failure) {
+	const fx = fixtures.get(page)!;
+	await queuedThenFails(page, text, failure);
+	await failureLogged(page, failure);
+	await expect
+		.poll(() => carrying(fx.bodies, text).length, { message: 'Q is sent after the failure' })
+		.toBeGreaterThan(0);
+	await page.waitForTimeout(1000);
+	soft(carrying(fx.bodies, text), `exactly one completion carries "${text}"`).toHaveLength(1);
+	soft(carrying(fx.bodies, text)[0]?.chat_id, 'Q carries the chat id').toBe(chatId);
+	const ended = fx.log.some((entry) => entry.kind === 'answer' && entry.index === 0);
+	soft(ended, "S1's end is logged").toBe(true);
+	soft(stopsAfterAnswer(fx, 0), 'no stop by chat id follows the failure').toEqual([]);
+}
+
+test('(G1) a stopped send rejected after leaving and returning moves the queue on', async ({
+	page
+}) => {
+	const chatId = await stoppedSend(page, 'g1 first');
+	await remount(page, 'g1 first', chatId);
+	await failedSendMovesQueue(page, 'g1 queued', chatId, 'reject');
+});
+
+test('(G2) a stopped send with an error answer after a delete moves the queue on', async ({
+	page
+}) => {
+	const chatId = await stoppedSend(page, 'g2 first');
+	await deleteStopped(page, 'g2 first', chatId);
+	await failedSendMovesQueue(page, 'g2 queued', chatId, 'error');
+});
+
+test('(G3) a rejected stopped send whose failed reply shows keeps the queue', async ({ page }) => {
+	const fx = fixtures.get(page)!;
+	await stoppedSend(page, 'g3 first');
+	await queuedThenFails(page, 'g3 queued', 'reject');
+	const reply = page.locator(`#message-${(fx.bodies[0] as Body & { id: string }).id}`);
+	await expect(reply, 'the failed reply shows').toContainText(FAILURE_TEXT.reject);
+	await failureLogged(page, 'reject');
+	await page.waitForTimeout(1000);
+	expect(carrying(fx.bodies, 'g3 queued'), 'no completion request carries Q').toEqual([]);
+	await soft(sendNow(page), 'Q is still in the queue').toBeVisible();
 });
