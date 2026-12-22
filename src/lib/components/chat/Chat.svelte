@@ -3308,21 +3308,21 @@
 		history = history;
 		const held = history;
 		const ids = earlyStop.mark(messageIdsList.map(({ message_id }) => message_id));
+		const abandon = () => {
+			earlyStop.drop(ids, history === held && history.messages);
+			if (history === held) history = history;
+			workspaceChat.finishSend(sendEpoch);
+		};
 		try {
 			await setupGate.ready();
-			if (firstSend ? !canAdoptSend() : !workspaceChat.current(sendEpoch) || history !== held) {
-				earlyStop.drop(ids);
-				if (history === held) {
-					for (const { message_id } of messageIdsList) history.messages[message_id].done = true;
-					history = history;
-				}
-				return workspaceChat.finishSend(sendEpoch);
-			}
+			if (firstSend ? !canAdoptSend() : !workspaceChat.current(sendEpoch) || history !== held)
+				return abandon();
 
 			// Empty embedded drafts create their backing chat only when the first message is sent.
 			if (!_chatId) {
 				if (embedded && onCreateEmbeddedChat) {
 					const createdChat = await onCreateEmbeddedChat();
+					if (!workspaceChat.current(sendEpoch) || history !== held) return abandon();
 					if (!createdChat?.id) {
 						toast.error($i18n.t('Failed to create chat'));
 						return;

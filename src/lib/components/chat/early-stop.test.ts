@@ -350,6 +350,26 @@ describe('early stop held by chat id', () => {
 		expect(early.consume(['a1', 'a2'], messages)).toBe(false);
 		expect(onRelease).not.toHaveBeenCalled();
 	});
+
+	it('(U11) a drop with the history marks each dropped reply in it done, and only those', () => {
+		const early = instance();
+		const messages = history();
+		early.mark(['a1', 'gone']);
+		early.drop(['a1', 'gone'], messages);
+		expect([messages.a1.done, messages.a2.done], 'a1 done, a2 not dropped').toEqual([true, false]);
+		expect('gone' in messages, 'an id not in the history is skipped').toBe(false);
+		expect(early.unnamed('', { messages }), 'the ids no longer count').toBe(false);
+		for (const without of [undefined, false] as const) {
+			const untouched = history();
+			early.mark(['a1', 'a2']);
+			early.drop(['a1', 'a2'], without);
+			expect([untouched.a1.done, untouched.a2.done], `drop(ids, ${without})`).toEqual([
+				false,
+				false
+			]);
+			expect(early.unnamed('', { messages: untouched }), 'dropped').toBe(false);
+		}
+	});
 });
 
 describe('early stop failed', () => {

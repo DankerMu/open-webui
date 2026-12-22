@@ -126,9 +126,14 @@ export function createEarlyStop(onRelease?: (chatId: string) => unknown) {
 			const current = currentId ? messages[currentId] : null;
 			return !!current?.error && !current.content;
 		},
-		/** A send that leaves before its request (a retired setup wait) drops its ids: no release. */
-		drop: (ids: string[]) => {
+		/**
+		 * A send that leaves before its request (a retired setup wait or note chat create) drops its
+		 * ids: no release. With `messages`, the history still on screen, it also marks each id's
+		 * reply in it done; an id not in `messages` is skipped.
+		 */
+		drop: (ids: string[], messages?: Messages | false) => {
 			remove(ids);
+			if (messages) for (const id of ids) if (messages[id]) messages[id].done = true;
 		}
 	};
 }
