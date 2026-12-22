@@ -50,36 +50,28 @@ async function freePort() {
 	return port;
 }
 
-function signalGroup(pid, signal) {
-	try {
-		process.kill(-pid, signal);
-	} catch (error) {
-		// ESRCH: the group already exited, which is the state this call wants.
-		if (error.code !== 'ESRCH') throw error;
-	}
-}
-
+// The child is Node running Vite itself, with no wrapper process. It stays in the test
+// run's process group, so an interrupt of the run (the terminal's SIGINT, a group kill)
+// reaches it directly. Nothing in the test can stop it then: a terminated Vitest worker
+// thread runs no exit hook and no afterAll.
 function startVite(port, env) {
 	const vite = path.join(root, 'node_modules/.bin/vite');
 	const args = [vite, 'dev', '--port', String(port), '--strictPort', '--host', '127.0.0.1'];
-	const child = spawn(process.execPath, args, { cwd: root, env, detached: true });
+	const child = spawn(process.execPath, args, { cwd: root, env });
 	const lines = [];
 	for (const stream of [child.stdout, child.stderr]) {
 		readline.createInterface({ input: stream }).on('line', (line) => {
 			lines.push({ at: Date.now(), text: line.replace(ANSI, '') });
 		});
 	}
-	const stop = () => signalGroup(child.pid, 'SIGKILL');
-	process.once('exit', stop);
-	child.once('exit', () => process.off('exit', stop));
 	return { child, lines };
 }
 
 async function stopVite({ child }) {
 	if (child.exitCode !== null || child.signalCode !== null) return;
 	const exited = once(child, 'exit');
-	signalGroup(child.pid, 'SIGTERM');
-	const timer = setTimeout(() => signalGroup(child.pid, 'SIGKILL'), 5000);
+	child.kill('SIGTERM');
+	const timer = setTimeout(() => child.kill('SIGKILL'), 5000);
 	await exited;
 	clearTimeout(timer);
 }
@@ -115,7 +107,10 @@ describe('Vite dev server watch scope', () => {
 		if (vite) await stopVite(vite);
 		if (!scratch) return;
 		fs.rmSync(scratch, { recursive: true, force: true });
-		expect(hashes(), 'bumped tracked files keep their content').toEqual(before);
+		expect(
+			hashes(),
+			'bumped tracked files keep their content (a concurrent edit to one of them in this checkout also fails this)'
+		).toEqual(before);
 		expect(fs.existsSync(scratch), 'the scratch directory is removed').toBe(false);
 	}, 20_000);
 
@@ -166,7 +161,7 @@ describe('Vite dev server watch scope', () => {
 		printLatencies(writes, seen);
 		expect(
 			seen.map((line) => line.text),
-			`reload and update lines from the first ignored write to the end of the ${QUIET_MS} ms quiet period`
+			`reload and update lines from the first ignored write to the end of the ${QUIET_MS} ms quiet period (a concurrent edit under src/ in this checkout also fails this)`
 		).toEqual([expect.stringMatching(/hmr update .*\/src\/tailwind\.css/)]);
 
 		const outDirFrom = vite.lines.length;
@@ -204,6 +199,9 @@ async function loadIgnored(env) {
 		Object.assign(process.env, env);
 		const file = path.join(root, 'vite.config.ts');
 		const loaded = await loadConfigFromFile({ command: 'serve', mode: 'development' }, file, root);
+		// sveltekit() is async: settle it while this env is set, or its svelte.config.js
+		// import runs later under the next case's env.
+		await Promise.all(loaded.config.plugins ?? []);
 		return loaded.config.server?.watch?.ignored;
 	} finally {
 		for (const [key, value] of saved) {
@@ -280,6 +278,16 @@ describe('Vite dev watch matcher from the real config', () => {
 			]
 		);
 		expect(actual).toEqual(expected);
+	});
+
+	it('harness: rejects a missing outDir', async () => {
+		const env = {
+			OCU_UI_PROXY_HARNESS: 'true',
+			OCU_UI_VITE_CACHE_DIR: path.join(root, CASE, 'vite-cache')
+		};
+		await expect(loadIgnored(env)).rejects.toThrow(
+			'OCU_UI_SVELTEKIT_OUT_DIR is required for the isolated UI harness'
+		);
 	});
 
 	it('Vitest: sets no watch ignore', async () => {
