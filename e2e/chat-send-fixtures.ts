@@ -179,6 +179,10 @@ export async function stubSend(
 export const carrying = (bodies: Body[], text: string) =>
 	bodies.filter((body) => JSON.stringify(body).includes(text));
 
+// The user message a completion request sends: its own prompt, not the history it carries.
+export const prompt = (body: Body) =>
+	(body as Body & { user_message?: { content?: string } }).user_message?.content;
+
 // Patches the `ui` settings for this page only: spec files share the seeded admin, and
 // settings/update replaces `ui` whole. Returns the settings writes the page makes (none expected).
 export async function uiSettings(page: Page, patch: Record<string, unknown>) {

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createEarlyStop, markRepliesDone } from './early-stop';
 
 // A user message u1 with replies a1 and a2 (a multi-model send), and an older turn u0/a0.
@@ -210,5 +210,141 @@ describe('markRepliesDone', () => {
 		markRepliesDone(messages, { id: 'a1', parentId: null });
 		markRepliesDone(messages, null);
 		expect([messages.a1.done, messages.a2.done]).toEqual([false, false]);
+	});
+});
+
+// The chat record and the release callbacks are module-level, shared by every case of this file:
+// each case consumes or drops what it records, and its instances are disposed after it (#1245).
+describe('early stop held by chat id', () => {
+	const created: { dispose: () => void }[] = [];
+	const instance = (onRelease?: (chatId: string) => void) => {
+		const early = createEarlyStop(onRelease);
+		created.push(early);
+		return early;
+	};
+	afterEach(() => created.splice(0).forEach((early) => early.dispose()));
+	const idle = { messages: {}, currentId: null };
+	// Marks u1's replies pending and stops them in `chatId`.
+	const stopIn = <M extends ReturnType<typeof history>>(
+		early: ReturnType<typeof createEarlyStop>,
+		chatId: string,
+		messages: M
+	) => {
+		early.mark(['a1', 'a2']);
+		early.stop(messages, messages.a1, chatId);
+		return messages;
+	};
+	// A second send in C: user message u2 with reply b1.
+	const second = () => ({
+		...history(),
+		u2: { id: 'u2', role: 'user', parentId: 'a0', childrenIds: ['b1'] },
+		b1: { id: 'b1', role: 'assistant', parentId: 'u2', childrenIds: [], done: false }
+	});
+
+	it('(U1) holds the stopped chat whatever its history shows, and no other chat', () => {
+		const early = instance();
+		const messages = stopIn(early, 'C', history());
+		expect(early.held({}, 'C'), 'C, an empty history').toBe(true);
+		expect(early.held({}, 'B'), 'another chat').toBe(false);
+		expect(early.held({}, ''), 'no chat id').toBe(false);
+		early.consume(['a1', 'a2'], messages);
+	});
+
+	it('(U2) holds the stopped chat in another instance', () => {
+		const early = instance();
+		const other = instance();
+		const messages = stopIn(early, 'C', history());
+		expect(other.held({}, 'C'), 'held').toBe(true);
+		expect(other.busy(idle, 'C'), 'busy').toBe(true);
+		expect(other.waits('C', { messages: {} }), 'waits').toBe(true);
+		early.consume(['a1', 'a2'], messages);
+	});
+
+	it('(U3) the answer releases the chat to every instance once, already unheld', () => {
+		const seen: unknown[] = [];
+		const onRelease = vi.fn((chatId: string) =>
+			seen.push([early.held({}, chatId), early.busy(idle, chatId)])
+		);
+		const otherRelease = vi.fn();
+		const early = instance(onRelease);
+		const other = instance(otherRelease);
+		stopIn(early, 'C', history());
+		expect(early.consume(['a1', 'a2'], {}), 'the reply is gone: no own advance').toBe(false);
+		expect([early.held({}, 'C'), other.held({}, 'C')], 'released in both').toEqual([false, false]);
+		expect(onRelease.mock.calls).toEqual([['C']]);
+		expect(otherRelease.mock.calls).toEqual([['C']]);
+		expect(seen, 'neither held nor busy inside the callback').toEqual([[false, false]]);
+	});
+
+	it('(U4) two stopped sends in C: the chat is released by the second answer only', () => {
+		const onRelease = vi.fn();
+		const early = instance(onRelease);
+		const messages = stopIn(early, 'C', second());
+		early.mark(['b1']);
+		early.stop(messages, messages.b1, 'C');
+		early.consume(['a1', 'a2'], {});
+		expect(early.held({}, 'C'), 'the second send still holds C').toBe(true);
+		expect(onRelease).not.toHaveBeenCalled();
+		early.consume(['b1'], {});
+		expect(early.held({}, 'C'), 'released').toBe(false);
+		expect(onRelease.mock.calls).toEqual([['C']]);
+	});
+
+	it('(U5) a chat with no id records nothing for the chat and keeps the reply-id match', () => {
+		const onRelease = vi.fn();
+		const early = instance(onRelease);
+		const messages = stopIn(early, '', history());
+		expect(early.held({}, ''), 'no chat record').toBe(false);
+		expect(early.held(messages, ''), 'the reply-id match').toBe(true);
+		early.consume(['a1', 'a2'], messages);
+		expect(onRelease).not.toHaveBeenCalled();
+	});
+
+	it('(U6) a disposed instance is not told of a release', () => {
+		const disposedRelease = vi.fn();
+		const liveRelease = vi.fn();
+		const disposed = instance(disposedRelease);
+		const early = instance(liveRelease);
+		disposed.dispose();
+		stopIn(early, 'C', history());
+		early.consume(['a1', 'a2'], {});
+		expect(liveRelease.mock.calls).toEqual([['C']]);
+		expect(disposedRelease).not.toHaveBeenCalled();
+	});
+
+	it('(U7) the exit of a send that was never stopped releases nothing', () => {
+		const onRelease = vi.fn();
+		const early = instance(onRelease);
+		stopIn(early, 'C', second());
+		early.mark(['b1']);
+		expect(early.consume(['b1'], {})).toBe(false);
+		expect(early.held({}, 'C'), 'the stopped send still holds C').toBe(true);
+		expect(onRelease).not.toHaveBeenCalled();
+		early.consume(['a1', 'a2'], {});
+		expect(onRelease.mock.calls, 'the stopped send releases C').toEqual([['C']]);
+	});
+
+	it('(U8) a failed stopped send ends the hold and releases nothing', () => {
+		const onRelease = vi.fn();
+		const early = instance(onRelease);
+		const messages = stopIn(early, 'C', history());
+		expect(early.held({}, 'C'), 'held before the answer').toBe(true);
+		const failed = { ...messages, a1: { ...messages.a1, error: { content: 'boom' } } };
+		expect(early.consume(['a1', 'a2'], failed)).toBe(false);
+		expect(early.held({}, 'C'), 'the hold ended').toBe(false);
+		expect(onRelease).not.toHaveBeenCalled();
+	});
+
+	it('(U9) a dropped send ends the hold quietly, and its later exit releases nothing', () => {
+		const onRelease = vi.fn();
+		const early = instance(onRelease);
+		const messages = stopIn(early, 'C', history());
+		expect(early.held({}, 'C'), 'held before the drop').toBe(true);
+		early.drop(['a1', 'a2']);
+		expect(early.held({}, 'C'), 'no chat record').toBe(false);
+		expect(early.held(messages, ''), 'no reply-id record').toBe(false);
+		expect(onRelease).not.toHaveBeenCalled();
+		expect(early.consume(['a1', 'a2'], messages)).toBe(false);
+		expect(onRelease).not.toHaveBeenCalled();
 	});
 });
