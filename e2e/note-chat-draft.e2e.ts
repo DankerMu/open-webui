@@ -1,5 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import {
+	type Body,
 	carrying,
 	finishedTurn,
 	fixtures,
@@ -294,5 +295,123 @@ test("(N4) New Chat keeps a saved note chat's queue behind a stopped send", asyn
 		soft(fx.bodies.map(prompt), "exactly one completion request, Q's own").toEqual(['n4 queued']);
 		soft(fx.bodies[0]?.chat_id, 'Q is sent in C').toBe(note.chatId);
 		soft(creations, 'no note chat is created').toEqual([]);
+	});
+});
+
+type Created = { s1Chat: string; s3?: Body; creations: string[] };
+
+// N5–N7 (#1250): D1's first send S1 creates its chat (the POST is held) while `leave` runs. The
+// create then ends in full (its POST and the list GET after it), `settled` checks the panel, and
+// S3 is sent and stopped. Returns S1's chat id, S3's request and the creations.
+async function leaveDuringCreate(
+	page: Page,
+	note: Note,
+	tag: string,
+	leave: () => Promise<void>,
+	settled: () => Promise<void> = async () => {}
+): Promise<Created> {
+	const fx = fixtures.get(page)!;
+	const [first, third] = [`${tag} first`, `${tag} third`];
+	const creations = noteChatCreations(page, note);
+	const path = `/api/v1/notes/${note.id}/chat`;
+	(await openDraft(page, note)).release();
+	const create = await hold(page, path, 'POST');
+	await sendText(page, first);
+	await create.reached;
+	await expect(page.getByText(first, { exact: true }), 'S1 is shown').toBeVisible();
+	expect(fx.bodies, 'no completion goes out during the create').toEqual([]);
+	await leave();
+	const answered = (pathname: string, method: string) =>
+		page.waitForResponse(
+			(response) =>
+				new URL(response.url()).pathname === pathname && response.request().method() === method
+		);
+	const ended = Promise.all([answered(path, 'POST'), answered(`${path}s`, 'GET')]);
+	create.release();
+	const s1Chat = (await (await ended)[0].json()).id as string;
+	await page.waitForTimeout(SETTLE_MS);
+	soft(fx.errors, 'no page error after the create').toEqual([]);
+	await settled();
+	await sendText(page, third);
+	await expect
+		.poll(() => carrying(fx.bodies, third).length, { message: 'S3 is sent', timeout: 10_000 })
+		.toBe(1);
+	await fx.release(fx.bodies.indexOf(carrying(fx.bodies, third)[0]));
+	await stopButton(page).click();
+	await page.waitForTimeout(SETTLE_MS);
+	soft(carrying(fx.bodies, first), 'no completion carries S1').toEqual([]);
+	soft(await noteChats(page, note), "S1's chat stays listed").toContain(s1Chat);
+	return { s1Chat, s3: carrying(fx.bodies, third)[0], creations };
+}
+
+// S3 went out in a chat created for it, neither C nor S1's (N5, N7).
+async function sentInOwnChat(page: Page, note: Note, { s1Chat, s3, creations }: Created) {
+	soft(creations, 'a second note chat is created').toHaveLength(2);
+	soft(s3?.chat_id, "S3 is not sent in S1's chat").not.toBe(s1Chat);
+	const own = (await noteChats(page, note)).filter((id) => id !== note.chatId && id !== s1Chat);
+	soft(s3?.chat_id, 'S3 is sent in the chat created for it').toBe(own[0]);
+}
+
+test('(N5) New Chat during the create abandons the first send', async ({ page }) => {
+	await withNote(page, async (note) => {
+		const menu = page.locator('.app-dropdown-menu');
+		const leave = async () => {
+			await newChat(page);
+			await soft(page.getByText('n5 first', { exact: true }), 'D2 does not show S1').toBeHidden(
+				D2_CHECK
+			);
+		};
+		const settled = async () => {
+			await historyMenu(page);
+			// Every row, current or not: the current row's name is "Chat Current".
+			const rows = menu.getByRole('button', { name: /^Chat( Current)?$/ });
+			await soft(rows, 'the menu lists both chats').toHaveCount(2, D2_CHECK);
+			await soft(rows.filter({ hasText: 'Current' }), 'no chat is marked Current').toHaveCount(
+				0,
+				D2_CHECK
+			);
+			await page.keyboard.press('Escape');
+			await expect(menu, 'the history menu is closed').toBeHidden();
+		};
+		await sentInOwnChat(page, note, await leaveDuringCreate(page, note, 'n5', leave, settled));
+	});
+});
+
+test('(N6) A saved chat picked during the create abandons the first send', async ({ page }) => {
+	await withNote(page, async (note) => {
+		const leave = async () => {
+			await historyMenu(page);
+			await page
+				.locator('.app-dropdown-menu')
+				.getByRole('button', { name: 'Chat', exact: true })
+				.click();
+			await expect(page.locator('#message-a1'), 'the panel shows C').toBeVisible();
+		};
+		const { s3, creations } = await leaveDuringCreate(page, note, 'n6', leave);
+		soft(s3?.chat_id, 'S3 is sent in C').toBe(note.chatId);
+		soft(creations, 'one note chat is created in all').toHaveLength(1);
+	});
+});
+
+test('(N7) Closing the panel during the create abandons the first send', async ({ page }) => {
+	const fx = fixtures.get(page)!;
+	await withNote(page, async (note) => {
+		const panel = page.locator('#note-chat-container');
+		const leave = async () => {
+			await panel.getByRole('button', { name: 'Close', exact: true }).click();
+			await expect(panel, 'the panel is gone').toBeHidden();
+		};
+		const settled = async () => {
+			await expect(panel, 'the panel is open again').toBeVisible();
+			await soft(
+				page.getByText('n7 first', { exact: true }),
+				'the panel does not show S1'
+			).toBeHidden(D2_CHECK);
+			await soft(page.locator('#message-a1'), "the panel does not show C's messages").toBeHidden(
+				D2_CHECK
+			);
+			soft(carrying(fx.bodies, 'n7 first'), 'no completion carries S1').toEqual([]);
+		};
+		await sentInOwnChat(page, note, await leaveDuringCreate(page, note, 'n7', leave, settled));
 	});
 });
