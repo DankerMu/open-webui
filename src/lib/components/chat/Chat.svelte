@@ -163,7 +163,9 @@
 	let loading = true;
 	let destroyed = false; // a left page's setDefaults never starts the OAuth redirect (#1234)
 	const setupGate = createSetupGate();
-	const earlyStop = createEarlyStop((id) => !loading && id === $chatId && processNextInQueue(id)); // a Stop pressed before the answer (#1229)
+	const earlyStop = createEarlyStop(
+		(id) => !loading && id === $chatId && !earlyStop.failed(history) && processNextInQueue(id)
+	); // a Stop pressed before the answer (#1229)
 	const workspaceChat = createWorkspaceChatPersistence(() => {
 		chatRequestQueues.update((q) => ({ ...q, '': [] })); // a retired send's queue is dropped,
 		setupGate.cancelWaiters(); // and its wait no longer defers the OAuth redirect (#1228)

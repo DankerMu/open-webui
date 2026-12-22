@@ -324,15 +324,18 @@ describe('early stop held by chat id', () => {
 		expect(onRelease.mock.calls, 'the stopped send releases C').toEqual([['C']]);
 	});
 
-	it('(U8) a failed stopped send ends the hold and releases nothing', () => {
+	it('(U8) a failed stopped send ends the hold and releases the chat to every instance', () => {
 		const onRelease = vi.fn();
+		const otherRelease = vi.fn();
 		const early = instance(onRelease);
+		instance(otherRelease);
 		const messages = stopIn(early, 'C', history());
 		expect(early.held({}, 'C'), 'held before the answer').toBe(true);
 		const failed = { ...messages, a1: { ...messages.a1, error: { content: 'boom' } } };
-		expect(early.consume(['a1', 'a2'], failed)).toBe(false);
+		expect(early.consume(['a1', 'a2'], failed), 'no own advance after a failure').toBe(false);
 		expect(early.held({}, 'C'), 'the hold ended').toBe(false);
-		expect(onRelease).not.toHaveBeenCalled();
+		expect(onRelease.mock.calls).toEqual([['C']]);
+		expect(otherRelease.mock.calls).toEqual([['C']]);
 	});
 
 	it('(U9) a dropped send ends the hold quietly, and its later exit releases nothing', () => {
@@ -346,5 +349,23 @@ describe('early stop held by chat id', () => {
 		expect(onRelease).not.toHaveBeenCalled();
 		expect(early.consume(['a1', 'a2'], messages)).toBe(false);
 		expect(onRelease).not.toHaveBeenCalled();
+	});
+});
+
+describe('early stop failed', () => {
+	const { failed } = createEarlyStop();
+	const error = { content: 'boom' };
+	// u1's reply a1 is the current reply unless `currentId` says otherwise.
+	const withA1 = (a1: Record<string, unknown>, currentId = 'a1') => ({
+		messages: { ...history(), a1: { ...history().a1, done: true, ...a1 } },
+		currentId
+	});
+
+	it('(U10) is true only when the current reply has an error and no content', () => {
+		expect(failed(withA1({ error })), 'an error, no content').toBe(true);
+		expect(failed(withA1({ error, content: 'partial' })), 'an error with content').toBe(false);
+		expect(failed(withA1({ content: 'hello' })), 'a finished reply').toBe(false);
+		expect(failed(withA1({ error }, 'a0')), 'the failed reply is not current').toBe(false);
+		expect(failed({ messages: {}, currentId: null }), 'an empty history').toBe(false);
 	});
 });

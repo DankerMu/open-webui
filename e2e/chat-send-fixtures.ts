@@ -84,6 +84,15 @@ export type Entry =
 	| StopEntry;
 // A console error keeps its location: a failed resource line names the resource there.
 export type PageError = { text: string; url: string };
+// How a held completion fails instead of answering: a rejection (HTTP 500 with a FastAPI `detail`,
+// which `sendMessageSocket`'s `.catch` handles) or an error answer (HTTP 200 with an `error`
+// object, which goes to `handleOpenAIError`).
+export type Failure = 'reject' | 'error';
+export const FAILURE_TEXT = { reject: 'Fixture rejection', error: 'Fixture error answer' };
+const failures = {
+	reject: { status: 500, json: { detail: FAILURE_TEXT.reject } },
+	error: { json: { error: { message: FAILURE_TEXT.error } } }
+};
 export type Fixture = {
 	bodies: Body[];
 	created: string[];
@@ -91,7 +100,8 @@ export type Fixture = {
 	errors: PageError[];
 	// The answer carries a task id unless a case turns it off, as case (e)'s stub did.
 	withTaskId: boolean;
-	release: (index: number) => Promise<void>;
+	// Ends held request `index` with its answer, or with `failure`; logged as its answer either way.
+	release: (index: number, failure?: Failure) => Promise<void>;
 };
 export const fixtures = new WeakMap<Page, Fixture>();
 
@@ -109,16 +119,16 @@ export async function stubSend(
 	page: Page,
 	models: Record<string, unknown>[] = [{ id: MODEL, name: 'Generic fixture' }]
 ) {
-	const gates: Array<() => void> = [];
-	const held: Array<Promise<void>> = [];
+	const gates: Array<(failure?: Failure) => void> = [];
+	const held: Array<Promise<Failure | undefined>> = [];
 	const fx: Fixture = {
 		bodies: [],
 		created: [],
 		log: [],
 		errors: [],
 		withTaskId: true,
-		release: async (index) => {
-			gates[index]();
+		release: async (index, failure) => {
+			gates[index](failure);
 			await expect
 				.poll(() => fx.log.some((entry) => entry.kind === 'answer' && entry.index === index))
 				.toBe(true);
@@ -156,20 +166,20 @@ export async function stubSend(
 		const body = route.request().postDataJSON() as Body;
 		const index = fx.bodies.push(body) - 1;
 		fx.log.push({ kind: 'completion', index, chatId: body.chat_id });
-		held[index] = new Promise<void>((resolve) => (gates[index] = resolve));
+		held[index] = new Promise((resolve) => (gates[index] = resolve));
 		// As the backend does (main.py is_new_chat): a sent id, temporary or saved, is answered with
 		// itself; a root request (parent_id null) without one creates the chat row before the answer;
 		// a follow-up without one takes the legacy direct branch: no chat row, no task, a completion.
 		const root = !body.chat_id && body.parent_id === null;
 		const chatId = root ? await createChat(page, body.model, {}, 'Stop fixture') : body.chat_id;
 		if (root) fx.created.push(chatId!);
-		await held[index];
+		const failure = await held[index];
 		const answer = !chatId
 			? { object: 'chat.completion', model: body.model, choices: [{ index: 0, message: {} }] }
 			: fx.withTaskId
 				? { chat_id: chatId, task_id: `fixture-task-${index}` }
 				: { chat_id: chatId };
-		await route.fulfill({ json: answer });
+		await route.fulfill(failure ? failures[failure] : { json: answer });
 		fx.log.push({ kind: 'answer', index, chatId });
 	});
 	await openAuthenticatedPage(page);
