@@ -25,7 +25,7 @@ Measured on `main` `a5798b1c9c` with throwaway probes (`.run/queue/1250/probe.lo
 
 ## Stated limits
 
-- The chat created for the abandoned send stays in the note's chat list, empty. Deleting it is the issue's alternative and is not done.
+- The chat created for the abandoned send stays in the note's chat list, empty. It is the note's newest chat, so the note's chat button opens the panel on it next (review round 1 of the PR). Deleting it is the issue's alternative and is not done.
 - **Behaviour change, accepted:** on `main` a first message is still sent when the user closes the panel or leaves the note page during the create. With the change it is abandoned, as a first message that waits for the setup already is. After a panel close the note editor reopens the panel (it does so after every successful create); it now shows the empty draft, not the sent message.
 - Not covered at runtime, by code reading only: the note page left during the create; the temporary-chat shortcut pressed during the create; a create that fails after the user left.
 - A message typed in D2 while S1's create is still in flight gets "Failed to create chat" (`noteChatCreating`). Unchanged, out of scope (issue Boundary).
