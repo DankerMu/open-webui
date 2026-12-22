@@ -13,7 +13,7 @@
 - [x] 2.2 `wc -l` of `Chat.svelte` is 4675; `make fmt-check` passes. If the count differs, stop and report.
 - [x] 2.3 Green, each browser run as `SEED_EMAIL=admin@harness.local SEED_PASSWORD=harness-admin-pw npx playwright test <spec files> [--grep …] [--repeat-each=5]` against `make dev-bg`: Q1–Q6 (`e2e-green.log`); Q1–Q6 with `--repeat-each=5` (`e2e-repeat.log`); the whole `queue-order`, `stop-before-answer`, `empty-chat-id-writes`, `note-chat-draft` and `reasoning-effort` specs (`e2e-file.log`).
 - [x] 2.4 The Q3 mutation of `design.md` (`q3-mutation-red.log`), then restore.
-- [x] 2.5 The Q6 mutation of `design.md` (`q6-mutation-red.log`), then restore. After both mutations `git diff -- src/lib/components/chat/Chat.svelte` shows the changes of `design.md` only.
+- [x] 2.5 The Q6 mutation of `design.md` (`q6-mutation-red.log`), then restore. After both mutations `git diff -- src/lib/components/chat/Chat.svelte` shows the changes of `design.md` only. The repeat run and both mutations were run again on the PR's reviewed head, after the spec and fixture reached their final form (`e2e-repeat-head.log`, `q3-mutation-red-head.log`, `q6-mutation-red-head.log`).
 
 ## 3. Verification
 

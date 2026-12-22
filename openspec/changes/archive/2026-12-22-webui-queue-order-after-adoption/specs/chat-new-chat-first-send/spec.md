@@ -2,7 +2,7 @@
 
 ### Requirement: Messages queued before a new chat is named go out before a later message
 
-With the message queue turned off, a message the user sends while the chat generates and messages are still queued for it SHALL NOT go out on its own. It SHALL join the queue, the generating reply SHALL be stopped, and the queued messages SHALL go out together, in the order the user sent them, with the chat's id. This SHALL hold when the message is sent before the first send has ended, and when the backend's cancel event arrives before the stop request answers. The page SHALL keep every message of the chat.
+With the message queue turned off, a message the user sends while the chat generates and messages are still queued for it SHALL NOT go out on its own. It SHALL join the queue, the generating reply SHALL be stopped, and the queued messages SHALL go out together, in the order the user sent them, with the chat's id. This SHALL hold when the message is sent before the first send has ended, and when the backend's cancel event arrives before the stop request answers. The page SHALL keep every message of the chat. A chat without an id that is not waiting for its first answer (a note chat draft whose chat creation failed) is not covered: there the message goes out as before.
 
 #### Scenario: A message sent after the chat is named
 

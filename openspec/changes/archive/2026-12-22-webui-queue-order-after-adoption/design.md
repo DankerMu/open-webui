@@ -43,7 +43,7 @@ if (refuses(earlyStop.failed(history))) return;
 - `refuses` returns `blocked` whatever the toast call returns. `toast.error` returns the toast's id, and the page's first toast has id 0 (svelte-sonner 0.3.28, `state.js`): a helper that returned the id's truth would let the first refusal after a page load through.
 - The "Send now" refusal sits after the item guard. While a first send is in flight the queue is read as empty (`unnamed`), so that guard returns first and no toast shows (C1, A2).
 - "Send now" refuses on the request's shape, not on the failed reply: no chat id, and a history that is not empty, means the send would carry a parent and no chat id. A note draft (`embedded`) and a temporary chat get their id inside `sendMessage`, so they are not refused. This also covers a first send that failed with several models (the error is on the first reply, the current one is the last column) and a failed reply that was deleted while its user message stays.
-- The `$chatId &&` in the busy branch: a chat without an id that is busy and not `unnamed` is a note draft after a failed create (row 5 of the #1236 design). A drain of its `''` queue would send without a chat id, so such a state keeps today's behaviour.
+- The `$chatId &&` in the busy branch: a chat without an id that is busy and not `unnamed` is a note draft after a failed create (row 5 of the #1236 design). There the stop marks nothing done without a chat id or an early stop, and no drain runs while the chat is busy: a message queued by the new branch would be stranded. So such a state keeps today's behaviour: the message goes out and retries the create. No case runs this guard (code reading; corrected after PR review round 1, the first wording gave a wrong reason).
 
 ## Governing invariant
 
@@ -86,7 +86,7 @@ Exit from row 2: Regenerate, "Try Again" on the failed reply. It sends the first
 ## Sibling surfaces
 
 - `processNextInQueue` and its callers: unchanged.
-- An existing chat with the queue off and messages already queued (items queued behind an upload, or the setting turned off with items queued): the same branch applies. A new message joins the queue and the stop sends them together, where `main` sent the queue and then the message on its own.
+- An existing chat with the queue off and messages already queued (items queued behind an upload, or the setting turned off with items queued): the same branch applies. A new message joins the queue and the stop sends them together, where `main` sent the queue and then the message on its own. One exception, found in PR review: when the send that was stopped before its answer then fails and the page shows the failed reply, the queue stays, as it does with the queue on (#1252).
 - The cancel event handler (`:1272-1277`): unchanged; it is the drain of row 3.
 - `stopResponse`'s other statements after the await (`taskIds = null`, `markRepliesDone` on S1's reply): unchanged (see the proposal's limits).
 - The upload branch of `submitHandler`: unchanged.
@@ -103,7 +103,7 @@ The send specs share the seeded admin. `uiSettings` patched only the settings `G
 
 - `uiSettings` now answers the page's `settings/update` POST itself, with the posted settings, and still records it in `writes`. The write never reaches the backend. Every caller only asserts that `writes` is empty.
 - Q1–Q3 do not assert on `writes`: the page's write is not this change's behaviour.
-- The page's write itself is not changed and its writer is not identified (one probe attempt recorded nothing). C2's existing assertion can still fail on it; that is as on `main`.
+- The page's write itself is not changed and its writer is not identified (one probe attempt recorded nothing). The cases that assert the page writes nothing (C2, C3b, D3, D4 and N2) can still fail on it; that is as on `main`.
 
 ## Required evidence
 
