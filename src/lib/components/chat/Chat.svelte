@@ -907,6 +907,7 @@
 	const initEmbeddedDraft = guardOfficeAction(
 		() => $chatId,
 		async () => {
+			workspaceChat.retire();
 			clearTimeout(saveControlsTimer);
 			await saveControls();
 
@@ -921,10 +922,7 @@
 			taskIds = null;
 			chatTasks = [];
 			serverContextUsage = null;
-			history = {
-				messages: {},
-				currentId: null
-			};
+			history = { messages: {}, currentId: null };
 			params = {};
 			chatVariables = {};
 			chatFiles = [];

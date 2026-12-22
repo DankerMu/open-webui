@@ -35,6 +35,7 @@ The owner decided (2026-12-20) that a send made before the setup finishes waits 
   - One place covers every retirement: `initNewChat`, `navigateHandler`, the temporary-mode change and unmount.
   - A queued message therefore cannot move into the next new chat when that chat is adopted.
   - A clear in the drop branch ran late: a send released after the next new chat had queued a message would have deleted that message.
+  - The note chat panel's New Chat (`initEmbeddedDraft`) retires too (#1242). Before, it reset `history` without retiring. A message queued behind the draft's waiting first send, or behind its own upload, was then sent from the next draft. It does not call `workspaceReconciliation.retire()`: an embedded chat never has workspace files (`workspaceEnabled` is false when `embedded`), so there is nothing to retire.
 - A temporary or embedded first send gets its id only after the wait, so `sendMessage` then moves the `''` queue to that id with `moveRequestQueue` (`new-chat-setup.ts`), the helper the adoption move also uses; otherwise a message queued during the wait was never sent (PR #1225 review).
 - While a send is waiting, `setDefaults` does not start the OAuth redirect for an unauthorized default tool. The redirect would navigate away and lose the pending message.
   - Retirement also cancels the gate's waiters: the `onRetire` callback calls `setupGate.cancelWaiters()`. A dropped send therefore never defers the redirect; before, it stayed counted for the whole of the next new chat's setup, and that chat lost its redirect (#1228).
