@@ -1,4 +1,5 @@
-import { expect, type Page, type Request } from '@playwright/test';
+import { expect, type Page, type Request, type TestInfo } from '@playwright/test';
+import * as fs from 'node:fs';
 import { finishOnboarding, openAuthenticatedPage } from './ocu-auth';
 
 // Send-path helpers shared by the specs that stub the completion boundary against the real backend.
@@ -34,16 +35,17 @@ export function finishedTurn(model: string) {
 	};
 }
 
-// A real saved chat with one finished turn, created through the authenticated backend.
+// A real saved chat with one turn, finished by default, created through the authenticated backend.
 export async function createChat(
 	page: Page,
 	model: string,
 	params: Record<string, unknown>,
-	title: string
+	title: string,
+	turn = finishedTurn(model)
 ) {
 	const response = await page.request.post('/api/v1/chats/new', {
 		headers: { Authorization: `Bearer ${await token(page)}` },
-		data: { chat: { title, models: [model], params, ...finishedTurn(model) } }
+		data: { chat: { title, models: [model], params, ...turn } }
 	});
 	expect(response.ok()).toBe(true);
 	return (await response.json()).id as string;
@@ -67,6 +69,22 @@ export async function hold(page: Page, path: string, method: string, reachAt = 1
 		}
 	);
 	return { reached, release };
+}
+
+// Routes the page's socket through the test; install it before the page opens. The returned
+// function sends one `events` frame to the page.
+export async function routeSocket(page: Page) {
+	let send: ((frame: string) => void) | undefined;
+	await page.routeWebSocket(/socket\.io/, (ws) => {
+		const server = ws.connectToServer();
+		ws.onMessage((message) => server.send(message));
+		server.onMessage((message) => ws.send(message));
+		send = (frame) => ws.send(frame);
+	});
+	return (event: Record<string, unknown>) => {
+		if (!send) throw new Error('the page has not opened its socket');
+		send('42' + JSON.stringify(['events', event]));
+	};
 }
 
 // The completion stub of the send specs (stop-before-answer, empty-chat-id-writes). The models list
@@ -193,8 +211,10 @@ export const carrying = (bodies: Body[], text: string) =>
 export const prompt = (body: Body) =>
 	(body as Body & { user_message?: { content?: string } }).user_message?.content;
 
-// Patches the `ui` settings for this page only: spec files share the seeded admin, and
-// settings/update replaces `ui` whole. Returns the settings writes the page makes (none expected).
+// Patches the `ui` settings this page loads, for this page only: spec files share the seeded admin.
+// The page's settings writes are answered here with the posted settings and never reach the
+// backend: settings/update replaces `ui` whole, so a write would store the patched `ui` for the
+// shared admin. Returns the writes the page makes (none expected).
 export async function uiSettings(page: Page, patch: Record<string, unknown>) {
 	const writes: string[] = [];
 	page.on('request', (request) => {
@@ -208,12 +228,44 @@ export async function uiSettings(page: Page, patch: Record<string, unknown>) {
 		const ui = { ...settings?.ui, ...patch };
 		await route.fulfill({ response, json: { ...settings, ui } });
 	});
+	await page.route('**/api/v1/users/user/settings/update', (route) =>
+		route.request().method() === 'POST'
+			? route.fulfill({ json: route.request().postDataJSON() })
+			: route.fallback()
+	);
 	return writes;
 }
 
 export const queueOff = (page: Page) => uiSettings(page, { enableMessageQueue: false });
 
 export const stopButton = (page: Page) => page.getByRole('button', { name: 'Stop', exact: true });
+
+export const sendNow = (page: Page) => page.getByRole('button', { name: 'Send now', exact: true });
+
+// Saves what crossed the network next to the trace for the diagnosis, then checks that no console
+// or page error is left. The body of the send specs' `afterEach`.
+export async function sendLog(page: Page, testInfo: TestInfo) {
+	const fx = fixtures.get(page)!;
+	const path = testInfo.outputPath('send-log.json');
+	fs.writeFileSync(path, JSON.stringify({ log: fx.log, created: fx.created, errors: fx.errors }));
+	await testInfo.attach('send-log', { path, contentType: 'application/json' });
+	expect(fx.errors, 'console and page errors').toEqual([]);
+}
+
+// Waits for the one console error a failed send logs and removes it, so `sendLog` checks the rest:
+// a rejection logs a failed-resource line for the completion, an error answer the `console.error`
+// of handleOpenAIError.
+export async function failureLogged(page: Page, failure: Failure) {
+	const fx = fixtures.get(page)!;
+	const expected = ({ text, url }: PageError) =>
+		failure === 'reject'
+			? url.endsWith('/api/chat/completions') && text.includes('status of 500')
+			: url.includes('/chat/Chat.svelte') && text.includes(FAILURE_TEXT.error);
+	await expect
+		.poll(() => fx.errors.filter(expected).length, { message: `the ${failure} is logged once` })
+		.toBe(1);
+	fx.errors.splice(fx.errors.findIndex(expected), 1);
+}
 
 export async function sendText(page: Page, text: string) {
 	await page.locator('#chat-input').fill(text);
