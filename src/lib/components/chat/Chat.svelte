@@ -921,10 +921,8 @@
 			taskIds = null;
 			chatTasks = [];
 			serverContextUsage = null;
-			history = {
-				messages: {},
-				currentId: null
-			};
+			workspaceChat.retire();
+			history = { messages: {}, currentId: null };
 			params = {};
 			chatVariables = {};
 			chatFiles = [];

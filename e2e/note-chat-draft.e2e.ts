@@ -1,0 +1,302 @@
+import { expect, type Page } from '@playwright/test';
+import {
+	type Body,
+	carrying,
+	finishedTurn,
+	fixtures,
+	hold,
+	MODEL,
+	queueOff,
+	sendText,
+	stopButton,
+	stubSend,
+	token
+} from './chat-send-fixtures';
+import { test } from './ocu-auth';
+
+// New Chat in a note's chat panel drops the previous draft's unsent messages (openspec
+// webui-note-draft-retire, #1242). The send fixture (chat-send-fixtures.ts stubSend) stubs the
+// models list and the completion boundary; notes, chats and the stop routes are the real backend.
+// `GET /api/v1/functions/` is held, so the draft's first send S1 waits for the setup, at most
+// NEW_CHAT_SETUP_WAIT_MS (10 s): every case reaches New Chat well inside that bound.
+
+// Same seeded owner defaults as smoke.e2e.ts; owner-sign-in.ts signs in once per run.
+process.env.SEED_EMAIL ??= 'admin@harness.local';
+process.env.SEED_PASSWORD ??= 'harness-admin-pw';
+
+const soft = expect.configure({ soft: true });
+
+// "Nothing more is sent" holds over this window: twice the 1 s the other send specs wait.
+const SETTLE_MS = 2000;
+// A D2 check fails fast, so a failing case still ends inside the test timeout.
+const D2_CHECK = { timeout: 3000 };
+
+test.beforeEach(async ({ page }) => {
+	await stubSend(page);
+});
+
+type Note = { id: string; chatId: string; headers: { Authorization: string } };
+
+// A note and its note chat C with one finished turn on the stubbed model. New Chat is offered only
+// with messages, and the draft keeps C's selected model (C is created with `models: ['']`).
+async function createNote(page: Page): Promise<Note> {
+	const headers = { Authorization: `Bearer ${await token(page)}` };
+	const note = await page.request.post('/api/v1/notes/create', {
+		headers,
+		data: { title: 'Note chat draft fixture', data: { content: { json: null, html: '', md: '' } } }
+	});
+	expect(note.ok(), 'the note is created').toBe(true);
+	const id = (await note.json()).id as string;
+	const chat = await page.request.get(`/api/v1/notes/${id}/chat`, { headers });
+	expect(chat.ok(), 'the note chat is created').toBe(true);
+	const chatId = (await chat.json()).id as string;
+	const seeded = await page.request.post(`/api/v1/chats/${chatId}`, {
+		headers,
+		data: { chat: { models: [MODEL], ...finishedTurn(MODEL) } }
+	});
+	expect(seeded.ok(), 'the note chat is seeded').toBe(true);
+	return { id, chatId, headers };
+}
+
+// The ids of the note's chats, C and every chat the case created.
+async function noteChats(page: Page, note: Note) {
+	const response = await page.request.get(`/api/v1/notes/${note.id}/chats`, {
+		headers: note.headers
+	});
+	expect(response.ok(), 'the note chats are listed').toBe(true);
+	return ((await response.json()) as { id: string }[]).map((chat) => chat.id);
+}
+
+// Runs `body` on a fresh note, then closes the page and deletes the note's chats and the note,
+// also when the case fails. The error check counts everything raised before the close.
+async function withNote(page: Page, body: (note: Note) => Promise<void>) {
+	const note = await createNote(page);
+	let failure: unknown = null;
+	try {
+		await body(note);
+	} catch (error) {
+		failure = error;
+	}
+	const closed = await Promise.allSettled([page.close()]);
+	for (const id of await noteChats(page, note)) {
+		const deleted = await page.request.delete(`/api/v1/chats/${id}`, { headers: note.headers });
+		soft(deleted.ok(), `note chat ${id} is deleted`).toBe(true);
+	}
+	const deleted = await page.request.delete(`/api/v1/notes/${note.id}/delete`, {
+		headers: note.headers
+	});
+	soft(deleted.ok(), 'the note is deleted').toBe(true);
+	if (failure) throw failure;
+	if (closed[0].status === 'rejected') throw closed[0].reason;
+	expect(fixtures.get(page)!.errors, 'console and page errors').toEqual([]);
+}
+
+// Every `POST /api/v1/notes/{id}/chat` the page makes: a note chat created for a draft.
+function noteChatCreations(page: Page, note: Note) {
+	const creations: string[] = [];
+	page.on('request', (request) => {
+		const { pathname } = new URL(request.url());
+		if (request.method() === 'POST' && pathname === `/api/v1/notes/${note.id}/chat`)
+			creations.push(pathname);
+	});
+	return creations;
+}
+
+// Opens the note with the functions request held and its chat panel on C.
+async function openNoteChat(page: Page, note: Note) {
+	const functions = await hold(page, '/api/v1/functions/', 'GET');
+	await page.goto(`/notes/${note.id}`);
+	await page.getByRole('button', { name: 'Chat', exact: true }).click();
+	await functions.reached;
+	await expect(page.locator('#message-a1'), 'the panel shows C').toBeVisible();
+	return functions;
+}
+
+// As openNoteChat, then New Chat (D1).
+async function openDraft(page: Page, note: Note) {
+	const functions = await openNoteChat(page, note);
+	await newChat(page);
+	await expect(page.locator('#message-a1'), 'D1 starts empty').toBeHidden();
+	return functions;
+}
+
+// The note chat panel's history dropdown.
+const historyMenu = (page: Page) =>
+	page.locator('#note-chat-container button[aria-label="Chat history"]').click();
+
+// The note chat panel's New Chat, in its history dropdown.
+async function newChat(page: Page) {
+	await historyMenu(page);
+	await page.getByRole('button', { name: 'New chat', exact: true }).click();
+}
+
+// The rows of the composer's queue, as the composer shows them.
+const queueRows = (page: Page) =>
+	page.locator('div.gap-2.px-2.py-1\\.5').filter({
+		has: page.getByRole('button', { name: /^(Send now|Waiting for upload)$/ })
+	});
+
+// S1 waits for the setup and S2 is queued behind it; no request has gone out.
+async function beforeNewChat(page: Page, creations: string[], first: string, second: string) {
+	const fx = fixtures.get(page)!;
+	await expect(page.getByText(first, { exact: true }), 'S1 is shown').toBeVisible();
+	await expect(queueRows(page).filter({ hasText: second }), 'S2 is in the queue').toHaveCount(1);
+	expect(fx.bodies, 'no completion goes out during the setup wait').toEqual([]);
+	expect(creations, 'no note chat is created during the setup wait').toEqual([]);
+}
+
+// D2 shows neither message of D1, and its queue is empty.
+async function emptyDraft(page: Page, first: string, second: string) {
+	await soft(page.getByText(first, { exact: true }), 'D2 does not show S1').toBeHidden(D2_CHECK);
+	await soft(queueRows(page), "D2's queue is empty").toHaveCount(0, D2_CHECK);
+	await soft(page.getByText(second, { exact: true }), 'D2 does not show S2').toBeHidden(D2_CHECK);
+}
+
+for (const queue of ['on', 'off'] as const) {
+	const tag = queue === 'on' ? 'n1' : 'n2';
+	test(`(${tag.toUpperCase()}) New Chat drops a message queued behind the waiting first send, queue ${queue}`, async ({
+		page
+	}) => {
+		const fx = fixtures.get(page)!;
+		const writes = queue === 'off' ? await queueOff(page) : [];
+		const [first, second, third] = [`${tag} first`, `${tag} second`, `${tag} third`];
+		await withNote(page, async (note) => {
+			const creations = noteChatCreations(page, note);
+			// The settings the note page loads: queue off must reach the page, or N2 tests queue on.
+			const settings = page.waitForResponse(
+				(response) =>
+					new URL(response.url()).pathname === '/api/v1/users/user/settings' &&
+					response.request().method() === 'GET'
+			);
+			// Swallows only the rejection at page close when openDraft fails first; that failure is the case's.
+			settings.catch(() => {});
+			const functions = await openDraft(page, note);
+			const ui = (await (await settings).json())?.ui;
+			expect(ui?.enableMessageQueue ?? true, `the page loads queue ${queue}`).toBe(queue === 'on');
+			await sendText(page, first);
+			await sendText(page, second);
+			await beforeNewChat(page, creations, first, second);
+			await newChat(page);
+			await emptyDraft(page, first, second);
+			functions.release();
+			await sendText(page, third);
+			await expect
+				.poll(() => carrying(fx.bodies, third).length, { message: 'S3 is sent', timeout: 15_000 })
+				.toBe(1);
+			await fx.release(fx.bodies.indexOf(carrying(fx.bodies, third)[0]));
+			// The stub emits no socket events: S3 generates until Stop, and the Stop moves D2's queue
+			// on, as a finished answer would (stop-before-answer A8).
+			await stopButton(page).click();
+			await page.waitForTimeout(SETTLE_MS);
+			soft(carrying(fx.bodies, second), 'no completion carries S2').toEqual([]);
+			soft(carrying(fx.bodies, first), 'no completion carries S1').toEqual([]);
+			soft(fx.bodies, 'exactly one completion request').toHaveLength(1);
+			soft(creations, 'exactly one note chat is created').toHaveLength(1);
+			const created = (await noteChats(page, note)).filter((id) => id !== note.chatId);
+			soft(created, 'one chat is created for D2').toHaveLength(1);
+			soft(carrying(fx.bodies, third)[0]?.chat_id, 'S3 is sent in the chat created for D2').toBe(
+				created[0]
+			);
+		});
+		soft(writes, 'the shared settings are not written').toEqual([]);
+	});
+}
+
+const FILE_ID = 'fixture-note-draft-file';
+
+// Answers the upload in the case: the harness has no embedding service, so a real upload would end
+// in a processing error and leave a file row. Returns the release and the status requests made.
+async function heldUpload(page: Page) {
+	let release!: () => void;
+	const released = new Promise<void>((resolve) => (release = resolve));
+	const status: string[] = [];
+	await page.route(
+		(url) => url.pathname === '/api/v1/files/', // the URL carries `?process=true`
+		async (route) => {
+			if (route.request().method() !== 'POST') return route.fallback();
+			await released;
+			await route.fulfill({
+				json: { id: FILE_ID, filename: 'n3.txt', meta: { content_type: 'text/plain' } }
+			});
+		}
+	);
+	await page.route(
+		(url) => url.pathname === `/api/v1/files/${FILE_ID}/process/status`,
+		(route) => {
+			status.push(route.request().url());
+			return route.fulfill({
+				contentType: 'text/event-stream',
+				body: 'data: {"status": "completed"}\n\n'
+			});
+		}
+	);
+	return { release, status };
+}
+
+test('(N3) New Chat drops a message queued behind its upload', async ({ page }) => {
+	const fx = fixtures.get(page)!;
+	const upload = await heldUpload(page);
+	await withNote(page, async (note) => {
+		const creations = noteChatCreations(page, note);
+		const functions = await openDraft(page, note);
+		await sendText(page, 'n3 first');
+		await expect(page.getByText('n3 first', { exact: true }), 'S1 is shown').toBeVisible();
+		// A small, non-empty, non-image file: an empty one is rejected, an image takes another branch.
+		await page.locator('div:has(> form #chat-input) > input[type="file"]').setInputFiles({
+			name: 'n3.txt',
+			mimeType: 'text/plain',
+			buffer: Buffer.from('note chat draft attachment\n')
+		});
+		await expect(page.getByText('n3.txt', { exact: true }), 'the file is attached').toBeVisible();
+		await sendText(page, 'n3 second');
+		await beforeNewChat(page, creations, 'n3 first', 'n3 second');
+		await newChat(page);
+		await emptyDraft(page, 'n3 first', 'n3 second');
+		upload.release();
+		await expect
+			.poll(() => upload.status.length, { message: "the upload's status is read" })
+			.toBeGreaterThan(0);
+		functions.release();
+		await page.waitForTimeout(SETTLE_MS);
+		soft(fx.bodies, 'no completion request').toEqual([]);
+		soft(creations, 'no note chat is created').toEqual([]);
+	});
+});
+
+// The user message a completion request sends: its own prompt, not the history it carries.
+const prompt = (body: Body) =>
+	(body as Body & { user_message?: { content?: string } }).user_message?.content;
+
+test("(N4) New Chat keeps a saved note chat's queue behind a stopped send", async ({ page }) => {
+	const fx = fixtures.get(page)!;
+	await withNote(page, async (note) => {
+		const creations = noteChatCreations(page, note);
+		const functions = await openNoteChat(page, note);
+		await sendText(page, 'n4 stopped');
+		await stopButton(page).click();
+		await sendText(page, 'n4 queued');
+		await beforeNewChat(page, creations, 'n4 stopped', 'n4 queued');
+		await newChat(page);
+		await expect(page.locator('#message-a1'), 'D1 starts empty').toBeHidden();
+		await expect(queueRows(page), "D1's queue is empty").toHaveCount(0);
+		functions.release();
+		await page.waitForTimeout(SETTLE_MS);
+		expect(fx.bodies, 'no completion goes out in D1').toEqual([]);
+		await historyMenu(page);
+		const rows = page
+			.locator('.app-dropdown-menu')
+			.getByRole('button', { name: 'Chat', exact: true });
+		await expect(rows, 'the history lists C alone').toHaveCount(1);
+		await rows.click();
+		await expect(page.locator('#message-a1'), 'the panel shows C again').toBeVisible();
+		await expect
+			.poll(() => fx.bodies.length, { message: 'Q is sent in C after the return', timeout: 10_000 })
+			.toBe(1);
+		await fx.release(0);
+		await stopButton(page).click();
+		await page.waitForTimeout(SETTLE_MS);
+		soft(fx.bodies.map(prompt), "exactly one completion request, Q's own").toEqual(['n4 queued']);
+		soft(fx.bodies[0]?.chat_id, 'Q is sent in C').toBe(note.chatId);
+		soft(creations, 'no note chat is created').toEqual([]);
+	});
+});

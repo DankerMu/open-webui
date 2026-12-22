@@ -7,13 +7,8 @@ export async function token(page: Page) {
 	return page.evaluate(() => localStorage.token as string);
 }
 
-// A real saved chat with one finished turn, created through the authenticated backend.
-export async function createChat(
-	page: Page,
-	model: string,
-	params: Record<string, unknown>,
-	title: string
-) {
+// One finished turn (u1/a1) as a chat's history and messages.
+export function finishedTurn(model: string) {
 	const user = {
 		id: 'u1',
 		parentId: null,
@@ -33,17 +28,22 @@ export async function createChat(
 		done: true,
 		timestamp: 2
 	};
+	return {
+		history: { messages: { u1: user, a1: reply }, currentId: 'a1' },
+		messages: [user, reply]
+	};
+}
+
+// A real saved chat with one finished turn, created through the authenticated backend.
+export async function createChat(
+	page: Page,
+	model: string,
+	params: Record<string, unknown>,
+	title: string
+) {
 	const response = await page.request.post('/api/v1/chats/new', {
 		headers: { Authorization: `Bearer ${await token(page)}` },
-		data: {
-			chat: {
-				title,
-				models: [model],
-				params,
-				history: { messages: { u1: user, a1: reply }, currentId: 'a1' },
-				messages: [user, reply]
-			}
-		}
+		data: { chat: { title, models: [model], params, ...finishedTurn(model) } }
 	});
 	expect(response.ok()).toBe(true);
 	return (await response.json()).id as string;
@@ -175,6 +175,29 @@ export async function stubSend(
 	await openAuthenticatedPage(page);
 	return fx;
 }
+
+export const carrying = (bodies: Body[], text: string) =>
+	bodies.filter((body) => JSON.stringify(body).includes(text));
+
+// Patches the `ui` settings for this page only: spec files share the seeded admin, and
+// settings/update replaces `ui` whole. Returns the settings writes the page makes (none expected).
+export async function uiSettings(page: Page, patch: Record<string, unknown>) {
+	const writes: string[] = [];
+	page.on('request', (request) => {
+		if (request.method() === 'POST' && request.url().includes('/api/v1/users/user/settings/update'))
+			writes.push(request.url());
+	});
+	await page.route('**/api/v1/users/user/settings*', async (route) => {
+		if (route.request().method() !== 'GET') return route.fallback();
+		const response = await route.fetch();
+		const settings = await response.json();
+		const ui = { ...settings?.ui, ...patch };
+		await route.fulfill({ response, json: { ...settings, ui } });
+	});
+	return writes;
+}
+
+export const queueOff = (page: Page) => uiSettings(page, { enableMessageQueue: false });
 
 export const stopButton = (page: Page) => page.getByRole('button', { name: 'Stop', exact: true });
 

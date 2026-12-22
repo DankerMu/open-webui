@@ -1,16 +1,18 @@
 import { expect, type Page } from '@playwright/test';
 import * as fs from 'node:fs';
 import {
+	carrying,
 	createChat,
 	fixtures,
 	hold,
 	MODEL,
 	openNewChat,
+	queueOff,
 	sendAndStop,
 	sendText,
 	stopButton,
 	stubSend,
-	type Body,
+	uiSettings,
 	type Entry,
 	type Fixture
 } from './chat-send-fixtures';
@@ -47,9 +49,6 @@ function stopsAfterAnswer(fx: Fixture, index = 0) {
 
 const stopIds = (log: Entry[], kind: 'stop-chat' | 'stop-task') =>
 	log.flatMap((entry) => (entry.kind === kind ? [entry.id] : []));
-
-const carrying = (bodies: Body[], text: string) =>
-	bodies.filter((body) => JSON.stringify(body).includes(text));
 
 test('(A) Stop before the answer in a new saved chat ends the turn', async ({ page }) => {
 	const fx = fixtures.get(page)!;
@@ -296,26 +295,6 @@ test('(A9) a reply edit after an early Stop is not saved without a chat id', asy
 // "Send now" and the no-queue send before and after a new chat's first answer (#1236).
 
 const sendNow = (page: Page) => page.getByRole('button', { name: 'Send now', exact: true });
-
-// Patches the `ui` settings for this page only: spec files share the seeded admin, and
-// settings/update replaces `ui` whole. Returns the settings writes the page makes (none expected).
-async function uiSettings(page: Page, patch: Record<string, unknown>) {
-	const writes: string[] = [];
-	page.on('request', (request) => {
-		if (request.method() === 'POST' && request.url().includes('/api/v1/users/user/settings/update'))
-			writes.push(request.url());
-	});
-	await page.route('**/api/v1/users/user/settings*', async (route) => {
-		if (route.request().method() !== 'GET') return route.fallback();
-		const response = await route.fetch();
-		const settings = await response.json();
-		const ui = { ...settings?.ui, ...patch };
-		await route.fulfill({ response, json: { ...settings, ui } });
-	});
-	return writes;
-}
-
-const queueOff = (page: Page) => uiSettings(page, { enableMessageQueue: false });
 
 // S1's completion is held; S2 must not go out before the answer names the chat, then goes out once
 // with that id. The stub emits no socket events, so S1 generates until Stop, and the Stop sends S2
