@@ -37,3 +37,11 @@ All logs go to `.run/queue/1252/final/`.
 - Legacy compatibility / examples: selected. Q9, Q4, Q5, N3, the must-preserve list; the narrowed "Send now" states (rows 2a and 9) are by code reading.
 - Documentation / migration notes: selected. Task 4: the accepted list closes the issue's third criterion.
 - Public API, Config, File IO, Schema, Auth, Resource limits, Release: not selected. No such surface changes.
+
+## 5. Fix pass 1 (PR #1257, review round 1)
+
+- [x] 5.1 Red first, on the reviewed head's product code: U12 rewritten and the `persistWebUIChat` unit case (`fix1/unit-red.log`); Q12 and Q13 (`fix1/e2e-red.log`).
+- [x] 5.2 `early-stop.ts` and `workspace-chat-persistence.ts`: the changes of `design.md`, "Fix pass 1". `Chat.svelte` is not edited and stays at 4675 lines.
+- [x] 5.3 Green and the Q9 mutation, as `design.md` "Fix pass 1, Required evidence" lists them, after the last change to any spec, fixture or source file.
+- [x] 5.4 Gates: `make test-frontend`, `make coverage-gate PART=frontend`, `make typecheck`, `make lint-scoped`, `make fmt-check`, `make anti-drift`, `make doc-gate`, `make decisions-verify`; `make verify-ui SHARD=i/3` for the shards with changed specs; `make verify-ui-ocu`.
+- [x] 5.5 The decision record changes of `design.md`, "Fix pass 1, Docs".

@@ -184,6 +184,14 @@ async function regenerateExit(page: Page, fx: Fixture, text: string) {
 	return fx.bodies[2];
 }
 
+// "Send now" on S2 sends nothing: the refusal shows and S2 stays queued.
+async function refusedNow(page: Page, fx: Fixture) {
+	await sendNow(page).click();
+	await nothingSent(page, fx);
+	await expect(page.getByText(REFUSAL, { exact: true }), 'the refusal shows').toBeVisible();
+	await soft(sendNow(page), 'S2 is still queued').toBeVisible();
+}
+
 for (const [name, failure] of [
 	['Q4', 'reject'],
 	['Q5', 'error']
@@ -193,10 +201,7 @@ for (const [name, failure] of [
 	}) => {
 		const text = name.toLowerCase();
 		const fx = await failedWithQueue(page, text, failure);
-		await sendNow(page).click();
-		await nothingSent(page, fx);
-		await expect(page.getByText(REFUSAL, { exact: true }), 'the refusal shows').toBeVisible();
-		await soft(sendNow(page), 'S2 is still queued').toBeVisible();
+		await refusedNow(page, fx);
 		await regenerateExit(page, fx, text);
 	});
 }
@@ -242,8 +247,13 @@ for (const [name, failure] of [
 	});
 }
 
-// A new chat without messages: S1 waits for its own upload, then goes out as the first send.
-async function firstBehindUpload(page: Page, text: string) {
+// A new chat without messages: S1 waits for its own upload, then goes out as the first send, or in
+// the chat that `name` named while S1 waited.
+async function firstBehindUpload(
+	page: Page,
+	text: string,
+	name = async (): Promise<string | undefined> => undefined
+) {
 	const upload = await heldUpload(page, `${text}.txt`);
 	const fx = await stubSend(page);
 	await openNewChat(page);
@@ -251,21 +261,33 @@ async function firstBehindUpload(page: Page, text: string) {
 	await sendText(page, `${text} S1`);
 	await page.waitForTimeout(1000);
 	expect(fx.bodies.map(prompt), 'no completion goes out during the upload').toEqual([]);
+	const chat = await name();
 	upload.release();
 	await expect.poll(() => fx.bodies.length, { message: 'S1 goes out' }).toBe(1);
-	soft(fx.bodies[0].chat_id, 'S1 has no chat id').toBeUndefined();
-	soft(fx.bodies[0].parent_id, 'S1 has no parent').toBeNull();
+	soft(fx.bodies[0].chat_id, "S1 has the named chat's id, or none").toBe(chat);
+	soft(fx.bodies[0].parent_id === null, 'S1 is a root message only without a name').toBe(!chat);
 	soft(files(fx.bodies[0]), 'S1 carries the uploaded file').toEqual([FILE_ID]);
 	return fx;
 }
 
-test('(Q9) a first message queued behind its upload goes out when the upload ends', async ({
-	page
-}) => {
-	const fx = await firstBehindUpload(page, 'q9');
-	await page.waitForTimeout(1000);
-	soft(fx.bodies.map(prompt), 'S1 goes out once').toEqual(['q9 S1']);
-});
+// Generate Message Pair (its button is hidden; the shortcut clicks it) saves and names the chat.
+async function generatedPair(page: Page) {
+	await page.locator('#generate-message-pair-button').evaluate((el) => (el as HTMLElement).click());
+	await expect(page, 'the message pair names the chat').toHaveURL(/\/c\/[^/]+$/);
+	return new URL(page.url()).pathname.slice('/c/'.length);
+}
+
+for (const [name, title, naming] of [
+	['Q9', 'goes out when the upload ends', undefined],
+	['Q12', 'follows a message pair into the chat it names', generatedPair]
+] as const) {
+	test(`(${name}) a first message queued behind its upload ${title}`, async ({ page }) => {
+		const text = name.toLowerCase();
+		const fx = await firstBehindUpload(page, text, naming && (() => naming(page)));
+		await page.waitForTimeout(1000);
+		soft(fx.bodies.map(prompt), 'S1 goes out once').toEqual([`${text} S1`]);
+	});
+}
 
 test('(Q10) Escape after a failed first send sends nothing', async ({ page }) => {
 	const fx = await failedWithQueue(page, 'q10', 'reject');
@@ -283,4 +305,21 @@ test('(Q11) a failed first send from the queue does not send the next queued mes
 	await s1Fails(page, fx, 'reject');
 	await nothingSent(page, fx);
 	await expect(sendNow(page), 'S2 is still queued').toBeVisible();
+});
+
+test('(Q13) "Send now" after an error answer to two models sends nothing', async ({ page }) => {
+	const models = ['fixture-a', 'fixture-b'];
+	const fx = await stubSend(
+		page,
+		models.map((id) => ({ id, name: id }))
+	);
+	await openNewChat(page, `/?models=${models.join(',')}`);
+	await sendText(page, 'q13 S1');
+	await expect.poll(() => fx.bodies.length, { message: 'one request for both models' }).toBe(1);
+	await fx.release(0, 'error');
+	await failureLogged(page, 'error');
+	await expect(page.getByText(FAILURE_TEXT.error).first(), 'one column fails').toBeVisible();
+	await sendText(page, 'q13 S2');
+	await expect(sendNow(page), 'S2 is queued').toBeVisible();
+	await refusedNow(page, fx);
 });

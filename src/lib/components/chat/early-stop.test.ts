@@ -389,19 +389,18 @@ describe('early stop failed', () => {
 		expect(failed({ messages: {}, currentId: null }), 'an empty history').toBe(false);
 	});
 
-	it('(U12) orphan: no chat id, a failed current reply, and a send that names nothing', () => {
-		expect(orphan('', withA1({ error }), false), 'a failed first send').toBe(true);
+	it('(U12) orphan: no chat id, a failed reply anywhere, and a send that names nothing', () => {
+		const pendingColumn = withA1({ error }, 'a2');
+		const pair = withA1({ content: 'pair' });
+		const pairUnder = { ...pair, messages: { ...pair.messages, a0: { ...history().a0, error } } };
+		expect(orphan('', withA1({ error }), false), 'a failed current reply').toBe(true);
+		expect(orphan('', pendingColumn, false), 'a failed column, another pending').toBe(true);
+		expect(orphan('', pairUnder, false), 'a done reply under a failed one').toBe(true);
 		expect(orphan('c1', withA1({ error }), false), 'a chat with an id').toBe(false);
 		expect(orphan('', withA1({ error }), true), 'a note draft or temporary chat').toBe(false);
+		expect(orphan('', withA1({ content: 'hello' }, 'u1'), false), 'a user message').toBe(false);
 		expect(orphan('', withA1({ content: 'hello' }), false), 'a reply with no error').toBe(false);
 		expect(orphan('', withA1({ error, content: 'partial' }), false), 'an error with content').toBe(
-			false
-		);
-		expect(orphan('', withA1({ error }, 'u1'), false), 'a user message is current').toBe(false);
-		expect(orphan('', { ...withA1({ error }), currentId: null }, false), 'no current id').toBe(
-			false
-		);
-		expect(orphan('', { messages: withA1({ error }).messages }, false), 'no currentId key').toBe(
 			false
 		);
 	});

@@ -1,7 +1,14 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { get, type Writable } from 'svelte/store';
-import { chatId, config, selectedFolder, settings, temporaryChatEnabled } from '$lib/stores';
+import {
+	chatId,
+	chatRequestQueues,
+	config,
+	selectedFolder,
+	settings,
+	temporaryChatEnabled
+} from '$lib/stores';
 import { registerFolderRefreshHandler, resetChatListState } from '$lib/stores/chatList';
 import { createWorkspaceChatPersistence, persistWebUIChat } from './workspace-chat-persistence';
 
@@ -241,4 +248,20 @@ describe('real WebUI chat persistence bridge', () => {
 		expect(get(chatId)).toBe('server-chat');
 		expect(window.location.pathname).toBe('/c/server-chat');
 	});
+
+	it.each(['adopted', 'failed', 'not current'] as const)(
+		"moves the new chat's queue to the created id only when the save is adopted (%s)",
+		async (outcome) => {
+			const queued = [{ id: 'q1', prompt: 'queued', files: [] }];
+			chatRequestQueues.set({ '': queued });
+			if (outcome === 'failed') createReply = async () => response({ detail: 'down' }, 503);
+			const save = workspaceSave(createWorkspaceChatPersistence());
+			const isCurrent = outcome === 'not current' ? () => false : save.isCurrent;
+			await persistWebUIChat({ ...save, isCurrent }).catch(() => null);
+			expect(get(chatRequestQueues)).toEqual(
+				outcome === 'adopted' ? { 'server-chat': queued } : { '': queued }
+			);
+			chatRequestQueues.set({});
+		}
+	);
 });

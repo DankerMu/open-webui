@@ -158,3 +158,66 @@ Everything on the accepted list. The page's settings write that the send specs c
 3. Q7 and Q8 cannot pass when the upload never ends or the drain never runs: the wait for the upload's status read, and the red on `main`.
 4. The tightened F3 and F4 hold the answer-time stop, not the early Stop's request.
 5. The accepted list: each entry is described correctly; none hides a defect this change makes worse.
+
+## Fix pass 1 (PR #1257, review round 1)
+
+Round 1 found two blocking defects and one non-blocking one. This section is the oracle for the fix; where it differs from the text above, it wins.
+
+### What round 1 found
+
+- **A message the guard keeps is lost when a save names the chat.** `adopt` in `persistWebUIChat` (`workspace-chat-persistence.ts:79-82`) sets the chat id and does not move the `''` queue. The queue panel reads `$chatRequestQueues[$chatId]`. So after Q7's steps, opening the workspace (which saves and names the chat) makes the kept message vanish. On `main` the earlier drain had sent it. The text above called this "one request"; it is every message the guard keeps.
+- **The narrowed "Send now" sends in row 4.** A first send to several models answered with an error leaves another column pending and current. `failed(history)` is false there, and "Send now" has no busy check, so it sends with a parent and no chat id. `main` (after (#1243)) refused.
+- **Not blocking: Generate Message Pair under the failed reply** makes a done reply current, so `orphan` was false and "Send now" and the drain sent with a parent and no chat id.
+
+### Must add/change
+
+```ts
+// early-stop.ts: one test for a failed reply, used by `failed` and `orphan`
+const failedReply = (message?: Message | null) => !!message?.error && !message.content;
+// `failed` (unchanged in meaning): failedReply of the current message
+// `orphan`: the chat has no id, a send would not give it one, and it holds a failed reply
+orphan: (chatId: string, { messages }: { messages: Messages }, namesItself: boolean) =>
+	!chatId && !namesItself && Object.values(messages).some(failedReply),
+```
+
+- The docblock says: a chat without an id that holds a failed reply is one whose first send failed and that nothing has named since. A failed reply anywhere counts: the current one (rows 1, 1b), another column of the same send (row 4), or one further up (a message pair generated under it).
+- The two call sites in `Chat.svelte` keep their text; `history` is passed as before. `Chat.svelte` stays at 4675 lines.
+
+```ts
+// workspace-chat-persistence.ts persistWebUIChat, in `adopt`, before the id is set
+chatRequestQueues.update((q) => moveRequestQueue(q, '', created.id));
+```
+
+- The same move the two other adoptions make (`Chat.svelte:3346`, `:3707`). `moveRequestQueue` is in `new-chat-setup.ts`.
+
+### States, as they are after the fix
+
+- Rows 1, 1b: orphan, as before.
+- Row 4: orphan is now true. The drain and the composer are unchanged (`busy` returns first; the composer queues). "Send now" refuses, as on `main` after (#1243).
+- Rows 2a and 9 (no failed reply anywhere): not orphans, as before. A save that names the chat now takes the `''` queue with it.
+- A message pair generated under a failed reply: orphan. The drain and "Send now" stop; the composer still sends there (accepted entry 9).
+- The orphan chat has a second exit: a save that names it (the workspace). The queue moves to the id and stays visible; "Send now" then sends in a chat with an id.
+- The named window is gone as a loss: a drain inside the save's request is still stopped where `main` sent, but the message moves with the queue and stays visible.
+
+### Required evidence
+
+Logs go to `.run/queue/1252/final/fix1/`.
+
+- **U12** is rewritten for the new predicate: true with a failed current reply; true with a failed column and a pending current column; true with a done reply current whose ancestor reply failed; false with a chat id; false with `namesItself`; false with no failed reply (a user message current; a done reply without an error; a reply with an error and content only). U10 passes unchanged.
+- **A unit case at `persistWebUIChat`** (`workspace-chat-persistence.webui.test.ts`): after an adoption the `''` queue's items are under the created id; without an adoption (the create fails, or the chat is no longer current) the `''` queue is untouched. Red before the change.
+- **Q12** (`e2e/queue-order.e2e.ts`). New chat without messages; a file is attached while its upload is held; S1 is sent and waits for the upload. A message pair is generated (the hidden `#generate-message-pair-button`, which the shortcut clicks); the case waits for the URL `/c/{id}`. The upload is released: S1 goes out once with that chat id and the file's id. Red on the reviewed head: no completion goes out (the queue is left under `''`). If the page does not name the chat this way, stop and report.
+- **Q13** (`e2e/queue-order.e2e.ts`). Two models (`stubSend` with two models, `/?models=a,b`). S1 is sent; its one request is answered with an error. S2 is sent from the composer and is queued. "Send now" on S2: within 1 s no completion goes out, the refusal's toast shows, S2 is still queued. Red on the reviewed head: a completion goes out with no chat id. The expected console error is asserted and removed.
+- Red runs for Q12 and Q13 on the reviewed head's product code (`e2e-red.log`), the unit red (`unit-red.log`). Green: the unit suite; Q1–Q13; Q7–Q13, F3 and F4 with `--repeat-each=5`; the five send specs; `make verify-ui-ocu` (the workspace specs run through `adopt`).
+- The Q9 mutation is run again against the new predicate (`orphan` without its failed-reply term): Q9 fails at "S1 goes out".
+- By code reading only: the workspace opened in an orphan chat (the same `adopt` line that Q12 and the unit case drive); the message pair under a failed reply (U12 covers the predicate).
+
+### Docs (decision record)
+
+- Entry 11 leaves the accepted list: it is fixed. The part 1 bullet says that a save which names the chat takes the queue along, and names the second exit.
+- The reason for the failed-reply condition no longer says "the adoption does not move the queue". It says: in the save waits `main` sends the queued message with the saved id; a guard on "messages and no id" would hold it back.
+- The narrowed "Send now" bullet: it refuses in a chat without an id that holds a failed reply. That includes several models with an error answer and a message pair under the failed reply.
+- Entry 1: `initEmbeddedDraft` awaits `saveControls()` first, then retires and replaces `history` in one step; only `navigateHandler` retires, awaits and replaces later. A release inside `initEmbeddedDraft`'s await drains the old chat in its own page.
+- Entry 4: in a chat with an id the queue also goes on under a failed reply when an upload ends and on Escape; the drain has no failed check there.
+- Entry 9: in its states a message queued behind its upload also drains with a parent and no chat id. The `createMessagePair` state is a create that fails in an empty new chat. `addMessages` is not called by any component.
+- The way out through Regenerate needs the `chat.regenerate_response` permission (default on). Without it, a save that names the chat or Edit on the queued item are what is left.
+- The (A8) sentence cites (Q11) for a rejected request; the error answer is by code reading.
