@@ -174,9 +174,12 @@
 		});
 	};
 
+	// No chat id before a first send's answer (an early Stop shows the edits, #1229; a failed first
+	// send, #1238): no row to write, the edit or delete stays on the page.
+	const persisted = () => !$temporaryChatEnabled && !!chatId;
+
 	const updateChat = async () => {
-		// No chat id before a first send's answer (an early Stop shows the edits, #1229): no row to write.
-		if (!$temporaryChatEnabled && chatId) {
+		if (persisted()) {
 			history = history;
 			await tick();
 			const res = await updateChatById(localStorage.token, chatId, {
@@ -494,7 +497,7 @@
 		history.currentId = nextMessageId;
 		history = history;
 
-		if (!$temporaryChatEnabled) {
+		if (persisted()) {
 			const res = await deleteChatMessageById(localStorage.token, chatId, messageId);
 			if (res?.chat?.history) {
 				history = res.chat.history;

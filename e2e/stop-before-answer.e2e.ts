@@ -1,110 +1,33 @@
-import { expect, type Page, type Request } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import * as fs from 'node:fs';
-import { createChat, hold } from './chat-send-fixtures';
-import { finishOnboarding, openAuthenticatedPage, test } from './ocu-auth';
+import {
+	createChat,
+	fixtures,
+	hold,
+	MODEL,
+	openNewChat,
+	sendAndStop,
+	sendText,
+	stopButton,
+	stubSend,
+	type Body,
+	type Entry,
+	type Fixture
+} from './chat-send-fixtures';
+import { finishOnboarding, test } from './ocu-auth';
 
 // Stop pressed before the completion request answers (openspec webui-stop-before-answer, #1229).
-// The models list and the completion boundary are stubbed; the completion answer is held until the
-// case releases it. Chats, the stop routes and the socket are the real backend.
+// The send fixture (chat-send-fixtures.ts stubSend) stubs the models list and the completion
+// boundary and holds the completion answer until the case releases it.
 
 // Same seeded owner defaults as smoke.e2e.ts; owner-sign-in.ts signs in once per run.
 process.env.SEED_EMAIL ??= 'admin@harness.local';
 process.env.SEED_PASSWORD ??= 'harness-admin-pw';
 
-const MODEL = 'fixture-generic';
 const soft = expect.configure({ soft: true });
 
-type Body = { chat_id?: string; parent_id?: string | null; model: string };
-type StopEntry = { kind: 'stop-chat' | 'stop-task'; id: string; status?: number };
-// One ordered log of what crossed the network: completion requests and answers, and stop requests.
-type Entry =
-	| { kind: 'completion'; index: number; chatId?: string }
-	| { kind: 'answer'; index: number; chatId?: string }
-	| StopEntry;
-type Fixture = {
-	bodies: Body[];
-	created: string[];
-	log: Entry[];
-	errors: string[];
-	// The answer carries a task id unless a case turns it off, as case (e)'s stub did.
-	withTaskId: boolean;
-	release: (index: number) => Promise<void>;
-};
-const fixtures = new WeakMap<Page, Fixture>();
-
-function stopEntry(url: string): StopEntry | null {
-	const { pathname } = new URL(url);
-	const byChat = pathname.match(/^\/api\/tasks\/chat\/(.+)\/stop$/);
-	if (byChat) return { kind: 'stop-chat', id: decodeURIComponent(byChat[1]) };
-	const byTask = pathname.match(/^\/api\/tasks\/stop\/(.+)$/);
-	if (byTask) return { kind: 'stop-task', id: decodeURIComponent(byTask[1]) };
-	return null;
-}
-
 test.beforeEach(async ({ page }) => {
-	const gates: Array<() => void> = [];
-	const held: Array<Promise<void>> = [];
-	const fx: Fixture = {
-		bodies: [],
-		created: [],
-		log: [],
-		errors: [],
-		withTaskId: true,
-		release: async (index) => {
-			gates[index]();
-			await expect
-				.poll(() => fx.log.some((entry) => entry.kind === 'answer' && entry.index === index))
-				.toBe(true);
-		}
-	};
-	fixtures.set(page, fx);
-	page.on('console', (message) => {
-		if (message.type() === 'error') fx.errors.push(message.text());
-	});
-	page.on('pageerror', (error) => fx.errors.push(String(error)));
-	const stops = new Map<Request, StopEntry>();
-	page.on('request', (request) => {
-		const entry = request.method() === 'POST' ? stopEntry(request.url()) : null;
-		if (!entry) return;
-		stops.set(request, entry);
-		fx.log.push(entry);
-	});
-	page.on('response', (response) => {
-		const entry = stops.get(response.request());
-		if (entry) entry.status = response.status();
-	});
-	await page.route('**/api/models*', (route) =>
-		route.fulfill({
-			json: {
-				data: [{ id: MODEL, name: 'Generic fixture' }].map((model) => ({
-					...model,
-					owned_by: 'openai',
-					info: { meta: { capabilities: {} } }
-				}))
-			}
-		})
-	);
-	await page.route('**/api/chat/completions', async (route) => {
-		const body = route.request().postDataJSON() as Body;
-		const index = fx.bodies.push(body) - 1;
-		fx.log.push({ kind: 'completion', index, chatId: body.chat_id });
-		held[index] = new Promise<void>((resolve) => (gates[index] = resolve));
-		// As the backend does (main.py is_new_chat): a sent id, temporary or saved, is answered with
-		// itself; a root request (parent_id null) without one creates the chat row before the answer;
-		// a follow-up without one takes the legacy direct branch: no chat row, no task, a completion.
-		const root = !body.chat_id && body.parent_id === null;
-		const chatId = root ? await createChat(page, body.model, {}, 'Stop fixture') : body.chat_id;
-		if (root) fx.created.push(chatId!);
-		await held[index];
-		const answer = !chatId
-			? { object: 'chat.completion', model: body.model, choices: [{ index: 0, message: {} }] }
-			: fx.withTaskId
-				? { chat_id: chatId, task_id: `fixture-task-${index}` }
-				: { chat_id: chatId };
-		await route.fulfill({ json: answer });
-		fx.log.push({ kind: 'answer', index, chatId });
-	});
-	await openAuthenticatedPage(page);
+	await stubSend(page);
 });
 
 test.afterEach(async ({ page }, testInfo) => {
@@ -115,13 +38,6 @@ test.afterEach(async ({ page }, testInfo) => {
 	await testInfo.attach('send-log', { path, contentType: 'application/json' });
 	expect(fx.errors, 'console and page errors').toEqual([]);
 });
-
-const stopButton = (page: Page) => page.getByRole('button', { name: 'Stop', exact: true });
-
-async function sendText(page: Page, text: string) {
-	await page.locator('#chat-input').fill(text);
-	await page.locator('#send-message-button').click();
-}
 
 // Stops by chat id requested after the answer to request `index`.
 function stopsAfterAnswer(fx: Fixture, index = 0) {
@@ -134,19 +50,6 @@ const stopIds = (log: Entry[], kind: 'stop-chat' | 'stop-task') =>
 
 const carrying = (bodies: Body[], text: string) =>
 	bodies.filter((body) => JSON.stringify(body).includes(text));
-
-async function openNewChat(page: Page, path = `/?models=${MODEL}`) {
-	await page.goto(path);
-	await finishOnboarding(page);
-}
-
-// Sends the first message and presses Stop while its completion request is held.
-async function sendAndStop(page: Page, text: string) {
-	const fx = fixtures.get(page)!;
-	await sendText(page, text);
-	await expect.poll(() => fx.bodies.length).toBe(1);
-	await stopButton(page).click();
-}
 
 test('(A) Stop before the answer in a new saved chat ends the turn', async ({ page }) => {
 	const fx = fixtures.get(page)!;

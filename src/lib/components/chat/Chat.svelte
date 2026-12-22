@@ -2606,7 +2606,7 @@
 			}
 		}
 
-		if ($chatId == _chatId) {
+		if (_chatId && $chatId == _chatId) {
 			if (!$temporaryChatEnabled) {
 				chat = await updateChatById(localStorage.token, _chatId, {
 					models: selectedModels,
@@ -3974,7 +3974,7 @@
 	});
 
 	const saveChatHandler = async (_chatId, history) => {
-		if ($chatId == _chatId && !$temporaryChatEnabled) {
+		if (_chatId && $chatId == _chatId && !$temporaryChatEnabled) {
 			const saved = await saveChatById(localStorage.token, _chatId, {
 				models: selectedModels,
 				history: history,
