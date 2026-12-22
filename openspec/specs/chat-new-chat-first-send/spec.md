@@ -200,7 +200,7 @@ With the message queue turned off, a message the user sends while the chat gener
 
 ### Requirement: "Send now" sends nothing in a chat whose first send failed
 
-In a chat that has messages and no id, because its first send failed, "Send now" on a queued message SHALL NOT send a request. It SHALL show the error the composer shows after a failed reply, and the message SHALL stay queued. When the user regenerates the failed reply and its answer names the chat, the queued message SHALL follow into that chat and go out with its id. A note chat draft and a temporary chat, which get their id in the send, are not covered.
+In a chat that has no id and holds a failed reply, because its first send failed, "Send now" on a queued message SHALL NOT send a request. It SHALL show the error the composer shows after a failed reply, and the message SHALL stay queued. When the user regenerates the failed reply and its answer names the chat, the queued message SHALL follow into that chat and go out with its id. A note chat draft and a temporary chat, which get their id in the send, are not covered.
 
 #### Scenario: Send now after a failed first send
 
