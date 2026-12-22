@@ -30,8 +30,9 @@ const releases = new Set<(chatId: string) => unknown>();
  * later send, and a retired send keeps its stop until its own answer.
  *
  * In a chat that has an id, the stop is also recorded for that chat id at module level (#1245): the
- * chat stays held in every instance, whatever its history shows, after a delete, a reload or a
- * remount. When a chat's last stop is consumed, every instance's `onRelease` gets its id.
+ * chat stays held in every instance, whatever its history shows, after a delete, a history reload
+ * in the same instance or a remount. When a chat's last stop is consumed, every instance's
+ * `onRelease` gets its id.
  */
 export function createEarlyStop(onRelease?: (chatId: string) => unknown) {
 	const pending = new Set<string>();

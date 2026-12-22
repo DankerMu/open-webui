@@ -630,6 +630,11 @@ async function queuedWaits(page: Page, text: string, chatId: string) {
 	const shown = page.locator('.user-message').getByText(text, { exact: true });
 	await soft(shown, 'Q shows as a user message').toBeVisible();
 	await sentOnce(page, text, chatId);
+	const q = fx.bodies.indexOf(carrying(fx.bodies, text)[0]);
+	const answer = fx.log.findIndex((entry) => entry.kind === 'answer' && entry.index === 0);
+	const sent = fx.log.findIndex((entry) => entry.kind === 'completion' && entry.index === q);
+	const between = fx.log.slice(answer + 1, sent).map((entry) => entry.kind);
+	soft(between, 'Q goes out after the answer-time stop').toContain('stop-chat');
 }
 
 test('(F1) after the stopped message is deleted, reply actions and Edit then Send wait', async ({
