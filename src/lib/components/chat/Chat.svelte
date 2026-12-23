@@ -793,9 +793,9 @@
 			webSearchEnabled = input.webSearchEnabled ?? false;
 			imageGenerationEnabled = input.imageGenerationEnabled ?? false;
 			codeInterpreterEnabled = input.codeInterpreterEnabled ?? false;
-			if (input.toolApprovalMode) {
-				await handleToolApprovalModeChange(input.toolApprovalMode);
-			}
+			// Page only, no write; a saved chat keeps its own mode (#1259).
+			const mode = input.toolApprovalMode === 'ask' ? 'ask' : 'full';
+			if (input.toolApprovalMode && !chatIdProp) params = { ...params, tool_approval_mode: mode };
 			return true;
 		} catch (e) {
 			return false;

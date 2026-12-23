@@ -283,39 +283,11 @@ test('switching between a saved Qwen chat and a saved generic XHigh chat keeps b
 test('a first message sent while the new chat is still opening stays and adopts its chat', async ({
 	page
 }) => {
-	// A draft makes the mount init and initNewChat each await a settings save (Chat.svelte restoreChatInput).
-	await page.evaluate(() =>
-		sessionStorage.setItem('chat-input', JSON.stringify({ prompt: '', toolApprovalMode: 'full' }))
-	);
-	let release!: () => void;
-	const released = new Promise<void>((resolve) => (release = resolve));
-	let reach!: () => void;
-	const reached = new Promise<void>((resolve) => (reach = resolve));
-	let held = 0;
-	const settingsSave = '**/api/v1/users/user/settings/update';
-	await page.route(settingsSave, async (route) => {
-		if (++held === 2) reach();
-		await released;
-		await route.fallback();
-	});
-	// One waiter counting answers: two identical waitForResponse calls would both settle on the first.
-	let answers = 0;
-	const bothAnswered = page.waitForResponse(
-		(response) => response.url().includes('/api/v1/users/user/settings/update') && ++answers === 2
-	);
-	// Registered after the beforeEach stub, so it runs first: the completion (and with it adoption)
-	// waits until both held saves have answered, past the point where initNewChat resumes.
-	await page.route('**/api/chat/completions', async (route) => {
-		await released;
-		await bothAnswered;
-		await route.fallback();
-	});
-	await page.goto('/?models=qwen3.8-27b');
-	await reached;
-	await finishOnboarding(page);
+	// The new chat's setup is held at the functions list: the message is sent while it opens.
+	const functions = await freshLoadHeld(page);
 	await page.locator('#chat-input').fill('sent while opening');
 	await page.locator('#send-message-button').click();
-	release();
+	functions.release();
 	await expect(page).toHaveURL(/\/c\/[^/]+$/);
 	await expect(page.getByText('sent while opening', { exact: true })).toBeVisible();
 	const stop = page.getByRole('button', { name: 'Stop', exact: true });
@@ -434,7 +406,7 @@ test('a first message sent while New Chat restores a draft carries the model def
 		sessionStorage.setItem(
 			'chat-input',
 			JSON.stringify({
-				prompt: '',
+				prompt: 'restored draft',
 				selectedToolIds: ['fixture-draft-tool'],
 				selectedSkillIds: [],
 				selectedFilterIds: [],
@@ -442,28 +414,16 @@ test('a first message sent while New Chat restores a draft carries the model def
 			})
 		)
 	);
-	// New Chat from /c/<id> mounts a new Chat: its mount init() and initNewChat both restore the
-	// draft and each save the settings. Both saves are held; the second means initNewChat is in it.
-	const save = '/api/v1/users/user/settings/update';
-	const settingsSave = await hold(page, save, 'POST', 2);
-	let savesReleased = false;
-	const releasedAtSend: boolean[] = [];
-	await page.route('**/api/chat/completions', async (route) => {
-		releasedAtSend.push(savesReleased);
-		await route.fallback();
-	});
 	const sidebar = page.getByRole('button', { name: 'Open Sidebar' }).first();
 	if (await sidebar.isVisible()) await sidebar.click();
 	await page.locator('a[href="/"][aria-label="New Chat"]:visible').first().click();
-	await settingsSave.reached;
+	// New Chat from /c/<id> mounts a new Chat: its mount init() and initNewChat both restore the
+	// draft. The message is sent as soon as the composer shows the draft's text.
+	await expect(page.locator('#chat-input')).toContainText('restored draft');
 	await sendNow(page, 'sent while the draft restores');
 	await page.screenshot({ path: `${evidence}/first-send-defaults-draft.png` });
-	savesReleased = true;
-	settingsSave.release();
 	const requests = sent.get(page)!;
 	await expect.poll(() => requests.length).toBe(1);
-	// The request left only after the held saves were let go: it waited for initNewChat's.
-	expect(releasedAtSend).toEqual([true]);
 	expect(selection(requests[0])).toEqual(DEFAULTS);
 	await expect(page).toHaveURL(/\/c\/[^/]+$/);
 	expect(page.url()).not.toContain(saved);
