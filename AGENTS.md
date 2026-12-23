@@ -153,6 +153,9 @@ Max 10 entries, dated, pruned at milestones. An undated note is unverifiable —
    A bare `python -c 'import open_webui.config'` outside both still wipes the tracked tree; see the [static isolation decision](docs/decisions/implemented/testing/2026-11-05-backend-pytest-static-isolation.md) (#695).
 7. 2026-10-18 — 隔离 UI 验证使用本轮独占的 Vite optimizer cache；先停本轮服务，再清理其缓存，不动默认前端缓存。机制与证明边界见[缓存归属决策](docs/decisions/implemented/testing/2026-10-12-isolated-browser-optimizer-cache.md)。
 8. 2026-12-11 — On macOS dev-bg reads a port's listeners from `netstat -anv -p tcp`: a port-wide `lsof` reads every descriptor of every process and hung for minutes behind one holding files on a slow network share (#1139).
+9. 2026-12-22 — The Vite dev server watches only the allowlist in `vite.config.ts` (`appSource`: `src/`, `static/`, SvelteKit's outDir, five root config files, root dotenv files).
+   A new root config file, or a local file `vite.config.ts` starts to import, needs a line there before a change to it restarts the server. Restart a dev-bg started before (#1247) once
+   ([decision](docs/decisions/implemented/testing/2026-12-22-vite-dev-watch-scope.md)).
 
 ## Conventions
 
