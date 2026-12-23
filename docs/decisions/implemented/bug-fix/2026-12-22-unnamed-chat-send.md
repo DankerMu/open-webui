@@ -33,7 +33,7 @@ Decided by the orchestrator under the owner's delegation of 2026-12-22. Revisabl
   - When: the chat has no id. It is not a note chat draft and not a temporary chat; both name themselves there. The user message of the send has a parent.
   - Then: the page first saves the chat. It uses the existing save of generated messages, `boundWorkspaceChat.persistGeneratedMessages(false)`. A generated pair in an empty new chat uses the same path. The send then goes out with the saved chat's id, as in any saved chat.
   - If the save gives no id and the send still owns the page: the page shows "Failed to create chat". The send is abandoned like any abandoned send. No request goes out, and the reply ends empty. The next send tries the save again.
-  - If the user left meanwhile, the send is abandoned without a message, as before.
+  - If the user left meanwhile, the send is abandoned without a message, as before (case P6).
 - **A first message is untouched.** Its user message has no parent. The backend names its chat, as before.
 - **Create the chat, do not refuse.** The issue left both open. A refusal leaves S2, S3 and S4 with no way to send short of New Chat. The save path exists. A later message already follows a generated pair into the chat that path names (case Q12).
 - **The rule sits in `sendMessage`, not in its callers.** Every send passes through it:
@@ -62,7 +62,17 @@ The browser cases P1 to P5 are in `e2e/unnamed-chat-send.e2e.ts`. Each sends a m
 
 - P4's first message asserts that no request goes out and "Failed to create chat" shows. Two creates were made, the reply ends and the URL does not change. Its second message then passes the five steps above.
 - On unchanged code P1 to P3 and P5 failed at "it carries a chat id". P4 failed at "no completion goes out". All five pass with the change.
-- Each failed create logs a failed-resource line and a `console.error`. P3 and P4 wait for both and remove them. Any other console error fails the case.
+- Each failed create logs a failed-resource line and a `console.error`. P3, P4 and P6 wait for both and remove them. Any other console error fails the case.
+
+P6 covers a user who leaves during the save. It starts in S3: the first create is answered 500. The case holds the second create. The user sends a message from the composer. When the create reaches the route, the user opens a new chat in place. The case then releases the create, and it answers. The user sends the first message of the new chat. P6 asserts, in this order:
+
+1. The released create has answered.
+2. One completion request goes out. It carries the new chat's message, no parent and no chat id.
+3. "Failed to create chat" does not show.
+4. The page made two create requests.
+
+- The new chat's first message is the positive signal. It goes out after the abandoned send has left. A failure message would still show then, because it stays for seconds.
+- With the line `if (!canAdoptSend()) return abandon();` removed, P6 failed at "the failure message does not show". The save gives no id for a page that is no longer current, so the message showed. P6 passes with the line.
 
 ## Consequences
 
@@ -71,8 +81,11 @@ The browser cases P1 to P5 are in `e2e/unnamed-chat-send.e2e.ts`. Each sends a m
 - **Browser cases use the composer.** "Send now", the queue's advance, a follow-up click, Regenerate, and Edit then Send reach the rule by code reading only.
 - **S1's saved chat holds the failed first reply.** It is a saved chat with a failed reply above the pair, like any other.
 - **A save that fails leaves the message on the page** with an ended empty reply. Its text is not put back into the composer. Messages that the queue's advance sent are not put back into the queue either.
-- **In S1 queued messages go out after the composer's message.** The queue and "Send now" refuse until a send names the chat. The composer's message names it, and the queue follows into the chat.
-- **A narrow window, by code reading.** The save sets the chat id before the request goes out. In between, "Send now" sees a chat that is neither unnamed nor held. It can then stop the reply that is not sent yet and send its own message. The first request's answer can then cancel that message's task. This is the class of (#1239). Not probed and not changed.
+- **After a failed save, queued messages go out after the composer's message.** This holds in S1 and after any failed save. The queue and "Send now" refuse until a send names the chat. The composer's message names it, and the queue follows into the chat.
+- **A narrow window, by code reading.** The save sets the chat id before the request goes out. In between, "Send now" sees a chat that is neither unnamed nor held. It can then stop the reply that is not sent yet and send its own message. The first request's answer can then cancel that message's task. The composer with the message queue off can do the same: it stops the reply and sends. This is the class of (#1239). Not probed and not changed.
+- **The saved row can keep a pending reply, by code reading.** The row the save creates holds the send's pending reply. The send may then never reach the backend. The user may leave during the save, or the request may fail before the backend's own save. The row then keeps that pending reply. Reopened, a chat with one model ends it. With several models, a column that is not current stays pending. On `main` these states left no row.
+- **Regenerate during the setup wait can make a second chat, by code reading.** A send under a pair waits for the page's setup. Regenerate on the failed first reply runs in that wait. The two sends then get two chats. This is an existing narrow window. Before, the second send's answer was not saved at all.
+- **Two sends can both reach the rule, by code reading.** The second waits for the first one's save. It then updates the chat. If that update fails, its reply stays pending. This needs two rare events.
 - **The send stays marked as the page's first send** (`firstSendPending`) while the rule names the chat. The request then carries a chat id, so the answer's adoption branch does nothing.
 - **Accepted limit 9 of (#1252) is closed** for sends through `sendMessage`. The stop-before-answer record now says so. What stays open is "Continue Response" (#1264).
 - **The rule reads the parent from `_history`**, the send's copy of the history. The request takes its `parent_id` from a copy of the same message. Reading `history` instead adds a svelte-check error, because its type has no index signature.

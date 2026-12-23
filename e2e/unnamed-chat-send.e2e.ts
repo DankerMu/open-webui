@@ -34,16 +34,25 @@ type Saved = Record<string, { content: string; parentId: string | null }>;
 test.afterEach(({ page }, testInfo) => sendLog(page, testInfo));
 
 // Counts the page's create requests; the first `failing` are answered 500. `ids` holds the id each
-// successful create returned.
-async function routeCreates(page: Page, failing = 0) {
-	const creates = { count: 0, ids: [] as string[] };
+// successful create returned, once the page has its answer. The `holdAt`-th create waits for
+// `release()`; `reached` settles when it arrives.
+async function routeCreates(page: Page, failing = 0, holdAt = 0) {
+	let release!: () => void;
+	const released = new Promise<void>((resolve) => (release = resolve));
+	let reach!: () => void;
+	const reached = new Promise<void>((resolve) => (reach = resolve));
+	const creates = { count: 0, ids: [] as string[], reached, release };
 	await page.route('**/api/v1/chats/new', async (route) => {
-		if (++creates.count <= failing)
-			return route.fulfill({ status: 500, json: { detail: CREATE_FAILURE } });
+		const index = ++creates.count;
+		if (index === holdAt) {
+			reach();
+			await released;
+		}
+		if (index <= failing) return route.fulfill({ status: 500, json: { detail: CREATE_FAILURE } });
 		const response = await route.fetch();
 		const json = await response.json();
-		creates.ids.push(json.id);
 		await route.fulfill({ response, json });
+		creates.ids.push(json.id);
 	});
 	return creates;
 }
@@ -211,4 +220,32 @@ test('(P5) a message after two models stopped before an error answer names the c
 	await expect(stopButton(page), 'no reply is pending').toBeHidden();
 	await noToast(page);
 	await sentWithChatId(page, fx, creates, 'p5 S2', 1);
+});
+
+test('(P6) a user who leaves while the chat is saved sees no failure message', async ({ page }) => {
+	const fx = await stubSend(page);
+	const creates = await routeCreates(page, 1, 2);
+	await openNewChat(page);
+	await messagePair(page, 'p6 pair');
+	await createFailureLogged(page);
+	await sendText(page, 'p6 S1');
+	await creates.reached;
+	await page.locator('a[href="/"][aria-label="New Chat"]:visible').first().click();
+	await expect(page.getByText('p6 pair', { exact: true }), 'New Chat is shown').toBeHidden();
+	creates.release();
+	await expect
+		.poll(() => creates.ids.length, { message: 'the released create has answered' })
+		.toBe(1);
+	await sendText(page, 'p6 S2');
+	await expect.poll(() => fx.bodies.length, { message: 'a completion goes out' }).toBe(1);
+	const body = fx.bodies[0];
+	expect(prompt(body), "it carries the new chat's message").toBe('p6 S2');
+	expect(body.parent_id, 'it carries no parent').toBeNull();
+	expect(body.chat_id, 'it carries no chat id').toBeFalsy();
+	// A toast stays for seconds: checked once, as a retrying check would outlast it.
+	const failed = page.getByText('Failed to create chat', { exact: true });
+	expect(await failed.isVisible(), 'the failure message does not show').toBe(false);
+	expect(creates.count, 'create requests').toBe(2);
+	// The stub creates a root request's row before it holds the answer; the case ends after that.
+	await expect.poll(() => fx.created.length, { message: 'the stub has created the row' }).toBe(1);
 });
