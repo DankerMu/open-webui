@@ -55,7 +55,7 @@ R3 opens two saved chats on one page, X and Y. Each has one reply stored as not 
 
 ## Consequences
 
-- **R2 takes the unchanged branch.** It has tasks and a current reply that is not done. The branch "tasks and a current reply that is done" is covered by unit row i only.
+- **R2 takes the unchanged branch.** It has tasks and a current reply that is not done. The other branch that has tasks (a current reply that is done, another column still generating) has no case of its own. Unit row i proves the rule it relies on: with a task id the helper ends nothing. Row i's history has the current reply not done, which `loadChat` does not pass to the helper.
 - **R1 stands for the issue's first way.** The user reloads right after the save. The stub holds the completion, so the backend never processes it.
 - **The second way of the issue has no browser case.** A request fails before the backend processes it. Then a later message goes under the pending reply in a chat with one model. That needs a real backend that saves the later message; the stub answers completions on the page. The unit rows cover the rule for a reply that is not current.
 - **An ended reply shows empty.** A reply interrupted before any content has no text and no error. The user can regenerate it.
