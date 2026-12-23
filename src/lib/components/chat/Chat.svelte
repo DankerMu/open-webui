@@ -68,7 +68,12 @@
 	import { createTemporaryChatId, isTemporaryChatId } from '$lib/utils/chatId';
 	import { defaultSkillIds } from '$lib/utils/default-skill-ids';
 	import { applyResponseStreamEvent, getOutputText } from './Messages/structuredOutput';
-	import { createEarlyStop, failReplies, markRepliesDone } from './early-stop';
+	import {
+		createEarlyStop,
+		endInterruptedReplies,
+		failReplies,
+		markRepliesDone
+	} from './early-stop';
 	import { createSetupGate, moveRequestQueue } from './new-chat-setup';
 	import {
 		bindWorkspaceChatPersistence,
@@ -2378,6 +2383,7 @@
 				// work (follow-ups, title gen) that shouldn't block the input.
 				const activeTaskIds = taskIds;
 				const currentMessage = history.currentId ? history.messages[history.currentId] : null;
+				const loaded = { ...history.messages }; // this load's messages: the read below can outlast them
 				const pendingTaskIds = await getTaskIdsByChatId(localStorage.token, $chatId)
 					.then((res) => res?.task_ids ?? [])
 					.catch((error) => {
@@ -2402,14 +2408,8 @@
 					taskIds = pendingTaskIds;
 				} else {
 					taskIds = null;
-					// No active tasks and message incomplete → generation was interrupted
-					if (
-						currentMessage?.role === 'assistant' &&
-						!currentMessage.done &&
-						!messageHasPendingAskUser(currentMessage)
-					) {
-						currentMessage.done = true;
-					}
+					// No active task: every reply of this load that is not done was interrupted (#1266)
+					endInterruptedReplies(loaded, pendingTaskIds, messageHasPendingAskUser);
 				}
 
 				await tick();

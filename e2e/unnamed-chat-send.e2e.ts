@@ -1,7 +1,9 @@
 import { expect, type Page } from '@playwright/test';
 import {
+	createChat,
 	failureLogged,
 	FAILURE_TEXT,
+	finishedTurn,
 	fixtures,
 	hold,
 	MODEL,
@@ -31,7 +33,8 @@ process.env.SEED_PASSWORD ??= 'harness-admin-pw';
 const CREATE_FAILURE = 'Fixture create failure';
 type Sent = Body & { user_message: { id: string } };
 type Continued = Body & { assistant_message_id?: string };
-type Saved = Record<string, { content: string; parentId: string | null }>;
+type Saved = Record<string, { content: string; parentId: string | null; done?: boolean }>;
+type Replied = Body & { message_ids: { message_id: string }[] };
 
 test.afterEach(({ page }, testInfo) => sendLog(page, testInfo));
 
@@ -401,4 +404,124 @@ test('(C5) a second Continue while the chat is saved does nothing', async ({ pag
 		await continueButton(page).click();
 		creates.release();
 	});
+});
+
+const MODELS = ['fixture-a', 'fixture-b'];
+const stubTwo = (page: Page) =>
+	stubSend(
+		page,
+		MODELS.map((id) => ({ id, name: id }))
+	);
+const cursor = (page: Page, id: string) => page.locator(`#message-${id} .animate-pulse`);
+
+// P5's state, then a message from the composer: the page saves the chat with the send's two
+// replies not done, and the stub holds the completion, so the backend never processes it (the
+// issue's first way, #1266). Then the page is reloaded on the chat. Returns the reply ids.
+async function reloadedAfterHeldSend(page: Page, fx: Fixture, tag: string) {
+	const creates = await routeCreates(page);
+	await openNewChat(page, `/?models=${MODELS.join(',')}`);
+	await sendAndStop(page, `${tag} S1`);
+	await fx.release(0, 'error');
+	await failureLogged(page, 'error');
+	await expect(stopButton(page), 'S1 has ended').toBeHidden();
+	await noToast(page);
+	await sentWithChatId(page, fx, creates, `${tag} S2`, 1);
+	const id = creates.ids.at(-1)!;
+	const replies = (fx.bodies[1] as Replied).message_ids.map(({ message_id }) => message_id);
+	const saved = await savedMessages(page, id);
+	expect(
+		replies.map((reply) => saved[reply]?.done),
+		'the saved row holds both replies not done'
+	).toEqual([false, false]);
+	await page.reload();
+	await expect(page, 'the page is on the chat').toHaveURL(`/c/${id}`);
+	for (const reply of replies)
+		await expect(page.locator(`#message-${reply}`), 'the reply shows').toBeVisible();
+	return replies;
+}
+
+test('(R1) a reloaded chat whose send never reached the backend ends every column', async ({
+	page
+}) => {
+	const fx = await stubTwo(page);
+	const [other, last] = await reloadedAfterHeldSend(page, fx, 'r1');
+	const regenerate = (id: string) => page.locator(`#message-${id} button[aria-label="Regenerate"]`);
+	await expect(cursor(page, last), 'the last column has ended').toHaveCount(0);
+	await expect(regenerate(last), 'it shows Regenerate').toBeVisible();
+	await expect(cursor(page, other), 'the other column has ended').toHaveCount(0);
+	await expect(regenerate(other), 'it shows Regenerate').toBeVisible();
+	await expect(page.locator('#merge-response-button'), 'the action bar shows').toBeVisible();
+	await expect(stopButton(page), 'Stop is hidden').toBeHidden();
+});
+
+test('(R2) a reloaded chat with an active task keeps its columns generating', async ({ page }) => {
+	const fx = await stubTwo(page);
+	let reads = 0;
+	await page.route('**/api/tasks/chat/*', (route) => {
+		if (route.request().method() !== 'GET') return route.fallback();
+		reads++;
+		return route.fulfill({ json: { task_ids: ['fixture-task-held'] } });
+	});
+	const replies = await reloadedAfterHeldSend(page, fx, 'r2');
+	await expect(stopButton(page), 'Stop shows').toBeVisible();
+	expect(reads, 'the load read the task').toBeGreaterThan(0);
+	for (const reply of replies)
+		await expect(cursor(page, reply).first(), 'the column is generating').toBeVisible();
+});
+
+// A saved chat whose one reply a1 is stored with `done: false`.
+async function pendingChat(page: Page, title: string) {
+	const turn = finishedTurn(MODEL);
+	const reply = { ...turn.history.messages.a1, done: false, content: '' };
+	return createChat(page, MODEL, {}, title, {
+		history: { messages: { ...turn.history.messages, a1: reply }, currentId: 'a1' },
+		messages: [turn.messages[0], reply]
+	});
+}
+
+// Counts the `last_read_at` frames the page sends for chat `id` on its socket.
+function lastReadFrames(page: Page, id: string) {
+	const frames = { count: 0 };
+	page.on('websocket', (ws) =>
+		ws.on('framesent', ({ payload }) => {
+			if (String(payload).includes('last_read_at') && String(payload).includes(id)) frames.count++;
+		})
+	);
+	return frames;
+}
+
+test('(R3) a load that waits for its task read does not end the replies of the chat opened meanwhile', async ({
+	page
+}) => {
+	await stubSend(page);
+	const x = await pendingChat(page, 'r3 X');
+	const y = await pendingChat(page, 'r3 Y');
+	// X has no task; Y has one. Each chat's read is held until the case releases it.
+	await page.route('**/api/tasks/chat/*', (route) => {
+		if (route.request().method() !== 'GET') return route.fallback();
+		const active = route.request().url().endsWith(`/${y}`);
+		return route.fulfill({ json: { task_ids: active ? ['fixture-task-held'] : [] } });
+	});
+	const tasksX = await hold(page, `/api/tasks/chat/${x}`, 'GET');
+	const tasksY = await hold(page, `/api/tasks/chat/${y}`, 'GET');
+	const readY = lastReadFrames(page, y);
+	await openNewChat(page);
+	await page.getByRole('button', { name: 'Open Sidebar' }).first().click();
+	await page.locator(`a[href="/c/${x}"]`).first().click();
+	await tasksX.reached;
+	await page.locator(`a[href="/c/${y}"]`).first().click();
+	await tasksY.reached;
+	tasksX.release();
+	// X's load marks the chat on the page read once it returns: by then the page shows Y.
+	await expect
+		.poll(() => readY.count, { message: "X's load has finished and marked Y read" })
+		.toBe(1);
+	tasksY.release();
+	await expect(page, 'the page is on Y').toHaveURL(`/c/${y}`);
+	await expect(cursor(page, 'a1'), "Y's reply shows its loading cursor").toBeVisible();
+	await expect(stopButton(page), 'Stop shows').toBeVisible();
+	await expect(
+		page.locator('#message-a1 button[aria-label="Regenerate"]'),
+		"Y's reply has no Regenerate"
+	).toHaveCount(0);
 });

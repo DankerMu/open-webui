@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createEarlyStop, failReplies, markRepliesDone } from './early-stop';
+import { createEarlyStop, endInterruptedReplies, failReplies, markRepliesDone } from './early-stop';
 
 // A user message u1 with replies a1 and a2 (a multi-model send), and an older turn u0/a0.
 const history = () => ({
@@ -256,6 +256,60 @@ describe('failReplies', () => {
 		const unnamed = failedA1();
 		failReplies(unnamed, undefined, error);
 		expect(unnamed, 'a request that named no list').toEqual(failedA1());
+	});
+});
+
+describe('endInterruptedReplies', () => {
+	// The history of a loaded chat with every reply done (a0 has the child u1, a2 is current), and
+	// `message` in place of the message with its id.
+	const loaded = (message: { id: string } & Record<string, unknown>) => {
+		const messages = history();
+		return {
+			...messages,
+			a0: { ...messages.a0, childrenIds: ['u1'] },
+			a1: { ...messages.a1, done: true },
+			a2: { ...messages.a2, done: true },
+			[message.id]: message
+		};
+	};
+	const notSet = { id: 'a2', role: 'assistant', parentId: 'u1', childrenIds: [] };
+	const upper = { ...loaded(history().a0).a0, done: false };
+	const finished = { ...history().a2, done: true, content: 'hello' };
+	// A call that is not the one `waits` accepts: a reply paused for a tool approval.
+	const call = { type: 'function_call', call_id: 'call-1', name: 'run_command', arguments: '{}' };
+	const approval = { ...history().a2, output: [call] };
+
+	it('(U14) a load with no active task ends every reply that is not done, unless it waits', () => {
+		const ended = (message: object) => ({ ...message, done: true });
+		const rows = [
+			{ row: 'a: the current reply', message: history().a2, after: ended(history().a2) },
+			{ row: 'b: another column', message: history().a1, after: ended(history().a1) },
+			{ row: 'c: a reply further up', message: upper, after: ended(upper) },
+			{ row: 'd: done not set', message: notSet, after: ended(notSet) },
+			{ row: 'e: a reply that waits', message: history().a2, waits: true, after: history().a2 },
+			{ row: 'f: a finished reply', message: finished, after: finished, asked: false },
+			{ row: 'g: a user message', message: history().u1, after: history().u1, asked: false },
+			{ row: 'h: a pending tool approval', message: approval, after: ended(approval) },
+			// The current reply and another column are not done, and the chat has a task id.
+			{
+				row: 'i: a task id',
+				message: history().a2,
+				column: history().a1,
+				tasks: ['task-1'],
+				after: history().a2,
+				asked: false
+			}
+		];
+		// Rows a–h pass an empty task list.
+		for (const { row, message, column, tasks = [], waits = false, after, asked = true } of rows) {
+			const before = { ...loaded(message), ...(column && { [column.id]: column }) };
+			const messages = structuredClone(before);
+			const stub = vi.fn(() => waits);
+			endInterruptedReplies(messages, tasks, stub);
+			expect(messages, row).toStrictEqual({ ...before, [message.id]: after });
+			if (!asked) expect(stub, `${row}: waits is not asked`).not.toHaveBeenCalled();
+			else expect(stub.mock.calls, `${row}: waits is asked about it`).toEqual([[after]]);
+		}
 	});
 });
 
