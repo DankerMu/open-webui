@@ -68,7 +68,12 @@
 	import { createTemporaryChatId, isTemporaryChatId } from '$lib/utils/chatId';
 	import { defaultSkillIds } from '$lib/utils/default-skill-ids';
 	import { applyResponseStreamEvent, getOutputText } from './Messages/structuredOutput';
-	import { createEarlyStop, failReplies, markRepliesDone } from './early-stop';
+	import {
+		createEarlyStop,
+		endInterruptedReplies,
+		failReplies,
+		markRepliesDone
+	} from './early-stop';
 	import { createSetupGate, moveRequestQueue } from './new-chat-setup';
 	import {
 		bindWorkspaceChatPersistence,
@@ -2402,14 +2407,9 @@
 					taskIds = pendingTaskIds;
 				} else {
 					taskIds = null;
-					// No active tasks and message incomplete → generation was interrupted
-					if (
-						currentMessage?.role === 'assistant' &&
-						!currentMessage.done &&
-						!messageHasPendingAskUser(currentMessage)
-					) {
-						currentMessage.done = true;
-					}
+					// No active task: every reply that is not done was interrupted (#1266)
+					if (!pendingTaskIds.length)
+						endInterruptedReplies(history.messages, messageHasPendingAskUser);
 				}
 
 				await tick();

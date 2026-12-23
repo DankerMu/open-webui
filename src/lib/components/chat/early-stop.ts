@@ -29,6 +29,16 @@ export function failReplies(messages: Messages, ids: string[] | undefined, error
 		if (messages[id] && !messages[id].done) Object.assign(messages[id], { error, done: true });
 }
 
+/**
+ * A chat loaded with no active task (#1266): a reply that is not done was interrupted, so it ends,
+ * the current one and every other (another column, a reply further up). `waits` keeps a reply
+ * that waits for the user's answer.
+ */
+export function endInterruptedReplies(messages: Messages, waits: (message: Message) => boolean) {
+	for (const message of Object.values(messages))
+		if (message?.role === 'assistant' && !message.done && !waits(message)) message.done = true;
+}
+
 /** Reply id → chat id, for stops recorded in a chat that has an id; shared by every `Chat`. */
 const chatStops = new Map<string, string>();
 /** The release callback of every live `Chat` instance. */
