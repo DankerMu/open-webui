@@ -158,16 +158,23 @@ async function failedWithQueue(
 	return fx;
 }
 
-// The exit of a failed first send: Regenerate, "Try Again" sends S1 again as a first send, its answer
-// names chat C, and the Stop sends the queued S2 once with C's id. Returns S2's request.
-async function regenerateExit(page: Page, fx: Fixture, text: string) {
-	await page.getByRole('button', { name: 'Regenerate' }).first().click();
+// The exit of a failed first send: `regenerate` (the first Regenerate button unless named), "Try
+// Again" sends S1 again as a first send, its answer names chat C, and the Stop sends the queued S2
+// once with C's id. Returns S2's request.
+async function regenerateExit(
+	page: Page,
+	fx: Fixture,
+	text: string,
+	regenerate = page.getByRole('button', { name: 'Regenerate' }).first()
+) {
+	await regenerate.click();
 	await page.getByText('Try Again', { exact: true }).click();
 	await expect.poll(() => fx.bodies.length, { message: 'Try Again sends S1 again' }).toBe(2);
 	soft(fx.bodies[1].chat_id, 'with no chat id').toBeUndefined();
 	soft(fx.bodies[1].parent_id, 'and no parent').toBeNull();
 	await fx.release(1);
 	await expect(page, 'its answer names chat C').toHaveURL(`/c/${fx.created[1]}`);
+	await expect(stopButton(page), 'the regenerated reply generates').toBeVisible();
 	await stopButton(page).click();
 	await expect.poll(() => fx.bodies.length, { message: 'S2 goes out after the Stop' }).toBe(3);
 	await page.waitForTimeout(1000);
@@ -307,19 +314,55 @@ test('(Q11) a failed first send from the queue does not send the next queued mes
 	await expect(sendNow(page), 'S2 is still queued').toBeVisible();
 });
 
-test('(Q13) "Send now" after an error answer to two models sends nothing', async ({ page }) => {
-	const models = ['fixture-a', 'fixture-b'];
-	const fx = await stubSend(
-		page,
-		models.map((id) => ({ id, name: id }))
-	);
-	await openNewChat(page, `/?models=${models.join(',')}`);
-	await sendText(page, 'q13 S1');
-	await expect.poll(() => fx.bodies.length, { message: 'one request for both models' }).toBe(1);
-	await fx.release(0, 'error');
-	await failureLogged(page, 'error');
-	await expect(page.getByText(FAILURE_TEXT.error).first(), 'one column fails').toBeVisible();
-	await sendText(page, 'q13 S2');
-	await expect(sendNow(page), 'S2 is queued').toBeVisible();
-	await refusedNow(page, fx);
-});
+// A message queued while a new chat's first send to two models is in flight; that send's request
+// fails as a whole (#1258). Each reply is checked by its own element: the failure also shows in a
+// toast. The current column, whose Regenerate the exit clicks, is the last after an error answer
+// and the first after a rejection.
+for (const [name, failure] of [
+	['Q13', 'error'],
+	['Q14', 'reject']
+] as [string, Failure][]) {
+	test(`(${name}) a failed request to two models (${failure}) ends both replies`, async ({
+		page
+	}) => {
+		const text = name.toLowerCase();
+		const models = ['fixture-a', 'fixture-b'];
+		const fx = await stubSend(
+			page,
+			models.map((id) => ({ id, name: id }))
+		);
+		await openNewChat(page, `/?models=${models.join(',')}`);
+		await sendText(page, `${text} S1`);
+		await expect.poll(() => fx.bodies.length, { message: 'one request for both models' }).toBe(1);
+		await sendText(page, `${text} S2`);
+		await expect(sendNow(page), 'S2 is queued').toBeVisible();
+		await fx.release(0, failure);
+		await failureLogged(page, failure);
+		const replies = (fx.bodies[0] as Body & { message_ids: { message_id: string }[] }).message_ids;
+		for (const { message_id } of replies)
+			await expect(
+				page.locator(`#message-${message_id}`),
+				'both replies show the failure'
+			).toContainText(FAILURE_TEXT[failure]);
+		await expect(stopButton(page), 'no reply is pending').toBeHidden();
+		await refusedNow(page, fx);
+		await expect(page.locator('[data-sonner-toast]'), 'the toasts are gone').toHaveCount(0, {
+			timeout: 10000
+		});
+		await sendText(page, `${text} S3`);
+		await expect(page.getByText(REFUSAL, { exact: true }), 'the composer refuses').toHaveCount(1);
+		await nothingSent(page, fx);
+		await soft(sendNow(page), 'only S2 is queued').toHaveCount(1);
+		const input = page.locator('#chat-input');
+		await soft(input, "S3's text stays").toHaveText(`${text} S3`);
+		// Cleared by the editor's own keys: `fill('')` can select the text and lose its Delete.
+		await input.press('ControlOrMeta+a');
+		await input.press('Backspace');
+		await expect(input, 'the composer is clear, so Stop can show').toHaveText('');
+		const current = replies[failure === 'error' ? replies.length - 1 : 0].message_id;
+		const regenerate = page
+			.locator(`#message-${current}`)
+			.getByRole('button', { name: 'Regenerate' });
+		await regenerateExit(page, fx, text, regenerate.first());
+	});
+}

@@ -68,7 +68,7 @@
 	import { createTemporaryChatId, isTemporaryChatId } from '$lib/utils/chatId';
 	import { defaultSkillIds } from '$lib/utils/default-skill-ids';
 	import { applyResponseStreamEvent, getOutputText } from './Messages/structuredOutput';
-	import { createEarlyStop, markRepliesDone } from './early-stop';
+	import { createEarlyStop, failReplies, markRepliesDone } from './early-stop';
 	import { createSetupGate, moveRequestQueue } from './new-chat-setup';
 	import {
 		bindWorkspaceChatPersistence,
@@ -3674,21 +3674,21 @@
 			}
 
 			toast.error(`${errorMessage}`);
-			responseMessage.error = {
-				content: error
-			};
-
+			responseMessage.error = { content: error };
 			responseMessage.done = true;
-
 			history.messages[responseMessageId] = responseMessage;
+			const replyIds = messageIdsList?.map((m) => m.message_id);
+			failReplies(history.messages, replyIds, responseMessage.error);
 			history.currentId = responseMessageId;
-
 			return null;
 		});
 
 		if (res) {
 			if (res.error) {
 				await handleOpenAIError(res.error, responseMessage);
+				const replyIds = messageIdsList?.map((m) => m.message_id);
+				failReplies(history.messages, replyIds, responseMessage.error);
+				history = history;
 			} else {
 				// Backend returns task_ids (multi-model) or task_id (single model); none after an early Stop (#1229)
 				if (!earlyStop.stopped(responseMessageId)) onToolCallResolved(res);

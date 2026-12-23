@@ -19,6 +19,16 @@ export function markRepliesDone(messages: Messages, message: Message | null | un
 	for (const id of replies(messages, message)) if (messages[id]) messages[id].done = true;
 }
 
+/**
+ * A request that failed as a whole (#1258): every reply it named in `ids` that is not done gets
+ * `error` and ends. A reply that ended, an id not in `messages` and another request's reply are
+ * left alone; no `ids` (a request that named no list) changes nothing.
+ */
+export function failReplies(messages: Messages, ids: string[] | undefined, error: unknown) {
+	for (const id of ids ?? [])
+		if (messages[id] && !messages[id].done) Object.assign(messages[id], { error, done: true });
+}
+
 /** Reply id → chat id, for stops recorded in a chat that has an id; shared by every `Chat`. */
 const chatStops = new Map<string, string>();
 /** The release callback of every live `Chat` instance. */

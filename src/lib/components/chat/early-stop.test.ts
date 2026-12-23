@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createEarlyStop, markRepliesDone } from './early-stop';
+import { createEarlyStop, failReplies, markRepliesDone } from './early-stop';
 
 // A user message u1 with replies a1 and a2 (a multi-model send), and an older turn u0/a0.
 const history = () => ({
@@ -210,6 +210,52 @@ describe('markRepliesDone', () => {
 		markRepliesDone(messages, { id: 'a1', parentId: null });
 		markRepliesDone(messages, null);
 		expect([messages.a1.done, messages.a2.done]).toEqual([false, false]);
+	});
+});
+
+describe('failReplies', () => {
+	const error = { content: 'boom' };
+	// u1's replies a1 (failed and done) and a2 with `a2` applied; u0's reply a0 is done.
+	const failedA1 = (a2: Record<string, unknown> = {}) => {
+		const messages = history();
+		return {
+			...messages,
+			a1: { ...messages.a1, error, done: true },
+			a2: { ...messages.a2, ...a2 }
+		};
+	};
+
+	it('(U13) ends every pending reply the request named, and only those', () => {
+		const pending = failedA1();
+		failReplies(pending, ['a1', 'a2'], error);
+		expect(pending.a2, 'a pending reply gets the error').toEqual({
+			...history().a2,
+			error,
+			done: true
+		});
+		expect(pending.a1, 'the failed reply keeps its error').toEqual(failedA1().a1);
+
+		const answered = failedA1({ done: true, content: 'hello' });
+		failReplies(answered, ['a1', 'a2'], error);
+		expect(answered.a2, 'a finished reply keeps its content').toEqual(
+			failedA1({ done: true, content: 'hello' }).a2
+		);
+
+		const otherRequest = failedA1();
+		failReplies(otherRequest, ['a1'], error);
+		expect(otherRequest.a2, "another request's pending reply").toEqual(history().a2);
+
+		const stopped = failedA1({ done: true });
+		failReplies(stopped, ['a1', 'a2'], error);
+		expect(stopped.a2, 'a column that Stop ended').toEqual({ ...history().a2, done: true });
+
+		const missing = failedA1();
+		expect(() => failReplies(missing, ['a1', 'x'], error), 'an id with no message').not.toThrow();
+		expect(missing, 'nothing is added').toEqual(failedA1());
+
+		const unnamed = failedA1();
+		failReplies(unnamed, undefined, error);
+		expect(unnamed, 'a request that named no list').toEqual(failedA1());
 	});
 });
 
