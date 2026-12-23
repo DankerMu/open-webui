@@ -3233,9 +3233,7 @@
 			regenerationPrompt?: string | null;
 		} = {}
 	) => {
-		if (autoScroll) {
-			scrollToBottom();
-		}
+		if (autoScroll) scrollToBottom();
 		const pending = workspaceChat.beginSend(
 			() => $chatId,
 			() => !!$temporaryChatEnabled,
@@ -3251,7 +3249,6 @@
 		_history = structuredClone(_history);
 
 		const responseMessageIds: Record<PropertyKey, string> = {};
-		// If modelId is provided, use it, else use selected model
 		let selectedModelIds = modelId
 			? [modelId]
 			: atSelectedModel !== undefined
@@ -3285,11 +3282,9 @@
 					timestamp: Math.floor(Date.now() / 1000) // Unix epoch
 				};
 
-				// Add message to history and Set currentId to messageId
 				history.messages[responseMessageId] = responseMessage;
 				history.currentId = responseMessageId;
 
-				// Append messageId to childrenIds of parent message
 				if (parentId !== null && history.messages[parentId]) {
 					history.messages[parentId].childrenIds = [
 						...history.messages[parentId].childrenIds,
@@ -3341,6 +3336,11 @@
 				} else if ($temporaryChatEnabled) {
 					_chatId = createTemporaryChatId($socket?.id);
 					await chatId.set(_chatId);
+				} else if (_history.messages[parentId]?.parentId) {
+					// A send under a message has no chat named by its answer: save the chat first (#1260).
+					_chatId = (await boundWorkspaceChat.persistGeneratedMessages(false)) ?? '';
+					if (!canAdoptSend()) return abandon();
+					if (!_chatId) return (toast.error($i18n.t('Failed to create chat')), abandon());
 				}
 				// Messages queued during the wait or the embedded create follow the send to its new id.
 				if (_chatId) chatRequestQueues.update((q) => moveRequestQueue(q, '', _chatId));
