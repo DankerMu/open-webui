@@ -30,6 +30,13 @@ async function openFiles(page: Page, scenario: string) {
 	return panel;
 }
 
+// One frame element shows every generated file: a click changes its title at once, its
+// document only when the navigation commits. Wait for the SVG document so a later check
+// cannot run in the previous page.html document (#1272).
+async function svgShown(page: Page) {
+	await expect(page.frameLocator('iframe[title="diagram.svg"]').locator('svg:root')).toBeAttached();
+}
+
 test.beforeEach(async ({ context: browser }) => {
 	await browser.addInitScript(FIXTURE_COLLECTOR_SOURCE);
 });
@@ -55,6 +62,7 @@ for (const mode of ['sidebar', 'direct'] as const) {
 					.evaluate((_body, code) => eval(code), expression)
 			);
 			await panel.getByRole('button', { name: 'diagram.svg' }).click();
+			await svgShown(page);
 			direct = mode === 'direct' ? await browser.newPage() : undefined;
 			const canonical = `/ocu/files/${chat}/page.html${mode === 'sidebar' ? '?revision=1' : ''}`;
 			const evaluate: EvaluateDocument = direct
@@ -95,6 +103,7 @@ for (const mode of ['sidebar', 'direct'] as const) {
 			else {
 				await expect(page.locator('iframe[title="page.html"]')).toHaveAttribute('src', canonical);
 				await panel.getByRole('button', { name: 'diagram.svg' }).click();
+				await svgShown(page);
 				await panel.getByRole('button', { name: 'page.html' }).click();
 			}
 			await expectResources(evaluate);
