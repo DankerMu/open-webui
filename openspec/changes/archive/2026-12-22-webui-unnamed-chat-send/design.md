@@ -82,3 +82,19 @@ Each case asserts, after the composer send and in this order: that one completio
 2. Does the new branch change any first send, Q9 or Q12?
 3. The send is marked as the page's first send while the branch names the chat: is any reader of `firstSendPending` or of held first-send events wrong in that window?
 4. After a failed save: is the page left in a state the next send recovers from, and is anything left held or queued for good?
+
+**Fix pass 1 (review round 1 of PR #1265)**
+
+The review found no defect and one gap: the exit for a user who leaves during the save has no case.
+
+- **P6** (`e2e/unnamed-chat-send.e2e.ts`): S3 (the first create answered 500), with the second create held. The user sends a message from the composer; when the create request has reached the route, the user opens a new chat in place; the create is released and answers. Then the user sends the first message of the new chat. Assert, in this order: the released create has answered; one completion request goes out, it carries the new chat's message, no parent and no chat id; the message "Failed to create chat" does not show; the page made two create requests.
+  - The new chat's first message is the positive signal: it goes out after the abandoned send has left, and a failure message would still show then (it stays for seconds).
+  - **Red** with the line `if (!canAdoptSend()) return abandon();` removed from the branch: the save gives no id for a page that is no longer current, so the failure message shows. P6 fails at "the failure message does not show". The line is put back after the red run.
+- **Docs** (the new decision record; the stop-before-answer record gets the caveat only):
+  - A stated limit: the row the save creates holds the send's pending reply. If the send then never reaches the backend (the user leaves during the save, or the request fails before the backend's own save), the row keeps that reply. Reopened, a chat with one model ends it; with several models a column that is not current stays pending. By code reading. On `main` these states left no row.
+  - The limit "queued messages go out after the composer's message" holds after any failed save, not only in S1.
+  - The window between the save and the request also admits the composer with the message queue off (it stops and sends).
+  - Regenerate on the failed first reply while a send under a pair waits for the page's setup: the two sends get two chats. An existing narrow window; before, the second send's answer was not saved at all. By code reading.
+  - Two sends that both reach the branch: the second waits for the first one's save and then updates the chat; a failed update would leave its reply pending. Two rare events; by code reading.
+  - The stop-before-answer record: where it says "Send now" and the drain now save first, add that only the composer has browser cases.
+- The living spec names "Continue Response" as not covered and gets the scenario "The user leaves while the chat is saved".
