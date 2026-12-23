@@ -31,3 +31,13 @@ All logs go to `.run/queue/1259/final/`. Browser runs: `SEED_EMAIL=admin@harness
 
 - [x] 4.1 The new decision record and the two edits of the setup-gate record, as `design.md`, "Docs".
 - [x] 4.2 The orchestrator archives this change in the PR and applies the spec deltas.
+
+## 5. Fix pass 1 (PR review round 1)
+
+Logs go to `.run/queue/1259/final/fix1/`.
+
+- [x] 5.1 `e2e/note-chat-draft.e2e.ts`: case N8 of `design.md`, "Fix pass 1". Run it on the round-1 head (`n8-red.log`): it must fail at the menu's label.
+- [x] 5.2 `Chat.svelte`: the restore skips the mode in the note chat panel. `wc -l` is at most 4675.
+- [x] 5.3 Green: N8 (`n8-green.log`); `e2e/note-chat-draft.e2e.ts` and `e2e/draft-restore.e2e.ts` whole (`e2e-green.log`); the six send specs of task 2.3 in one run (`e2e-file.log`).
+- [x] 5.4 `make typecheck`, `make lint-scoped`, `make fmt-check`, `make anti-drift`, `make doc-gate`, `make decisions-verify`; `make verify-ui SHARD=i/3` for the shard that holds `e2e/note-chat-draft.e2e.ts`.
+- [x] 5.5 The decision record, as "Fix pass 1", "Docs".

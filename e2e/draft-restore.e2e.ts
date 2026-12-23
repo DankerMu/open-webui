@@ -7,6 +7,7 @@ import {
 	sendText,
 	stubSend,
 	token,
+	toolPermissionsOn,
 	uiSettings,
 	type Body,
 	type Fixture
@@ -139,13 +140,7 @@ test('(R3) a saved chat without a mode opened with a draft stays without one and
 test('(R4) a mode chosen in the menu of a saved chat is saved for the user and the chat', async ({
 	page
 }) => {
-	// The Tool Permissions menu shows only with the feature on.
-	await page.route('**/api/config', async (route) => {
-		const response = await route.fetch();
-		const body = await response.json();
-		body.features = { ...body.features, enable_tool_permissions: true };
-		await route.fulfill({ response, json: body });
-	});
+	await toolPermissionsOn(page);
 	const id = await createChat(page, MODEL, {}, 'Draft restore R4');
 	await openNewChat(page, `/c/${id}`);
 	await expect(page.getByText('hello', { exact: true })).toBeVisible();

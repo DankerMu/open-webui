@@ -30,7 +30,7 @@ A chat page that found a saved draft wrote the user's settings. The user did not
 
 Decided by the orchestrator under the owner's delegation of 2026-12-22. Revisable.
 
-`restoreChatInput` no longer calls the handler. When the draft carries a mode and `chatIdProp` is empty, it sets `params.tool_approval_mode` on the page. It sends no request. A saved chat ignores the draft's mode.
+`restoreChatInput` no longer calls the handler. When the draft carries a mode, `chatIdProp` is empty and the page is not the note chat panel (`embedded`), it sets `params.tool_approval_mode` on the page. It sends no request. A saved chat ignores the draft's mode. The note chat panel ignores it too.
 
 Three options were measured:
 
@@ -47,10 +47,18 @@ The browser cases R1–R4 (`e2e/draft-restore.e2e.ts`) hold this:
 
 R1–R3 failed on `main` and pass with the change. R4 passed on both.
 
+The browser case N8 (`e2e/note-chat-draft.e2e.ts`) holds the panel's rule:
+
+- N8: the panel opens again with no chat while a draft with `ask` is under `chat-input`. The menu shows the user's setting, "Full access". The request carries `full`.
+
+N8 failed on the first version of this change: the menu showed "Ask for approval". It passes with the change.
+
 ## Consequences
 
 - **A saved chat no longer takes its mode from a draft.** The two differ only when the mode was changed elsewhere after the draft was saved, or when the chat has no saved mode. In the first case the page now shows the saved mode. A tab's old draft can no longer switch a chat from "Ask for approval" back to "Full access".
 - **A saved chat without a mode is not given one by an open with a draft.** It follows the user's setting until the user chooses a mode in that chat.
+- **A note chat panel ignores the draft's mode.** The panel's first send creates the note chat. That send replaces the page's params with the created chat's params, which hold no mode. A restored mode would show in the menu, but the request would carry the user's setting. So the panel shows and sends the mode saved for its chat, or the user's setting. This is the same rule as a saved chat.
+- **The panel's state was reached only with a draft put into the storage.** The panel mounts with no chat in one flow only. The panel is closed while its first message creates the chat, and the create's end opens it again. By then that message's submit has cleared `chat-input`. N8 writes a draft there before the create ends. No flow in one tab was found that leaves one there. The rule removes the mechanism whatever fills the storage.
 - **Stated limits:**
   - In a new chat an old draft's mode still wins over the user's setting on the page, as before. It is no longer written back. Not changed.
   - A restore with mode `full` no longer approves a pending tool call. No browser case covers that branch. It is known from reading the code only.
@@ -59,6 +67,6 @@ R1–R3 failed on `main` and pass with the change. R4 passed on both.
   - The page still posts its whole settings object on every settings change. Not changed here.
 - **Two cases of `e2e/reasoning-effort.e2e.ts` held the write.** They used it as the moment the setup was in progress.
   - "a first message sent while the new chat is still opening stays and adopts its chat" now holds the functions list instead, through `freshLoadHeld`. Its assertions are unchanged.
-  - "a first message sent while New Chat restores a draft carries the model defaults" has no request left to hold. It waits until the composer shows the draft's text, then sends. It still asserts that the request carries the model's defaults.
+  - "a first message sent while New Chat restores a draft carries the model defaults" has no request left to hold. It waits until the composer shows the draft's text, then sends. It still asserts that the request carries the model's defaults. It no longer asserts that the request waited for the held saves, because no request is left to hold.
 - **The order of the two restores of a new chat** no longer rests on a network wait. `initNewChat` starts first and awaits store updates before it reaches the setup gate. The mount `init()` restore resumes while `initNewChat` waits at the first of those awaits, before the gate's `resetInput`. The second case above guards that order.
 - `Chat.svelte` stays at 4675 lines. The three removed lines became a comment, a constant and a one-line `if`.

@@ -77,3 +77,30 @@ Each case uses `stubSend` and `uiSettings(page, { params: { tool_approval_mode: 
 2. Is the mode of the first request as the table says in a new chat and in a saved chat (the note panel is by code reading)?
 3. Do T1 and T2 still assert what their names say, and is nothing else in that spec weakened?
 4. Is the behaviour change for saved chats described completely in the decision record and the PR?
+
+## Fix pass 1 (PR review round 1)
+
+**Finding (two seats).** In a note chat panel with no chat yet, the restore set the draft's mode on the page, so the Tool Permissions menu showed it. The panel's first send creates the note chat and replaces `params` with the created chat's params (`Chat.svelte`, `params = structuredClone(createdChat?.chat?.params ?? {})`), which hold no mode. The request then carried the user's setting. On `main` the handler had also put the mode into the page's `settings` store, so the menu and the request agreed. Shown "Ask for approval", sent `full`: a regression on a control that gates tool execution.
+
+**Fix.** The restore also skips the mode when the page is the note chat panel (`embedded`). The panel then shows and sends the mode saved for its chat, or the user's setting: the same rule as a saved chat. The line count of `Chat.svelte` stays at most 4675.
+
+**Not taken:** carrying the page's mode across the panel's create. It would keep a tab's old main-page draft deciding the mode of a note chat, and it needs more lines in the send path.
+
+**How the state is reached** (`.run/queue/1259/final/fix1/n8-probe.log`, three probes on the round-1 head).
+
+- A panel opened through the note's Chat button always lands on a chat: the backend returns the note's chat or creates one. New Chat in the panel reuses the same `Chat` instance and restores nothing. So the review's scenario as written (a draft seeded before the page loads, then the panel's New Chat) does not show the defect: the menu shows the user's setting.
+- The panel mounts with no chat in one flow only: the first message of a panel draft is creating its chat, the user closes the panel, and the create's end opens the panel again. By then the first message's submit has cleared `chat-input`.
+- So the defect needs a draft under `chat-input` at that remount whose mode differs from the user's setting. No flow in one tab was found that leaves one there. With such a draft put into the storage before the remount, the probe shows the defect: the menu shows "Ask for approval" and the request carries `full`.
+- The fix is kept all the same: it is one condition, it gives the panel one rule (the same as a saved chat), and it removes the mechanism whatever fills the storage.
+
+**Required evidence** (`e2e/note-chat-draft.e2e.ts`, case N8; the feature flag on as in R4; the user's setting `full` through `uiSettings`). The case follows N7 up to the point where the panel is closed during the create. Before the create is released it writes a draft with mode `ask` under `chat-input` (`page.evaluate`), which stands for a draft left there; the case says so in a comment.
+
+| Step                                                                                                             | Round-1 head               | With the fix               |
+| ---------------------------------------------------------------------------------------------------------------- | -------------------------- | -------------------------- |
+| Release the create; the panel opens again with no chat; open the composer menu and read the Tool Permissions row | "Ask for approval"         | "Full access"              |
+| Send a message                                                                                                   | the request carries `full` | the request carries `full` |
+
+- N8 is run on the round-1 head first and must fail at the menu's label.
+- N1–N7 and R1–R4 pass unchanged.
+
+**Docs.** The decision record: the panel's rule under "Decision" (with N8) and "Consequences" (a note chat panel ignores the draft's mode; why; that the state was reached only with a draft put into the storage); one clause that T2 dropped the assertion that the request waited for the held saves, because no request is left to hold. The comment in `Chat.svelte` names the panel.
