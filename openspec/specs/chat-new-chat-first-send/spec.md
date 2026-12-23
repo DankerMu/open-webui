@@ -238,7 +238,7 @@ In a chat that has no id and holds a failed reply, because its first send failed
 
 #### Scenario: Send now with several models after an error answer
 
-- **WHEN** a new chat's first send to several models is answered with an error, a message is queued, and the user presses "Send now" on it
+- **WHEN** a message is queued while a new chat's first send to several models is in flight, that send is answered with an error or rejected, and the user presses "Send now" on the message
 - **THEN** no request goes out, the error is shown, and the message is still queued
 
 #### Scenario: A first message queued behind its upload
