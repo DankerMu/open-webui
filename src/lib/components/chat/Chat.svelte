@@ -794,7 +794,7 @@
 			imageGenerationEnabled = input.imageGenerationEnabled ?? false;
 			codeInterpreterEnabled = input.codeInterpreterEnabled ?? false;
 			if (input.toolApprovalMode) {
-				await handleToolApprovalModeChange(input.toolApprovalMode);
+				params = { ...params, tool_approval_mode: input.toolApprovalMode };
 			}
 			return true;
 		} catch (e) {
