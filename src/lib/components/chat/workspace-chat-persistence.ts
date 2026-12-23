@@ -207,6 +207,44 @@ export function createWorkspaceChatPersistence(onRetire: () => void = () => {}) 
 		if (get(chatId) === id) await options.update(id);
 		return id;
 	};
+	let namingEpoch: number | null = null;
+	/**
+	 * The chat id a continuation of the current reply sends with (#1264). In a chat without an id
+	 * whose reply answers a message that has a parent, the request would carry a parent and no chat
+	 * id, which the backend answers without a chat row: `save` creates the chat first. `null`: send
+	 * nothing. Either the save gave no id, or the chat is a note chat draft, which only its send
+	 * creates (`onSaveFailed` is called); or the page left the chat or the reply meanwhile, or the
+	 * save of an earlier continuation is in flight (nothing is shown).
+	 */
+	const continuationChatId = async (options: {
+		history: () => { currentId: string | null; messages: Record<string, unknown> };
+		embedded: boolean;
+		save: () => Promise<string | null>;
+		onSaveFailed: () => void;
+	}): Promise<string | null> => {
+		const id = get(chatId);
+		const history = options.history();
+		const replyId = history.currentId;
+		const message = (key?: string | null) =>
+			history.messages[key ?? ''] as { parentId?: string | null } | undefined;
+		if (id || get(temporaryChatEnabled) || !message(message(replyId)?.parentId)?.parentId)
+			return id;
+		if (namingEpoch === epoch) return null;
+		if (options.embedded) return (options.onSaveFailed(), null);
+		const owns = guard(
+			() => get(chatId),
+			() => !!get(temporaryChatEnabled),
+			() => options.history() === history && history.currentId === replyId
+		);
+		const candidate = (namingEpoch = epoch);
+		try {
+			const saved = await options.save();
+			if (owns(saved) && !saved) options.onSaveFailed();
+			return owns(saved) ? saved : null;
+		} finally {
+			if (namingEpoch === candidate) namingEpoch = null;
+		}
+	};
 	const startSend = (chatId: string | null, temporary: boolean, embedded: boolean) => {
 		const first = !chatId && !temporary && !embedded;
 		if (first) {
@@ -355,6 +393,7 @@ export function createWorkspaceChatPersistence(onRetire: () => void = () => {}) 
 		observeTemporary,
 		beginSend,
 		persistSiblingMessages,
+		continuationChatId,
 		finishSend,
 		holdFirstSendEvent,
 		releaseFirstSendEvents,
@@ -376,6 +415,7 @@ export function bindWorkspaceChatPersistence(
 		params: () => object;
 		variables: () => object | null;
 		onCreated: (created: Awaited<ReturnType<typeof createNewChat>>) => void;
+		onSaveFailed: () => void;
 		saveExisting: (
 			id: string,
 			history: { currentId: string | null; messages: Record<string, unknown> }
@@ -401,15 +441,23 @@ export function bindWorkspaceChatPersistence(
 			),
 			onCreated: deps.onCreated
 		});
-	const persistGeneratedMessages = (hasExistingMessages: boolean) => {
+	const persistNew = () => {
 		const history = deps.history();
-		if (hasExistingMessages) return deps.saveExisting(get(chatId), history);
 		return owner.persistSiblingMessages({
 			activeHistory: deps.history,
 			create: () => initChatHandler(history),
 			update: (id) => deps.saveExisting(id, history)
 		});
 	};
+	const persistGeneratedMessages = (hasExistingMessages: boolean) =>
+		hasExistingMessages ? deps.saveExisting(get(chatId), deps.history()) : persistNew();
+	const continuationChatId = () =>
+		owner.continuationChatId({
+			history: deps.history,
+			embedded: deps.embedded(),
+			save: persistNew,
+			onSaveFailed: deps.onSaveFailed
+		});
 	const ensureSavedChat = () =>
 		owner.ensureSavedWebUIChat({
 			embedded: deps.embedded(),
@@ -418,7 +466,7 @@ export function bindWorkspaceChatPersistence(
 			active: () => ({ history: deps.history(), chatIdProp: deps.chatIdProp() }),
 			save: initChatHandler
 		});
-	return { persistGeneratedMessages, ensureSavedChat };
+	return { persistGeneratedMessages, continuationChatId, ensureSavedChat };
 }
 
 export async function persistInitialChat<T extends { id: string }>(options: {

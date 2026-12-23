@@ -3887,13 +3887,12 @@
 
 	const continueResponse = async () => {
 		if (earlyStop.held(history.messages, $chatId)) return; // the stopped send is unanswered (#1229)
-		const _chatId = JSON.parse(JSON.stringify($chatId));
-
+		const _chatId = await boundWorkspaceChat.continuationChatId(); // names the chat first (#1264)
+		if (_chatId === null) return;
 		if (history.currentId && history.messages[history.currentId].done == true) {
 			const responseMessage = history.messages[history.currentId];
 			responseMessage.done = false;
 			await tick();
-
 			const model = $models
 				.filter((m) => m.id === (responseMessage?.selectedModelId ?? responseMessage.model))
 				.at(0);
@@ -3972,6 +3971,7 @@
 		params: () => params,
 		variables: () => chatVariables,
 		onCreated: (created) => (chat = created),
+		onSaveFailed: () => toast.error($i18n.t('Failed to create chat')),
 		saveExisting: (id, current) => saveChatHandler(id, current)
 	});
 

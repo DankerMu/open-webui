@@ -43,6 +43,7 @@ Decided by the orchestrator under the owner's delegation of 2026-12-22. Revisabl
   - `editMessage` in `Messages.svelte`: Edit, then Send.
 - **`orphan` and `failed` stay.** Their refusals come before the send and do not change. The composer refuses while the current reply is a failed one. The queue and "Send now" refuse while a chat without an id holds a failed reply. Regenerate is the way out there. The rule applies only to a message the page does send.
 - **"Continue Response" is declined and tracked as (#1264).** This partly declines the issue's second criterion in S1. A continuation of the pair's reply still goes out with a parent and no chat id. `continueResponse` goes around `sendMessage` and has no send ownership. Naming the chat there needs its own handling of leaving and its own cases.
+  Covered since (#1264); see `2026-12-23-continue-names-chat.md`.
 
 The browser cases P1 to P5 are in `e2e/unnamed-chat-send.e2e.ts`. Each sends a message from the composer and then asserts, in this order:
 
@@ -76,7 +77,7 @@ P6 covers a user who leaves during the save. It starts in S3: the first create i
 
 ## Consequences
 
-- **"Continue Response" does not pass through `sendMessage`.** `continueResponse` calls the request function directly. It still sends with a parent and no chat id in two states: on the pair's reply in S1, and on the empty reply a failed save leaves. In S2, S3 and S4 the continued reply answers a first message, whose request has no parent. Known by code reading. Not probed and not changed. Tracked as (#1264).
+- **"Continue Response" does not pass through `sendMessage`.** `continueResponse` calls the request function directly. It still sends with a parent and no chat id in two states: on the pair's reply in S1, and on the empty reply a failed save leaves. In S2, S3 and S4 the continued reply answers a first message, whose request has no parent. Known by code reading. Not probed and not changed. Tracked as (#1264). Covered since (#1264); see `2026-12-23-continue-names-chat.md`.
 - **The chat's title.** A chat named by this save keeps its default title. The title task runs only for a send that has no chat id. The same holds for a chat named by a generated pair. Known by code reading.
 - **Browser cases use the composer.** "Send now", the queue's advance, a follow-up click, Regenerate, and Edit then Send reach the rule by code reading only.
 - **S1's saved chat holds the failed first reply.** It is a saved chat with a failed reply above the pair, like any other.
@@ -87,6 +88,6 @@ P6 covers a user who leaves during the save. It starts in S3: the first create i
 - **Regenerate during the setup wait can make a second chat, by code reading.** A send under a pair waits for the page's setup. Regenerate on the failed first reply runs in that wait. The two sends then get two chats. This is an existing narrow window. Before, the answer of the send under the pair was not saved at all; Regenerate's answer named a chat then as now.
 - **Two sends can both reach the rule, by code reading.** The second waits for the first one's save. It then updates the chat. If that update fails, its reply stays pending. This needs two rare events.
 - **The send stays marked as the page's first send** (`firstSendPending`) while the rule names the chat. The request then carries a chat id, so the answer's adoption branch does nothing.
-- **Accepted limit 9 of (#1252) is closed** for sends through `sendMessage`. The stop-before-answer record now says so. What stays open is "Continue Response" (#1264).
+- **Accepted limit 9 of (#1252) is closed** for sends through `sendMessage`. The stop-before-answer record now says so. What stays open is "Continue Response" (#1264). Covered since (#1264); see `2026-12-23-continue-names-chat.md`.
 - **The rule reads the parent from `_history`**, the send's copy of the history. The request takes its `parent_id` from a copy of the same message. Reading `history` instead adds a svelte-check error, because its type has no index signature.
 - `Chat.svelte` stays at 4675 lines. The five added lines were paid back inside `sendMessage`: the `autoScroll` check went from three lines to one, and three comments that restated the next line went.
