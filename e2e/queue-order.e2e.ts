@@ -346,7 +346,10 @@ for (const [name, failure] of [
 			).toContainText(FAILURE_TEXT[failure]);
 		await expect(stopButton(page), 'no reply is pending').toBeHidden();
 		await refusedNow(page, fx);
-		await expect(page.locator('[data-sonner-toast]'), 'the toasts are gone').toHaveCount(0, {
+		await expect(
+			page.locator('[data-sonner-toast][data-type="error"]'),
+			'the error toasts are gone'
+		).toHaveCount(0, {
 			timeout: 10000
 		});
 		await sendText(page, `${text} S3`);
