@@ -12,7 +12,7 @@ references: 'https://github.com/DankerMu/open-webui/issues/1219; openspec/change
 
 ## Problem
 
-A new chat sets up its composer selection asynchronously. `initNewChat` restores the draft, applies the model's defaults through `setDefaults`, and then reads the URL parameters and the pending OAuth tool. `setDefaults` awaits settings saves and the functions list. `sendMessage` reads `selectedToolIds`, `selectedSkillIds` and `selectedFilterIds` when it runs. So a message sent before that work finished went out without the model's default tools, Skills and filters, or with the draft's selection (#1219). The button is enabled the whole time, and nothing on screen showed that the selection was not final.
+A new chat sets up its composer selection asynchronously. `initNewChat` restores the draft, applies the model's defaults through `setDefaults`, and then reads the URL parameters and the pending OAuth tool. `setDefaults` awaits the tool, function and Skill lists. Until (#1259) the draft restore also awaited a settings save. `sendMessage` reads `selectedToolIds`, `selectedSkillIds` and `selectedFilterIds` when it runs. So a message sent before that work finished went out without the model's default tools, Skills and filters, or with the draft's selection (#1219). The button is enabled the whole time, and nothing on screen showed that the selection was not final.
 
 ## Decision
 
@@ -58,6 +58,6 @@ The owner decided (2026-12-20) that a send made before the setup finishes waits 
 
 - Stop during the wait does not cancel the send. It goes out when the wait ends, as a send already did in the window before the chat id was adopted.
 - A setup step that hangs delays a send by up to 10 seconds. The send then goes with the selection the page has, which was the behaviour before the gate.
-- The mount `init()` of a page also restores the draft, outside the gate. That save writes the selection before its own await, so it cannot overwrite the defaults applied inside the gate.
+- The mount `init()` of a page also restores the draft, outside the gate. It resumes while `initNewChat` waits at its first await, before the gate's `resetInput`, so it cannot overwrite the defaults applied inside the gate. Since (#1259) it makes no request.
 - `Chat.svelte` is at 4673 lines. The added lines were paid back inside `initNewChat`: the `history` literal on one line, one `urlTools` branch, one-line URL flags, and a `query` alias. The adoption move's inline queue code became a `moveRequestQueue` call.
 - The typecheck ceiling dropped from 7600 to the measured 7599.

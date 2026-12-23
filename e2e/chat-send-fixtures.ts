@@ -240,6 +240,16 @@ export async function uiSettings(page: Page, patch: Record<string, unknown>) {
 
 export const queueOff = (page: Page) => uiSettings(page, { enableMessageQueue: false });
 
+// Turns the Tool Permissions feature on for the pages this page loads: the menu shows only with it.
+export async function toolPermissionsOn(page: Page) {
+	await page.route('**/api/config', async (route) => {
+		const response = await route.fetch();
+		const body = await response.json();
+		body.features = { ...body.features, enable_tool_permissions: true };
+		await route.fulfill({ response, json: body });
+	});
+}
+
 export const stopButton = (page: Page) => page.getByRole('button', { name: 'Stop', exact: true });
 
 export const sendNow = (page: Page) => page.getByRole('button', { name: 'Send now', exact: true });

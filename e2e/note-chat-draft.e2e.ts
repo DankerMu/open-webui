@@ -12,7 +12,9 @@ import {
 	sendText,
 	stopButton,
 	stubSend,
-	token
+	token,
+	toolPermissionsOn,
+	uiSettings
 } from './chat-send-fixtures';
 import { test } from './ocu-auth';
 
@@ -384,4 +386,39 @@ test('(N7) Closing the panel during the create abandons the first send', async (
 		};
 		await sentInOwnChat(page, note, await leaveDuringCreate(page, note, 'n7', leave, settled));
 	});
+});
+
+test("(N8) The panel reopened with no chat shows and sends the user's mode, not a draft's", async ({
+	page
+}) => {
+	await toolPermissionsOn(page);
+	const writes = await uiSettings(page, { params: { tool_approval_mode: 'full' } });
+	await withNote(page, async (note) => {
+		const panel = page.locator('#note-chat-container');
+		const leave = async () => {
+			await panel.getByRole('button', { name: 'Close', exact: true }).click();
+			await expect(panel, 'the panel is gone').toBeHidden();
+			// Stands for a draft left under `chat-input` at the remount; no flow in one tab was found
+			// that leaves one there: S1's submit has cleared it (#1259, design "Fix pass 1").
+			await page.evaluate(() =>
+				sessionStorage.setItem(
+					'chat-input',
+					JSON.stringify({ prompt: 'n8 draft', files: [], toolApprovalMode: 'ask' })
+				)
+			);
+		};
+		const settled = async () => {
+			await expect(panel, 'the panel is open again').toBeVisible();
+			await panel.locator('#input-menu-button').click();
+			await expect(
+				page.getByRole('button', { name: /Tool Permissions/ }),
+				"the menu shows the user's setting"
+			).toContainText('Full access');
+			await page.keyboard.press('Escape');
+		};
+		const { s3 } = await leaveDuringCreate(page, note, 'n8', leave, settled);
+		const mode = (s3 as Body & { params?: { tool_approval_mode?: string } })?.params;
+		soft(mode?.tool_approval_mode, "the request carries the user's setting").toBe('full');
+	});
+	soft(writes, 'the shared settings are not written').toEqual([]);
 });
