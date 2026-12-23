@@ -50,8 +50,8 @@ When the user sends the first message of a new chat while the page is still sett
 
 #### Scenario: Sent while a draft is being restored
 
-- **WHEN** the user sends the first message of a new chat while the page is still restoring a saved draft
-- **THEN** the message appears at once, and its request carries the selected model's default tools, Skills and filters
+- **WHEN** the user starts a new chat in a tab whose saved draft holds another tool selection, and sends the first message as soon as the composer takes it
+- **THEN** the message appears at once, and its request carries the selected model's default tools, Skills and filters, not the draft's selection
 
 #### Scenario: Sent while the function and Skill lists are loading
 
