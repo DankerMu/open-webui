@@ -32,7 +32,7 @@ Decided by the orchestrator under the owner's delegation of 2026-12-22. Revisabl
 - **A helper.** `failReplies(messages, ids, error)` in `src/lib/components/chat/early-stop.ts` sits next to `markRepliesDone`. Each id in `ids` whose message exists and is not done gets `error` and `done: true`. Other messages are left alone. With no `ids` it does nothing.
 - **Two call sites.** The `.catch` and the `res.error` branch of `sendMessageSocket` call it. They pass the ids of the request's `messageIdsList` and the first reply's error. `handleOpenAIError` does not change.
 - **Why the request's ids, not the parent's children.** The parent's children include replies of other requests. A regeneration of one column is such a request. Its failure must not end the other column, which may still generate or may hold a finished answer.
-- **Why "not done".** A reply that ended keeps its state. That covers a finished answer and a column that Stop ended before the answer.
+- **Why "not done".** A reply that ended keeps its state. That covers a finished answer and a column that Stop ended before the answer. The first column is the exception, as before this change: the failure branch writes its error whether it ended or not. So after a Stop before an error answer, the first column shows the error and the others stay empty and ended.
 - **A per-model error over the socket is not a request failure.** It still goes through `handleOpenAIError` alone and ends only its own reply.
 
 The chat then behaves like a failed first send to one model in both rows:
