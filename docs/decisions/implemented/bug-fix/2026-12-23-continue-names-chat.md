@@ -31,7 +31,7 @@ Decided by the orchestrator under the owner's delegation. Revisable.
   - If the save gives no id and the page is still on that chat and that reply: the page shows "Failed to create chat" and sends nothing. The reply stays as it was. The next click tries the save again.
   - If the user left meanwhile (New Chat, another chat, the temporary toggle), or the current reply changed: nothing is sent and no message shows.
   - Otherwise the method answers the page's chat id at once. The continuation goes out as before.
-- **A second click while the save is in flight does nothing.** The in-flight mark belongs to the owner's epoch. A save left behind by New Chat does not hold a continuation in the new chat off.
+- **A second click during the save gives no second create and no second continuation.** While the create is in flight the second click does nothing. Once the page has the chat's id (the save still refreshes the chat list), a second click sends the continuation itself, and the first click then finds the reply generating and sends nothing. The in-flight mark belongs to the owner's epoch. A save left behind by New Chat does not hold a continuation in the new chat off.
 - **A note chat draft without a chat is refused.** The page shows "Failed to create chat" and sends nothing. Only the draft's send creates its chat (`onCreateEmbeddedChat`).
 - **A composer send during the save wins.** It changes the current reply, so the continuation is dropped without a message. The send waits for the same save and goes out with the chat's id. Measured; no browser case.
 - `sendMessage` keeps its own rule of (#1260). It owns its send; a continuation does not.
@@ -65,4 +65,8 @@ On unchanged code C1 failed at "it carries a chat id" and C2 at "no completion g
 - **The saved row holds the history as it was on the page.** The save runs before the reply is marked as generating. Nothing pending is saved by this path.
 - **Stop during a continuation is not asserted.** The page shows the continued reply as generating only from its first event. Existing behaviour, not changed.
 - **The bound wiring has no unit case.** C1 to C5 run through it.
+- **A save the user left still creates a row.** When the user leaves during the save, the create still answers. The backend then holds a chat with the left chat's messages, which the page does not open; it shows in the chat list after its next refresh. Before this change that path created no row. Case C3 runs through it.
+- **Two exits are silent, by code reading.** Both share the save of (#1260). A workspace save is pending when Continue is clicked, and the update that follows it fails: the click ends with an unhandled rejection. Or the chat list refresh fails after the page took the chat's id: the save reports no id, the guard does not hold, and nothing shows. In both the chat is named and the next click works.
+- **A create that never answers** keeps every further Continue in that chat silent until New Chat. Sends wait the same way on a pending save.
+- **Regenerate during the save**, by code reading: the regeneration goes out with the chat's id and the continuation is dropped, as with a composer send. No case.
 - Accepted entry 9 of `2026-12-21-stop-before-answer.md` is closed by (#1264). The record of (#1260) links here where it declined Continue.
