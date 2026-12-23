@@ -2383,6 +2383,7 @@
 				// work (follow-ups, title gen) that shouldn't block the input.
 				const activeTaskIds = taskIds;
 				const currentMessage = history.currentId ? history.messages[history.currentId] : null;
+				const loaded = { ...history.messages }; // this load's messages: the read below can outlast them
 				const pendingTaskIds = await getTaskIdsByChatId(localStorage.token, $chatId)
 					.then((res) => res?.task_ids ?? [])
 					.catch((error) => {
@@ -2407,9 +2408,8 @@
 					taskIds = pendingTaskIds;
 				} else {
 					taskIds = null;
-					// No active task: every reply that is not done was interrupted (#1266)
-					if (!pendingTaskIds.length)
-						endInterruptedReplies(history.messages, messageHasPendingAskUser);
+					// No active task: every reply of this load that is not done was interrupted (#1266)
+					endInterruptedReplies(loaded, pendingTaskIds, messageHasPendingAskUser);
 				}
 
 				await tick();

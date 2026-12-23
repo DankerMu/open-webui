@@ -31,11 +31,17 @@ export function failReplies(messages: Messages, ids: string[] | undefined, error
 
 /**
  * A chat loaded with no active task (#1266): a reply that is not done was interrupted, so it ends,
- * the current one and every other (another column, a reply further up). `waits` keeps a reply
- * that waits for the user's answer.
+ * the current one and every other (another column, a reply further up). `loaded` holds the
+ * messages the load found, taken before it read `taskIds`: the page's history can change during
+ * that read. A task id changes nothing. `waits` keeps a reply that waits for the user's answer.
  */
-export function endInterruptedReplies(messages: Messages, waits: (message: Message) => boolean) {
-	for (const message of Object.values(messages))
+export function endInterruptedReplies(
+	loaded: Messages,
+	taskIds: string[],
+	waits: (message: Message) => boolean
+) {
+	if (taskIds.length) return;
+	for (const message of Object.values(loaded))
 		if (message?.role === 'assistant' && !message.done && !waits(message)) message.done = true;
 }
 

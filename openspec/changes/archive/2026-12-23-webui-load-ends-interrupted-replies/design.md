@@ -102,3 +102,11 @@ Browser, `e2e/unnamed-chat-send.e2e.ts`. State: two stub models; a first send st
 2. Is any reply ended that the old code kept on purpose (a pending ask-user, a reply of a temporary chat, the note chat panel)?
 3. Does the page show the result (the mutation is in place: is it followed by an update the page sees)?
 4. Is the decision on a reply paused for a tool approval right against the backend's pause and the page's approval controls?
+
+## After review round 1 (fix pass 1)
+
+The form above changed in two ways. The decision record holds the final form.
+
+- **The load ends only the replies it found.** The first form read the page's `history` after the await of the task read. A chat opened on the same page meanwhile, or a send, changes that history during the read; `main` acted only on a message captured before it. Measured (`.run/queue/1266/probe3-main.log`, `probe3-head.log`, `probe3-fix.log`): a load of chat X that waits for its read, then chat Y (with an active task) opened from the sidebar; on `main` Y shows as generating, with the first form Y's reply was ended and Stop was hidden, with the fix Y shows as generating. `loadChat` now takes `const loaded = { ...history.messages }` before the read and passes it. Browser case R3.
+- **The condition is in the helper.** `endInterruptedReplies(loaded, taskIds, waits)` does nothing when `taskIds` is not empty; the call has no condition around it. R2 takes the unchanged branch (tasks and a current reply that is not done), so the first form's condition had no case. Unit row i (a task id, replies that are not done: nothing changes), red with the line removed.
+- **Stated limit, restated:** a load from another tab in the moment before a send's tasks are registered ends every column of the send (`main` ended only the current one). This holds for any send in a chat that has an id, not only for the approval resume.

@@ -1,7 +1,9 @@
 import { expect, type Page } from '@playwright/test';
 import {
+	createChat,
 	failureLogged,
 	FAILURE_TEXT,
+	finishedTurn,
 	fixtures,
 	hold,
 	MODEL,
@@ -465,4 +467,61 @@ test('(R2) a reloaded chat with an active task keeps its columns generating', as
 	expect(reads, 'the load read the task').toBeGreaterThan(0);
 	for (const reply of replies)
 		await expect(cursor(page, reply).first(), 'the column is generating').toBeVisible();
+});
+
+// A saved chat whose one reply a1 is stored with `done: false`.
+async function pendingChat(page: Page, title: string) {
+	const turn = finishedTurn(MODEL);
+	const reply = { ...turn.history.messages.a1, done: false, content: '' };
+	return createChat(page, MODEL, {}, title, {
+		history: { messages: { ...turn.history.messages, a1: reply }, currentId: 'a1' },
+		messages: [turn.messages[0], reply]
+	});
+}
+
+// Counts the `last_read_at` frames the page sends for chat `id` on its socket.
+function lastReadFrames(page: Page, id: string) {
+	const frames = { count: 0 };
+	page.on('websocket', (ws) =>
+		ws.on('framesent', ({ payload }) => {
+			if (String(payload).includes('last_read_at') && String(payload).includes(id)) frames.count++;
+		})
+	);
+	return frames;
+}
+
+test('(R3) a load that waits for its task read does not end the replies of the chat opened meanwhile', async ({
+	page
+}) => {
+	await stubSend(page);
+	const x = await pendingChat(page, 'r3 X');
+	const y = await pendingChat(page, 'r3 Y');
+	// X has no task; Y has one. Each chat's read is held until the case releases it.
+	await page.route('**/api/tasks/chat/*', (route) => {
+		if (route.request().method() !== 'GET') return route.fallback();
+		const active = route.request().url().endsWith(`/${y}`);
+		return route.fulfill({ json: { task_ids: active ? ['fixture-task-held'] : [] } });
+	});
+	const tasksX = await hold(page, `/api/tasks/chat/${x}`, 'GET');
+	const tasksY = await hold(page, `/api/tasks/chat/${y}`, 'GET');
+	const readY = lastReadFrames(page, y);
+	await openNewChat(page);
+	await page.getByRole('button', { name: 'Open Sidebar' }).first().click();
+	await page.locator(`a[href="/c/${x}"]`).first().click();
+	await tasksX.reached;
+	await page.locator(`a[href="/c/${y}"]`).first().click();
+	await tasksY.reached;
+	tasksX.release();
+	// X's load marks the chat on the page read once it returns: by then the page shows Y.
+	await expect
+		.poll(() => readY.count, { message: "X's load has finished and marked Y read" })
+		.toBe(1);
+	tasksY.release();
+	await expect(page, 'the page is on Y').toHaveURL(`/c/${y}`);
+	await expect(cursor(page, 'a1'), "Y's reply shows its loading cursor").toBeVisible();
+	await expect(stopButton(page), 'Stop shows').toBeVisible();
+	await expect(
+		page.locator('#message-a1 button[aria-label="Regenerate"]'),
+		"Y's reply has no Regenerate"
+	).toHaveCount(0);
 });

@@ -289,13 +289,24 @@ describe('endInterruptedReplies', () => {
 			{ row: 'e: a reply that waits', message: history().a2, waits: true, after: history().a2 },
 			{ row: 'f: a finished reply', message: finished, after: finished, asked: false },
 			{ row: 'g: a user message', message: history().u1, after: history().u1, asked: false },
-			{ row: 'h: a pending tool approval', message: approval, after: ended(approval) }
+			{ row: 'h: a pending tool approval', message: approval, after: ended(approval) },
+			// The current reply and another column are not done, and the chat has a task id.
+			{
+				row: 'i: a task id',
+				message: history().a2,
+				column: history().a1,
+				tasks: ['task-1'],
+				after: history().a2,
+				asked: false
+			}
 		];
-		for (const { row, message, waits = false, after, asked = true } of rows) {
-			const messages = loaded(structuredClone(message));
+		// Rows a–h pass an empty task list.
+		for (const { row, message, column, tasks = [], waits = false, after, asked = true } of rows) {
+			const before = { ...loaded(message), ...(column && { [column.id]: column }) };
+			const messages = structuredClone(before);
 			const stub = vi.fn(() => waits);
-			endInterruptedReplies(messages, stub);
-			expect(messages, row).toStrictEqual({ ...loaded(message), [message.id]: after });
+			endInterruptedReplies(messages, tasks, stub);
+			expect(messages, row).toStrictEqual({ ...before, [message.id]: after });
 			if (!asked) expect(stub, `${row}: waits is not asked`).not.toHaveBeenCalled();
 			else expect(stub.mock.calls, `${row}: waits is asked about it`).toEqual([[after]]);
 		}
