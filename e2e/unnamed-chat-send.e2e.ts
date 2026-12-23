@@ -22,6 +22,7 @@ import { test } from './ocu-auth';
 // A message sent under an existing message in a chat without an id saves the chat first and goes
 // out with its id (openspec webui-unnamed-chat-send, #1260). The page's create requests pass
 // through a route on `/api/v1/chats/new`; the stub's own creates use `page.request` and do not.
+// Continue Response under an existing message does the same (#1264).
 
 // Same seeded owner defaults as smoke.e2e.ts; owner-sign-in.ts signs in once per run.
 process.env.SEED_EMAIL ??= 'admin@harness.local';
@@ -29,6 +30,7 @@ process.env.SEED_PASSWORD ??= 'harness-admin-pw';
 
 const CREATE_FAILURE = 'Fixture create failure';
 type Sent = Body & { user_message: { id: string } };
+type Continued = Body & { assistant_message_id?: string };
 type Saved = Record<string, { content: string; parentId: string | null }>;
 
 test.afterEach(({ page }, testInfo) => sendLog(page, testInfo));
@@ -98,8 +100,33 @@ async function messagePair(page: Page, text: string) {
 	await expect(page.getByText(/^\[RESPONSE\] /), "the pair's reply shows").toBeVisible();
 }
 
+// A first send that failed, then a message pair under its reply (S1 of #1260, C-S1 of #1264).
+async function pairUnderFailedSend(page: Page, fx: Fixture, tag: string) {
+	await openNewChat(page);
+	await sendText(page, `${tag} S1`);
+	await expect.poll(() => fx.bodies.length).toBe(1);
+	await fx.release(0, 'reject');
+	await failureLogged(page, 'reject');
+	const reply = (fx.bodies[0] as Body & { id: string }).id;
+	await expect(page.locator(`#message-${reply}`), 'S1 failed').toContainText(FAILURE_TEXT.reject);
+	await messagePair(page, `${tag} pair`);
+}
+
+// Cleared by the editor's own keys, as in queue-order.e2e.ts: `fill('')` can lose its Delete.
+async function clearComposer(page: Page) {
+	await page.locator('#chat-input').press('ControlOrMeta+a');
+	await page.locator('#chat-input').press('Backspace');
+	await expect(page.locator('#chat-input'), 'the composer is clear').toHaveText('');
+}
+
+const continueButton = (page: Page) => page.locator('#continue-response-button');
+const failedCreate = (page: Page) => page.getByText('Failed to create chat', { exact: true });
+
+// The page's own error toasts; a notification toast of another worker's chat is not one.
+const errorToasts = (page: Page) => page.locator('[data-sonner-toast][data-type="error"]');
+
 const noToast = (page: Page) =>
-	expect(page.locator('[data-sonner-toast]'), 'no toast shows').toHaveCount(0, { timeout: 10000 });
+	expect(errorToasts(page), 'the error toasts are gone').toHaveCount(0, { timeout: 10000 });
 
 // Sends `text` from the composer: one completion goes out with a parent and the chat id that the
 // page's `total`-th create returned, the page is on that chat, and the saved chat holds the
@@ -134,19 +161,41 @@ async function sentWithChatId(
 	expect(fx.bodies.map(prompt), 'one completion goes out').toHaveLength(sent + 1);
 }
 
+// Continues the last reply with `click`: one completion goes out with a parent, the reply's id and
+// the chat id that the page's `total`-th create returned, the page is on that chat, and the saved
+// chat holds the messages that were on the page.
+async function continuedWithChatId(
+	page: Page,
+	fx: Fixture,
+	creates: Awaited<ReturnType<typeof routeCreates>>,
+	total: number,
+	click = () => continueButton(page).click()
+) {
+	const before = await shown(page);
+	const sent = fx.bodies.length;
+	await click();
+	await expect.poll(() => fx.bodies.length, { message: 'a completion goes out' }).toBe(sent + 1);
+	const body = fx.bodies[sent] as Continued;
+	expect(before, 'it carries a parent on the page').toContain(body.parent_id);
+	expect(body.assistant_message_id, "it carries the continued reply's id").toBe(before.at(-1));
+	expect(body.chat_id, 'it carries a chat id').toBeTruthy();
+	expect(creates.count, 'create requests').toBe(total);
+	const id = creates.ids.at(-1)!;
+	expect(body.chat_id, 'the chat id is the created one').toBe(id);
+	await expect(page, 'the page is on the created chat').toHaveURL(`/c/${id}`);
+	const saved = await savedMessages(page, id);
+	expect(Object.keys(saved), 'the saved chat holds the messages on the page').toEqual(
+		expect.arrayContaining(before)
+	);
+	expect(fx.bodies, 'one completion goes out').toHaveLength(sent + 1);
+}
+
 test('(P1) a message under a message pair below a failed first reply names the chat', async ({
 	page
 }) => {
 	const fx = await stubSend(page);
 	const creates = await routeCreates(page);
-	await openNewChat(page);
-	await sendText(page, 'p1 S1');
-	await expect.poll(() => fx.bodies.length).toBe(1);
-	await fx.release(0, 'reject');
-	await failureLogged(page, 'reject');
-	const reply = (fx.bodies[0] as Body & { id: string }).id;
-	await expect(page.locator(`#message-${reply}`), 'S1 failed').toContainText(FAILURE_TEXT.reject);
-	await messagePair(page, 'p1 pair');
+	await pairUnderFailedSend(page, fx, 'p1');
 	await sentWithChatId(page, fx, creates, 'p1 S2', 1);
 });
 
@@ -191,6 +240,7 @@ test('(P4) a failed save sends nothing, and the next message saves the chat', as
 		.toBe(true);
 	expect(fx.bodies.map(prompt), 'no completion goes out').toEqual([]);
 	await expect(failed, 'the failure message shows').toBeVisible();
+	await expect(errorToasts(page), 'it is the one error toast').toHaveCount(1);
 	expect(creates.count, 'create requests').toBe(2);
 	await expect(stopButton(page), 'the reply ends').toBeHidden();
 	await expect(page, 'the page stays on the new chat').toHaveURL(`/?models=${MODEL}`);
@@ -248,4 +298,107 @@ test('(P6) a user who leaves while the chat is saved sees no failure message', a
 	expect(creates.count, 'create requests').toBe(2);
 	// The stub creates a root request's row before it holds the answer; the case ends after that.
 	await expect.poll(() => fx.created.length, { message: 'the stub has created the row' }).toBe(1);
+});
+
+test('(C1) Continue under a message pair below a failed first reply names the chat', async ({
+	page
+}) => {
+	const fx = await stubSend(page);
+	const creates = await routeCreates(page);
+	await pairUnderFailedSend(page, fx, 'c1');
+	await clearComposer(page);
+	await continuedWithChatId(page, fx, creates, 1);
+});
+
+test('(C2) a failed save at Continue sends nothing, and the next Continue saves the chat', async ({
+	page
+}) => {
+	const fx = await stubSend(page);
+	const creates = await routeCreates(page, 3);
+	await openNewChat(page);
+	await messagePair(page, 'c2 pair');
+	await createFailureLogged(page);
+	await sendText(page, 'c2 S1');
+	await expect(failedCreate(page), "S1's save fails").toBeVisible();
+	await createFailureLogged(page);
+	await noToast(page);
+	await continueButton(page).click();
+	await expect
+		.poll(async () => fx.bodies.length > 0 || (await failedCreate(page).isVisible()), {
+			message: 'Continue settles'
+		})
+		.toBe(true);
+	expect(fx.bodies.map(prompt), 'no completion goes out').toEqual([]);
+	await expect(failedCreate(page), 'the failure message shows').toBeVisible();
+	expect(creates.count, 'create requests').toBe(3);
+	await expect(page, 'the page stays on the new chat').toHaveURL(`/?models=${MODEL}`);
+	await expect(continueButton(page), 'Continue still shows').toBeVisible();
+	await createFailureLogged(page);
+	await noToast(page);
+	await continuedWithChatId(page, fx, creates, 4);
+});
+
+test('(C3) a user who leaves while Continue saves the chat sees no failure message', async ({
+	page
+}) => {
+	const fx = await stubSend(page);
+	const creates = await routeCreates(page, 0, 1);
+	await pairUnderFailedSend(page, fx, 'c3');
+	await clearComposer(page);
+	await continueButton(page).click();
+	await expect.poll(() => creates.count, { message: 'the create is held' }).toBe(1);
+	await page.locator('a[href="/"][aria-label="New Chat"]:visible').first().click();
+	await expect(page.getByText('c3 pair', { exact: true }), 'New Chat is shown').toBeHidden();
+	creates.release();
+	await expect
+		.poll(() => creates.ids.length, { message: 'the released create has answered' })
+		.toBe(1);
+	await sendText(page, 'c3 S2');
+	await expect.poll(() => fx.bodies.length, { message: 'a completion goes out' }).toBe(2);
+	const body = fx.bodies[1];
+	expect(prompt(body), "it carries the new chat's message").toBe('c3 S2');
+	expect(body.parent_id, 'it carries no parent').toBeNull();
+	expect(body.chat_id, 'it carries no chat id').toBeFalsy();
+	// A toast stays for seconds: checked once, as a retrying check would outlast it.
+	expect(await failedCreate(page).isVisible(), 'the failure message does not show').toBe(false);
+	expect(creates.count, 'create requests').toBe(1);
+	// The stub creates a root request's row before it holds the answer; the case ends after that.
+	await expect.poll(() => fx.created.length, { message: 'the stub has created the rows' }).toBe(2);
+	expect(fx.bodies.map(prompt), 'the only new completion is the new chat').toEqual([
+		'c3 S1',
+		'c3 S2'
+	]);
+});
+
+test('(C4) Continue on a reply to a first message goes out without a chat id, as before', async ({
+	page
+}) => {
+	const fx = await stubSend(page);
+	const creates = await routeCreates(page, 1);
+	await openNewChat(page);
+	await messagePair(page, 'c4 pair');
+	await createFailureLogged(page);
+	await clearComposer(page);
+	const reply = (await shown(page)).at(-1);
+	await continueButton(page).click();
+	await expect.poll(() => fx.bodies.length, { message: 'a completion goes out' }).toBe(1);
+	const body = fx.bodies[0] as Continued;
+	expect(body.parent_id, 'it carries no parent').toBeNull();
+	expect(body.assistant_message_id, "it carries the continued reply's id").toBe(reply);
+	expect(body.chat_id, 'it carries no chat id').toBeFalsy();
+	expect(creates.count, 'create requests').toBe(1);
+	await expect.poll(() => fx.created.length, { message: 'the stub has created the row' }).toBe(1);
+});
+
+test('(C5) a second Continue while the chat is saved does nothing', async ({ page }) => {
+	const fx = await stubSend(page);
+	const creates = await routeCreates(page, 0, 1);
+	await pairUnderFailedSend(page, fx, 'c5');
+	await clearComposer(page);
+	await continuedWithChatId(page, fx, creates, 1, async () => {
+		await continueButton(page).click();
+		await expect.poll(() => creates.count, { message: 'the create is held' }).toBe(1);
+		await continueButton(page).click();
+		creates.release();
+	});
 });

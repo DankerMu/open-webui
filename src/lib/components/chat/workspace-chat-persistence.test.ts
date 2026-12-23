@@ -508,3 +508,98 @@ describe('events that reach a first send before its chat id (#1132)', () => {
 		expect(seen).toEqual([[held, undefined]]);
 	});
 });
+
+describe('the chat id of a continuation (#1264)', () => {
+	// `r` answers `u`; `u` is under `p` when `under` is set.
+	const page = (under: boolean) => ({
+		currentId: 'r' as string | null,
+		messages: {
+			p: { id: 'p', parentId: null },
+			u: { id: 'u', parentId: under ? 'p' : null },
+			r: { id: 'r', parentId: 'u', done: true }
+		} as Record<string, unknown>
+	});
+	// A held save that adopts the created chat as the page's, as the real save does; `null` fails.
+	const setup = (under = true, result: string | null = 'saved') => {
+		const owner = createWorkspaceChatPersistence();
+		const history = page(under);
+		let settle: () => void = () => {};
+		const held = new Promise<void>((resolve) => (settle = resolve));
+		const save = vi.fn(async () => {
+			await held;
+			if (result) chatId.set(result);
+			return result;
+		});
+		const onSaveFailed = vi.fn();
+		const call = (embedded = false) =>
+			owner.continuationChatId({ history: () => history, embedded, save, onSaveFailed });
+		// One table row: the answer, then how often `save` and `onSaveFailed` were called.
+		const row = (answer: string | null, want: string | null, saves: number, reports: number) => {
+			expect(answer, 'the answer').toBe(want);
+			expect(save, 'save').toHaveBeenCalledTimes(saves);
+			expect(onSaveFailed, 'onSaveFailed').toHaveBeenCalledTimes(reports);
+		};
+		return { owner, history, call, settle, row };
+	};
+
+	it('(U1) answers the id of a chat that has one, without a save', async () => {
+		const { call, row } = setup();
+		chatId.set('named');
+		row(await call(), 'named', 0, 0);
+	});
+
+	it('(U2) saves nothing in a temporary chat', async () => {
+		const { call, row } = setup();
+		temporaryChatEnabled.set(true);
+		row(await call(), '', 0, 0);
+	});
+
+	it('(U3) saves nothing for a reply to a first message', async () => {
+		const { call, row } = setup(false);
+		row(await call(), '', 0, 0);
+	});
+
+	it('(U4) saves the chat first and answers its id', async () => {
+		const { call, settle, row } = setup();
+		const answer = call();
+		settle();
+		row(await answer, 'saved', 1, 0);
+	});
+
+	it('(U5) reports a failed save and answers null', async () => {
+		const { call, settle, row } = setup(true, null);
+		const answer = call();
+		settle();
+		row(await answer, null, 1, 1);
+	});
+
+	it('(U6) answers null without a report when the page left during the save', async () => {
+		const { owner, call, settle, row } = setup();
+		const answer = call();
+		owner.retire();
+		settle();
+		row(await answer, null, 1, 0);
+	});
+
+	it('(U7) answers null without a report when the current reply changed during the save', async () => {
+		const { history, call, settle, row } = setup();
+		const answer = call();
+		history.currentId = 'u';
+		settle();
+		row(await answer, null, 1, 0);
+	});
+
+	it('(U8) answers null to a second call while the save is in flight', async () => {
+		const { call, settle, row } = setup();
+		const first = call();
+		const second = call();
+		settle();
+		expect(await second, 'the second call').toBeNull();
+		row(await first, 'saved', 1, 0);
+	});
+
+	it('(U9) refuses in a note chat draft, with a report and no save', async () => {
+		const { call, row } = setup();
+		row(await call(true), null, 0, 1);
+	});
+});
