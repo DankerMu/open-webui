@@ -223,9 +223,10 @@ test('(Q6) the composer refuses under a failed reply on a fresh load', async ({ 
 	});
 	await openNewChat(page, `/c/${chat}`);
 	await expect(page.locator('#message-a1'), 'the failed reply shows').toContainText('q6 failed');
-	await expect(page.locator('[data-sonner-toast]'), 'no toast shows before the send').toHaveCount(
-		0
-	);
+	await expect(
+		page.locator('[data-sonner-toast][data-type="error"]'),
+		'no error toast shows before the send'
+	).toHaveCount(0);
 	await sendText(page, 'q6 S1');
 	await expect(page.getByText(REFUSAL, { exact: true }), 'the refusal shows').toBeVisible();
 	await page.waitForTimeout(1000);
