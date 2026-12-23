@@ -92,9 +92,9 @@ The review found no defect and one gap: the exit for a user who leaves during th
   - **Red** with the line `if (!canAdoptSend()) return abandon();` removed from the branch: the save gives no id for a page that is no longer current, so the failure message shows. P6 fails at "the failure message does not show". The line is put back after the red run.
 - **Docs** (the new decision record; the stop-before-answer record gets the caveat only):
   - A stated limit: the row the save creates holds the send's pending reply. If the send then never reaches the backend (the user leaves during the save, or the request fails before the backend's own save), the row keeps that reply. Reopened, a chat with one model ends it; with several models a column that is not current stays pending. By code reading. On `main` these states left no row.
-  - The limit "queued messages go out after the composer's message" holds after any failed save, not only in S1.
+  - The limit "queued messages go out after the composer's message": the refusal behind it needs a failed reply (S1; S4 after its error answer). After a failed save in S2 or S3 nothing refuses and nothing moves the queue on by itself; "Send now" or an upload that ends sends a queued message, which saves the chat itself. (Corrected after the re-review.)
   - The window between the save and the request also admits the composer with the message queue off (it stops and sends).
-  - Regenerate on the failed first reply while a send under a pair waits for the page's setup: the two sends get two chats. An existing narrow window; before, the second send's answer was not saved at all. By code reading.
+  - Regenerate on the failed first reply while a send under a pair waits for the page's setup: the two sends get two chats. An existing narrow window; before, the answer of the send under the pair was not saved at all. By code reading.
   - Two sends that both reach the branch: the second waits for the first one's save and then updates the chat; a failed update would leave its reply pending. Two rare events; by code reading.
   - The stop-before-answer record: where it says "Send now" and the drain now save first, add that only the composer has browser cases.
 - The living spec names "Continue Response" as not covered and gets the scenario "The user leaves while the chat is saved".
