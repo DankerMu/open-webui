@@ -28,7 +28,6 @@ const MARKER = `<$ocu--${INVOICE}|${INVOICE}>`;
 const NATIVE_ID = 'harness-native-skill';
 const NATIVE_NAME = 'Harness native skill';
 const TAB = '工作区 Skills';
-// The first upload's grant (design Decision 4): every user may read the skill.
 const PUBLIC_GRANTS = [{ principal_type: 'user', principal_id: '*', permission: 'read' }];
 
 const settingsTabs = (page: Page) => page.locator('#settings-tabs-container').getByRole('tab');
@@ -115,6 +114,12 @@ test('admin tab: upload, reason, stored access, cancelled and confirmed delete',
 		).toBe('before-upload');
 		await page.screenshot({ path: `${evidence}/ocu-skills-admin-tab.png`, fullPage: true });
 
+		const listing = await api.request.get(`${SKILLS_PATH}/admin`, { headers: api.headers });
+		expect(listing.status()).toBe(200);
+		expect(await listing.json()).toContainEqual(
+			expect.objectContaining({ name: SKILL, access_grants: [] })
+		);
+
 		// The server's 400 reason is shown verbatim.
 		const rejection = page.waitForResponse(
 			(response) =>
@@ -156,10 +161,10 @@ test('admin tab: upload, reason, stored access, cancelled and confirmed delete',
 		await expect(editor).toBeHidden();
 		// Opening and closing the editor is not a change.
 		expect(requests.slice(before).filter((request) => request.startsWith('POST'))).toEqual([]);
-		const restored = await post(api, `${SKILLS_PATH}/${SKILL}/access`, {
+		const published = await post(api, `${SKILLS_PATH}/${SKILL}/access`, {
 			access_grants: PUBLIC_GRANTS
 		});
-		expect(restored.access_grants).toEqual(PUBLIC_GRANTS);
+		expect(published.access_grants).toEqual(PUBLIC_GRANTS);
 
 		const deletes = () => requests.filter((request) => request.startsWith('DELETE'));
 		const confirm = page.getByRole('dialog', { name: '删除 skill' });

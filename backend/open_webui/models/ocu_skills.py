@@ -8,8 +8,9 @@ import uuid
 
 from open_webui.internal.db import Base, get_async_db_context
 from open_webui.models.access_grants import AccessGrant, AccessGrants
+from open_webui.models.users import User
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy import BigInteger, Column, LargeBinary, Text, delete, insert, select, update
+from sqlalchemy import BigInteger, Column, LargeBinary, Text, delete, insert, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import deferred, undefer
@@ -31,6 +32,18 @@ class OcuSkill(Base):
     created_by = Column(Text, nullable=False)
     created_at = Column(BigInteger, nullable=False)
     updated_at = Column(BigInteger, nullable=False)
+
+
+class OcuSkillNameOwner(Base):
+    __tablename__ = 'ocu_skill_name_owner'
+
+    name = Column(Text, primary_key=True)
+    owner_id = Column(Text, nullable=False)
+    generation = Column(Text, nullable=False)
+
+
+class SkillNameConflict(Exception):
+    """Another creation committed while this upload was waiting for the name."""
 
 
 class OcuSkillUserDisable(Base):
@@ -70,6 +83,29 @@ async def _purge_grants_and_disables(db: AsyncSession, name: str) -> None:
         delete(AccessGrant).where(AccessGrant.resource_type == OCU_SKILL_RESOURCE_TYPE, AccessGrant.resource_id == name)
     )
     await db.execute(delete(OcuSkillUserDisable).where(OcuSkillUserDisable.skill_name == name))
+
+
+async def _lock_upload_name(db: AsyncSession, name: str, actor: str) -> tuple[OcuSkillNameOwner, bool]:
+    """Pin the observed generation before waiting. Never retry a lost claim as a replacement."""
+    owner = await db.get(OcuSkillNameOwner, name, populate_existing=True)
+    if owner is None:
+        # The primary key arbitrates simultaneous first uploads. An unregistered live row
+        # supplies its actual creator below, in the same transaction, before commit.
+        owner = OcuSkillNameOwner(name=name, owner_id=actor, generation=uuid.uuid4().hex)
+        db.add(owner)
+        await db.flush()
+        return owner, False
+
+    # A conditional write acquires SQLite's writer lock and PostgreSQL's row lock.
+    result = await db.execute(
+        update(OcuSkillNameOwner)
+        .where(OcuSkillNameOwner.name == name, OcuSkillNameOwner.generation == owner.generation)
+        .values(generation=owner.generation)
+        .execution_options(synchronize_session=False)
+    )
+    if not result.rowcount:
+        raise SkillNameConflict(name)
+    return owner, True
 
 
 class OcuSkillTable:
@@ -167,50 +203,37 @@ class OcuSkillTable:
     async def upsert(
         self, *, name: str, description: str, data: bytes, created_by: str, db: AsyncSession | None = None
     ) -> OcuSkillModel:
-        """Replace an existing skill in place, or insert a first upload with one user:* read grant.
-
-        One commit. The UPDATE runs first and never loads the old data: a replace keeps created_by,
-        created_at, grants and disables. A first upload purges orphaned grants and disables of its
-        name. A concurrent first upload between the UPDATE and the INSERT raises IntegrityError, and
-        closing the session rolls the purge back with it. AccessGrants.set_access_grants is not used
-        because it commits in its own session.
-        """
-        now = int(time.time())
-        row = OcuSkill(
-            name=name,
-            description=description,
-            zip_sha256=hashlib.sha256(data).hexdigest(),
-            size=len(data),
-            data=data,
-            created_by=created_by,
-            created_at=now,
-            updated_at=now,
-        )
-        grant = AccessGrant(
-            id=str(uuid.uuid4()),
-            resource_type=OCU_SKILL_RESOURCE_TYPE,
-            resource_id=name,
-            principal_type='user',
-            principal_id='*',
-            permission='read',
-            created_at=now,
-        )
-        replace = {key: getattr(row, key) for key in ('data', 'zip_sha256', 'size', 'description', 'updated_at')}
+        """Upload as an administrator. Commit the name, owner and ZIP together."""
+        digest = hashlib.sha256(data).hexdigest()
         async with get_async_db_context(db) as db:
-            # synchronize_session=False: the 'auto' default may add a SELECT or RETURNING to the UPDATE.
-            result = await db.execute(
-                update(OcuSkill)
-                .where(OcuSkill.name == name)
-                .values(**replace)
-                .execution_options(synchronize_session=False)
-            )
-            if result.rowcount:
-                row = (await db.execute(select(OcuSkill).where(OcuSkill.name == name))).scalar_one()
-            else:
-                await _purge_grants_and_disables(db, name)
-                db.add_all([row, grant])
-            await db.commit()
-            return OcuSkillModel.model_validate(row)
+            try:
+                owner, reserved = await _lock_upload_name(db, name, created_by)
+                row = await db.get(OcuSkill, name, populate_existing=True, with_for_update=True)
+                now = int(time.time())
+                if row is None:
+                    if reserved:
+                        if not await db.scalar(select(User.id).where(User.id == owner.owner_id)):
+                            owner.owner_id = created_by
+                        owner.generation = uuid.uuid4().hex
+                    await _purge_grants_and_disables(db, name)
+                    await db.execute(
+                        text("DELETE FROM skill_user_install WHERE skill_kind = 'uploaded' AND skill_key = :name"),
+                        {'name': name},
+                    )
+                    row = OcuSkill(name=name, created_by=owner.owner_id, created_at=now)
+                    db.add(row)
+                else:
+                    owner.owner_id = row.created_by
+
+                row.description, row.data, row.zip_sha256 = description, data, digest
+                row.size, row.updated_at = len(data), now
+                await db.flush()
+                result = OcuSkillModel.model_validate(row)
+                await db.commit()
+                return result
+            except Exception:
+                await db.rollback()
+                raise
 
 
 OcuSkills = OcuSkillTable()

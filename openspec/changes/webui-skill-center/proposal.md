@@ -60,3 +60,11 @@ WebUI 的技能表、授权、接口、聊天与工作空间界面、测试和�
 - Blast radius: 任一写入口漏检都会让失去管理资格的人继续更改、授权或删除技能。
 - Selected risk packs: API, Auth, Shared state, Legacy compatibility, Error handling, Documentation
 - Evidence floor: [任务 3.1](tasks.md) 及对应门禁。
+
+### #1289 · 管理员上传事务
+
+- Issue type: feature
+- Fixture level: expanded（与上游建议一致）
+- Blast radius: 同名竞争可能覆盖赢家的 ZIP，归属错配或默认授权可能把私人内容泄露给其他用户。
+- Selected risk packs: API, Schema, Auth, Concurrency, Resource limits, Legacy compatibility, Error handling, Documentation
+- Evidence floor: [任务 7.1](tasks.md) 及对应门禁。

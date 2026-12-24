@@ -7,6 +7,8 @@ import hashlib
 import re
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 from unittest.mock import patch
 
 import pytest
@@ -18,6 +20,7 @@ from open_webui.test.ocu_harness import (
     get_client,
     skill_zip,
 )
+from sqlalchemy import event, text
 
 SKILLS_PATH = '/api/v1/ocu/skills'
 ADMIN_PATH = f'{SKILLS_PATH}/admin'
@@ -34,6 +37,11 @@ async def _wipe_registry() -> None:
 
     async with get_async_db() as db:
         await db.execute(delete(OcuSkill))
+        await db.execute(text('DELETE FROM ocu_skill_name_owner'))
+        await db.execute(
+            text('DELETE FROM skill_user_install WHERE skill_key = :key AND user_id = :user'),
+            {'key': INVOICE, 'user': USER_U},
+        )
         await db.execute(delete(OcuSkillUserDisable))
         await db.execute(delete(AccessGrant).where(AccessGrant.resource_type == 'ocu_skill'))
         await db.commit()
@@ -391,10 +399,21 @@ async def _seed_orphans(name: str, group_id: str) -> None:
     await _seed_disable(name)
 
 
-@pytest.mark.usefixtures('registry')
-def test_first_upload_creates_the_skill_with_one_wildcard_grant(admin):
-    from open_webui.models.ocu_skills import OcuSkills
+def _reservation():
+    from open_webui.internal.db import engine
 
+    with engine.connect() as conn:
+        return conn.execute(
+            text('SELECT owner_id, generation FROM ocu_skill_name_owner WHERE name = :name'), {'name': INVOICE}
+        ).one_or_none()
+
+
+@pytest.mark.usefixtures('registry')
+def test_first_upload_creates_a_private_skill_for_the_owner(admin, member, monkeypatch):
+    from open_webui.models.ocu_skills import OcuSkills
+    from open_webui.test.routers.test_ocu_skill_user_routes import _set_bypass, _user_listing
+
+    _set_bypass(monkeypatch, False)
     body = _skill_zip_for(INVOICE)
 
     response = _upload(admin, body)
@@ -403,7 +422,19 @@ def test_first_upload_creates_the_skill_with_one_wildcard_grant(admin):
     sha = hashlib.sha256(body).hexdigest()
     assert response.json() == {'name': INVOICE, 'description': f'{INVOICE} skill', 'zip_sha256': sha, 'size': len(body)}
     listed = _listing(get_client(), admin)[INVOICE]
-    assert (listed['created_by'], listed['zip_sha256'], listed['access_grants']) == (admin.id, sha, [EVERYONE_READ])
+    assert (listed['created_by'], listed['zip_sha256'], listed['access_grants']) == (admin.id, sha, [])
+    assert listed['display_name'] is None
+    owner, generation = _reservation()
+    assert owner == admin.id and uuid.UUID(generation).version == 4 and uuid.UUID(generation).hex == generation
+    assert [item['name'] for item in _user_listing(admin)] == [INVOICE]
+    assert _user_listing(member) == []
+    access = get_client().post(
+        f'{SKILLS_PATH}/{INVOICE}/access', json={'access_grants': [EVERYONE_READ]}, headers=_session_headers(admin.id)
+    )
+    assert access.status_code == 200 and access.json()['access_grants'] == [EVERYONE_READ]
+    assert _upload(admin, body).status_code == 200
+    assert _listing(get_client(), admin)[INVOICE]['access_grants'] == [EVERYONE_READ]
+    assert _reservation() == (owner, generation)
     assert asyncio.run(OcuSkills.get_by_name(INVOICE)).data == body
 
 
@@ -414,8 +445,79 @@ def test_first_upload_replaces_orphaned_grants_and_disables(admin):
     response = _upload(admin, _skill_zip_for(INVOICE))
 
     assert response.status_code == 200, response.text
-    assert _grants('ocu_skill', INVOICE) == [('user', '*', 'read')]
+    assert _grants('ocu_skill', INVOICE) == []
     assert _disables(INVOICE) == []
+
+
+@pytest.mark.usefixtures('registry')
+@pytest.mark.parametrize('reserved', [False, True])
+def test_concurrent_creations_never_overwrite_the_winner(admin, second_admin, reserved):
+    from open_webui.internal.db import async_engine
+    from open_webui.models.ocu_skills import OcuSkills
+
+    if reserved:
+        assert _upload(admin, _skill_zip_for(INVOICE)).status_code == 200
+        assert asyncio.run(OcuSkills.delete_with_grants_and_disables(INVOICE))
+    barrier, connections = Barrier(2, timeout=10), set()
+
+    def meet(conn, _cursor, statement, *_args):
+        if conn not in connections and statement.startswith(('UPDATE ocu_skill', 'INSERT INTO ocu_skill')):
+            connections.add(conn)
+            barrier.wait()
+
+    actors = [admin, second_admin]
+    bodies = [_skill_zip_for(INVOICE, description=f'upload {i}') for i in range(2)]
+    event.listen(async_engine.sync_engine, 'before_cursor_execute', meet)
+    try:
+        with ThreadPoolExecutor(2) as pool:
+            statuses = [response.status_code for response in pool.map(_upload, actors, bodies)]
+    finally:
+        event.remove(async_engine.sync_engine, 'before_cursor_execute', meet)
+    assert len(connections) == 2 and sorted(statuses) == [200, 409]
+    winner = statuses.index(200)
+    row = asyncio.run(OcuSkills.get_by_name(INVOICE))
+    assert row.data == bodies[winner] and row.zip_sha256 == hashlib.sha256(row.data).hexdigest()
+    owner, generation = _reservation()
+    assert row.created_by == owner == (admin if reserved else actors[winner]).id
+    assert uuid.UUID(generation).version == 4 and uuid.UUID(generation).hex == generation
+    assert not _grants('ocu_skill', INVOICE)
+
+
+@pytest.mark.usefixtures('registry')
+@pytest.mark.parametrize('gone', [False, True])
+def test_admin_recreation_is_private_and_only_inherits_a_surviving_account(admin, second_admin, gone):
+    from open_webui.internal.db import engine
+    from open_webui.models.ocu_skills import OcuSkills
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    body = _skill_zip_for(INVOICE)
+    assert _upload(admin, body).status_code == 200
+    old = _reservation()
+    with engine.begin() as conn:
+        conn.execute(
+            text('INSERT INTO skill_user_install VALUES (:u, :kind, :n)'),
+            [{'n': INVOICE, 'kind': kind, 'u': USER_U} for kind in ('native', 'uploaded')],
+        )
+    assert _upload(second_admin, body).status_code == 200
+    choices = text('SELECT skill_kind FROM skill_user_install WHERE skill_key = :n AND user_id = :u')
+    with engine.connect() as conn:
+        assert set(conn.scalars(choices, {'n': INVOICE, 'u': USER_U})) == {'native', 'uploaded'}
+    assert asyncio.run(OcuSkills.delete_with_grants_and_disables(INVOICE))
+    if gone:
+        asyncio.run(_delete_user(admin.id))
+    asyncio.run(_seed_orphans(INVOICE, 'old-group'))
+    with patch.object(AsyncSession, 'commit', side_effect=RuntimeError('rollback')):
+        with pytest.raises(RuntimeError, match='rollback'):
+            _upload(second_admin, body)
+    assert _reservation() == old and asyncio.run(OcuSkills.get_metadata(INVOICE)) is None
+    assert _grants('ocu_skill', INVOICE) == [('group', 'old-group', 'read')] and _disables(INVOICE) == [USER_U]
+    assert _upload(second_admin, body).status_code == 200
+    owner, generation = _reservation()
+    assert generation != old.generation and owner == (second_admin if gone else admin).id
+    assert asyncio.run(OcuSkills.get_metadata(INVOICE)).created_by == owner
+    assert not _grants('ocu_skill', INVOICE) and not _disables(INVOICE)
+    with engine.connect() as conn:
+        assert list(conn.scalars(choices, {'n': INVOICE, 'u': USER_U})) == ['native']
 
 
 @pytest.fixture
@@ -450,6 +552,7 @@ def second_admin():
 def test_replace_keeps_narrowed_grants_and_disables(admin, second_admin, stored_invoice):
     from open_webui.models.ocu_skills import OcuSkills
 
+    original = _reservation()
     a = stored_invoice['skill']
     body = _skill_zip_for(INVOICE, (f'{INVOICE}/notes.md', 'B'), description=DESCRIPTION_B)
     assert body != stored_invoice['body']
@@ -463,6 +566,7 @@ def test_replace_keeps_narrowed_grants_and_disables(admin, second_admin, stored_
     assert (b.data, b.zip_sha256, b.size, b.description) == (body, sha, len(body), DESCRIPTION_B)
     assert (b.created_by, b.created_at) == (admin.id, a.created_at)
     assert b.updated_at >= a.updated_at
+    assert original is not None and _reservation() == original
     assert _registry_state((INVOICE,)) == stored_invoice['state']
     listed = _listing(get_client(), admin)[INVOICE]
     assert (listed['zip_sha256'], listed['access_grants']) == (sha, [_group_read(stored_invoice['group_a'])])
@@ -471,7 +575,6 @@ def test_replace_keeps_narrowed_grants_and_disables(admin, second_admin, stored_
 def test_replace_commit_failure_keeps_the_previous_skill(admin, stored_invoice):
     from open_webui.internal.db import async_engine
     from open_webui.models.ocu_skills import OcuSkills
-    from sqlalchemy import event
     from sqlalchemy.ext.asyncio import AsyncSession
 
     statements = []
@@ -517,7 +620,7 @@ def test_upload_integrity_error_is_409_and_changes_nothing(admin, seeded_grants)
     from open_webui.models.ocu_skills import OcuSkills
     from sqlalchemy.exc import IntegrityError
 
-    # Only a concurrent first upload between the UPDATE and the INSERT can raise this (Postgres).
+    # An insert that collides with a concurrent first upload must not retry as a replacement.
     conflict = IntegrityError(
         'INSERT INTO ocu_skill (name) VALUES (?)', (INVOICE,), sqlite3.IntegrityError('UNIQUE constraint failed')
     )
@@ -594,6 +697,7 @@ def test_capped_body_reads_exactly_50_mb_whole():
 @pytest.mark.usefixtures('registry')
 def test_first_upload_commit_failure_writes_nothing_and_keeps_orphans(admin):
     from open_webui.models.ocu_skills import OcuSkill, OcuSkills
+    from sqlalchemy import select
     from sqlalchemy.ext.asyncio import AsyncSession
 
     asyncio.run(_seed_orphans(INVOICE, f'group-a-{uuid.uuid4()}'))
@@ -602,7 +706,7 @@ def test_first_upload_commit_failure_writes_nothing_and_keeps_orphans(admin):
 
     async def failing_commit(self):
         # Proves the failure hit the upload's own commit, not an earlier one in the request.
-        reached_insert.append(any(isinstance(obj, OcuSkill) for obj in self.new))
+        reached_insert.append(await self.scalar(select(OcuSkill.name).where(OcuSkill.name == INVOICE)) == INVOICE)
         raise RuntimeError('injected commit failure')
 
     with patch.object(AsyncSession, 'commit', failing_commit):
@@ -610,6 +714,7 @@ def test_first_upload_commit_failure_writes_nothing_and_keeps_orphans(admin):
             _upload(admin, _skill_zip_for(INVOICE))
 
     assert True in reached_insert
+    assert _reservation() is None
     assert asyncio.run(OcuSkills.get_by_name(INVOICE)) is None
     assert _registry_state((INVOICE,)) == before
     assert ('user', '*', 'read') not in before['grants'][INVOICE] and before['disables'][INVOICE] == [USER_U]

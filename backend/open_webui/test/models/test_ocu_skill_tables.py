@@ -59,6 +59,8 @@ def _ensure_registry_schema(engine) -> None:
 
 @pytest.fixture(scope='module', autouse=True)
 def _registry_tables():
+    import open_webui.config  # noqa: F401 - apply the full migration chain, including name reservations.
+
     _ensure_registry_schema(_engine())
     yield
 
@@ -68,6 +70,7 @@ def _empty_registry():
     def wipe():
         with _engine().begin() as conn:
             conn.execute(text('DELETE FROM ocu_skill'))
+            conn.execute(text('DELETE FROM ocu_skill_name_owner'))
             conn.execute(text('DELETE FROM ocu_skill_user_disable'))
             conn.execute(text("DELETE FROM access_grant WHERE resource_type = 'ocu_skill'"))
 
@@ -308,7 +311,7 @@ async def _insert(name: str):
 
 @pytest.mark.asyncio
 @pytest.mark.usefixtures('_empty_registry')
-async def test_first_upsert_writes_row_and_replaces_orphans_with_one_wildcard_grant_in_one_commit():
+async def test_first_upsert_writes_private_row_and_purges_orphans_in_one_commit():
     import hashlib
     from unittest.mock import patch
 
@@ -331,7 +334,7 @@ async def test_first_upsert_writes_row_and_replaces_orphans_with_one_wildcard_gr
     assert row is not None and row.model_dump(exclude={'data'}) == inserted.model_dump()
     assert (row.data, row.zip_sha256, row.size) == (b'PK-ins-a', hashlib.sha256(b'PK-ins-a').hexdigest(), 8)
     assert (row.description, row.created_by, row.created_at) == ('ins-a description', 'admin-id', row.updated_at)
-    assert await _grants_and_disables('ins-a') == ([('user', '*', 'read')], [])
+    assert await _grants_and_disables('ins-a') == ([], [])
 
 
 @pytest.mark.asyncio
@@ -387,8 +390,12 @@ async def test_upsert_of_existing_name_replaces_in_place_keeping_grants_and_disa
         replaced = await _replace('rep-a')
 
     assert len(commits) == 1
-    skill_statements = [s.lstrip().upper() for s in recorder.statements if 'ocu_skill' in s]
-    assert skill_statements[0].startswith('UPDATE OCU_SKILL'), recorder.statements
+    skill_statements = [' '.join(s.upper().split()) for s in recorder.statements if 'ocu_skill' in s]
+    # A reservation write now precedes replacement, still without reading the old ZIP.
+    reserve = next(i for i, s in enumerate(skill_statements) if s.startswith('INSERT INTO OCU_SKILL_NAME_OWNER'))
+    live = next(i for i, s in enumerate(skill_statements) if ' FROM OCU_SKILL ' in s)
+    replace = next(i for i, s in enumerate(skill_statements) if s.startswith('UPDATE OCU_SKILL SET'))
+    assert reserve < live < replace, recorder.statements
     assert not any('RETURNING' in s for s in skill_statements), recorder.statements
     assert not any(s.startswith('SELECT') and 'OCU_SKILL.DATA' in s for s in skill_statements), recorder.statements
     row = await OcuSkills.get_by_name('rep-a')
@@ -400,6 +407,8 @@ async def test_upsert_of_existing_name_replaces_in_place_keeping_grants_and_disa
         'replaced',
     )
     assert (row.created_by, row.created_at) == ('admin-id', old)
+    with _engine().connect() as conn:
+        assert conn.scalar(text("SELECT owner_id FROM ocu_skill_name_owner WHERE name = 'rep-a'")) == 'admin-id'
     assert row.updated_at >= old
     assert await _grants_and_disables('rep-a') == ([('group', 'group-a', 'read')], ['user-u'])
 
@@ -425,6 +434,8 @@ async def test_upsert_replace_commit_failure_keeps_the_previous_row_grants_and_d
 
     after = (await OcuSkills.get_by_name('rep-a'), await _grants_and_disables('rep-a'))
     assert after == before
+    with _engine().connect() as conn:
+        assert not conn.scalar(text("SELECT count(*) FROM ocu_skill_name_owner WHERE name = 'rep-a'"))
     assert (after[0].data, after[0].zip_sha256, after[0].size, after[0].description) == (
         b'ZIPrep-a',
         'sha-rep-a',
