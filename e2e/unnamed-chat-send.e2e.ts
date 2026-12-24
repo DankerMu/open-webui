@@ -9,6 +9,7 @@ import {
 	MODEL,
 	openNewChat,
 	prompt,
+	rejectRead,
 	routeSocket,
 	sendAndStop,
 	sendLog,
@@ -509,27 +510,6 @@ async function afterRead(page: Page, path: string, resume: () => void) {
 	const parsed = page.waitForEvent('console', (message) => message.text() === 'parsed ' + path);
 	resume();
 	await parsed;
-}
-
-async function rejectRead(page: Page, path: string) {
-	await page.route('**' + path, (route) =>
-		route.request().method() === 'GET'
-			? route.fulfill({ status: 404, json: { detail: 'Fixture missing chat' } })
-			: route.fallback()
-	);
-	return async () => {
-		const { errors } = fixtures.get(page)!;
-		for (const expected of [
-			({ text, url }: PageError) => url.endsWith(path) && text.includes('status of 404'),
-			({ text, url }: PageError) =>
-				url.includes('/apis/chats/index.ts') && text.includes('Fixture missing chat'),
-			({ text, url }: PageError) =>
-				url.includes('/chat/Chat.svelte') && text.includes('getChatById failed')
-		]) {
-			await expect.poll(() => errors.filter(expected).length).toBe(1);
-			errors.splice(errors.findIndex(expected), 1);
-		}
-	};
 }
 
 async function checkY(page: Page, y: string, done: boolean) {

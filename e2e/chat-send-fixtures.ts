@@ -264,6 +264,28 @@ export async function sendLog(page: Page, testInfo: TestInfo) {
 	expect(fx.errors, 'console and page errors').toEqual([]);
 }
 
+// Reject a chat GET and account for its HTTP, API and component errors exactly once.
+export async function rejectRead(page: Page, path: string) {
+	await page.route('**' + path, (route) =>
+		route.request().method() === 'GET'
+			? route.fulfill({ status: 404, json: { detail: 'Fixture missing chat' } })
+			: route.fallback()
+	);
+	return async () => {
+		const { errors } = fixtures.get(page)!;
+		for (const expected of [
+			({ text, url }: PageError) => url.endsWith(path) && text.includes('status of 404'),
+			({ text, url }: PageError) =>
+				url.includes('/apis/chats/index.ts') && text.includes('Fixture missing chat'),
+			({ text, url }: PageError) =>
+				url.includes('/chat/Chat.svelte') && text.includes('getChatById failed')
+		]) {
+			await expect.poll(() => errors.filter(expected).length).toBe(1);
+			errors.splice(errors.findIndex(expected), 1);
+		}
+	};
+}
+
 // Waits for the one console error a failed send logs and removes it, so `sendLog` checks the rest:
 // a rejection logs a failed-resource line for the completion, an error answer the `console.error`
 // of handleOpenAIError.
