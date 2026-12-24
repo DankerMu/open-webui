@@ -188,17 +188,18 @@ def test_w4_a_write_of_another_chat_does_not_wait(monkeypatch):
 
 
 class _Store:
-    """A small class whose serialized method records the registry during each call."""
+    """A small class whose serialized method records whether its own lock is registered during each call."""
 
     def __init__(self):
-        self.registry_seen: list[list[str]] = []
+        self.registered: list[bool] = []
 
     @serialized_by_chat
-    async def write(self, id, *, entered=None, fail=None):
-        self.registry_seen.append(sorted(chat_row_write._locks.keys()))
-        if fail is not None:
+    async def write(self, id, *, entered=None, release=None, fail=False):
+        self.registered.append(id in chat_row_write._locks)
+        if entered is not None:
             entered.set()
-            await fail.wait()
+            await release.wait()
+        if fail:
             raise ValueError(id)
         return id
 
@@ -208,13 +209,13 @@ def test_w5_a_raising_write_releases_its_lock_and_the_registry_empties():
     seen: list = []
 
     async def scenario():
-        entered, fail = asyncio.Event(), asyncio.Event()
-        failing = asyncio.create_task(store.write('row-write-w5', entered=entered, fail=fail))
+        entered, release = asyncio.Event(), asyncio.Event()
+        failing = asyncio.create_task(store.write('row-write-w5', entered=entered, release=release, fail=True))
         await asyncio.wait_for(entered.wait(), FREE_WAIT)
         waiting = asyncio.create_task(store.write(id='row-write-w5'))
         done, _ = await asyncio.wait([waiting], timeout=HELD_WAIT)
         seen.append(bool(done))
-        fail.set()
+        release.set()
         seen.append(await asyncio.wait_for(waiting, FREE_WAIT))
         await failing
 
@@ -222,11 +223,53 @@ def test_w5_a_raising_write_releases_its_lock_and_the_registry_empties():
         asyncio.run(scenario())
     # The exception's traceback held the wrapper's frame and with it the lock. asyncio.run leaves the
     # traceback in a cycle with the finished task, so the cycle collector frees them, as it would in the server.
+    # The registry is process-wide: only this test's id is checked, another test may leave its own until collected.
     gc.collect()
-    assert dict(chat_row_write._locks) == {}
+    assert 'row-write-w5' not in chat_row_write._locks
     assert seen == [False, 'row-write-w5']
-    assert store.registry_seen == [['row-write-w5'], ['row-write-w5']]
+    assert store.registered == [True, True]
     assert _Store.write.__name__ == 'write'
+
+
+@pytest.mark.parametrize('first_cancelled', ['waiter', 'holder'])
+def test_w7_a_cancelled_write_releases_its_lock(first_cancelled):
+    store = _Store()
+    chat_id = f'row-write-w7-{first_cancelled}'
+
+    async def scenario():
+        entered, release = asyncio.Event(), asyncio.Event()
+        holder = asyncio.create_task(store.write(chat_id, entered=entered, release=release))
+        await asyncio.wait_for(entered.wait(), FREE_WAIT)
+        # Kept so a lock left acquired stays in the registry and blocks the next call instead of being dropped.
+        lock = chat_row_write._locks[chat_id]
+        waiter = asyncio.create_task(store.write(chat_id))
+        done, _ = await asyncio.wait([waiter], timeout=HELD_WAIT)
+        outcome = {'waiter_finished_while_held': bool(done)}
+        if first_cancelled == 'waiter':
+            waiter.cancel()
+            holder.cancel()
+            ended = await asyncio.gather(holder, waiter, return_exceptions=True)
+            outcome['cancelled'] = [isinstance(result, asyncio.CancelledError) for result in ended]
+            outcome['locked_after_cancel'] = lock.locked()
+            outcome['next'] = await asyncio.wait_for(store.write(chat_id), FREE_WAIT)
+        else:
+            holder.cancel()
+            outcome['next'] = await asyncio.wait_for(waiter, FREE_WAIT)
+            ended = await asyncio.gather(holder, return_exceptions=True)
+            outcome['cancelled'] = [isinstance(result, asyncio.CancelledError) for result in ended]
+            outcome['locked_after_cancel'] = lock.locked()
+        return outcome
+
+    outcome = asyncio.run(scenario())
+    cancelled = [True, True] if first_cancelled == 'waiter' else [True]
+    assert outcome == {
+        'waiter_finished_while_held': False,
+        'cancelled': cancelled,
+        'locked_after_cancel': False,
+        'next': chat_id,
+    }
+    gc.collect()
+    assert chat_id not in chat_row_write._locks
 
 
 class _RecordingSession:
