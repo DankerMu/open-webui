@@ -278,6 +278,12 @@ test('A-T07 unsaved Workspace persists before access and temporary chats stay ex
 	}
 });
 
+async function expectSidebarSvgProof(page: Page) {
+	// The frame title can change while page.html still shows the same proof text (#1275).
+	const proof = page.frameLocator('iframe[title="diagram.svg"]').locator('svg:root #proof');
+	await expect(proof).toHaveText('null|blocked|blocked|blocked');
+}
+
 test('A-T01 generated HTML keeps opaque origin in sidebar, message link and direct tab', async ({
 	page,
 	context: browser,
@@ -335,9 +341,7 @@ test('A-T01 generated HTML keeps opaque origin in sidebar, message link and dire
 		await resources.resources(sidebarDocument, sidebarOffset);
 		await page.screenshot({ path: `${evidence}/workspace-sidebar.png`, fullPage: true });
 		await panel.getByRole('button', { name: 'diagram.svg' }).click();
-		await expect(page.frameLocator('iframe[title="diagram.svg"]').locator('#proof')).toHaveText(
-			'null|blocked|blocked|blocked'
-		);
+		await expectSidebarSvgProof(page);
 		await expect
 			.poll(() => page.evaluate(() => window.fixtureEvents))
 			.toContainEqual({
@@ -389,9 +393,7 @@ test('A-T01 generated HTML keeps opaque origin in sidebar, message link and dire
 			'sandbox',
 			'allow-scripts allow-forms'
 		);
-		await expect(page.frameLocator('iframe[title="diagram.svg"]').locator('#proof')).toHaveText(
-			'null|blocked|blocked|blocked'
-		);
+		await expectSidebarSvgProof(page);
 		expect(parent.errors).toEqual([]);
 
 		await page.goto(`/c/${context.chats.link}`);
@@ -458,9 +460,7 @@ test('A-T01 generated HTML keeps opaque origin in sidebar, message link and dire
 			'aria-pressed',
 			'true'
 		);
-		await expect(page.frameLocator('iframe[title="diagram.svg"]').locator('#proof')).toHaveText(
-			'null|blocked|blocked|blocked'
-		);
+		await expectSidebarSvgProof(page);
 		expect(browser.pages()).toHaveLength(beforeClickTabs);
 		const linkedSvg = await observeNativeOcuPopup(
 			browser,
