@@ -19,6 +19,7 @@ from open_webui.models.skills import (
     Skills,
     SkillUserResponse,
 )
+from open_webui.models.users import UserModel
 from open_webui.utils.access_control import filter_allowed_access_grants, has_permission
 from open_webui.utils.auth import get_admin_user, get_verified_user
 from pydantic import BaseModel
@@ -143,6 +144,26 @@ async def export_skills(
         return await Skills.get_skills(db=db, user_id=user.id)
 
 
+async def _require_skill_management(user: UserModel, db: AsyncSession, skill: SkillModel | None = None) -> None:
+    """Creation needs workspace permission alone. Existing skills also require write authority."""
+    if user.role == 'admin':
+        return
+    if await has_permission(user.id, 'workspace.skills', await Config.get('user.permissions'), db=db):
+        if skill is None or skill.user_id == user.id:
+            return
+        if await AccessGrants.has_access(user.id, 'skill', skill.id, permission='write', db=db):
+            return
+    raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=ERROR_MESSAGES.UNAUTHORIZED)
+
+
+async def _writable_skill(skill_id: str, user: UserModel, db: AsyncSession) -> SkillModel:
+    skill = await Skills.get_skill_by_id(skill_id, db=db)
+    if skill is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=ERROR_MESSAGES.NOT_FOUND)
+    await _require_skill_management(user, db, skill)
+    return skill
+
+
 ############################
 # CreateNewSkill
 ############################
@@ -155,14 +176,7 @@ async def create_new_skill(
     user=Depends(get_verified_user),
     db: AsyncSession = Depends(get_async_session),
 ):
-    if user.role != 'admin' and not (
-        await has_permission(user.id, 'workspace.skills', await Config.get('user.permissions'), db=db)
-        or await has_permission(user.id, 'workspace.skills_import', await Config.get('user.permissions'), db=db)
-    ):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail=ERROR_MESSAGES.UNAUTHORIZED,
-        )
+    await _require_skill_management(user, db)
 
     form_data.id = form_data.id.lower().replace(' ', '-')
 
@@ -279,28 +293,7 @@ async def update_skill_by_id(
     user=Depends(get_verified_user),
     db: AsyncSession = Depends(get_async_session),
 ):
-    skill = await Skills.get_skill_by_id(id, db=db)
-    if not skill:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=ERROR_MESSAGES.NOT_FOUND,
-        )
-
-    if (
-        skill.user_id != user.id
-        and not await AccessGrants.has_access(
-            user_id=user.id,
-            resource_type='skill',
-            resource_id=skill.id,
-            permission='write',
-            db=db,
-        )
-        and user.role != 'admin'
-    ):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail=ERROR_MESSAGES.UNAUTHORIZED,
-        )
+    await _writable_skill(id, user, db)
 
     # Strip public/user grants the requesting user is not permitted to assign
     # (matches the channel/notes/calendar pattern). The access check above only
@@ -362,28 +355,7 @@ async def update_skill_access_by_id(
     user=Depends(get_verified_user),
     db: AsyncSession = Depends(get_async_session),
 ):
-    skill = await Skills.get_skill_by_id(id, db=db)
-    if not skill:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=ERROR_MESSAGES.NOT_FOUND,
-        )
-
-    if (
-        skill.user_id != user.id
-        and not await AccessGrants.has_access(
-            user_id=user.id,
-            resource_type='skill',
-            resource_id=skill.id,
-            permission='write',
-            db=db,
-        )
-        and user.role != 'admin'
-    ):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail=ERROR_MESSAGES.UNAUTHORIZED,
-        )
+    await _writable_skill(id, user, db)
 
     form_data.access_grants = await filter_allowed_access_grants(
         await Config.get('user.permissions'),
@@ -418,45 +390,21 @@ async def toggle_skill_by_id(
     user=Depends(get_verified_user),
     db: AsyncSession = Depends(get_async_session),
 ):
-    skill = await Skills.get_skill_by_id(id, db=db)
-    if skill:
-        if (
-            user.role == 'admin'
-            or skill.user_id == user.id
-            or await AccessGrants.has_access(
-                user_id=user.id,
-                resource_type='skill',
-                resource_id=skill.id,
-                permission='write',
-                db=db,
-            )
-        ):
-            skill = await Skills.toggle_skill_by_id(id, db=db)
-
-            if skill:
-                await publish_event(
-                    request,
-                    EVENTS.SKILL_ENABLED if skill.is_active else EVENTS.SKILL_DISABLED,
-                    actor=user,
-                    subject_id=skill.id,
-                    data={'name': skill.name},
-                )
-                return skill
-            else:
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail=ERROR_MESSAGES.DEFAULT('Error toggling skill'),
-                )
-        else:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail=ERROR_MESSAGES.UNAUTHORIZED,
-            )
-    else:
+    await _writable_skill(id, user, db)
+    skill = await Skills.toggle_skill_by_id(id, db=db)
+    if not skill:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=ERROR_MESSAGES.NOT_FOUND,
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=ERROR_MESSAGES.DEFAULT('Error toggling skill'),
         )
+    await publish_event(
+        request,
+        EVENTS.SKILL_ENABLED if skill.is_active else EVENTS.SKILL_DISABLED,
+        actor=user,
+        subject_id=skill.id,
+        data={'name': skill.name},
+    )
+    return skill
 
 
 ############################
@@ -471,28 +419,7 @@ async def delete_skill_by_id(
     user=Depends(get_verified_user),
     db: AsyncSession = Depends(get_async_session),
 ):
-    skill = await Skills.get_skill_by_id(id, db=db)
-    if not skill:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=ERROR_MESSAGES.NOT_FOUND,
-        )
-
-    if (
-        skill.user_id != user.id
-        and not await AccessGrants.has_access(
-            user_id=user.id,
-            resource_type='skill',
-            resource_id=skill.id,
-            permission='write',
-            db=db,
-        )
-        and user.role != 'admin'
-    ):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail=ERROR_MESSAGES.UNAUTHORIZED,
-        )
+    skill = await _writable_skill(id, user, db)
 
     result = await Skills.delete_skill_by_id(id, db=db)
     if result:

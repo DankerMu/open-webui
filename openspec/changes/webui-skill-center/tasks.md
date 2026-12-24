@@ -57,7 +57,7 @@ Minimal mergeable slice: atomic: 列表和单项读取共用同一访问谓词�
 
 ## 3. [webui] 约束原生技能管理资格
 
-- [ ] 3.1 原生创建、内容更新、授权更新、全局开关和删除统一检查管理资格，保留原生所有者、写协作者和管理员规则。用 `make test-backend`（真实数据库与 API 用例）验证。只有导入权限不能创建；失去管理权限不能借旧写授权修改。覆盖读者、写者、所有者、管理员权限矩阵，原生详情读取不变。
+- [x] 3.1 原生创建、内容更新、授权更新、全局开关和删除统一检查管理资格，保留原生所有者、写协作者和管理员规则。用 `make test-backend`（真实数据库与 API 用例）验证。只有导入权限不能创建；失去管理权限不能借旧写授权修改。覆盖读者、写者、所有者、管理员权限矩阵，原生详情读取不变。
 
 归属：原生权限
 
@@ -70,6 +70,13 @@ Minimal mergeable slice: atomic: 列表和单项读取共用同一访问谓词�
 Suggested fixture level: expanded - 共享 API、权限或事务边界
 
 Minimal mergeable slice: atomic: 同一管理资格必须守住所有可替代的原生写路径。
+
+**#1285 验证范围**（任务 3.1）
+
+- 选用 API、Auth。以真实数据库和会话调用 `routers/skills.py` 的创建、内容更新、授权更新、全局开关和删除。创建需管理员或 `workspace.skills`，仅导入权限不足。其余四项员工还须是所有者或有直接或组写权。管理员不受个人读取绕过开关限制。
+- 选用 Shared state、Error handling。逐入口对照读者、写者、所有者、管理员及管理权限被撤回后的结果。合法写入核对持久化，失权、仅读、匿名及待审核返回 401，目标缺失的已验证请求沿用 404。拒绝后内容、归属、授权、激活状态不变，删除未发生。
+- 选用 Legacy compatibility、Documentation。验证原生详情可读与拒绝路径不变，保留旧授权过滤、事件与事务，记录决策。执行 `make test-backend`、`make coverage-gate PART=backend`、`make lint-scoped`、`make smoke`、`make doc-gate`、`make decisions-verify`。
+- 未选 Config、File IO、Schema、Resource limits、Release。复用现有权限与存储，未引入文件、批处理或新依赖。脚本包管理、发布意图、普通编辑省略字段时的保留规则与界面不在本组。
 
 ## 4. [webui] 用公开意图原子修改原生技能授权
 
