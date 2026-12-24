@@ -1,0 +1,36 @@
+# Plan 3 WP3 · 技能中心
+
+## Why
+
+[WP2 智能体中心](https://github.com/DankerMu/open-webui/issues/1064) 已检查智能体引用的技能是否公开，但员工仍无法上传和管理脚本包。说明型技能与脚本包分散在工作空间、管理员和个人设置里，读权限还会直接决定脚本包是否进入新沙箱。
+
+## What Changes
+
+- 在「工作空间 → 技能」提供统一的桌面卡片、搜索和分页。「全部」列可读项，「我的」列可读的本人创建或本人添加项。所有已验证员工能消费和管理个人偏好，管理操作另查权限。
+- **BREAKING** 新脚本包默认私有，员工可上传、替换和管理自己的包。保留旧授权，删除包后保留名称归属，防止同名接管。两类技能均可下载，公开与定向授权分离。
+- **BREAKING** 对可读项，除本人拥有和当前管理员拥有且已公开的技能外，必须先添加才进入手选清单或新沙箱。个人关闭优先。删除设置里的两个旧入口和原生列表的额外操作。
+- 接通脚本包绑定和「一并发布」。OCU 只为本次清单中可用的绑定包添加阅读指令。原生绑定保留不依赖个人添加的规则，管理员运行时按实际读取绕过配置处理。
+- **BREAKING** 内部清单增加创建标识。按名称和创建标识分隔宿主缓存，按标识及摘要校验下载。一次删除后重建不会把新的私有字节写进旧挂载。
+
+## Capabilities
+
+### New Capabilities
+
+- `webui-skill-center` — 两类技能的统一浏览、个人添加、授权与下载操作、原生技能管理和聊天手选。
+- `webui-agent-uploaded-skill-bindings` — 编辑器绑定、回显、解除和失效项保护。
+
+### Modified Capabilities
+
+- `ocu-uploaded-skills` — 脚本包所有权、保留名、发布、下载和删除。
+- `ocu-uploaded-skill-preferences` — 可读、已添加和个人禁用分开计算。
+- `ocu-skill-registry-api` — 内部清单与个人可用集合一致，下载绑定创建标识与内容摘要。
+- `ocu-skill-cache-safety` — 旧清单和旧挂载不得接收重建后的私有内容。
+- `ocu-uploaded-skill-ui` — 设置页签退出，旧菜单和标签继续工作。
+- `ocu-skill-mention` — 将可用绑定与显式点名去重。
+- `webui-workspace-tabs` — 消费入口、合并计数和默认落点。
+- `webui-agent-publish-controls` — 智能体卡片与编辑器允许一并发布本人的脚本包。
+- `agent-platform-vocabulary` — 更新上传技能的归属和启用术语。
+
+## Impact
+
+WebUI 的技能表、授权、接口、聊天与工作空间界面、测试和操作手册，另有 OCU 的生产 filter、清单生成、缓存、挂载和测试。沿用 Plan 3 命名的 `add_skill_user_install` 迁移。跨仓库事项在 DankerMu/open-webui 跟踪。此次交付规格与工作项，未交付功能或部署。WP4 的召唤准备和 WP8 的成员发布不在本期。
