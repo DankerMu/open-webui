@@ -3000,6 +3000,12 @@
 		"tags": ["ocu"]
 	},
 	{
+		"path": "/api/v1/ocu/skills/{name}/publish",
+		"methods": ["POST"],
+		"name": "publish_skill",
+		"tags": ["ocu"]
+	},
+	{
 		"path": "/api/v1/ocu/skills/{name}/display-name",
 		"methods": ["POST"],
 		"name": "update_skill_display_name",

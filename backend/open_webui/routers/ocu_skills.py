@@ -10,6 +10,7 @@ import asyncio
 import hmac
 import os
 import unicodedata
+from functools import partial
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
@@ -32,6 +33,7 @@ from open_webui.utils.auth import get_admin_user, get_verified_user
 from open_webui.utils.ocu_skill_zip import SkillZipError, validate_skill_zip
 from pydantic import BaseModel, Field, StrictBool, StrictStr
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
 
 router = APIRouter()
 
@@ -109,6 +111,16 @@ class OcuSkillAccessGrant(BaseModel):
 
 class OcuSkillAccessForm(BaseModel):
     access_grants: list[OcuSkillAccessGrant]
+
+
+class OcuSkillPublishForm(BaseModel, extra='forbid'):
+    # Never accept an access list here: publication changes only the wildcard.
+    published: StrictBool
+
+
+class OcuSkillPublication(BaseModel):
+    name: str
+    published: bool
 
 
 class OcuSkillDisplayNameForm(BaseModel):
@@ -237,6 +249,34 @@ async def update_skill_access(name: str, form_data: OcuSkillAccessForm, user=Dep
     return _admin_item(skill, grants)
 
 
+async def _may_manage(user_id: str, db: AsyncSession, *, publishing: bool = False) -> bool:
+    """Check employee permissions after acquiring the package lock."""
+    permissions = await Config.get('user.permissions')
+    if not await has_permission(user_id, 'workspace.skills', permissions, db=db):
+        return False
+    return not publishing or (
+        await has_permission(user_id, 'sharing.skills', permissions, db=db)
+        and await has_permission(user_id, 'sharing.public_skills', permissions, db=db)
+    )
+
+
+@router.post('/{name}/publish', response_model=OcuSkillPublication)
+async def publish_skill(name: str, form_data: OcuSkillPublishForm, user=Depends(get_verified_user)):
+    try:
+        published = await OcuSkills.set_published(
+            name,
+            form_data.published,
+            actor=user.id,
+            is_admin=user.role == 'admin',
+            check_management=partial(_may_manage, user.id, publishing=form_data.published),
+        )
+    except SkillManagementDenied as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=ERROR_MESSAGES.ACCESS_PROHIBITED) from exc
+    except SkillUnavailable as exc:
+        raise _skill_not_found() from exc
+    return OcuSkillPublication(name=name, published=published)
+
+
 def _checked_display_name(display_name: str | None) -> str | None:
     """The trimmed name, or None to clear it; 400 with the broken rule as the detail (design Decision 3)."""
     trimmed = (display_name or '').strip()
@@ -273,11 +313,9 @@ async def update_skill_display_name(name: str, form_data: OcuSkillDisplayNameFor
 
 @router.delete('/{name}', response_model=bool)
 async def delete_skill(name: str, user=Depends(get_verified_user)):
-    is_admin = user.role == 'admin'
-    can_manage = is_admin or await has_permission(user.id, 'workspace.skills', await Config.get('user.permissions'))
     try:
         deleted = await OcuSkills.delete_with_grants_and_disables(
-            name, actor=user.id, is_admin=is_admin, can_manage=can_manage
+            name, actor=user.id, is_admin=user.role == 'admin', check_management=partial(_may_manage, user.id)
         )
     except SkillManagementDenied as exc:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=ERROR_MESSAGES.ACCESS_PROHIBITED) from exc

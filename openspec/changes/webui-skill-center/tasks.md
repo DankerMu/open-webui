@@ -271,7 +271,7 @@ Minimal mergeable slice: atomic: 添加和移除共用同一主键与目标状�
 
 ## 14. [webui] 发布与撤回脚本包
 
-- [ ] 14.1 实现 `POST /api/v1/ocu/skills/{name}/publish`，按所有权、管理资格和分享权限原子改变通配授权，按删除同样的顺序保护创建标识。用 `make test-backend` 验证。管理员和预置员工所有者开关幂等，缺分享权限可撤不可新发，具名授权保留。非法或无权请求、提交失败及并发删除无部分写入；A 发布后 B 未添加时其注册清单不含该包。
+- [x] 14.1 实现 `POST /api/v1/ocu/skills/{name}/publish`，按所有权、管理资格和分享权限原子改变通配授权，按删除同样的顺序保护创建标识。用 `make test-backend` 验证。管理员和预置员工所有者开关幂等，缺分享权限可撤不可新发，具名授权保留。非法或无权请求、提交失败及并发删除无部分写入；A 发布后 B 未添加时其注册清单不含该包。
 
 归属：上传发布
 
@@ -284,6 +284,14 @@ Minimal mergeable slice: atomic: 添加和移除共用同一主键与目标状�
 Suggested fixture level: expanded - 共享 API、权限或事务边界
 
 Minimal mergeable slice: atomic: 两方向是同一目标状态接口，缺任一方向无法撤回或重试。
+
+**#1296 验证范围**（任务 14.1）
+
+- 选用 API、Schema、Auth。真实 POST `/{name}/publish` 只接受必填严格布尔 published，成功 200 返回存储后的 {name,published}，非法或缺字段 422。管理员不依赖读取绕过，员工需拥有包及 `workspace.skills`，发布还须两项技能分享权限，任缺其一仍可撤回。匿名和待审核 401，缺管理权或可读非所有者 403，不可见、缺失、工作区关闭 404。
+- 选用 Concurrency、Error handling。复用名称锁与创建标识，发布只补一条 `user:*:read`，撤回清除公开通配。双向重复调用幂等，保留具名用户及组授权、包、归属、标识、个人添加和关闭。验证提交失败完整回滚，删除后无孤儿授权，重建后迟到请求不影响新包。
+- 选用 Legacy compatibility、Resource limits。保留管理员 access 和现有上传限制，员工发布后另一员工可读但未添加不进入内部清单。操作不读取 ZIP，不泄露授权列表。同步路由快照。
+- 选用 Documentation。同步说明与决策，运行 `make test-backend`、`make coverage-gate PART=backend`、`make lint-scoped`、`make smoke`、`make doc-gate`、`make decisions-verify`。
+- 未选 Config、File IO、Release。不改配置、文件、依赖、原生技能或员工上传。
 
 ## 15. [webui] 允许所有者管理脚本包显示名
 
