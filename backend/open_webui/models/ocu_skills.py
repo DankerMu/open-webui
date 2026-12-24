@@ -10,9 +10,10 @@ from contextlib import asynccontextmanager
 from open_webui.internal.db import Base, get_async_db_context
 from open_webui.models.access_grants import AccessGrant, AccessGrantModel, AccessGrants
 from open_webui.models.groups import Group, GroupMember
+from open_webui.models.skill_installs import SkillUserInstall
 from open_webui.models.users import User
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy import BigInteger, Column, LargeBinary, Text, delete, select, text, update
+from sqlalchemy import BigInteger, Column, LargeBinary, Text, and_, delete, or_, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import deferred, synonym, undefer
@@ -96,9 +97,7 @@ async def _purge_package_state(db: AsyncSession, name: str) -> None:
         delete(AccessGrant).where(AccessGrant.resource_type == OCU_SKILL_RESOURCE_TYPE, AccessGrant.resource_id == name)
     )
     await db.execute(delete(OcuSkillUserDisable).where(OcuSkillUserDisable.skill_name == name))
-    await db.execute(
-        text("DELETE FROM skill_user_install WHERE skill_kind = 'uploaded' AND skill_key = :name"), {'name': name}
-    )
+    await db.execute(delete(SkillUserInstall).where(SkillUserInstall.for_skill('uploaded', name)))
 
 
 async def _lock_upload_name(db: AsyncSession, name: str, actor: str) -> tuple[OcuSkillNameOwner, bool, OcuSkill | None]:
@@ -145,14 +144,45 @@ async def _locked_package(name: str, actor: str, db: AsyncSession | None = None)
             raise
 
 
-async def _readable_skills(db: AsyncSession, user_id: str, bypass: bool, names: list[str] | None):
+def _enabled_for(user_id: str, switch: bool | None):
+    """For a toggle, project the requested switch under the lock, subject to the same eligibility as a list."""
+    installed = (
+        select(SkillUserInstall.user_id)
+        .where(SkillUserInstall.user_id == user_id, SkillUserInstall.for_skill('uploaded', OcuSkill.name))
+        .exists()
+    )
+    admin_owner = select(User.id).where(User.id == OcuSkill.created_by, User.role == 'admin').exists()
+    published = (
+        select(AccessGrant.id)
+        .where(
+            AccessGrant.resource_type == OCU_SKILL_RESOURCE_TYPE,
+            AccessGrant.resource_id == OcuSkill.name,
+            AccessGrant.principal_type == 'user',
+            AccessGrant.principal_id == '*',
+            AccessGrant.permission == 'read',
+        )
+        .exists()
+    )
+    eligible = or_(OcuSkill.created_by == user_id, and_(admin_owner, published), installed)
+    if switch is not None:
+        return and_(eligible, switch)
+    disable = OcuSkillUserDisable
+    disabled = select(disable.user_id).where(disable.user_id == user_id, disable.skill_name == OcuSkill.name).exists()
+    return and_(eligible, ~disabled)
+
+
+async def _readable_skills(
+    db: AsyncSession, user_id: str, bypass: bool, names: list[str] | None, *, switch: bool | None = None
+):
     """Run on the lock holder's connection even when application session sharing is off."""
     if not user_id:
         return []
-    disable = OcuSkillUserDisable
-    disabled = select(disable.user_id).where(disable.user_id == user_id, disable.skill_name == OcuSkill.name).exists()
     query = select(
-        OcuSkill.name, OcuSkill.description, OcuSkill.display_name, OcuSkill.zip_sha256, (~disabled).label('enabled')
+        OcuSkill.name,
+        OcuSkill.description,
+        OcuSkill.display_name,
+        OcuSkill.zip_sha256,
+        _enabled_for(user_id, switch).label('enabled'),
     ).order_by(OcuSkill.name)
     if names is not None:
         query = query.where(OcuSkill.name.in_(names))
@@ -216,7 +246,7 @@ class OcuSkillTable:
         self, user_id: str, name: str, enabled: bool, db: AsyncSession | None = None, *, bypass: bool = False
     ) -> OcuSkillReadableModel:
         async with _locked_package(name, user_id, db) as (db, _):
-            readable = await _readable_skills(db, user_id, bypass, [name])
+            readable = await _readable_skills(db, user_id, bypass, [name], switch=enabled)
             if not readable:
                 raise SkillUnavailable(name)
             if enabled:
@@ -230,7 +260,7 @@ class OcuSkillTable:
                     ),
                     {'user': user_id, 'name': name},
                 )
-            return readable[0].model_copy(update={'enabled': enabled})
+            return readable[0]
 
     async def get_all(self, db: AsyncSession | None = None) -> list[OcuSkillModel]:
         async with get_async_db_context(db) as db:

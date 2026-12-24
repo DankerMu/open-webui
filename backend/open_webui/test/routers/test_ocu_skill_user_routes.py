@@ -6,7 +6,14 @@ import asyncio
 import time
 
 import pytest
-from open_webui.test.ocu_harness import _delete_user, _insert_user, _SelectRecorder, _session_headers, get_client
+from open_webui.test.ocu_harness import (
+    _delete_user,
+    _insert_user,
+    _installed,
+    _SelectRecorder,
+    _session_headers,
+    get_client,
+)
 from open_webui.test.routers.test_ocu_skills import (
     SKILLS_PATH,
     _disables,
@@ -21,12 +28,13 @@ MATRIX = ('hidden', 'open', 'team')
 
 @pytest.fixture
 def user_matrix():
-    """Skills open (user:* read), team (group A read) and hidden (no grant); M in group A, N and admin X not."""
+    """Admin X published open. Employee A owns hidden and team. M added team and has its group grant."""
     from open_webui.models.access_grants import AccessGrants
     from open_webui.models.groups import GroupForm, Groups
 
     async def seed():
         users = {
+            'A': await _insert_user(role='user', prefix='skills-owner'),
             'M': await _insert_user(role='user', prefix='skills-m'),
             'N': await _insert_user(role='user', prefix='skills-n'),
             'X': await _insert_user(role='admin', prefix='skills-x'),
@@ -35,14 +43,16 @@ def user_matrix():
         group = await Groups.insert_new_group(users['X'].id, GroupForm(name='skills-group-a', description='A'))
         assert group is not None and await Groups.add_users_to_group(group.id, [users['M'].id]) is not None
         for name in MATRIX:
-            await _seed_skill(name, updated_at=int(time.time()))
+            owner = users['X'] if name == 'open' else users['A']
+            await _seed_skill(name, updated_at=int(time.time()), created_by=owner.id)
         await AccessGrants.grant_access('ocu_skill', 'open', 'user', '*', 'read')
         await AccessGrants.grant_access('ocu_skill', 'team', 'group', group.id, 'read')
         return users, group
 
     asyncio.run(_wipe_registry())
     users, group = asyncio.run(seed())
-    yield users
+    with _installed(users['M'].id, 'team'):
+        yield users
     for user in users.values():
         asyncio.run(_delete_user(user.id))
     asyncio.run(Groups.delete_group_by_id(group.id))
@@ -74,10 +84,10 @@ def _set_bypass(monkeypatch, bypass: bool) -> None:
 @pytest.mark.parametrize(
     'caller,bypass,expected',
     [
-        ('M', True, ['open', 'team']),
-        ('N', True, ['open']),
-        ('X', True, ['hidden', 'open', 'team']),
-        ('X', False, ['open']),
+        ('M', True, {'open': True, 'team': True}),
+        ('N', True, {'open': True}),
+        ('X', True, {'hidden': False, 'open': True, 'team': False}),
+        ('X', False, {'open': True}),
     ],
     ids=['member', 'non-member', 'admin-bypass-on', 'admin-bypass-off'],
 )
@@ -87,7 +97,7 @@ def test_user_listing_shows_exactly_the_readable_skills(user_matrix, monkeypatch
     with _SelectRecorder() as recorder:
         listing = _user_listing(user_matrix[caller])
 
-    assert listing == [_user_item(name) for name in expected]
+    assert listing == [_user_item(name, enabled) for name, enabled in expected.items()]
     recorder.assert_no_skill_data_select()
 
 

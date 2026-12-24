@@ -6,7 +6,7 @@ import asyncio
 import json
 
 import pytest
-from open_webui.test.ocu_harness import _SelectRecorder, _session_headers, get_client
+from open_webui.test.ocu_harness import _installed, _SelectRecorder, _session_headers, get_client
 from open_webui.test.routers import test_ocu_skill_internal_routes, test_ocu_skills
 from open_webui.test.routers.test_ocu_skill_internal_routes import _user_config
 from open_webui.test.routers.test_ocu_skill_user_routes import _set_bypass, _toggle, _user_listing
@@ -91,7 +91,8 @@ def test_a_stored_display_name_reaches_every_webui_listing(admin, member, seeded
 def test_internal_user_config_keeps_its_keys_when_a_skill_has_a_display_name(member, seeded_grants, internal_key):
     _store_display_name('a', INVOICE_DISPLAY_NAME)
 
-    config = _user_config(member.email, internal_key)
+    with _installed(member.id, 'a'):
+        config = _user_config(member.email, internal_key)
 
     assert set(config) == {'email', 'enabled_skills'}
     assert [item['name'] for item in config['enabled_skills']] == ['a']

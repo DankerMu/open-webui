@@ -165,7 +165,7 @@ def test_user_config_excludes_the_callers_disabled_skill(user_matrix, internal_k
         ('M', False, ['open', 'team']),
         ('N', True, ['open']),
         ('N', False, ['open']),
-        ('X', True, ['hidden', 'open', 'team']),
+        ('X', True, ['open']),
         ('X', False, ['open']),
         # No role filter: a pending user gets the wildcard grant, and bypass is admin-only.
         ('P', True, ['open']),
