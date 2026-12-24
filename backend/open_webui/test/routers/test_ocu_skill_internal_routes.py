@@ -2,19 +2,22 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
+import time
 import uuid
 from unittest.mock import patch
 
 import pytest
 from open_webui.test.ocu_harness import _SelectRecorder, _session_headers, get_client
 from open_webui.test.routers import test_ocu_skill_user_routes, test_ocu_skills
-from open_webui.test.routers.test_ocu_skill_user_routes import MATRIX, _set_bypass, _toggle, _user_listing
+from open_webui.test.routers.test_ocu_skill_user_routes import MATRIX, _set_bypass, _toggle, _user_item, _user_listing
 from open_webui.test.routers.test_ocu_skills import (
     DESCRIPTION_B,
     INVOICE,
     SKILLS_PATH,
     _registry_state,
+    _seed_skill,
     _skill_zip_for,
     _upload,
 )
@@ -181,6 +184,32 @@ def test_user_config_matches_the_users_own_enabled_listing(
         assert names == [item['name'] for item in _user_listing(user) if item['enabled']]
 
 
+def test_private_package_owner_can_toggle_without_a_grant_and_only_enabled_items_reach_ocu(user_matrix, internal_key):
+    owner, stranger = user_matrix['N'], user_matrix['M']
+    asyncio.run(_seed_skill('private', updated_at=int(time.time()), created_by=owner.id))
+    before = _registry_state(('private',))
+    assert before['grants']['private'] == []
+
+    with _SelectRecorder() as recorder:
+        assert _user_listing(owner) == [_user_item('open'), _user_item('private')]
+        assert _config_names(owner.email, internal_key) == ['open', 'private']
+        assert _user_listing(stranger) == [_user_item('open'), _user_item('team')]
+        assert _config_names(stranger.email, internal_key) == ['open', 'team']
+        denied = _toggle(stranger, 'private', False)
+        assert denied.status_code == 404 and denied.content == _toggle(stranger, 'ghost', False).content
+        assert _registry_state(('private',)) == before
+
+        disabled = _toggle(owner, 'private', False)
+        assert (disabled.status_code, disabled.json()) == (200, _user_item('private', False))
+        assert _user_listing(owner) == [_user_item('open'), _user_item('private', False)]
+        assert _config_names(owner.email, internal_key) == ['open']
+        enabled = _toggle(owner, 'private', True)
+        assert (enabled.status_code, enabled.json()) == (200, _user_item('private'))
+        assert _config_names(owner.email, internal_key) == ['open', 'private']
+    recorder.assert_no_skill_data_select()
+    assert _registry_state(('private',)) == before
+
+
 def test_user_config_email_lookup_is_case_insensitive_and_echoes_the_path(user_matrix, internal_key):
     upper = user_matrix['M'].email.upper()
     assert upper != user_matrix['M'].email
@@ -195,8 +224,8 @@ def test_user_config_of_an_unknown_email_is_an_empty_list(user_matrix, internal_
 
 
 def test_download_returns_the_bytes_user_config_advertises(admin, stored_invoice, internal_key, monkeypatch):
-    # stored_invoice is narrowed to a group the admin is not in: bypass makes it the admin's.
-    _set_bypass(monkeypatch, True)
+    # The uploader still owns the package after granting read only to a group they do not belong to.
+    _set_bypass(monkeypatch, False)
     [advertised] = _user_config(admin.email, internal_key)['enabled_skills']
 
     response = _download(INVOICE, internal_key)

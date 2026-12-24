@@ -34,7 +34,7 @@ Minimal mergeable slice: atomic: 数据库版本必须一次建立后续写入�
 
 ## 2. [webui] 让脚本包所有者可读
 
-- [ ] 2.1 原有个人列表和单项读取判定纳入所有者，保持按名称过滤和无 ZIP 投影。用 `make test-backend` 验证。无授权的所有者能读；陌生人、匿名及未验证账号不越权；组、通配和两态管理员读取绕过有对照。已有场景把上传者排除在私有项之外时同步调整。
+- [x] 2.1 原有个人列表和单项读取判定纳入所有者，保持按名称过滤和无 ZIP 投影。用 `make test-backend` 验证。无授权的所有者能读；陌生人、匿名及未验证账号不越权；组、通配和两态管理员读取绕过有对照。已有场景把上传者排除在私有项之外时同步调整。
 
 归属：上传读取
 
@@ -47,6 +47,13 @@ Minimal mergeable slice: atomic: 数据库版本必须一次建立后续写入�
 Suggested fixture level: expanded - 共享 API、权限或事务边界
 
 Minimal mergeable slice: atomic: 列表和单项读取共用同一访问谓词。
+
+**#1284 验证范围**（任务 2.1）
+
+- 选用 API、Auth、Error handling。个人列表、按名开关与内部清单复用同一读取判断。已验证所有者以存活包 `created_by` 匹配用户 ID，无授权仍能读取。个人接口匿名及待审核返回 401，陌生人列表无私有包，操作与缺失同为 404 且不写入。保留直接、组、通配授权和管理员绕过开关两态，管理权不单独赋予个人读取权。
+- 选用 Resource limits、Legacy compatibility。用模型和真实路由测试核对空名称集、限定名称、排序、去重和 SQL 不读 ZIP。个人列表字段不变，关闭后仍可见但不进内部清单，重新开启后恢复。保留内部密钥与已有管理权限矩阵。
+- 选用 Documentation。同步直接受影响的权限说明和决策记录。运行 `make test-backend`、`make coverage-gate PART=backend`、`make lint-scoped`、`make smoke`、`make doc-gate`、`make decisions-verify`。
+- 未选 Config、File IO、Schema、Concurrency、Release。只调整读谓词，不改配置、文件、表、写入顺序或依赖。首传、添加、个人关闭规则与注册协议另有任务。
 
 ## 3. [webui] 约束原生技能管理资格
 

@@ -107,23 +107,22 @@ class OcuSkillTable:
     async def readable_skills(
         self, user_id: str, bypass: bool, names: list[str] | None = None, db: AsyncSession | None = None
     ) -> list[OcuSkillReadableModel]:
-        """The one readable/enabled-set definition (design Decision 6), ordered by name.
+        """List live skills readable by ownership, admin bypass or read grant, ordered by name.
 
-        A skill is readable when it exists and either bypass is set or the existing access-grant
-        filter (wildcard, direct user, group membership) grants read; it is enabled when the user
-        has no disable row for it. `names` narrows the set to those names.
+        The optional name filter and the user's disable preference apply to all three paths.
         """
         columns = (OcuSkill.name, OcuSkill.description, OcuSkill.display_name, OcuSkill.zip_sha256)
-        query = select(*columns).order_by(OcuSkill.name)
+        owned = (OcuSkill.created_by == user_id).label('owned')
+        query = select(*columns, owned).order_by(OcuSkill.name)
         if names is not None:
             query = query.where(OcuSkill.name.in_(names))
         async with get_async_db_context(db) as db:
             rows = (await db.execute(query)).all()
             if not bypass:
                 granted = await AccessGrants.get_accessible_resource_ids(
-                    user_id, OCU_SKILL_RESOURCE_TYPE, [row.name for row in rows], 'read', db=db
+                    user_id, OCU_SKILL_RESOURCE_TYPE, [row.name for row in rows if not row.owned], 'read', db=db
                 )
-                rows = [row for row in rows if row.name in granted]
+                rows = [row for row in rows if row.owned or row.name in granted]
             disable = OcuSkillUserDisable
             readable = [row.name for row in rows]
             query = select(disable.skill_name).where(disable.user_id == user_id, disable.skill_name.in_(readable))
