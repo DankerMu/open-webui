@@ -27,4 +27,4 @@ references: webui-skill-center, DankerMu/open-webui#1291
 
 ## Consequences
 
-同名操作会等待已有写入完成。先写入的设置随删除一并清理。该顺序不改变个人添加、公开权限和当前启用规则。
+同名操作会等待已有写入完成。先写入的设置随删除一并清理。[脚本包发布与撤回](2026-12-24-uploaded-skill-publication.md)沿用相同顺序。该顺序不改变个人添加、公开权限和当前启用规则。

@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import time
 import uuid
+from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager
 
 from open_webui.internal.db import Base, get_async_db_context
@@ -19,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import deferred, synonym, undefer
 
 OCU_SKILL_RESOURCE_TYPE = 'ocu_skill'
+ManagementCheck = Callable[[AsyncSession], Awaitable[bool]]
 
 
 class OcuSkill(Base):
@@ -144,6 +146,19 @@ async def _locked_package(name: str, actor: str, db: AsyncSession | None = None)
             raise
 
 
+def _public_grants(name):
+    return and_(
+        AccessGrant.resource_type == OCU_SKILL_RESOURCE_TYPE,
+        AccessGrant.resource_id == name,
+        AccessGrant.principal_type == 'user',
+        AccessGrant.principal_id == '*',
+    )
+
+
+def _published(name):
+    return select(AccessGrant.id).where(_public_grants(name), AccessGrant.permission == 'read').exists()
+
+
 def _enabled_for(user_id: str, switch: bool | None):
     """For a toggle, project the requested switch under the lock, subject to the same eligibility as a list."""
     installed = (
@@ -152,18 +167,7 @@ def _enabled_for(user_id: str, switch: bool | None):
         .exists()
     )
     admin_owner = select(User.id).where(User.id == OcuSkill.created_by, User.role == 'admin').exists()
-    published = (
-        select(AccessGrant.id)
-        .where(
-            AccessGrant.resource_type == OCU_SKILL_RESOURCE_TYPE,
-            AccessGrant.resource_id == OcuSkill.name,
-            AccessGrant.principal_type == 'user',
-            AccessGrant.principal_id == '*',
-            AccessGrant.permission == 'read',
-        )
-        .exists()
-    )
-    eligible = or_(OcuSkill.created_by == user_id, and_(admin_owner, published), installed)
+    eligible = or_(OcuSkill.created_by == user_id, and_(admin_owner, _published(OcuSkill.name)), installed)
     if switch is not None:
         return and_(eligible, switch)
     disable = OcuSkillUserDisable
@@ -191,6 +195,21 @@ async def _readable_skills(
         principals = {'user_id': user_id, 'group_ids': list(await db.scalars(groups))}
         query = AccessGrants.has_permission_filter(db, query, OcuSkill, principals, OCU_SKILL_RESOURCE_TYPE)
     return [OcuSkillReadableModel.model_validate(row) for row in (await db.execute(query)).mappings()]
+
+
+async def _require_manager(
+    db: AsyncSession, row: OcuSkill | None, actor: str, is_admin: bool, check_management: ManagementCheck | None
+) -> None:
+    if is_admin:
+        return
+    if row is None:
+        raise SkillUnavailable()
+    if row.created_by == actor:
+        if check_management and await check_management(db):
+            return
+    elif not await _readable_skills(db, actor, False, [row.name]):
+        raise SkillUnavailable(row.name)
+    raise SkillManagementDenied(row.name)
 
 
 class OcuSkillTable:
@@ -242,6 +261,29 @@ class OcuSkillTable:
             stored = await AccessGrants.set_access_grants(OCU_SKILL_RESOURCE_TYPE, name, grants, db=db, commit=False)
             return OcuSkillModel.model_validate(row), stored
 
+    async def set_published(
+        self, name: str, published: bool, *, actor: str, is_admin: bool, check_management: ManagementCheck
+    ) -> bool:
+        async with _locked_package(name, actor) as (db, row):
+            await _require_manager(db, row, actor, is_admin, check_management)
+            current = select(_published(name))
+            if not published:
+                await db.execute(delete(AccessGrant).where(_public_grants(name)))
+            elif not await db.scalar(current):
+                db.add(
+                    AccessGrant(
+                        id=str(uuid.uuid4()),
+                        resource_type=OCU_SKILL_RESOURCE_TYPE,
+                        resource_id=name,
+                        principal_type='user',
+                        principal_id='*',
+                        permission='read',
+                        created_at=int(time.time()),
+                    )
+                )
+                await db.flush()
+            return bool(await db.scalar(current))
+
     async def set_enabled(
         self, user_id: str, name: str, enabled: bool, db: AsyncSession | None = None, *, bypass: bool = False
     ) -> OcuSkillReadableModel:
@@ -268,20 +310,19 @@ class OcuSkillTable:
             return [OcuSkillModel.model_validate(row) for row in result.scalars().all()]
 
     async def delete_with_grants_and_disables(
-        self, name: str, *, actor: str, is_admin: bool, can_manage: bool = False, db: AsyncSession | None = None
+        self,
+        name: str,
+        *,
+        actor: str,
+        is_admin: bool,
+        check_management: ManagementCheck | None = None,
+        db: AsyncSession | None = None,
     ) -> bool:
         """Serialize with uploads and never let an old delete follow a name across generations."""
         async with get_async_db_context(db) as db:
             try:
                 owner, reserved, row = await _lock_upload_name(db, name, actor)
-                if not is_admin and not (row and row.created_by == actor and can_manage):
-                    if row and (
-                        row.created_by == actor
-                        or await AccessGrants.has_access(actor, OCU_SKILL_RESOURCE_TYPE, name, db=db)
-                    ):
-                        raise SkillManagementDenied(name)
-                    await db.rollback()
-                    return False
+                await _require_manager(db, row, actor, is_admin, check_management)
 
                 if row is not None:
                     await db.delete(row)
@@ -291,7 +332,7 @@ class OcuSkillTable:
                 await _purge_package_state(db, name)
                 await db.commit()
                 return row is not None
-            except SkillNameConflict:
+            except SkillUnavailable:
                 await db.rollback()
                 return False
             except Exception:

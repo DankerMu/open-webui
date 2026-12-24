@@ -92,3 +92,11 @@ WebUI 的技能表、授权、接口、聊天与工作空间界面、测试和�
 - Blast radius: 内部清单与个人开关不一致会让未添加或已关闭的脚本包进入新沙箱。
 - Selected risk packs: API, Auth, Schema, Shared state, Resource limits, Legacy compatibility, Error handling, Documentation
 - Evidence floor: [任务 10.1](tasks.md) 及对应门禁。
+
+### #1296 · 脚本包发布
+
+- Issue type: feature
+- Fixture level: expanded（与上游建议一致）
+- Blast radius: 整表覆写会丢失并发增撤的具名授权，未经授权的公开或跨代操作会泄露私有包。
+- Selected risk packs: API, Auth, Schema, Concurrency, Error handling, Legacy compatibility, Resource limits, Documentation
+- Evidence floor: [任务 14.1](tasks.md) 及对应门禁。
