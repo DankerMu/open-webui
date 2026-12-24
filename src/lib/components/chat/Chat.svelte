@@ -826,7 +826,7 @@
 			previousChatIdProp: loadedChatIdProp
 		});
 		loadedChatIdProp = chatIdProp;
-		navigateHandler();
+		navigateHandler(chatIdProp);
 	}
 
 	$: if (embedded && embeddedDraftKey && embeddedDraftKey !== currentDraftKey) {
@@ -841,9 +841,14 @@
 		saveControlsTimer = setTimeout(saveControls, 400);
 	}
 
+	// A route can change before the store, and a home-page chat has only a store id.
+	const ownsChat = (id: string, route: string) => () =>
+		!destroyed && route === chatIdProp && id === $chatId;
+
 	const navigateHandler = guardOfficeAction(
 		() => $chatId,
-		async () => {
+		async (id: string) => {
+			if (destroyed || id !== chatIdProp) return;
 			workspaceChat.retire();
 			workspaceReconciliation.retire();
 			noteChatDebug('navigateHandler start');
@@ -856,6 +861,7 @@
 
 			clearTimeout(saveControlsTimer);
 			await saveControls();
+			if (destroyed || id !== chatIdProp) return;
 			loading = true;
 
 			prompt = '';
@@ -868,37 +874,13 @@
 			webSearchEnabled = false;
 			imageGenerationEnabled = false;
 
-			const storageChatInput = sessionStorage.getItem(
-				`chat-input${chatIdProp ? `-${chatIdProp}` : ''}`
-			);
-
-			const loaded = chatIdProp ? await loadChat() : false;
+			const storageChatInput = sessionStorage.getItem(`chat-input-${id}`);
+			const current = ownsChat(id, id);
+			const loaded = await loadChat();
+			if (!current() || loaded === undefined) return;
 			noteChatDebug('loadChat completed inside navigateHandler', { loaded });
 			if (loaded) {
-				await tick();
-				loading = false;
-				noteChatDebug('embedded chat loading false');
-				window.setTimeout(() => scrollToBottom(), 0);
-
-				await tick();
-
-				// Mark chat read when initially loading it
-				if (chatIdProp && !$temporaryChatEnabled) {
-					updateLastReadAt(chatIdProp);
-				}
-
-				// Process any queued requests if the chat is idle
-				const lastMessage = history.currentId ? history.messages[history.currentId] : null;
-				const isIdle = !lastMessage || lastMessage.role !== 'assistant' || lastMessage.done;
-				if (isIdle) {
-					await processNextInQueue(chatIdProp);
-				}
-
-				if (!(await restoreChatInput(storageChatInput))) {
-					await setDefaults();
-				}
-
-				messageInput?.focus({ preventScroll: true });
+				await finishChatNavigation(id, storageChatInput, current);
 			} else if (!embedded) {
 				await goto('/');
 			} else {
@@ -910,6 +892,30 @@
 			}
 		}
 	);
+
+	const finishChatNavigation = async (
+		id: string,
+		storageChatInput: string | null,
+		current: () => boolean
+	) => {
+		await tick();
+		if (!current()) return;
+		loading = false;
+		noteChatDebug('embedded chat loading false');
+		window.setTimeout(() => scrollToBottom('auto', current), 0);
+
+		await tick();
+		if (!current()) return;
+		if (!$temporaryChatEnabled) updateLastReadAt(id);
+
+		// Process any queued requests if the chat is idle
+		const lastMessage = history.currentId ? history.messages[history.currentId] : null;
+		const isIdle = !lastMessage || lastMessage.role !== 'assistant' || lastMessage.done;
+		if (isIdle) await processNextInQueue(id);
+		if (!current()) return;
+		if (!(await restoreChatInput(storageChatInput)) && current()) await setDefaults();
+		if (current()) messageInput?.focus({ preventScroll: true });
+	};
 
 	const initEmbeddedDraft = guardOfficeAction(
 		() => $chatId,
@@ -1264,12 +1270,14 @@
 							!$temporaryChatEnabled &&
 							hasPendingAssistantLeaf(event?.message_id ?? null)
 						) {
-							await loadChat();
+							const current = ownsChat(event.chat_id, chatIdProp);
+							if ((await loadChat()) === undefined || !current()) return;
 						}
 						if ($chatId && !$temporaryChatEnabled) {
 							updateLastReadAt($chatId);
 						}
 					}
+					return; // The reload can replace history. Do not write the pre-load message back.
 				} else if (type === 'response:completion') {
 					responseCompletionEventHandler(data, message);
 				} else if (type === 'chat:completion') {
@@ -2271,44 +2279,39 @@
 		}
 	);
 
+	// undefined retires the caller, null is a failed read of the current chat.
 	const loadChat = async () => {
+		if (destroyed) return;
 		noteChatDebug('loadChat start');
-		// chatIdProp is empty for chats started from the home page (URL set via replaceState)
-		chatId.set(chatIdProp || $chatId);
+		const id = chatIdProp || $chatId;
+		const current = ownsChat(id, chatIdProp);
+		chatId.set(id);
 		noteChatDebug('loadChat set active chat id');
-
 		if ($temporaryChatEnabled) {
 			noteChatDebug('loadChat disabling temporary chat');
 			temporaryChatEnabled.set(false);
 		}
 
-		chat = await getChatById(localStorage.token, $chatId).catch(async (error) => {
-			console.error('[note-chat] getChatById failed', {
-				chatIdProp,
-				activeChatId: $chatId,
-				error
-			});
-			if (!embedded) {
-				await goto('/');
-			}
+		const row = await getChatById(localStorage.token, id).catch(async (error) => {
+			console.error('[note-chat] getChatById failed', { id, error });
+			if (current() && !embedded) await goto('/');
 			return null;
 		});
+		if (!current()) return;
 		noteChatDebug('getChatById completed', {
-			found: !!chat,
-			chatId: chat?.id,
-			hasChatPayload: !!chat?.chat,
-			title: chat?.title
+			found: !!row,
+			chatId: row?.id,
+			hasChatPayload: !!row?.chat,
+			title: row?.title
 		});
-
-		if (chat) {
-			tags = await getTagsById(localStorage.token, $chatId).catch(async (error) => {
-				console.warn('[note-chat] getTagsById failed; continuing without tags', {
-					chatIdProp,
-					activeChatId: $chatId,
-					error
-				});
+		if (row) {
+			const labels = await getTagsById(localStorage.token, id).catch((error) => {
+				console.warn('[note-chat] getTagsById failed; continuing without tags', { id, error });
 				return [];
 			});
+			if (!current()) return;
+			chat = row;
+			tags = labels;
 			noteChatDebug('getTagsById completed', { tagCount: tags?.length ?? 0 });
 
 			const chatContent = chat.chat;
@@ -2363,6 +2366,7 @@
 
 				autoScroll = true;
 				await tick();
+				if (!current()) return;
 
 				// Mark all non-current assistant messages as done
 				if (history.currentId) {
@@ -2384,24 +2388,22 @@
 				const activeTaskIds = taskIds;
 				const currentMessage = history.currentId ? history.messages[history.currentId] : null;
 				const loaded = { ...history.messages }; // this load's messages: the read below can outlast them
-				const pendingTaskIds = await getTaskIdsByChatId(localStorage.token, $chatId)
+				const pendingTaskIds = await getTaskIdsByChatId(localStorage.token, id)
 					.then((res) => res?.task_ids ?? [])
 					.catch((error) => {
 						console.warn('[note-chat] getTaskIdsByChatId failed; continuing without tasks', {
-							chatIdProp,
-							activeChatId: $chatId,
+							id,
 							error
 						});
 						return [];
 					});
+				if (!current()) return;
 				noteChatDebug('task reconciliation completed', {
 					pendingTaskCount: pendingTaskIds.length,
 					hasCurrentMessage: !!currentMessage
 				});
-				if (taskIds !== activeTaskIds) {
-					noteChatDebug('task ids changed during load; aborting stale load');
-					return;
-				}
+				// A same-chat reload can have newer task IDs. The page itself loaded successfully.
+				if (taskIds !== activeTaskIds) return true;
 				const responseComplete = currentMessage?.role === 'assistant' && currentMessage?.done;
 
 				if (pendingTaskIds.length > 0 && !responseComplete) {
@@ -2413,26 +2415,19 @@
 				}
 
 				await tick();
-
-				return true;
-			} else {
-				console.warn('[note-chat] chat response missing chat payload', {
-					chatIdProp,
-					activeChatId: $chatId,
-					chat
-				});
-				return null;
+				return current() ? true : undefined;
 			}
+			console.warn('[note-chat] chat response missing chat payload', { id });
+		} else {
+			chat = null;
+			console.warn('[note-chat] no chat returned from getChatById', { id });
 		}
-		console.warn('[note-chat] no chat returned from getChatById', {
-			chatIdProp,
-			activeChatId: $chatId
-		});
+		return null;
 	};
 
-	const scrollToBottom = async (behavior = 'auto') => {
+	const scrollToBottom = async (behavior = 'auto', current = () => true) => {
 		await tick();
-		if (messagesContainerElement) {
+		if (current() && messagesContainerElement) {
 			messagesContainerElement.scrollTo({
 				top: messagesContainerElement.scrollHeight,
 				behavior
@@ -2445,13 +2440,13 @@
 			// (new sizes reveal more content, triggering further size resolution), so
 			// we re-scroll across two animation frames to land at the true bottom.
 			requestAnimationFrame(() => {
-				if (messagesContainerElement) {
+				if (current() && messagesContainerElement) {
 					messagesContainerElement.scrollTo({
 						top: messagesContainerElement.scrollHeight,
 						behavior
 					});
 					requestAnimationFrame(() => {
-						if (messagesContainerElement) {
+						if (current() && messagesContainerElement) {
 							messagesContainerElement.scrollTo({
 								top: messagesContainerElement.scrollHeight,
 								behavior
@@ -3993,6 +3988,7 @@
 		const loaded = chat?.chat ?? {};
 		if (equal(params, loaded.params ?? {}) && equal(chatFiles, loaded.files ?? [])) return;
 
+		const current = ownsChat($chatId, chatIdProp);
 		const res = await saveChatById(localStorage.token, $chatId, {
 			params,
 			files: chatFiles
@@ -4001,7 +3997,7 @@
 			return null;
 		});
 		// Refresh the dedupe baseline so a later revert still saves.
-		if (res) chat = res;
+		if (res && current()) chat = res;
 	};
 
 	const MAX_DRAFT_LENGTH = 5000;

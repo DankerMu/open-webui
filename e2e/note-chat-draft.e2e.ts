@@ -9,6 +9,7 @@ import {
 	MODEL,
 	prompt,
 	queueOff,
+	rejectRead,
 	sendText,
 	stopButton,
 	stubSend,
@@ -421,4 +422,19 @@ test("(N8) The panel reopened with no chat shows and sends the user's mode, not 
 		soft(mode?.tool_approval_mode, "the request carries the user's setting").toBe('full');
 	});
 	soft(writes, 'the shared settings are not written').toEqual([]);
+});
+
+test('(N9) a rejected embedded chat read leaves the note and its panel usable', async ({
+	page
+}) => {
+	await withNote(page, async (note) => {
+		const rejected = await rejectRead(page, `/api/v1/chats/${note.chatId}`);
+		await page.goto(`/notes/${note.id}`);
+		await page.getByRole('button', { name: 'Chat', exact: true }).click();
+		await rejected();
+		await expect(page).toHaveURL(`/notes/${note.id}`);
+		await expect(page.locator('#note-chat-container #chat-input')).toBeVisible();
+		await historyMenu(page);
+		await expect(page.locator('.app-dropdown-menu')).toBeVisible();
+	});
 });
