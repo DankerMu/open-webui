@@ -257,7 +257,7 @@ async def test_delete_removes_row_grants_and_disables_with_one_commit():
         await original_commit(self)
 
     with patch.object(AsyncSession, 'commit', spy):
-        existed = await OcuSkills.delete_with_grants_and_disables('del-a')
+        existed = await OcuSkills.delete_with_grants_and_disables('del-a', actor='admin-id', is_admin=True)
 
     assert existed is True
     assert len(commits) == 1
@@ -283,7 +283,7 @@ async def test_delete_commit_failure_keeps_row_grants_and_disables():
 
     with patch.object(AsyncSession, 'commit', failing_commit):
         with pytest.raises(RuntimeError, match='injected commit failure'):
-            await OcuSkills.delete_with_grants_and_disables('del-a')
+            await OcuSkills.delete_with_grants_and_disables('del-a', actor='admin-id', is_admin=True)
 
     row = await OcuSkills.get_by_name('del-a')
     assert row is not None and row.data == b'ZIPdel-a'
@@ -364,7 +364,9 @@ async def test_first_upsert_commit_failure_writes_nothing_and_keeps_orphans():
 async def _replace(name: str):
     from open_webui.models.ocu_skills import OcuSkills
 
-    return await OcuSkills.upsert(name=name, description='replaced', data=b'PK-B', created_by='other-admin')
+    return await OcuSkills.upsert(
+        name=name, description='replaced', data=b'PK-B', created_by='other-admin', is_admin=True
+    )
 
 
 @pytest.mark.asyncio

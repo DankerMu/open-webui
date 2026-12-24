@@ -16,14 +16,17 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from open_webui.config import BYPASS_ADMIN_ACCESS_CONTROL
 from open_webui.constants import ERROR_MESSAGES
 from open_webui.models.access_grants import AccessGrantModel, AccessGrants
+from open_webui.models.config import Config
 from open_webui.models.ocu_skills import (
     OCU_SKILL_RESOURCE_TYPE,
     OcuSkillModel,
     OcuSkillReadableModel,
     OcuSkills,
+    SkillManagementDenied,
     SkillNameConflict,
 )
 from open_webui.models.users import UserModel, Users
+from open_webui.utils.access_control import has_permission
 from open_webui.utils.auth import get_admin_user, get_verified_user
 from open_webui.utils.ocu_skill_zip import SkillZipError, validate_skill_zip
 from pydantic import BaseModel, Field, StrictBool, StrictStr
@@ -266,10 +269,17 @@ async def update_skill_display_name(name: str, form_data: OcuSkillDisplayNameFor
     return _admin_item(skill, await AccessGrants.get_grants_by_resource(OCU_SKILL_RESOURCE_TYPE, name))
 
 
-@router.delete('/{name}', response_model=bool, dependencies=[Depends(get_admin_user)])
-async def delete_skill(name: str):
-    # Purge first, then 404: an orphaned grant or disable under an unknown name is removed too.
-    if not await OcuSkills.delete_with_grants_and_disables(name):
+@router.delete('/{name}', response_model=bool)
+async def delete_skill(name: str, user=Depends(get_verified_user)):
+    is_admin = user.role == 'admin'
+    can_manage = is_admin or await has_permission(user.id, 'workspace.skills', await Config.get('user.permissions'))
+    try:
+        deleted = await OcuSkills.delete_with_grants_and_disables(
+            name, actor=user.id, is_admin=is_admin, can_manage=can_manage
+        )
+    except SkillManagementDenied as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=ERROR_MESSAGES.ACCESS_PROHIBITED) from exc
+    if not deleted:
         raise _skill_not_found()
     return True
 
@@ -297,7 +307,9 @@ async def upload_skill(request: Request, user=Depends(get_admin_user)):
     if name in RESERVED_SKILL_NAMES:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"'{name}' is a reserved built-in skill")
     try:
-        skill = await OcuSkills.upsert(name=name, description=description, data=body, created_by=user.id)
+        skill = await OcuSkills.upsert(
+            name=name, description=description, data=body, created_by=user.id, is_admin=user.role == 'admin'
+        )
     except (IntegrityError, SkillNameConflict) as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"skill '{name}' already exists") from exc
     return OcuSkillUploaded(**skill.model_dump(include=set(OcuSkillUploaded.model_fields)))
