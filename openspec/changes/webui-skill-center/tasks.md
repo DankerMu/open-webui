@@ -176,7 +176,7 @@ Minimal mergeable slice: atomic: 释放名称和清理数据不能分开提交�
 
 ## 9. [webui] 串行化上传技能授权和个人开关写入
 
-- [ ] 9.1 让管理员 `access` 与个人 `toggle` 和删除遵从同一事务排序，写入时核对当前资源与授权。用 `make test-backend` 验证。并发删除后无孤儿授权或关闭记录，仅管理员可作定向只读授权，失败或重复切换不扩大权限，先前状态不能写入同名重建包。
+- [x] 9.1 让管理员 `access` 与个人 `toggle` 和删除遵从同一事务排序，写入时核对当前资源与授权。用 `make test-backend` 验证。并发删除后无孤儿授权或关闭记录，仅管理员可作定向只读授权，失败或重复切换不扩大权限，先前状态不能写入同名重建包。
 
 归属：上传生命周期
 
@@ -189,6 +189,13 @@ Minimal mergeable slice: atomic: 释放名称和清理数据不能分开提交�
 Suggested fixture level: expanded - 共享 API、权限或事务边界
 
 Minimal mergeable slice: atomic: 约束的是同一名称删除时所有关联写入的互斥，单留一个未保护写口即不成立。
+
+**#1291 验证范围**（任务 9.1）
+
+- 选用 API、Auth。管理员 access 仅接收合法只读授权，员工（含所有者）无权操作。个人 toggle 只允许当前已验证读者，保留所有者、组、直接、通配与管理员绕过两态。匿名和待审核返回 401，缺失或不可读 404，非法授权及非严格布尔值 422，拒绝不得写入。
+- 选用 Concurrency、Error handling。以独立数据库会话交错授权、个人开关与删除。先写后删应彻底清理，先删后写不得留下孤儿记录，重建后旧请求不得改写新包。等待期间撤权后 toggle 拒绝。失败回滚不改变既有归属、授权和开关，重复启停幂等且仅影响本人。
+- 选用 Legacy compatibility、Resource limits、Documentation。沿用上传和删除的名称锁，兼容未登记存量包。响应保持原有字段，不读取 ZIP，不改添加记录。核对个人列表及内部清单，保留现有启用公式。记录决策并执行 `make test-backend`、`make coverage-gate PART=backend`、`make lint-scoped`、`make smoke`、`make doc-gate`、`make decisions-verify`。
+- 未选 Config、File IO、Schema、Release。不改配置、文件路径、表结构或依赖。第 10 组接续启用公式，第 14 组接续公开开关。
 
 ## 10. [webui] 统一个人可用性和 OCU 注册清单
 

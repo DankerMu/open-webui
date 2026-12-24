@@ -27,4 +27,4 @@ references: docs/plans/2026-12-08-agent-platform.md, webui-skill-center, DankerM
 
 ## Consequences
 
-重建仍受原账号归属限制，失败回滚不转移占用。此改动不开放员工上传，也不遍历或重写智能体绑定。
+重建仍受原账号归属限制，失败回滚不转移占用。[授权和个人开关](2026-12-24-skill-grant-toggle-ordering.md)沿用相同的写入顺序。此改动不开放员工上传，也不遍历或重写智能体绑定。

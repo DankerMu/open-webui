@@ -76,3 +76,11 @@ WebUI 的技能表、授权、接口、聊天与工作空间界面、测试和�
 - Blast radius: 删除后遗漏权限和个人状态会污染同名新包，错误释放名称会让他人接管原有绑定。
 - Selected risk packs: API, Auth, Schema, Concurrency, Resource limits, Legacy compatibility, Error handling, Documentation
 - Evidence floor: [任务 8.1](tasks.md) 及对应门禁。
+
+### #1291 · 授权与个人开关
+
+- Issue type: feature
+- Fixture level: expanded（与上游建议一致）
+- Blast radius: 删除和重建之间迟到的写入可能恢复旧授权，或把个人关闭记录留给新包。
+- Selected risk packs: API, Auth, Concurrency, Error handling, Legacy compatibility, Resource limits, Documentation
+- Evidence floor: [任务 9.1](tasks.md) 及对应门禁。
