@@ -14,6 +14,7 @@ from open_webui.internal.db import Base, JSONField, get_async_db_context
 from open_webui.models.access_grants import AccessGrants
 from open_webui.models.automations import AutomationRun
 from open_webui.models.chat_messages import ChatMessage, ChatMessages
+from open_webui.models.chat_row_write import chat_row_for_update, serialized_by_chat
 from open_webui.models.folders import Folders
 from open_webui.models.tags import Tag, TagModel, Tags
 from open_webui.utils.misc import get_output_text, sanitize_data_for_db, sanitize_text_for_db
@@ -714,6 +715,7 @@ class ChatTable:
 
             return [ChatModel.model_validate(chat) for chat in chats]
 
+    @serialized_by_chat
     async def update_chat_by_id(
         self,
         id: str,
@@ -725,12 +727,7 @@ class ChatTable:
         """Patch top-level chat keys; history is merged so stale writers don't drop messages."""
         try:
             async with get_async_db_context(db) as session:
-                chat_item = await session.get(
-                    Chat,
-                    id,
-                    populate_existing=True,
-                    with_for_update=session.bind.dialect.name == 'postgresql',
-                )
+                chat_item = await chat_row_for_update(session, Chat, id)
                 if chat_item is None:
                     return None
 
@@ -848,15 +845,11 @@ class ChatTable:
             await session.commit()
             return result.rowcount or 0
 
+    @serialized_by_chat
     async def update_chat_title_by_id(self, id: str, title: str) -> ChatModel | None:
         try:
             async with get_async_db_context() as session:
-                chat_item = await session.get(
-                    Chat,
-                    id,
-                    populate_existing=True,
-                    with_for_update=session.bind.dialect.name == 'postgresql',
-                )
+                chat_item = await chat_row_for_update(session, Chat, id)
                 if chat_item is None:
                     return None
                 clean_title = self._clean_null_bytes(title)
@@ -1138,6 +1131,7 @@ class ChatTable:
         message = chat.chat.get('history', {}).get('messages', {}).get(message_id, {})
         return message.get(metadata_key)
 
+    @serialized_by_chat
     async def upsert_message_to_chat_by_id_and_message_id(
         self, id: str, message_id: str, message: dict, *, touch: bool = True
     ) -> ChatModel | None:
@@ -1151,12 +1145,7 @@ class ChatTable:
 
         try:
             async with get_async_db_context() as session:
-                chat_item = await session.get(
-                    Chat,
-                    id,
-                    populate_existing=True,
-                    with_for_update=session.bind.dialect.name == 'postgresql',
-                )
+                chat_item = await chat_row_for_update(session, Chat, id)
                 if chat_item is None:
                     return None
 
@@ -1194,15 +1183,11 @@ class ChatTable:
         except Exception:
             return None
 
+    @serialized_by_chat
     async def delete_message_from_chat_by_id_and_message_id(self, id: str, message_id: str) -> ChatModel | None:
         try:
             async with get_async_db_context() as session:
-                chat_item = await session.get(
-                    Chat,
-                    id,
-                    populate_existing=True,
-                    with_for_update=session.bind.dialect.name == 'postgresql',
-                )
+                chat_item = await chat_row_for_update(session, Chat, id)
                 if chat_item is None:
                     return None
 
@@ -1238,18 +1223,14 @@ class ChatTable:
         except Exception:
             return None
 
+    @serialized_by_chat
     async def add_message_status_to_chat_by_id_and_message_id(
         self, id: str, message_id: str, status: dict
     ) -> ChatModel | None:
         try:
             status = self._clean_null_bytes(status)
             async with get_async_db_context() as session:
-                chat_item = await session.get(
-                    Chat,
-                    id,
-                    populate_existing=True,
-                    with_for_update=session.bind.dialect.name == 'postgresql',
-                )
+                chat_item = await chat_row_for_update(session, Chat, id)
                 if chat_item is None:
                     return None
 
@@ -1274,16 +1255,12 @@ class ChatTable:
         except Exception:
             return None
 
+    @serialized_by_chat
     async def add_message_files_by_id_and_message_id(
         self, id: str, message_id: str, files: list[dict]
     ) -> list[dict] | None:
         async with get_async_db_context() as session:
-            chat_item = await session.get(
-                Chat,
-                id,
-                populate_existing=True,
-                with_for_update=session.bind.dialect.name == 'postgresql',
-            )
+            chat_item = await chat_row_for_update(session, Chat, id)
             if chat_item is None:
                 return None
 
