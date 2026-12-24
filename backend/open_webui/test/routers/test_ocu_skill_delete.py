@@ -86,7 +86,8 @@ def test_delete_unregistered_package_retains_actual_creator_only(
 ):
     _set_bypass(monkeypatch, False)
     denied['workspace', 'skills'] = caller == 'N'
-    assert INVOICE in _config_names(package.email, internal_key)
+    # A registry read would backfill the missing name before the delete can do so.
+    assert INVOICE in [item['name'] for item in _user_listing(package)]
     assert _reservation() is None and len(_choices()) == 4
     with _SelectRecorder() as recorder:
         response = _delete(user_matrix[caller])

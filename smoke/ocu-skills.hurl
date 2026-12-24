@@ -100,12 +100,16 @@ GET {{base_url}}/api/v1/ocu/skills/api/internal/user-config/{{seed_email}}
 X-Internal-Api-Key: {{ocu_internal_token}}
 
 HTTP 200
+[Captures]
+generation: jsonpath "$.enabled_skills[?(@.name == 'harness-smoke-skill')].generation"
+digest: jsonpath "$.enabled_skills[?(@.name == 'harness-smoke-skill')].zip_sha256"
 [Asserts]
+jsonpath "$.enabled_skills[?(@.name == 'harness-smoke-skill')].generation" matches "^[a-f0-9]{32}$"
 jsonpath "$.email" == "{{seed_email}}"
 jsonpath "$.enabled_skills[?(@.name == 'harness-smoke-skill')].category" == "user"
 jsonpath "$.enabled_skills[?(@.name == 'harness-smoke-skill')].zip_sha256" == "4cbbaee5495844a723348b26f257ac0627aff61b8508070e64c6e2bf5351291c"
 
-GET {{base_url}}/api/v1/ocu/skills/api/internal/skills/harness-smoke-skill/download
+GET {{base_url}}/api/v1/ocu/skills/api/internal/skills/harness-smoke-skill/download?generation={{generation}}&zip_sha256={{digest}}
 X-Internal-Api-Key: {{ocu_internal_token}}
 
 HTTP 200
@@ -133,7 +137,7 @@ HTTP 200
 [Asserts]
 jsonpath "$[?(@.name == 'harness-smoke-skill')]" not exists
 
-GET {{base_url}}/api/v1/ocu/skills/api/internal/skills/harness-smoke-skill/download
+GET {{base_url}}/api/v1/ocu/skills/api/internal/skills/harness-smoke-skill/download?generation={{generation}}&zip_sha256={{digest}}
 X-Internal-Api-Key: {{ocu_internal_token}}
 
 HTTP 404

@@ -130,7 +130,7 @@ HTTP 404
 [Asserts]
 body contains "<center>nginx</center>"
 
-GET {{proxy_url}}/api/v1/ocu/skills/api/internal/skills/a/download
+GET {{proxy_url}}/api/v1/ocu/skills/api/internal/skills/a/download?generation=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa&zip_sha256=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
 X-Internal-Api-Key: smoke-wrong-key
 
 HTTP 404

@@ -327,7 +327,7 @@ Minimal mergeable slice: atomic: 手选、提及与绑定共用注入前的同�
 
 ## 17. [webui] 用创建标识和摘要约束内部注册下载
 
-- [ ] 17.1 内部 `user-config` 按一致快照把有效项的 `generation` 与授权、所有者、描述和摘要关联，不得把旧授权拼到新包。内部 ZIP 下载要求 `generation` 与 `zip_sha256` 查询参数，两者和字节从同一存活记录核对。用 `make test-backend` 验证。工作区关闭 404，密钥失效先返回空 401；认证后包缺失 404，存活包参数缺少、重复、非法或过期 409 且无字节；并发重建时旧读者不得拿到新标识或内容，同名同字节重建拒绝旧标识，替换拒绝旧摘要。同批更新内部路由和显示名测试的字段断言、Hurl 清单捕获与下载、代理拒绝夹具，禁止裸名称重试，浏览器下载不变。
+- [x] 17.1 内部 `user-config` 按一致快照把有效项的 `generation` 与授权、所有者、描述和摘要关联，不得把旧授权拼到新包。内部 ZIP 下载要求 `generation` 与 `zip_sha256` 查询参数，两者和字节从同一存活记录核对。用 `make test-backend` 验证。工作区关闭 404，密钥失效先返回空 401；认证后包缺失 404，存活包参数缺少、重复、非法或过期 409 且无字节；并发重建时旧读者不得拿到新标识或内容，同名同字节重建拒绝旧标识，替换拒绝旧摘要。同批更新内部路由和显示名测试的字段断言、Hurl 清单捕获与下载、代理拒绝夹具，禁止裸名称重试，浏览器下载不变。
 
 归属：内部注册表协议
 
@@ -340,6 +340,13 @@ Minimal mergeable slice: atomic: 手选、提及与绑定共用注入前的同�
 Suggested fixture level: expanded - 内部认证、文件读取与部署兼容
 
 Minimal mergeable slice: atomic: 清单、下载及现有内部调用方必须同时使用相同的身份对，否则私有重建仍可泄漏。
+
+**#1299 验证范围**（任务 17.1）
+
+- 选用 API、Schema、Auth。内部清单只为实际可用项增加 generation（独立 UUID 的 32 位小写十六进制），保留 64 位小写 zip_sha256、名称、描述和类别，未知邮箱为空。工作区关闭 404，内部密钥缺失或错误先返回空 401，不查包。通过认证后缺失或仅占用返回 404，存活包缺参、重复、空值、长度不符、大写、非法或过期任一参数均 409 且不返回 ZIP。匹配时 200 application/zip，核对实际字节和摘要。
+- 选用 Concurrency、Resource limits、Error handling。真实并发交错清单、下载与删除重建，授权、个人可用性、创建标识及元数据来自同一快照，不读 ZIP。旧读者不得获新包信息。下载在同一快照校验两参数及字节来源，同字节重建拒旧标识，原地替换拒旧摘要。缺占用存量包按真实创建者补齐，不拼接旧授权。
+- 选用 Legacy compatibility、Release、Documentation。更新内部路由及显示名测试、Hurl 捕获与下载、代理拒绝和验证矩阵。运行 `make test-backend`、`make coverage-gate PART=backend`、`make lint-scoped`、`make smoke`、`make smoke-proxy`、`make doc-gate`、`make decisions-verify`。记录两仓须配套升级，不降级为按名下载，未验证真实 OCU 客户端。
+- 未选 Config、File IO。沿用已有开关和数据库字节，无本地路径或配置修改。浏览器下载、OCU 缓存实现和部署不在本组。
 
 ## 18. [ocu] 按创建标识隔离注册表下载、缓存和挂载
 

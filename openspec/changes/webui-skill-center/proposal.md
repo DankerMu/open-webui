@@ -100,3 +100,11 @@ WebUI 的技能表、授权、接口、聊天与工作空间界面、测试和�
 - Blast radius: 整表覆写会丢失并发增撤的具名授权，未经授权的公开或跨代操作会泄露私有包。
 - Selected risk packs: API, Auth, Schema, Concurrency, Error handling, Legacy compatibility, Resource limits, Documentation
 - Evidence floor: [任务 14.1](tasks.md) 及对应门禁。
+
+### #1299 · 内部注册协议
+
+- Issue type: feature
+- Fixture level: expanded（与上游建议一致）
+- Blast radius: 沿用旧权限或只核对名称会使旧清单下载到同名私有新包。
+- Selected risk packs: API, Auth, Schema, Concurrency, Resource limits, Legacy compatibility, Error handling, Release, Documentation
+- Evidence floor: [任务 17.1](tasks.md) 及对应门禁。

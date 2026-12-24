@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import hmac
 import os
+import re
 import unicodedata
 from functools import partial
 from typing import Literal
@@ -27,7 +28,7 @@ from open_webui.models.ocu_skills import (
     SkillNameConflict,
     SkillUnavailable,
 )
-from open_webui.models.users import UserModel, Users
+from open_webui.models.users import UserModel
 from open_webui.utils.access_control import has_permission
 from open_webui.utils.auth import get_admin_user, get_verified_user
 from open_webui.utils.ocu_skill_zip import SkillZipError, validate_skill_zip
@@ -143,8 +144,9 @@ class OcuSkillToggleForm(BaseModel):
 class OcuInternalSkill(BaseModel):
     name: str
     description: str
-    category: Literal['user']
-    zip_sha256: str
+    category: Literal['user'] = 'user'
+    generation: str = Field(pattern='^[a-f0-9]{32}$')
+    zip_sha256: str = Field(pattern='^[a-f0-9]{64}$')
 
 
 class OcuInternalUserConfig(BaseModel):
@@ -208,27 +210,30 @@ def _internal_key_accepted(request: Request) -> bool:
 async def internal_user_config(email: str, request: Request):
     if not _internal_key_accepted(request):
         return Response(status_code=status.HTTP_401_UNAUTHORIZED)
-    # No db argument: under session sharing a caller session with uncommitted writes must not reach these.
-    user = await Users.get_user_by_email(email)
-    skills = [] if user is None else await OcuSkills.readable_skills(user.id, _admin_bypass(user))
-    return OcuInternalUserConfig(
-        email=email,
-        enabled_skills=[
-            OcuInternalSkill(name=s.name, description=s.description, category='user', zip_sha256=s.zip_sha256)
-            for s in skills
-            if s.enabled
-        ],
-    )
+    skills = await OcuSkills.registry_entries(email, BYPASS_ADMIN_ACCESS_CONTROL)
+    return OcuInternalUserConfig(email=email, enabled_skills=skills)
+
+
+def _identity_parameter(request: Request, key: str, length: int) -> str | None:
+    values = request.query_params.getlist(key)
+    if len(values) == 1 and len(values[0]) == length and re.fullmatch('[a-f0-9]+', values[0]):
+        return values[0]
+    return None
 
 
 @router.get('/api/internal/skills/{name}/download')
 async def internal_download_skill(name: str, request: Request):
     if not _internal_key_accepted(request):
         return Response(status_code=status.HTTP_401_UNAUTHORIZED)
-    skill = await OcuSkills.get_by_name(name)
-    if skill is None:
-        raise _skill_not_found()
-    return Response(content=skill.data, media_type='application/zip')
+    try:
+        data = await OcuSkills.registry_download(
+            name, _identity_parameter(request, 'generation', 32), _identity_parameter(request, 'zip_sha256', 64)
+        )
+    except SkillUnavailable as exc:
+        raise _skill_not_found() from exc
+    if data is None:
+        return Response(status_code=status.HTTP_409_CONFLICT)
+    return Response(content=data, media_type='application/zip')
 
 
 @router.get('/admin', response_model=list[OcuSkillAdminItem], dependencies=[Depends(get_admin_user)])
