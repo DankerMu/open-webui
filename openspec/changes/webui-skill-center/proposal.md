@@ -34,3 +34,13 @@
 ## Impact
 
 WebUI 的技能表、授权、接口、聊天与工作空间界面、测试和操作手册，另有 OCU 的生产 filter、清单生成、缓存、挂载和测试。沿用 Plan 3 命名的 `add_skill_user_install` 迁移。跨仓库事项在 DankerMu/open-webui 跟踪。此次交付规格与工作项，未交付功能或部署。WP4 的召唤准备和 WP8 的成员发布不在本期。
+
+## 分项实施与验证
+
+### #1283 · 数据迁移
+
+- Issue type: feature
+- Fixture level: expanded（与上游建议一致，涉及持久化身份和降级）
+- Blast radius: 回填错配会改变包的归属，推断添加会改变已有员工的个人选择。
+- Selected risk packs: Schema, Auth, Shared state, Resource limits, Legacy compatibility, Rollback, Migration notes
+- Evidence floor: [任务 1.1](tasks.md) 的存量库测试、空库往返和仓库后端门禁。

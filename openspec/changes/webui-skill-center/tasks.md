@@ -11,7 +11,7 @@
 
 ## 1. [webui] 建立个人添加与脚本包名称占用记录
 
-- [ ] 1.1 在 `add_skill_user_install` 迁移引入 `skill_user_install` 复合主键与类别约束、`ocu_skill_name_owner` 名称主键及非空 `owner_id`、`generation`。用 `make test-backend` 中新增真实迁移 pytest 验证。从父版本插入原生技能、两个 ZIP、通配与具名授权、个人关闭样本，升降再升后逐个检查原内容、权限和开关不变，未推断添加，按 `created_by` 回填，各包生成彼此不同的 32 位小写十六进制随机 UUID，非法键或类别不能入库。降级只删除新增表。
+- [x] 1.1 在 `add_skill_user_install` 迁移引入 `skill_user_install` 复合主键与类别约束、`ocu_skill_name_owner` 名称主键及非空 `owner_id`、`generation`。用 `make test-backend` 中新增真实迁移 pytest 验证。从父版本插入原生技能、两个 ZIP、通配与具名授权、个人关闭样本，升降再升后逐个检查原内容、权限和开关不变，未推断添加，按 `created_by` 回填，各包生成彼此不同的 32 位小写十六进制随机 UUID，非法键或类别不能入库。降级只删除新增表。
 
 归属：数据迁移
 
@@ -24,6 +24,13 @@
 Suggested fixture level: expanded - 涉及迁移与持久化身份
 
 Minimal mergeable slice: atomic: 数据库版本必须一次建立后续写入依赖的两项约束。
+
+**#1283 验证范围**（仅任务 1.1，沿用设计中的身份与回滚约定）
+
+- 选用 Schema、Shared state。用真实 Alembic 迁移验证两张表的主键与非空约束。重复键、空值和未知类别写入失败，同一文本键可按用户和类别区分。名称占用不随包或账号级联删除。
+- 选用 Auth、Legacy compatibility、Resource limits。对照升级前后的技能内容、ZIP 字节、标签、授权及个人关闭记录。回填仅读名称和创建者，不载入 ZIP，不推断添加。验证每个存量名称的所有者和独立的随机 UUID。
+- 选用 Rollback、Migration notes。按 1.1 验证升降再升，另跑 `make db-verify` 验空库。决策记录说明降级丢失的新增状态及恢复写入的条件，跑 `make doc-gate` 和 `make decisions-verify`。后端另跑 `make lint-scoped`、`make coverage-gate PART=backend` 和 `make smoke`。
+- 未选 Public API / CLI、Config、File IO、Release。沿用现有 Alembic 入口与环境，不改接口、文件操作、依赖或发布流程。后续写入、并发及注册表消费由后续任务验收。
 
 ## 2. [webui] 让脚本包所有者可读
 
