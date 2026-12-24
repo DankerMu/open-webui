@@ -8,7 +8,7 @@ from threading import Event
 from unittest.mock import patch
 
 import pytest
-from open_webui.test.ocu_harness import _delete_user, _SelectRecorder, _session_headers, get_client
+from open_webui.test.ocu_harness import _delete_user, _installed, _SelectRecorder, _session_headers, get_client
 from open_webui.test.routers import (
     test_models_access_update,
     test_ocu_skill_internal_routes,
@@ -275,9 +275,10 @@ def test_grants_and_disables_preceding_delete_are_cleaned_together(package, user
     assert _access(admin, [{**EVERYONE_READ, 'principal_id': reader.id}]).status_code == 200
     reservation = _reservation()
     assert reservation and reservation.owner_id == package.id
-    assert INVOICE in _config_names(reader.email, internal_key)
-    assert _toggle(reader, INVOICE, False).status_code == 200
-    assert INVOICE not in _config_names(reader.email, internal_key)
+    with _installed(reader.id, INVOICE):
+        assert INVOICE in _config_names(reader.email, internal_key)
+        assert _toggle(reader, INVOICE, False).status_code == 200
+        assert INVOICE not in _config_names(reader.email, internal_key)
     assert _reservation() == reservation and _choices() == before[2]
     assert _delete(admin).status_code == 200
     retained, state, choices, row = _snapshot()

@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 from alembic.operations import Operations
 from alembic.runtime.migration import MigrationContext
-from open_webui.test.ocu_harness import _SelectRecorder, configure_ocu_test_env
+from open_webui.test.ocu_harness import _installed, _SelectRecorder, configure_ocu_test_env
 from sqlalchemy import create_engine, inspect, text
 
 configure_ocu_test_env()
@@ -172,7 +172,7 @@ async def test_readable_skills_filters_by_read_grant_and_reports_enabled_without
         }
 
     try:
-        with _SelectRecorder() as recorder:
+        with _installed('user-u', 'rd-a'), _installed('user-u', 'rd-b'), _SelectRecorder() as recorder:
             granted = await OcuSkills.readable_skills('user-u', False)
             bypassed = await OcuSkills.readable_skills('user-u', True)
             named = await OcuSkills.readable_skills('user-u', False, names=['rd-b', 'rd-c', 'ghost'])
@@ -181,7 +181,7 @@ async def test_readable_skills_filters_by_read_grant_and_reports_enabled_without
         await AccessGrants.revoke_access('skill', 'rd-c', 'user', '*', 'read')
 
     assert [s.model_dump() for s in granted] == [item('rd-a', True), item('rd-b', False)]
-    assert [s.model_dump() for s in bypassed] == [item('rd-a', True), item('rd-b', False), item('rd-c', True)]
+    assert [s.model_dump() for s in bypassed] == [item('rd-a', True), item('rd-b', False), item('rd-c', False)]
     assert [s.model_dump() for s in named] == [item('rd-b', False)]
     assert [s.model_dump() for s in other] == [item('rd-a', False)]
     recorder.assert_no_skill_data_select()

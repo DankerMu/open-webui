@@ -199,7 +199,7 @@ Minimal mergeable slice: atomic: 约束的是同一名称删除时所有关联�
 
 ## 10. [webui] 统一个人可用性和 OCU 注册清单
 
-- [ ] 10.1 个人列表、`toggle` 和内部 `user-config` 共用最终可用判定。个人开关只改本人关闭状态，返回实际 `enabled`，不等价于添加。用 `make test-backend` 验证。本人、当前管理员拥有且全员公开、显式添加三者取一，再检查读权限与关闭状态。私授、角色变化、撤权复权、缺失所有者、未知邮箱与 OCU 关闭均有对照。内部清单与个人列表一致且不读 ZIP。
+- [x] 10.1 个人列表、`toggle` 和内部 `user-config` 共用最终可用判定。个人开关只改本人关闭状态，返回实际 `enabled`，不等价于添加。用 `make test-backend` 验证。本人、当前管理员拥有且全员公开、显式添加三者取一，再检查读权限与关闭状态。私授、角色变化、撤权复权、缺失所有者、未知邮箱与 OCU 关闭均有对照。内部清单与个人列表一致且不读 ZIP。
 
 归属：技能可用性
 
@@ -212,6 +212,14 @@ Minimal mergeable slice: atomic: 约束的是同一名称删除时所有关联�
 Suggested fixture level: expanded - 共享 API、权限或事务边界
 
 Minimal mergeable slice: atomic: 个人列表与内部清单若采用不同判断会把界面关闭的脚本交给沙箱。
+
+**#1292 验证范围**（任务 10.1）
+
+- 选用 API、Auth、Schema。个人列表保留可读项，只有本人拥有、当前管理员拥有且有 `user:*:read`、本人显式添加该 uploaded 键三者之一成立，且未被本人关闭，才返回 enabled 为真。管理员读取绕过只提供读权。私授、同键原生添加、他人添加、缺失所有者不赋予默认启用。
+- 选用 Shared state、Error handling。用真实库与 API 对照所有者角色升降、授权撤回和恢复、个人关闭与再开启。toggle 只改本人关闭记录，返回实际可用值，不能代替添加。失权时列表不可见、开关 404，保留原偏好。沿用匿名及待审核 401、非法输入 422、工作区关闭 404。
+- 选用 Legacy compatibility、Resource limits。验证同一用户的内部清单与个人列表中 enabled 为真的项逐项一致、不重复、不加载 ZIP，未知邮箱返回空清单。保留字段、内部认证、名称过滤及已有写入排序。不提前增加下载协议或创建标识字段（第 17 组），不新增添加接口（第 13 组）。
+- 选用 Documentation。同步操作说明和决策，执行 `make test-backend`、`make coverage-gate PART=backend`、`make lint-scoped`、`make smoke`、`make doc-gate`、`make decisions-verify`。
+- 未选 Config、File IO、Release。使用现有权限、数据库和依赖，不涉及文件写入或部署。
 
 ## 11. [webui] 提供按读权限下载的 ZIP
 

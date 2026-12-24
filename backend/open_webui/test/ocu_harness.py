@@ -17,7 +17,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import urlparse
 
-from sqlalchemy import event
+from sqlalchemy import event, text
 
 _CLIENT = None
 
@@ -137,6 +137,23 @@ def _session_headers(user_id: str) -> dict[str, str]:
     from open_webui.utils.auth import create_token
 
     return {'Authorization': f'Bearer {create_token({"id": user_id})}'}
+
+
+@contextmanager
+def _installed(user_id: str, name: str, kind='uploaded'):
+    from open_webui.internal.db import engine
+
+    params = {'user': user_id, 'name': name, 'kind': kind}
+    with engine.begin() as conn:
+        conn.execute(text('INSERT INTO skill_user_install VALUES (:user, :kind, :name)'), params)
+    try:
+        yield
+    finally:
+        with engine.begin() as conn:
+            conn.execute(
+                text('DELETE FROM skill_user_install WHERE user_id=:user AND skill_kind=:kind AND skill_key=:name'),
+                params,
+            )
 
 
 class _SelectRecorder:
