@@ -10,6 +10,7 @@ import {
 	prompt,
 	queueOff,
 	rejectRead,
+	routeSocket,
 	sendText,
 	stopButton,
 	stubSend,
@@ -436,5 +437,26 @@ test('(N9) a rejected embedded chat read leaves the note and its panel usable', 
 		await expect(page.locator('#note-chat-container #chat-input')).toBeVisible();
 		await historyMenu(page);
 		await expect(page.locator('.app-dropdown-menu')).toBeVisible();
+	});
+});
+
+test('(N10) the note history reflects the embedded chat title event', async ({ page }) => {
+	const emit = await routeSocket(page);
+	await withNote(page, async (note) => {
+		const functions = await openNoteChat(page, note);
+		functions.release();
+		emit({
+			chat_id: note.chatId,
+			message_id: 'a1',
+			data: { type: 'chat:title', data: 'Embedded title' }
+		});
+		await expect(
+			page.locator('#note-chat-container button[aria-label="Chat history"]')
+		).toContainText('Embedded title');
+		// The selected row echoes the header. A new draft reveals the saved row's own title.
+		await newChat(page);
+		await expect(page.locator('#message-a1')).toBeHidden();
+		await historyMenu(page);
+		await expect(page.locator('.app-dropdown-menu')).toContainText('Embedded title');
 	});
 });

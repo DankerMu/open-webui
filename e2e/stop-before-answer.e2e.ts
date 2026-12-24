@@ -2,6 +2,7 @@ import { expect, type Page } from '@playwright/test';
 import {
 	carrying,
 	createChat,
+	editUserMessage,
 	failureLogged,
 	FAILURE_TEXT,
 	fixtures,
@@ -407,13 +408,6 @@ async function openSavedChat(page: Page, patch?: (messages: Messages) => void) {
 	await openNewChat(page, `/c/${id}`);
 	await expect(page.locator('#message-u1')).toBeVisible();
 	return id;
-}
-
-// Opens the editor of a user message (its Edit shows on hover) and types `text` into it.
-async function editUserMessage(page: Page, message: string, text: string) {
-	await page.locator(message).hover();
-	await page.locator(`${message} .edit-user-message-button`).click();
-	await page.locator(`${message} textarea`).fill(text);
 }
 
 // Releases the stopped send's answer and waits until its stop by chat id is answered: `held` clears

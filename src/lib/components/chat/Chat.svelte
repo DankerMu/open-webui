@@ -1242,18 +1242,19 @@
 		if (workspaceChat.holdFirstSendEvent(event, cb)) return;
 
 		if (event.chat_id === $chatId) {
+			const current = ownsChat(event.chat_id, chatIdProp);
 			await tick();
+			if (!current() || (chatIdProp && chatIdProp !== event.chat_id)) return;
 			const type = event?.data?.type ?? null;
 			if (type === 'chat:reload') {
 				await loadChat();
 				return;
 			}
 			if (type === 'chat:list') return;
-			let message = history.messages[event.message_id];
-
+			const message = history.messages[event.message_id];
 			if (message) {
+				const currentMessage = () => current() && history.messages[event.message_id] === message;
 				const data = event?.data?.data ?? null;
-
 				if (type === 'status') {
 					if (message?.statusHistory) {
 						message.statusHistory.push(data);
@@ -1263,21 +1264,14 @@
 				} else if (type === 'context_compaction') {
 					handleContextCompactionStatus(data);
 				} else if (type === 'chat:active') {
-					if (!data?.active) {
-						taskIds = null;
-						if (
-							$chatId &&
-							!$temporaryChatEnabled &&
-							hasPendingAssistantLeaf(event?.message_id ?? null)
-						) {
-							const current = ownsChat(event.chat_id, chatIdProp);
-							if ((await loadChat()) === undefined || !current()) return;
-						}
-						if ($chatId && !$temporaryChatEnabled) {
-							updateLastReadAt($chatId);
-						}
+					if (data?.active) return;
+					taskIds = null;
+					if (!$chatId || $temporaryChatEnabled) return;
+					if (hasPendingAssistantLeaf(event?.message_id ?? null)) {
+						if ((await loadChat()) === undefined || !current()) return;
 					}
-					return; // The reload can replace history. Do not write the pre-load message back.
+					if ($chatId && !$temporaryChatEnabled) updateLastReadAt($chatId);
+					return;
 				} else if (type === 'response:completion') {
 					responseCompletionEventHandler(data, message);
 				} else if (type === 'chat:completion') {
@@ -1305,10 +1299,9 @@
 					// Auto-scroll to the embed once it's rendered in the DOM
 					await tick();
 					setTimeout(() => {
+						if (!currentMessage()) return;
 						const embedEl = document.getElementById(`${event.message_id}-embeds-container`);
-						if (embedEl) {
-							embedEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
-						}
+						embedEl?.scrollIntoView({ behavior: 'smooth', block: 'center' });
 					}, 100);
 				} else if (type === 'chat:message:error') {
 					message.error = data.error;
@@ -1338,15 +1331,21 @@
 				} else if (type === 'chat:message:favorite') {
 					// Update message favorite status
 					message.favorite = data.favorite;
-				} else if (type === 'chat:title') {
-					chatTitle.set(data);
-					if (embedded && $chatId) {
-						await onEmbeddedChatTitle?.($chatId, data);
+				} else if (type === 'chat:title' || type === 'chat:tags') {
+					try {
+						if (type === 'chat:title') {
+							chatTitle.set(data);
+							if (embedded && $chatId) await onEmbeddedChatTitle?.($chatId, data);
+							await refreshChatList(localStorage.token);
+						} else {
+							const row = await getChatById(localStorage.token, event.chat_id);
+							if (current() && row?.id === event.chat_id) chat = row;
+							allTags.set(await getAllTags(localStorage.token));
+						}
+					} catch (error) {
+						console.error('[chat] metadata refresh failed', type, error);
 					}
-					await refreshChatList(localStorage.token);
-				} else if (type === 'chat:tags') {
-					chat = await getChatById(localStorage.token, $chatId);
-					allTags.set(await getAllTags(localStorage.token));
+					return;
 				} else if (type === 'source' || type === 'citation') {
 					if (data?.type === 'code_execution') {
 						// Code execution; update existing code execution by ID, or add new one.
@@ -1434,7 +1433,8 @@
 					console.log('Unknown message type', data);
 				}
 
-				history.messages[event.message_id] = message;
+				// Notify Svelte of in-place edits without reinserting a message after an await.
+				if (currentMessage()) history = history;
 			}
 		} else {
 			// Non-active chat completion: queue stays in the global store.

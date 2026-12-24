@@ -35,13 +35,18 @@ export function finishedTurn(model: string) {
 	};
 }
 
+type Turn = ReturnType<typeof finishedTurn>;
+
 // A real saved chat with one turn, finished by default, created through the authenticated backend.
 export async function createChat(
 	page: Page,
 	model: string,
 	params: Record<string, unknown>,
 	title: string,
-	turn = finishedTurn(model)
+	turn: {
+		history: { messages: Record<string, Turn['messages'][number]>; currentId: string };
+		messages: Turn['messages'];
+	} = finishedTurn(model)
 ) {
 	const response = await page.request.post('/api/v1/chats/new', {
 		headers: { Authorization: `Bearer ${await token(page)}` },
@@ -264,21 +269,31 @@ export async function sendLog(page: Page, testInfo: TestInfo) {
 	expect(fx.errors, 'console and page errors').toEqual([]);
 }
 
+// Opens the editor of a user message (its Edit shows on hover) and types `text` into it.
+export async function editUserMessage(page: Page, message: string, text: string) {
+	await page.locator(message).hover();
+	await page.locator(`${message} .edit-user-message-button`).click();
+	await page.locator(`${message} textarea`).fill(text);
+}
+
 // Reject a chat GET and account for its HTTP, API and component errors exactly once.
-export async function rejectRead(page: Page, path: string) {
-	await page.route('**' + path, (route) =>
-		route.request().method() === 'GET'
-			? route.fulfill({ status: 404, json: { detail: 'Fixture missing chat' } })
-			: route.fallback()
+export async function rejectRead(page: Page, path: string, diagnostic = 'getChatById failed') {
+	await page.route(
+		(url) => url.pathname === path,
+		(route) =>
+			route.request().method() === 'GET'
+				? route.fulfill({ status: 404, json: { detail: 'Fixture missing chat' } })
+				: route.fallback(),
+		{ times: 1 } // A later save refreshes the same chat list and must reach the server.
 	);
 	return async () => {
 		const { errors } = fixtures.get(page)!;
 		for (const expected of [
-			({ text, url }: PageError) => url.endsWith(path) && text.includes('status of 404'),
+			({ text, url }: PageError) =>
+				url.split('?')[0].endsWith(path) && text.includes('status of 404'),
 			({ text, url }: PageError) =>
 				url.includes('/apis/chats/index.ts') && text.includes('Fixture missing chat'),
-			({ text, url }: PageError) =>
-				url.includes('/chat/Chat.svelte') && text.includes('getChatById failed')
+			({ text, url }: PageError) => url.includes('/chat/Chat.svelte') && text.includes(diagnostic)
 		]) {
 			await expect.poll(() => errors.filter(expected).length).toBe(1);
 			errors.splice(errors.findIndex(expected), 1);
