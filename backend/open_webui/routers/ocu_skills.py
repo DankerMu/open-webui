@@ -16,7 +16,13 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from open_webui.config import BYPASS_ADMIN_ACCESS_CONTROL
 from open_webui.constants import ERROR_MESSAGES
 from open_webui.models.access_grants import AccessGrantModel, AccessGrants
-from open_webui.models.ocu_skills import OCU_SKILL_RESOURCE_TYPE, OcuSkillModel, OcuSkillReadableModel, OcuSkills
+from open_webui.models.ocu_skills import (
+    OCU_SKILL_RESOURCE_TYPE,
+    OcuSkillModel,
+    OcuSkillReadableModel,
+    OcuSkills,
+    SkillNameConflict,
+)
 from open_webui.models.users import UserModel, Users
 from open_webui.utils.auth import get_admin_user, get_verified_user
 from open_webui.utils.ocu_skill_zip import SkillZipError, validate_skill_zip
@@ -292,6 +298,6 @@ async def upload_skill(request: Request, user=Depends(get_admin_user)):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"'{name}' is a reserved built-in skill")
     try:
         skill = await OcuSkills.upsert(name=name, description=description, data=body, created_by=user.id)
-    except IntegrityError as exc:
+    except (IntegrityError, SkillNameConflict) as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"skill '{name}' already exists") from exc
     return OcuSkillUploaded(**skill.model_dump(include=set(OcuSkillUploaded.model_fields)))

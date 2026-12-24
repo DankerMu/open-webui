@@ -128,7 +128,7 @@ Minimal mergeable slice: atomic: 清理只能与原有删除一起提交。
 
 ## 7. [webui] 保护在用名称并让首传默认私有
 
-- [ ] 7.1 管理员首传和重建默认私有。包、名称归属与创建标识同事务落地，存量未登记按真实创建者补齐，首次及重建生成新 `generation`，原地替换保留标识。用 `make test-backend` 验证。无通配、并发首传不覆盖，替换保留原主、授权和偏好，失败不留占用。同步 `make smoke` 与管理员浏览器首传夹具，将通配断言移至显式授权后，旧库已发布记录不变。通过管理员现有 `access` 授权，不依赖后续发布入口。
+- [x] 7.1 管理员首传和重建默认私有。包、名称归属与创建标识同事务落地，存量未登记按真实创建者补齐，首次及重建生成新 `generation`，原地替换保留标识。用 `make test-backend` 验证。无通配、并发首传不覆盖，替换保留原主、授权和偏好，失败不留占用。同步 `make smoke` 与管理员浏览器首传夹具，将通配断言移至显式授权后，旧库已发布记录不变。通过管理员现有 `access` 授权，不依赖后续发布入口。
 
 归属：上传事务
 
@@ -141,6 +141,14 @@ Minimal mergeable slice: atomic: 清理只能与原有删除一起提交。
 Suggested fixture level: expanded - 共享 API、权限或事务边界
 
 Minimal mergeable slice: atomic: 名称占用、创建标识和私有默认必须随包同一次创建，不能先写再补。
+
+**#1289 验证范围**（任务 7.1）
+
+- 选用 API、Auth、Legacy compatibility。管理员首传返回 200，原响应字段不变，无通配、显示名、个人添加或关闭。普通员工仍为 401，工作区关闭 404，保留内置名、ZIP 校验、鉴权先于读取和上传上限。所有者可读，他人无授权不可读。同步 `make smoke`、`make verify-ui-ocu`，先证私有，再经现有管理员 access 显式授权，核对通配。
+- 选用 Schema、Concurrency。以真实数据库独立会话竞争同一空闲名称，只有一方提交，另一方 409，不转为替换。按设计在 SQLite 和 PostgreSQL 使用实际写入或行锁与条件写入。赢家的归属、字节、摘要与独立 UUIDv4 一致。普通替换保留创建标识、创建者、创建时间、显示名、授权、添加和开关。未登记的在用包按原创建者补齐。
+- 选用 Resource limits、Error handling。沿用限流读取，不加载旧 ZIP。管理员重建保留仍存在的原账号归属，原账号消失才接管，同字节也换标识并重置个人状态。注入失败验证首传不留占用，替换及重建不损坏原有状态。删除路径及其竞争由第 8 组接续。
+- 选用 Documentation。同步受影响的授权说明、验证矩阵与决策记录。执行 `make test-backend`、`make coverage-gate PART=backend`、`make lint-scoped`、`make doc-gate`、`make decisions-verify`。
+- 未选 Config、File IO、Release。沿用现有配置、数据库 ZIP 存储和依赖，不改文件路径、内部注册协议或部署，不开放员工上传。
 
 ## 8. [webui] 删除脚本包但保留名称归属
 

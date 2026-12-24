@@ -178,7 +178,7 @@ describe('admin workspace skills tab', () => {
 	it('re-fetches the list after a successful upload and clears the previous error', async () => {
 		vi.mocked(getAdminSkills)
 			.mockResolvedValueOnce([])
-			.mockResolvedValueOnce([skill('invoice-builder')]);
+			.mockResolvedValueOnce([skill('invoice-builder', [])]);
 		vi.mocked(uploadSkill)
 			.mockRejectedValueOnce(new Error('skill ZIP exceeds 50 MB'))
 			.mockResolvedValueOnce({

@@ -86,7 +86,7 @@ test('personal tab: a display name set through the API shows first, the English 
 	const api = await admin(page);
 	await removeQuietly(api, `${SKILLS_PATH}/${INVOICE}`);
 	try {
-		// The first upload grants every user read, so the admin's personal tab lists the skill.
+		// The administrator owns the private upload and can read it.
 		await uploadRaw(api, INVOICE_FIXTURE);
 		await post(api, DISPLAY_NAME_PATH, { display_name: DISPLAY_NAME });
 
@@ -247,7 +247,7 @@ test('tool calls: a skill read is labelled with the display name, collapsed and 
 	let cleanup: PromiseSettledResult<unknown>[] = [];
 	try {
 		await removeQuietly(api, `${SKILLS_PATH}/${INVOICE}`);
-		// The first upload grants every user read, so the admin's list carries the display name.
+		// The owner's personal listing carries the display name.
 		await uploadRaw(api, INVOICE_FIXTURE);
 		await post(api, DISPLAY_NAME_PATH, { display_name: DISPLAY_NAME });
 

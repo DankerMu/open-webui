@@ -46,7 +46,7 @@ async def _insert_skill(made, owner, kind, *, grants=PUBLIC, display=None, activ
         return SimpleNamespace(id=skill_id, name=form.name)
     made['uploaded'].append(skill_id)
     await OcuSkills.upsert(name=skill_id, description='', data=b'PK', created_by=owner.id)
-    if grants != PUBLIC:
+    if grants:
         await AccessGrants.set_access_grants('ocu_skill', skill_id, grants)
     if display:
         await OcuSkills.set_display_name(skill_id, display)
@@ -62,8 +62,16 @@ async def _delete_skills(made):
         await Knowledges.delete_knowledge_by_id(knowledge_id)
     for skill_id in made['skills']:
         await Skills.delete_skill_by_id(skill_id)
-    for name in made['uploaded']:
-        await OcuSkills.delete_with_grants_and_disables(name)
+    if made['uploaded']:
+        from open_webui.internal.db import get_async_db
+        from open_webui.models.ocu_skills import OcuSkillNameOwner
+        from sqlalchemy import delete
+
+        for name in made['uploaded']:
+            await OcuSkills.delete_with_grants_and_disables(name)
+        async with get_async_db() as db:
+            await db.execute(delete(OcuSkillNameOwner).where(OcuSkillNameOwner.name.in_(made['uploaded'])))
+            await db.commit()
 
 
 @pytest.fixture

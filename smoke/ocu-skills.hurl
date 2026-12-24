@@ -1,7 +1,7 @@
 # smoke/ocu-skills.hurl — uploaded-skill upload/delete round trip as the seeded
 # harness admin, with OCU's internal registry calls in between (AGENTS.md ## Verification Matrix,
 # uploaded-skill round-trip and internal-registry rows). A rerun after an interrupted run is
-# idempotent: re-uploading an existing name replaces it.
+# idempotent: remove any previously published fixture before testing private creation.
 # fixtures/ocu-smoke-skill.zip (sha256 asserted below) was built from the repo root with:
 #   python3 -c "import zipfile; i = zipfile.ZipInfo('SKILL.md', date_time=(1980, 1, 1, 0, 0, 0)); i.compress_type = zipfile.ZIP_DEFLATED; i.external_attr = 0o100644 << 16; z = zipfile.ZipFile('smoke/fixtures/ocu-smoke-skill.zip', 'w'); z.writestr(i, '---\nname: harness-smoke-skill\ndescription: Harness smoke skill, uploaded and deleted by make smoke.\n---\nNo instructions.\n'); z.close()"
 
@@ -17,6 +17,13 @@ HTTP 200
 token: jsonpath "$.token"
 [Asserts]
 jsonpath "$.role" == "admin"
+
+DELETE {{base_url}}/api/v1/ocu/skills/harness-smoke-skill
+Authorization: Bearer {{token}}
+
+HTTP *
+[Asserts]
+status toString matches "^(200|404)$"
 
 POST {{base_url}}/api/v1/ocu/skills/upload
 Authorization: Bearer {{token}}
@@ -36,13 +43,28 @@ HTTP 200
 [Asserts]
 # Hurl collapses a one-element filter result to that element.
 jsonpath "$[?(@.name == 'harness-smoke-skill')].zip_sha256" == "4cbbaee5495844a723348b26f257ac0627aff61b8508070e64c6e2bf5351291c"
+jsonpath "$[?(@.name == 'harness-smoke-skill')].access_grants" count == 0
+
+POST {{base_url}}/api/v1/ocu/skills/harness-smoke-skill/access
+Authorization: Bearer {{token}}
+Content-Type: application/json
+{"access_grants": [{"principal_type": "user", "principal_id": "*", "permission": "read"}]}
+
+HTTP 200
+[Asserts]
+jsonpath "$.access_grants" count == 1
+
+GET {{base_url}}/api/v1/ocu/skills/admin
+Authorization: Bearer {{token}}
+
+HTTP 200
+[Asserts]
 jsonpath "$[?(@.name == 'harness-smoke-skill')].access_grants" count == 1
 jsonpath "$[?(@.name == 'harness-smoke-skill')].access_grants[0].principal_type" == "user"
 jsonpath "$[?(@.name == 'harness-smoke-skill')].access_grants[0].principal_id" == "*"
 jsonpath "$[?(@.name == 'harness-smoke-skill')].access_grants[0].permission" == "read"
 
-# Display name set and clear. No display_name assertion before the set: a rerun after an
-# interrupted run replaces the skill, and a replace keeps the name.
+# Display name set and clear.
 POST {{base_url}}/api/v1/ocu/skills/harness-smoke-skill/display-name
 Authorization: Bearer {{token}}
 Content-Type: application/json
