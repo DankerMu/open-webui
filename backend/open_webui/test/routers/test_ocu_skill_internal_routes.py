@@ -6,17 +6,21 @@ import asyncio
 import hashlib
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
 from unittest.mock import patch
 
 import pytest
-from open_webui.test.ocu_harness import _SelectRecorder, _session_headers, get_client
+from open_webui.test.ocu_harness import _SelectRecorder, _session_headers, _wait_in_sql_hook, get_client
 from open_webui.test.routers import test_ocu_skill_user_routes, test_ocu_skills
 from open_webui.test.routers.test_ocu_skill_user_routes import MATRIX, _set_bypass, _toggle, _user_item, _user_listing
 from open_webui.test.routers.test_ocu_skills import (
     DESCRIPTION_B,
+    EVERYONE_READ,
     INVOICE,
     SKILLS_PATH,
     _registry_state,
+    _reservation,
     _seed_skill,
     _skill_zip_for,
     _upload,
@@ -58,16 +62,21 @@ def _config_names(email: str, key: str) -> list[str]:
     return [item['name'] for item in _user_config(email, key)['enabled_skills']]
 
 
-def _download(name: str, key: str):
-    return get_client().get(_download_path(name), headers={KEY_HEADER: key})
+def _download(name: str, key: str, params=None):
+    return get_client().get(_download_path(name), headers={KEY_HEADER: key}, params=params)
 
 
-def _item(name: str, sha: str | None = None) -> dict:
+def _pair(item):
+    return {field: item[field] for field in ('generation', 'zip_sha256')}
+
+
+def _item(name: str) -> dict:
     return {
         'name': name,
         'description': f'{name} description',
         'category': 'user',
-        'zip_sha256': sha or f'sha-{name}',
+        'zip_sha256': hashlib.sha256(b'PK\x03\x04' + name.encode()).hexdigest(),
+        'generation': _reservation(name).generation,
     }
 
 
@@ -103,7 +112,7 @@ def _rejected_request(monkeypatch, case: str, key: str, admin_id: str) -> dict:
     }[case]
 
 
-@pytest.mark.parametrize('route', ['user-config', 'download-existing', 'download-unknown'])
+@pytest.mark.parametrize('route', ['user-config', 'download-existing', 'download-unknown', 'download-malformed'])
 @pytest.mark.parametrize('case', REJECTIONS)
 def test_internal_routes_refuse_every_request_without_the_key(user_matrix, internal_key, monkeypatch, route, case):
     headers = _rejected_request(monkeypatch, case, internal_key, user_matrix['X'].id)
@@ -111,6 +120,7 @@ def test_internal_routes_refuse_every_request_without_the_key(user_matrix, inter
         'user-config': _user_config_path(user_matrix['M'].email),
         'download-existing': _download_path('open'),
         'download-unknown': _download_path('ghost'),
+        'download-malformed': _download_path('open') + '?generation=%00&zip_sha256=x&zip_sha256=y',
     }[route]
     before = _registry_state(MATRIX)
 
@@ -142,6 +152,10 @@ def test_user_config_returns_the_ocu_contract_shape(user_matrix, internal_key):
         config = _user_config(email, internal_key)
 
     assert config == {'email': email, 'enabled_skills': [_item('open'), _item('team')]}
+    for name, creator in [('open', 'X'), ('team', 'A')]:
+        owner, generation = _reservation(name)
+        assert owner == user_matrix[creator].id and uuid.UUID(generation).hex == generation
+    assert _user_config(email, internal_key) == config
     recorder.assert_no_skill_data_select()
 
 
@@ -228,7 +242,7 @@ def test_download_returns_the_bytes_user_config_advertises(admin, stored_invoice
     _set_bypass(monkeypatch, False)
     [advertised] = _user_config(admin.email, internal_key)['enabled_skills']
 
-    response = _download(INVOICE, internal_key)
+    response = _download(INVOICE, internal_key, _pair(advertised))
 
     assert response.status_code == 200
     assert response.headers['content-type'].startswith('application/zip')
@@ -238,6 +252,7 @@ def test_download_returns_the_bytes_user_config_advertises(admin, stored_invoice
         'description': f'{INVOICE} skill',
         'category': 'user',
         'zip_sha256': hashlib.sha256(response.content).hexdigest(),
+        'generation': _reservation().generation,
     }
 
 
@@ -254,7 +269,7 @@ def test_download_after_a_failed_replace_returns_the_previous_bytes(admin, store
         with pytest.raises(RuntimeError, match='injected commit failure'):
             _upload(admin, _skill_zip_for(INVOICE, description=DESCRIPTION_B))
 
-    response = _download(INVOICE, internal_key)
+    response = _download(INVOICE, internal_key, _pair(before))
     assert response.status_code == 200
     assert response.content == stored_invoice['body']
     assert hashlib.sha256(response.content).hexdigest() == before['zip_sha256']
@@ -263,7 +278,8 @@ def test_download_after_a_failed_replace_returns_the_previous_bytes(admin, store
 
 def test_download_of_an_unknown_or_deleted_skill_is_404(user_matrix, internal_key, monkeypatch):
     x = user_matrix['X']
-    assert _download('open', internal_key).status_code == 200
+    [entry] = _user_config(x.email, internal_key)['enabled_skills']
+    assert _download('open', internal_key, _pair(entry)).status_code == 200
 
     deleted = get_client().delete(f'{SKILLS_PATH}/open', headers=_session_headers(x.id))
     assert deleted.status_code == 200, deleted.text
@@ -295,3 +311,87 @@ def test_fresh_process_internal_routes_follow_workspace_mount(workspace, expecte
     assert result['exit'] == 0, result['stderr'][-2000:]
     assert result['payload']['skills'] == expected
     assert key not in result['stdout'] + result['stderr']
+
+
+def _conflict(response):
+    assert (response.status_code, response.content) == (409, b'')
+
+
+@pytest.mark.parametrize('field', ['generation', 'zip_sha256'])
+def test_live_download_requires_one_exact_lowercase_pair(admin, stored_invoice, internal_key, field):
+    pair = {'generation': _reservation().generation, 'zip_sha256': hashlib.sha256(stored_invoice['body']).hexdigest()}
+    value = pair[field]
+    _conflict(_download(INVOICE, internal_key))
+    _conflict(_download(INVOICE, internal_key, {k: v for k, v in pair.items() if k != field}))
+    _conflict(_download(INVOICE, internal_key, [*pair.items(), (field, value)]))
+    for invalid in ('', value[:-1], value + '0', 'A' + value[1:], 'g' * len(value), '0' * len(value), value + '\n'):
+        _conflict(_download(INVOICE, internal_key, {**pair, field: invalid}))
+
+
+def test_replacement_invalidates_digest_and_identical_recreation_invalidates_generation(
+    admin, stored_invoice, internal_key
+):
+    [old] = _user_config(admin.email, internal_key)['enabled_skills']
+    body = _skill_zip_for(INVOICE, description=DESCRIPTION_B)
+    assert _upload(admin, body).status_code == 200
+    [replaced] = _user_config(admin.email, internal_key)['enabled_skills']
+    assert replaced['generation'] == old['generation'] and replaced['zip_sha256'] != old['zip_sha256']
+    _conflict(_download(INVOICE, internal_key, _pair(old)))
+    assert get_client().delete(f'{SKILLS_PATH}/{INVOICE}', headers=_session_headers(admin.id)).status_code == 200
+    assert _download(INVOICE, internal_key, _pair(replaced)).status_code == 404
+    assert _upload(admin, body).status_code == 200
+    [new] = _user_config(admin.email, internal_key)['enabled_skills']
+    assert new['generation'] != replaced['generation'] and new['zip_sha256'] == replaced['zip_sha256']
+    _conflict(_download(INVOICE, internal_key, _pair(replaced)))
+    assert _download(INVOICE, internal_key, _pair(new)).content == body
+
+
+@pytest.mark.parametrize('sharing', [True, False])
+@pytest.mark.parametrize('listing', [True, False])
+def test_registry_read_cannot_cross_a_private_recreation(user_matrix, internal_key, monkeypatch, sharing, listing):
+    from open_webui.internal import db
+    from sqlalchemy import event
+
+    monkeypatch.setattr(db, 'DATABASE_ENABLE_SESSION_SHARING', sharing)
+    owner, reader = user_matrix['X'], user_matrix['N']
+    body = _skill_zip_for(INVOICE)
+    assert _upload(owner, body).status_code == 200
+    path = f'{SKILLS_PATH}/{INVOICE}'
+    headers = _session_headers(owner.id)
+    assert (
+        get_client().post(f'{path}/access', json={'access_grants': [EVERYONE_READ]}, headers=headers).status_code == 200
+    )
+    previous = _user_config(reader.email, internal_key)
+    entry = next(item for item in previous['enabled_skills'] if item['name'] == INVOICE)
+    pair = {'generation': _reservation().generation, 'zip_sha256': hashlib.sha256(body).hexdigest()}
+    paused, release = Event(), Event()
+
+    def pause(_conn, _cursor, statement, *_args):
+        if not paused.is_set() and statement.startswith('SELECT') and 'FROM ocu_skill ' in statement:
+            paused.set()
+            assert _wait_in_sql_hook(release, 15)
+
+    # Pause after the list selects metadata, or before the download selects the bytes.
+    hook = 'after_cursor_execute' if listing else 'before_cursor_execute'
+    event.listen(db.async_engine.sync_engine, hook, pause)
+    try:
+        with ThreadPoolExecutor(1) as pool:
+            read = (
+                pool.submit(_user_config, reader.email, internal_key)
+                if listing
+                else pool.submit(_download, INVOICE, internal_key, pair)
+            )
+            try:
+                assert paused.wait(10)
+                assert get_client().delete(path, headers=headers).status_code == 200
+                assert _upload(owner, _skill_zip_for(INVOICE, description=DESCRIPTION_B)).status_code == 200
+                assert _reservation().generation != pair['generation']
+            finally:
+                release.set()
+    finally:
+        event.remove(db.async_engine.sync_engine, hook, pause)
+    if listing:
+        assert _pair(entry) == pair and read.result() == previous
+    else:
+        _conflict(read.result())
+    assert INVOICE not in _config_names(reader.email, internal_key)

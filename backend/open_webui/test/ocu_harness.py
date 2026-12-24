@@ -6,6 +6,7 @@ open_webui.env import.
 
 from __future__ import annotations
 
+import asyncio
 import io
 import json
 import os
@@ -15,9 +16,11 @@ import uuid
 import zipfile
 from contextlib import contextmanager
 from pathlib import Path
+from threading import Barrier, Event
 from urllib.parse import urlparse
 
 from sqlalchemy import event, text
+from sqlalchemy.util.concurrency import await_only
 
 _CLIENT = None
 
@@ -154,6 +157,11 @@ def _installed(user_id: str, name: str, kind='uploaded'):
                 text('DELETE FROM skill_user_install WHERE user_id=:user AND skill_kind=:kind AND skill_key=:name'),
                 params,
             )
+
+
+def _wait_in_sql_hook(gate: Event | Barrier, timeout: float | None = None) -> bool | int:
+    # Yield the request loop so background activity updates can commit and release SQLite's write lock.
+    return await_only(asyncio.to_thread(gate.wait, timeout))
 
 
 class _SelectRecorder:

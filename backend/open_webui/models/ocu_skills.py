@@ -14,7 +14,7 @@ from open_webui.models.groups import Group, GroupMember
 from open_webui.models.skill_installs import SkillUserInstall
 from open_webui.models.users import User
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy import BigInteger, Column, LargeBinary, Text, and_, delete, or_, select, text, update
+from sqlalchemy import BigInteger, Column, LargeBinary, Text, and_, case, delete, func, or_, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import deferred, synonym, undefer
@@ -190,11 +190,39 @@ async def _readable_skills(
     ).order_by(OcuSkill.name)
     if names is not None:
         query = query.where(OcuSkill.name.in_(names))
-    if not bypass:
-        groups = select(Group.id).join(GroupMember).where(GroupMember.user_id == user_id)
-        principals = {'user_id': user_id, 'group_ids': list(await db.scalars(groups))}
-        query = AccessGrants.has_permission_filter(db, query, OcuSkill, principals, OCU_SKILL_RESOURCE_TYPE)
+    query = await _filter_readable(db, query, user_id, bypass)
     return [OcuSkillReadableModel.model_validate(row) for row in (await db.execute(query)).mappings()]
+
+
+async def _filter_readable(db, query, user_id, bypass):
+    if bypass:
+        return query
+    groups = select(Group.id).join(GroupMember).where(GroupMember.user_id == user_id)
+    principals = {'user_id': user_id, 'group_ids': list(await db.scalars(groups))}
+    return AccessGrants.has_permission_filter(db, query, OcuSkill, principals, OCU_SKILL_RESOURCE_TYPE)
+
+
+async def _registry_snapshot(email: str, admin_bypass: bool):
+    """Pin account, group membership and the authorized package projection to one snapshot."""
+    async with get_async_db_context() as db:
+        if db.get_bind().dialect.name == 'sqlite':
+            # SQLite's legacy driver would otherwise start no transaction for SELECTs.
+            await db.execute(text('BEGIN'))
+        else:
+            # PostgreSQL READ COMMITTED can change snapshots between membership and package reads.
+            await db.connection(execution_options={'isolation_level': 'REPEATABLE READ'})
+        user = (await db.execute(select(User.id, User.role).where(func.lower(User.email) == email.lower()))).first()
+        if not user:
+            return []
+        owner = OcuSkillNameOwner
+        query = (
+            select(OcuSkill.name, OcuSkill.description, OcuSkill.zip_sha256, owner.generation)
+            .outerjoin(owner, owner.name == OcuSkill.name)
+            .where(_enabled_for(user.id, None))
+            .order_by(OcuSkill.name)
+        )
+        query = await _filter_readable(db, query, user.id, admin_bypass and user.role == 'admin')
+        return (await db.execute(query)).all()
 
 
 async def _require_manager(
@@ -213,6 +241,43 @@ async def _require_manager(
 
 
 class OcuSkillTable:
+    async def registry_entries(self, email: str, admin_bypass: bool):
+        rows = await _registry_snapshot(email, admin_bypass)
+        missing = [{'name': row.name, 'generation': uuid.uuid4().hex} for row in rows if row.generation is None]
+        if missing:
+            # An older uploader could write after migration. Never replace a concurrent reservation
+            # or pair metadata from the first snapshot with a generation from the next.
+            async with get_async_db_context() as db:
+                await db.execute(
+                    text(
+                        'INSERT INTO ocu_skill_name_owner (name, owner_id, generation) '
+                        'SELECT name, created_by, :generation FROM ocu_skill WHERE name = :name '
+                        'ON CONFLICT (name) DO NOTHING'
+                    ),
+                    missing,
+                )
+                await db.commit()
+            rows = await _registry_snapshot(email, admin_bypass)
+        return [dict(row._mapping) for row in rows if row.generation is not None]
+
+    async def registry_download(self, name: str, generation: str | None, digest: str | None) -> bytes | None:
+        """An absent row is distinct from a live row whose requested identity no longer matches."""
+        owner = OcuSkillNameOwner
+        matches = (
+            and_(owner.generation == generation, OcuSkill.zip_sha256 == digest) if generation and digest else False
+        )
+        query = (
+            select(case((matches, OcuSkill.data)))
+            .select_from(OcuSkill)
+            .outerjoin(owner, owner.name == OcuSkill.name)
+            .where(OcuSkill.name == name)
+        )
+        async with get_async_db_context() as db:
+            row = (await db.execute(query)).one_or_none()
+        if row is None:
+            raise SkillUnavailable(name)
+        return row[0]
+
     async def get_by_name(self, name: str, db: AsyncSession | None = None) -> OcuSkillDataModel | None:
         async with get_async_db_context(db) as db:
             row = await db.get(OcuSkill, name, options=[undefer(OcuSkill.data)])

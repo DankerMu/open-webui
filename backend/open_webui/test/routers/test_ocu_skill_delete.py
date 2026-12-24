@@ -8,7 +8,14 @@ from threading import Event
 from unittest.mock import patch
 
 import pytest
-from open_webui.test.ocu_harness import _delete_user, _installed, _SelectRecorder, _session_headers, get_client
+from open_webui.test.ocu_harness import (
+    _delete_user,
+    _installed,
+    _SelectRecorder,
+    _session_headers,
+    _wait_in_sql_hook,
+    get_client,
+)
 from open_webui.test.routers import (
     test_models_access_update,
     test_ocu_skill_internal_routes,
@@ -86,7 +93,8 @@ def test_delete_unregistered_package_retains_actual_creator_only(
 ):
     _set_bypass(monkeypatch, False)
     denied['workspace', 'skills'] = caller == 'N'
-    assert INVOICE in _config_names(package.email, internal_key)
+    # A registry read would backfill the missing name before the delete can do so.
+    assert INVOICE in [item['name'] for item in _user_listing(package)]
     assert _reservation() is None and len(_choices()) == 4
     with _SelectRecorder() as recorder:
         response = _delete(user_matrix[caller])
@@ -159,7 +167,7 @@ def _hold_first_write(operation, *args):
         )
         if not paused.is_set() and statement.startswith(writes):
             paused.set()
-            assert release.wait(10)
+            assert _wait_in_sql_hook(release, 10)
 
     event.listen(async_engine.sync_engine, 'before_cursor_execute', hold_first_write)
     try:

@@ -96,7 +96,9 @@ def test_internal_user_config_keeps_its_keys_when_a_skill_has_a_display_name(mem
 
     assert set(config) == {'email', 'enabled_skills'}
     assert [item['name'] for item in config['enabled_skills']] == ['a']
-    assert [set(item) for item in config['enabled_skills']] == [{'name', 'description', 'category', 'zip_sha256'}]
+    assert [set(item) for item in config['enabled_skills']] == [
+        {'name', 'description', 'category', 'generation', 'zip_sha256'}
+    ]
 
 
 LENGTH_DETAIL = 'display name must be at most 32 characters'

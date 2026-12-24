@@ -17,6 +17,7 @@ from open_webui.test.ocu_harness import (
     _insert_user,
     _SelectRecorder,
     _session_headers,
+    _wait_in_sql_hook,
     get_client,
     skill_zip,
 )
@@ -56,7 +57,7 @@ async def _seed_skill(name: str, *, updated_at: int, created_by: str = 'admin-cr
             OcuSkill(
                 name=name,
                 description=f'{name} description',
-                zip_sha256=f'sha-{name}',
+                zip_sha256=hashlib.sha256(b'PK\x03\x04' + name.encode()).hexdigest(),
                 size=len(name) + 10,
                 data=b'PK\x03\x04' + name.encode(),
                 created_by=created_by,
@@ -166,7 +167,7 @@ def test_admin_listing_returns_each_skill_with_its_read_grant_set(admin, seeded_
             'name': 'a',
             'description': 'a description',
             'display_name': None,
-            'zip_sha256': 'sha-a',
+            'zip_sha256': hashlib.sha256(b'PK\x03\x04a').hexdigest(),
             'size': 11,
             'created_by': 'admin-creator',
             'updated_at': now,
@@ -176,7 +177,7 @@ def test_admin_listing_returns_each_skill_with_its_read_grant_set(admin, seeded_
             'name': 'b',
             'description': 'b description',
             'display_name': None,
-            'zip_sha256': 'sha-b',
+            'zip_sha256': hashlib.sha256(b'PK\x03\x04b').hexdigest(),
             'size': 11,
             'created_by': 'admin-creator',
             'updated_at': now + 1,
@@ -259,7 +260,7 @@ def test_access_update_narrows_to_group_a(admin, seeded_grants):
         'name': 'a',
         'description': 'a description',
         'display_name': None,
-        'zip_sha256': 'sha-a',
+        'zip_sha256': hashlib.sha256(b'PK\x03\x04a').hexdigest(),
         'size': 11,
         'created_by': 'admin-creator',
         'updated_at': seeded_grants['now'],
@@ -464,7 +465,7 @@ def test_concurrent_creations_never_overwrite_the_winner(admin, second_admin, re
     def meet(conn, _cursor, statement, *_args):
         if conn not in connections and statement.startswith(('UPDATE ocu_skill', 'INSERT INTO ocu_skill')):
             connections.add(conn)
-            barrier.wait()
+            _wait_in_sql_hook(barrier)
 
     actors = [admin, second_admin]
     bodies = [_skill_zip_for(INVOICE, description=f'upload {i}') for i in range(2)]
