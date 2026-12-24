@@ -52,3 +52,11 @@ WebUI 的技能表、授权、接口、聊天与工作空间界面、测试和�
 - Blast radius: 遗漏所有者会使私有包对本人不可见，错误放宽会暴露他人私有包。
 - Selected risk packs: API, Auth, Resource limits, Legacy compatibility, Error handling, Documentation
 - Evidence floor: [任务 2.1](tasks.md) 及对应门禁。
+
+### #1285 · 原生管理权限
+
+- Issue type: feature
+- Fixture level: expanded（与上游建议一致）
+- Blast radius: 任一写入口漏检都会让失去管理资格的人继续更改、授权或删除技能。
+- Selected risk packs: API, Auth, Shared state, Legacy compatibility, Error handling, Documentation
+- Evidence floor: [任务 3.1](tasks.md) 及对应门禁。
