@@ -24,6 +24,7 @@ from open_webui.models.ocu_skills import (
     OcuSkills,
     SkillManagementDenied,
     SkillNameConflict,
+    SkillUnavailable,
 )
 from open_webui.models.users import UserModel, Users
 from open_webui.utils.access_control import has_permission
@@ -171,12 +172,11 @@ async def list_skills(user=Depends(get_verified_user)):
 
 @router.post('/{name}/toggle', response_model=OcuSkillUserItem)
 async def toggle_skill(name: str, form_data: OcuSkillToggleForm, user=Depends(get_verified_user)):
-    # Unknown and unreadable share this one 404: the response never reveals an ungranted skill.
-    readable = await OcuSkills.readable_skills(user.id, _admin_bypass(user), names=[name])
-    if not readable:
-        raise _skill_not_found()
-    await OcuSkills.set_enabled(user.id, name, form_data.enabled)
-    return _user_item(readable[0].model_copy(update={'enabled': form_data.enabled}))
+    try:
+        item = await OcuSkills.set_enabled(user.id, name, form_data.enabled, bypass=_admin_bypass(user))
+    except SkillUnavailable as exc:
+        raise _skill_not_found() from exc
+    return _user_item(item)
 
 
 def _internal_key_accepted(request: Request) -> bool:
@@ -226,12 +226,14 @@ async def list_admin_skills():
     return [_admin_item(skill, grants[skill.name]) for skill in skills]
 
 
-@router.post('/{name}/access', response_model=OcuSkillAdminItem, dependencies=[Depends(get_admin_user)])
-async def update_skill_access(name: str, form_data: OcuSkillAccessForm):
-    skill = await OcuSkills.get_metadata(name)
-    if skill is None:
-        raise _skill_not_found()
-    grants = await AccessGrants.set_access_grants(OCU_SKILL_RESOURCE_TYPE, name, form_data.access_grants)
+@router.post('/{name}/access', response_model=OcuSkillAdminItem)
+async def update_skill_access(name: str, form_data: OcuSkillAccessForm, user=Depends(get_admin_user)):
+    try:
+        skill, grants = await OcuSkills.set_read_grants(
+            name, user.id, [g.model_dump() for g in form_data.access_grants]
+        )
+    except SkillUnavailable as exc:
+        raise _skill_not_found() from exc
     return _admin_item(skill, grants)
 
 

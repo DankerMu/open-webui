@@ -5,15 +5,17 @@ from __future__ import annotations
 import hashlib
 import time
 import uuid
+from contextlib import asynccontextmanager
 
 from open_webui.internal.db import Base, get_async_db_context
-from open_webui.models.access_grants import AccessGrant, AccessGrants
+from open_webui.models.access_grants import AccessGrant, AccessGrantModel, AccessGrants
+from open_webui.models.groups import Group, GroupMember
 from open_webui.models.users import User
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy import BigInteger, Column, LargeBinary, Text, delete, insert, select, text, update
+from sqlalchemy import BigInteger, Column, LargeBinary, Text, delete, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import deferred, undefer
+from sqlalchemy.orm import deferred, synonym, undefer
 
 OCU_SKILL_RESOURCE_TYPE = 'ocu_skill'
 
@@ -32,6 +34,9 @@ class OcuSkill(Base):
     created_by = Column(Text, nullable=False)
     created_at = Column(BigInteger, nullable=False)
     updated_at = Column(BigInteger, nullable=False)
+    # Map the existing identifiers to the attributes used by AccessGrants.has_permission_filter.
+    id = synonym('name')
+    user_id = synonym('created_by')
 
 
 class OcuSkillNameOwner(Base):
@@ -42,7 +47,11 @@ class OcuSkillNameOwner(Base):
     generation = Column(Text, nullable=False)
 
 
-class SkillNameConflict(Exception):
+class SkillUnavailable(Exception):
+    """Missing, stale and unreadable packages are indistinguishable to a writer."""
+
+
+class SkillNameConflict(SkillUnavailable):
     """The name belongs to someone else or its generation changed while waiting."""
 
 
@@ -122,6 +131,38 @@ async def _lock_upload_name(db: AsyncSession, name: str, actor: str) -> tuple[Oc
     return owner, reserved, row
 
 
+@asynccontextmanager
+async def _locked_package(name: str, actor: str, db: AsyncSession | None = None):
+    async with get_async_db_context(db) as db:
+        try:
+            _, _, row = await _lock_upload_name(db, name, actor)
+            if row is None:
+                raise SkillUnavailable(name)
+            yield db, row
+            await db.commit()
+        except Exception:
+            await db.rollback()
+            raise
+
+
+async def _readable_skills(db: AsyncSession, user_id: str, bypass: bool, names: list[str] | None):
+    """Run on the lock holder's connection even when application session sharing is off."""
+    if not user_id:
+        return []
+    disable = OcuSkillUserDisable
+    disabled = select(disable.user_id).where(disable.user_id == user_id, disable.skill_name == OcuSkill.name).exists()
+    query = select(
+        OcuSkill.name, OcuSkill.description, OcuSkill.display_name, OcuSkill.zip_sha256, (~disabled).label('enabled')
+    ).order_by(OcuSkill.name)
+    if names is not None:
+        query = query.where(OcuSkill.name.in_(names))
+    if not bypass:
+        groups = select(Group.id).join(GroupMember).where(GroupMember.user_id == user_id)
+        principals = {'user_id': user_id, 'group_ids': list(await db.scalars(groups))}
+        query = AccessGrants.has_permission_filter(db, query, OcuSkill, principals, OCU_SKILL_RESOURCE_TYPE)
+    return [OcuSkillReadableModel.model_validate(row) for row in (await db.execute(query)).mappings()]
+
+
 class OcuSkillTable:
     async def get_by_name(self, name: str, db: AsyncSession | None = None) -> OcuSkillDataModel | None:
         async with get_async_db_context(db) as db:
@@ -161,41 +202,35 @@ class OcuSkillTable:
 
         The optional name filter and the user's disable preference apply to all three paths.
         """
-        columns = (OcuSkill.name, OcuSkill.description, OcuSkill.display_name, OcuSkill.zip_sha256)
-        owned = (OcuSkill.created_by == user_id).label('owned')
-        query = select(*columns, owned).order_by(OcuSkill.name)
-        if names is not None:
-            query = query.where(OcuSkill.name.in_(names))
         async with get_async_db_context(db) as db:
-            rows = (await db.execute(query)).all()
-            if not bypass:
-                granted = await AccessGrants.get_accessible_resource_ids(
-                    user_id, OCU_SKILL_RESOURCE_TYPE, [row.name for row in rows if not row.owned], 'read', db=db
-                )
-                rows = [row for row in rows if row.owned or row.name in granted]
-            disable = OcuSkillUserDisable
-            readable = [row.name for row in rows]
-            query = select(disable.skill_name).where(disable.user_id == user_id, disable.skill_name.in_(readable))
-            disabled = set(await db.scalars(query))
-            return [OcuSkillReadableModel(**row._mapping, enabled=row.name not in disabled) for row in rows]
+            return await _readable_skills(db, user_id, bypass, names)
 
-    async def set_enabled(self, user_id: str, name: str, enabled: bool, db: AsyncSession | None = None) -> None:
-        """Delete (enable) or insert (disable) the user's disable row; both are idempotent.
+    async def set_read_grants(
+        self, name: str, actor: str, grants: list[dict]
+    ) -> tuple[OcuSkillModel, list[AccessGrantModel]]:
+        async with _locked_package(name, actor) as (db, row):
+            stored = await AccessGrants.set_access_grants(OCU_SKILL_RESOURCE_TYPE, name, grants, db=db, commit=False)
+            return OcuSkillModel.model_validate(row), stored
 
-        The disable INSERTs without reading first, so a concurrent double toggle is safe on any database.
-        """
-        async with get_async_db_context(db) as db:
+    async def set_enabled(
+        self, user_id: str, name: str, enabled: bool, db: AsyncSession | None = None, *, bypass: bool = False
+    ) -> OcuSkillReadableModel:
+        async with _locked_package(name, user_id, db) as (db, _):
+            readable = await _readable_skills(db, user_id, bypass, [name])
+            if not readable:
+                raise SkillUnavailable(name)
             if enabled:
                 disable = OcuSkillUserDisable
                 await db.execute(delete(disable).where(disable.user_id == user_id, disable.skill_name == name))
-                await db.commit()
-                return
-            try:
-                await db.execute(insert(OcuSkillUserDisable).values(user_id=user_id, skill_name=name))
-                await db.commit()
-            except IntegrityError:
-                # Only the (user_id, skill_name) primary key can conflict: the row is already there.
-                await db.rollback()
+            else:
+                await db.execute(
+                    text(
+                        'INSERT INTO ocu_skill_user_disable (user_id, skill_name) VALUES (:user, :name) '
+                        'ON CONFLICT (user_id, skill_name) DO NOTHING'
+                    ),
+                    {'user': user_id, 'name': name},
+                )
+            return readable[0].model_copy(update={'enabled': enabled})
 
     async def get_all(self, db: AsyncSession | None = None) -> list[OcuSkillModel]:
         async with get_async_db_context(db) as db:
