@@ -17,6 +17,7 @@ import {
 	sendText,
 	stopButton,
 	stubSend,
+	token,
 	type Body,
 	type Failure,
 	type Fixture
@@ -370,3 +371,46 @@ for (const [name, failure] of [
 		await regenerateExit(page, fx, text, regenerate.first());
 	});
 }
+
+test('(E10) mobile New Chat in place receives buffered and live events after adoption', async ({
+	page
+}) => {
+	await page.setViewportSize({ width: 390, height: 844 });
+	const emit = await routeSocket(page);
+	const fx = await stubSend(page);
+	const x = await createChat(page, MODEL, {}, 'Mobile X');
+	const headers = { Authorization: `Bearer ${await token(page)}` };
+	try {
+		await openNewChat(page, `/c/${x}`);
+		await page.locator('nav button[aria-label="New Chat"]').click();
+		await expect(page).toHaveURL('/');
+		await sendText(page, 'mobile first');
+		await expect.poll(() => fx.created.length).toBe(1);
+		const y = fx.created[0];
+		const message_id = id(fx.bodies[0]);
+		const send = (type: string, data: unknown) =>
+			emit({ chat_id: y, message_id, data: { type, data } });
+		// The layout refreshes the list for the not-yet-adopted title, after the delta arrived.
+		const list = page.waitForResponse((res) => new URL(res.url()).pathname === '/api/v1/chats/');
+		send('chat:message:delta', { content: 'buffered' });
+		send('chat:title', 'Mobile Y');
+		await list;
+		await fx.release(0);
+		await expect(page).toHaveURL(`/c/${y}`);
+		const reply = page.locator('#message-' + message_id);
+		await expect(reply).toContainText('buffered');
+		await expect(page).toHaveTitle(/^Mobile Y /);
+		send('chat:message:delta', { content: ' live' });
+		send('chat:completion', { done: true });
+		await expect(reply).toContainText('buffered live');
+		await expect(reply.locator('button[aria-label="Regenerate"]')).toBeVisible();
+		send('chat:reload', {});
+		await expect(page).toHaveTitle(/^Stop fixture /); // The saved Y row created by stubSend.
+	} finally {
+		await page.close();
+		for (const chat of [x, ...fx.created])
+			expect
+				.soft((await page.request.delete('/api/v1/chats/' + chat, { headers })).ok())
+				.toBe(true);
+	}
+});

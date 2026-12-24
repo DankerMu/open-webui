@@ -458,6 +458,7 @@
 	let chatVariables = {};
 	let showChatVariablesModal = false;
 	let loadedChatIdProp = '';
+	let activeRoute = ''; // New Chat in place can adopt a new ID under the same route prop.
 	let currentDraftKey = '';
 
 	$: toolApprovalMode =
@@ -862,6 +863,7 @@
 			clearTimeout(saveControlsTimer);
 			await saveControls();
 			if (destroyed || id !== chatIdProp) return;
+			activeRoute = id;
 			loading = true;
 
 			prompt = '';
@@ -928,7 +930,7 @@
 			}
 
 			loading = true;
-			loadedChatIdProp = '';
+			loadedChatIdProp = activeRoute = '';
 			chat = null;
 			tags = [];
 			taskIds = null;
@@ -1237,23 +1239,25 @@
 	};
 
 	const chatEventHandler = async (event, cb) => {
-		console.log(event);
 		if (workspaceReconciliation.acceptHint(event)) return;
 		if (workspaceChat.holdFirstSendEvent(event, cb)) return;
 
 		if (event.chat_id === $chatId) {
+			const current = ownsChat(event.chat_id, activeRoute);
 			await tick();
+			if (destroyed || event.chat_id !== $chatId) return;
 			const type = event?.data?.type ?? null;
+			const metadata = type === 'chat:title' || type === 'chat:tags';
+			if (!current() && !metadata) return;
 			if (type === 'chat:reload') {
-				await loadChat();
+				await loadChat(event.chat_id);
 				return;
 			}
 			if (type === 'chat:list') return;
-			let message = history.messages[event.message_id];
-
+			const message = history.messages[event.message_id];
 			if (message) {
+				const currentMessage = () => current() && history.messages[event.message_id] === message;
 				const data = event?.data?.data ?? null;
-
 				if (type === 'status') {
 					if (message?.statusHistory) {
 						message.statusHistory.push(data);
@@ -1263,21 +1267,14 @@
 				} else if (type === 'context_compaction') {
 					handleContextCompactionStatus(data);
 				} else if (type === 'chat:active') {
-					if (!data?.active) {
-						taskIds = null;
-						if (
-							$chatId &&
-							!$temporaryChatEnabled &&
-							hasPendingAssistantLeaf(event?.message_id ?? null)
-						) {
-							const current = ownsChat(event.chat_id, chatIdProp);
-							if ((await loadChat()) === undefined || !current()) return;
-						}
-						if ($chatId && !$temporaryChatEnabled) {
-							updateLastReadAt($chatId);
-						}
+					if (data?.active) return;
+					taskIds = null;
+					if (!$chatId || $temporaryChatEnabled) return;
+					if (hasPendingAssistantLeaf(event.message_id)) {
+						if ((await loadChat(event.chat_id)) === undefined || !current()) return;
 					}
-					return; // The reload can replace history. Do not write the pre-load message back.
+					if ($chatId && !$temporaryChatEnabled) updateLastReadAt($chatId);
+					return;
 				} else if (type === 'response:completion') {
 					responseCompletionEventHandler(data, message);
 				} else if (type === 'chat:completion') {
@@ -1301,14 +1298,11 @@
 					chatTasks = data.tasks;
 				} else if (type === 'chat:message:embeds' || type === 'embeds') {
 					message.embeds = data.embeds;
-
-					// Auto-scroll to the embed once it's rendered in the DOM
 					await tick();
 					setTimeout(() => {
+						if (!currentMessage()) return;
 						const embedEl = document.getElementById(`${event.message_id}-embeds-container`);
-						if (embedEl) {
-							embedEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
-						}
+						embedEl?.scrollIntoView({ behavior: 'smooth', block: 'center' });
 					}, 100);
 				} else if (type === 'chat:message:error') {
 					message.error = data.error;
@@ -1338,15 +1332,21 @@
 				} else if (type === 'chat:message:favorite') {
 					// Update message favorite status
 					message.favorite = data.favorite;
-				} else if (type === 'chat:title') {
-					chatTitle.set(data);
-					if (embedded && $chatId) {
-						await onEmbeddedChatTitle?.($chatId, data);
+				} else if (metadata) {
+					try {
+						if (current() && type === 'chat:title') {
+							chatTitle.set(data);
+							if (embedded && $chatId) await onEmbeddedChatTitle?.($chatId, data);
+						} else if (current()) {
+							const row = await getChatById(localStorage.token, event.chat_id);
+							if (current() && row?.id === event.chat_id) chat = row;
+						}
+						if (type === 'chat:title') await refreshChatList(localStorage.token);
+						else allTags.set(await getAllTags(localStorage.token));
+					} catch (error) {
+						console.error('[chat] metadata refresh failed', type, error);
 					}
-					await refreshChatList(localStorage.token);
-				} else if (type === 'chat:tags') {
-					chat = await getChatById(localStorage.token, $chatId);
-					allTags.set(await getAllTags(localStorage.token));
+					return;
 				} else if (type === 'source' || type === 'citation') {
 					if (data?.type === 'code_execution') {
 						// Code execution; update existing code execution by ID, or add new one.
@@ -1434,7 +1434,8 @@
 					console.log('Unknown message type', data);
 				}
 
-				history.messages[event.message_id] = message;
+				// Notify Svelte of in-place edits without reinserting a message after an await.
+				if (currentMessage()) history = history;
 			}
 		} else {
 			// Non-active chat completion: queue stays in the global store.
@@ -2280,10 +2281,9 @@
 	);
 
 	// undefined retires the caller, null is a failed read of the current chat.
-	const loadChat = async () => {
+	const loadChat = async (id = chatIdProp || $chatId) => {
 		if (destroyed) return;
 		noteChatDebug('loadChat start');
-		const id = chatIdProp || $chatId;
 		const current = ownsChat(id, chatIdProp);
 		chatId.set(id);
 		noteChatDebug('loadChat set active chat id');
@@ -3320,7 +3320,7 @@
 
 					chat = createdChat;
 					_chatId = createdChat.id;
-					loadedChatIdProp = _chatId;
+					loadedChatIdProp = activeRoute = _chatId;
 					await chatId.set(_chatId);
 					await chatTitle.set(createdChat?.chat?.title ?? createdChat?.title ?? $i18n.t('Chat'));
 
