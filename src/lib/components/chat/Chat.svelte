@@ -458,6 +458,7 @@
 	let chatVariables = {};
 	let showChatVariablesModal = false;
 	let loadedChatIdProp = '';
+	let activeRoute = ''; // New Chat in place can adopt a new ID under the same route prop.
 	let currentDraftKey = '';
 
 	$: toolApprovalMode =
@@ -862,6 +863,7 @@
 			clearTimeout(saveControlsTimer);
 			await saveControls();
 			if (destroyed || id !== chatIdProp) return;
+			activeRoute = id;
 			loading = true;
 
 			prompt = '';
@@ -928,7 +930,7 @@
 			}
 
 			loading = true;
-			loadedChatIdProp = '';
+			loadedChatIdProp = activeRoute = '';
 			chat = null;
 			tags = [];
 			taskIds = null;
@@ -1237,17 +1239,18 @@
 	};
 
 	const chatEventHandler = async (event, cb) => {
-		console.log(event);
 		if (workspaceReconciliation.acceptHint(event)) return;
 		if (workspaceChat.holdFirstSendEvent(event, cb)) return;
 
 		if (event.chat_id === $chatId) {
-			const current = ownsChat(event.chat_id, chatIdProp);
+			const current = ownsChat(event.chat_id, activeRoute);
 			await tick();
-			if (!current() || (chatIdProp && chatIdProp !== event.chat_id)) return;
+			if (destroyed || event.chat_id !== $chatId) return;
 			const type = event?.data?.type ?? null;
+			const metadata = type === 'chat:title' || type === 'chat:tags';
+			if (!current() && !metadata) return;
 			if (type === 'chat:reload') {
-				await loadChat();
+				await loadChat(event.chat_id);
 				return;
 			}
 			if (type === 'chat:list') return;
@@ -1267,8 +1270,8 @@
 					if (data?.active) return;
 					taskIds = null;
 					if (!$chatId || $temporaryChatEnabled) return;
-					if (hasPendingAssistantLeaf(event?.message_id ?? null)) {
-						if ((await loadChat()) === undefined || !current()) return;
+					if (hasPendingAssistantLeaf(event.message_id)) {
+						if ((await loadChat(event.chat_id)) === undefined || !current()) return;
 					}
 					if ($chatId && !$temporaryChatEnabled) updateLastReadAt($chatId);
 					return;
@@ -1295,8 +1298,6 @@
 					chatTasks = data.tasks;
 				} else if (type === 'chat:message:embeds' || type === 'embeds') {
 					message.embeds = data.embeds;
-
-					// Auto-scroll to the embed once it's rendered in the DOM
 					await tick();
 					setTimeout(() => {
 						if (!currentMessage()) return;
@@ -1331,17 +1332,17 @@
 				} else if (type === 'chat:message:favorite') {
 					// Update message favorite status
 					message.favorite = data.favorite;
-				} else if (type === 'chat:title' || type === 'chat:tags') {
+				} else if (metadata) {
 					try {
-						if (type === 'chat:title') {
+						if (current() && type === 'chat:title') {
 							chatTitle.set(data);
 							if (embedded && $chatId) await onEmbeddedChatTitle?.($chatId, data);
-							await refreshChatList(localStorage.token);
-						} else {
+						} else if (current()) {
 							const row = await getChatById(localStorage.token, event.chat_id);
 							if (current() && row?.id === event.chat_id) chat = row;
-							allTags.set(await getAllTags(localStorage.token));
 						}
+						if (type === 'chat:title') await refreshChatList(localStorage.token);
+						else allTags.set(await getAllTags(localStorage.token));
 					} catch (error) {
 						console.error('[chat] metadata refresh failed', type, error);
 					}
@@ -2280,10 +2281,9 @@
 	);
 
 	// undefined retires the caller, null is a failed read of the current chat.
-	const loadChat = async () => {
+	const loadChat = async (id = chatIdProp || $chatId) => {
 		if (destroyed) return;
 		noteChatDebug('loadChat start');
-		const id = chatIdProp || $chatId;
 		const current = ownsChat(id, chatIdProp);
 		chatId.set(id);
 		noteChatDebug('loadChat set active chat id');
@@ -3320,7 +3320,7 @@
 
 					chat = createdChat;
 					_chatId = createdChat.id;
-					loadedChatIdProp = _chatId;
+					loadedChatIdProp = activeRoute = _chatId;
 					await chatId.set(_chatId);
 					await chatTitle.set(createdChat?.chat?.title ?? createdChat?.title ?? $i18n.t('Chat'));
 

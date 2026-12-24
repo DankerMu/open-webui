@@ -4,14 +4,15 @@ import {
 	editUserMessage,
 	failureLogged,
 	FAILURE_TEXT,
-	finishedTurn,
 	fixtures,
 	hold,
 	MODEL,
 	openNewChat,
 	prompt,
+	readOnlyRow,
 	rejectRead,
 	routeSocket,
+	savedTurn,
 	sendAndStop,
 	sendLog,
 	sendText,
@@ -472,22 +473,6 @@ test('(R2) a reloaded chat with an active task keeps its columns generating', as
 		await expect(cursor(page, reply).first(), 'the column is generating').toBeVisible();
 });
 
-// Give each chat distinct content even when their message ids are identical.
-async function savedTurn(page: Page, title: string, done = false, replyId = 'a1') {
-	const turn = finishedTurn(MODEL);
-	const user = { ...turn.history.messages.u1, childrenIds: [replyId], content: `text of ${title}` };
-	const reply = {
-		...turn.history.messages.a1,
-		id: replyId,
-		done,
-		content: done ? `reply to ${title}` : ''
-	};
-	return createChat(page, MODEL, {}, title, {
-		history: { messages: { u1: user, [replyId]: reply }, currentId: replyId },
-		messages: [user, reply]
-	});
-}
-
 // Counts the `last_read_at` frames the page sends for chat `id` on its socket.
 function lastReadFrames(page: Page, id: string) {
 	const frames = { count: 0 };
@@ -648,24 +633,6 @@ test('(S7) a late inactive event reload cannot replace Y’s finished reply', as
 const listPath = '/api/v1/chats/';
 const tagsPath = listPath + 'all/tags';
 
-// A read-only response makes the row change visible independently of history (#1278).
-async function readOnlyRow(page: Page, path: string) {
-	await page.route('**/api/v1/users/other-owner/info', (route) =>
-		route.fulfill({ json: { id: 'other-owner', name: 'Other owner' } })
-	);
-	await page.route(
-		'**' + path,
-		async (route) => {
-			const response = await route.fetch();
-			await route.fulfill({
-				response,
-				json: { ...(await response.json()), user_id: 'other-owner' }
-			});
-		},
-		{ times: 1 }
-	);
-}
-
 async function saveY(page: Page, y: string) {
 	await editUserMessage(page, '#message-u1', 'edited Y');
 	const response = page.waitForResponse(
@@ -736,52 +703,87 @@ for (const [id, type, messageId, mode] of [
 	});
 }
 
-test('(E9) edits, title and tag refreshes update the current chat', async ({ page }) => {
-	const emit = await routeSocket(page);
-	await stubSend(page);
-	const y = await savedTurn(page, 'Load Y', true);
-	const headers = { Authorization: `Bearer ${await token(page)}` };
-	const send = (type: string, data: unknown = {}) =>
-		emit({ chat_id: y, message_id: 'a1', data: { type, data } });
-	try {
-		await openNewChat(page, `/c/${y}`);
-		await checkY(page, y, true);
-		send('chat:message', { content: 'replacement' });
-		await expect(page.locator('#message-a1')).toContainText('replacement');
-		send('chat:message:delta', { content: ' appended' });
-		await expect(page.locator('#message-a1')).toContainText('replacement appended');
-		await page.getByRole('button', { name: 'Open Sidebar' }).first().click();
-		await page.route(
-			(url) => url.pathname === listPath,
-			async (route) => {
-				const response = await route.fetch();
-				const chats = await response.json();
-				await route.fulfill({
-					response,
-					json: chats.map((c: { id: string }) => (c.id === y ? { ...c, title: 'Event title' } : c))
-				});
-			},
-			{ times: 1 }
-		);
-		await afterRead(page, listPath, () => send('chat:title', 'Event title'));
-		await expect(page).toHaveTitle(/^Event title /);
-		await expect(page.locator(`a[href="/c/${y}"]`).first()).toContainText('Event title');
-		await page.route(
-			'**' + tagsPath,
-			(route) => route.fulfill({ json: [{ id: 'suggestion', name: 'Event suggestion' }] }),
-			{ times: 1 }
-		);
-		await afterRead(page, tagsPath, () => send('chat:tags', ['tag']));
-		await page.locator('#chat-context-menu-button').click();
-		await page.getByPlaceholder('Add a tag...').click();
-		await expect(page.getByRole('option', { name: 'Event suggestion' })).toBeVisible();
-		await page.keyboard.press('Escape');
-		await page.keyboard.press('Escape');
-		await readOnlyRow(page, listPath + y);
-		await afterRead(page, tagsPath, () => send('chat:tags', ['tag']));
-		await expect(page.getByText('Read only', { exact: true })).toBeVisible();
-	} finally {
-		await page.close();
-		expect((await page.request.delete(listPath + y, { headers })).ok()).toBe(true);
-	}
-});
+for (const leaving of [false, true]) {
+	test(
+		leaving
+			? '(E11) title and tag refreshes continue while leaving a chat'
+			: '(E9) edits, title and tag refreshes update the current chat',
+		async ({ page }) => {
+			const emit = await routeSocket(page);
+			await stubSend(page);
+			const y = await savedTurn(page, 'Load Y', true);
+			// The page strips note_id from the controls. Hold the resulting autosave and the outgoing save.
+			const x = leaving ? await createChat(page, MODEL, { note_id: 'fixture' }, 'Leaving') : y;
+			const held = leaving ? await hold(page, listPath + x, 'POST') : null;
+			const headers = { Authorization: `Bearer ${await token(page)}` };
+			const send = (type: string, data: unknown = {}) =>
+				emit({ chat_id: x, message_id: 'a1', data: { type, data } });
+			try {
+				await openNewChat(page, `/c/${x}`);
+				if (held) await held.reached;
+				else await checkY(page, y, true);
+				send('chat:message', { content: 'replacement' });
+				await expect(page.locator('#message-a1')).toContainText('replacement');
+				send('chat:message:delta', { content: ' appended' });
+				await expect(page.locator('#message-a1')).toContainText('replacement appended');
+				await page.getByRole('button', { name: 'Open Sidebar' }).first().click();
+				const reads: string[] = [];
+				if (held) {
+					const paths = [listPath + x, listPath + y, listPath, tagsPath];
+					page.on('request', (req) => {
+						const path = new URL(req.url()).pathname;
+						if (req.method() === 'GET' && paths.includes(path)) reads.push(path);
+					});
+					const outgoing = page.waitForRequest(
+						(req) => req.method() === 'POST' && req.url().endsWith(listPath + x)
+					);
+					await page.locator(`a[href="/c/${y}"]`).first().click();
+					await outgoing;
+					await expect(page).toHaveURL(`/c/${y}`);
+				}
+				await page.route(
+					(url) => url.pathname === listPath,
+					async (route) => {
+						const response = await route.fetch();
+						const chats = await response.json();
+						await route.fulfill({
+							response,
+							json: chats.map((c: { id: string }) =>
+								c.id === x ? { ...c, title: 'Event title' } : c
+							)
+						});
+					},
+					{ times: 1 }
+				);
+				await page.route(
+					'**' + tagsPath,
+					(route) => route.fulfill({ json: [{ id: 'suggestion', name: 'Event suggestion' }] }),
+					{ times: 1 }
+				);
+				send('chat:title', 'Event title');
+				send('chat:tags', ['tag']);
+				if (held) await expect.poll(() => reads.slice().sort()).toEqual([listPath, tagsPath]);
+				await expect(page.locator(`a[href="/c/${x}"]`).first()).toContainText('Event title');
+				if (held) {
+					await expect(page).not.toHaveTitle(/^Event title /);
+					held.release();
+					await checkY(page, y, true);
+				} else await expect(page).toHaveTitle(/^Event title /);
+				await page.locator('#chat-context-menu-button').click();
+				await page.getByPlaceholder('Add a tag...').click();
+				await expect(page.getByRole('option', { name: 'Event suggestion' })).toBeVisible();
+				await page.keyboard.press('Escape');
+				await page.keyboard.press('Escape');
+				if (held) return await saveY(page, y);
+				await readOnlyRow(page, listPath + y);
+				await afterRead(page, tagsPath, () => send('chat:tags', ['tag']));
+				await expect(page.getByText('Read only', { exact: true })).toBeVisible();
+			} finally {
+				held?.release();
+				await page.close();
+				for (const chat of new Set([x, y]))
+					expect.soft((await page.request.delete(listPath + chat, { headers })).ok()).toBe(true);
+			}
+		}
+	);
+}

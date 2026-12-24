@@ -56,6 +56,40 @@ export async function createChat(
 	return (await response.json()).id as string;
 }
 
+// Give each chat distinct content even when their message ids are identical.
+export async function savedTurn(page: Page, title: string, done = false, replyId = 'a1') {
+	const turn = finishedTurn(MODEL);
+	const user = { ...turn.history.messages.u1, childrenIds: [replyId], content: `text of ${title}` };
+	const reply = {
+		...turn.history.messages.a1,
+		id: replyId,
+		done,
+		content: done ? `reply to ${title}` : ''
+	};
+	return createChat(page, MODEL, {}, title, {
+		history: { messages: { u1: user, [replyId]: reply }, currentId: replyId },
+		messages: [user, reply]
+	});
+}
+
+// A read-only response makes the row change visible independently of history (#1278).
+export async function readOnlyRow(page: Page, path: string) {
+	await page.route('**/api/v1/users/other-owner/info', (route) =>
+		route.fulfill({ json: { id: 'other-owner', name: 'Other owner' } })
+	);
+	await page.route(
+		'**' + path,
+		async (route) => {
+			const response = await route.fetch();
+			await route.fulfill({
+				response,
+				json: { ...(await response.json()), user_id: 'other-owner' }
+			});
+		},
+		{ times: 1 }
+	);
+}
+
 // Holds every matching request until release(); reached settles on the reachAt-th one.
 export async function hold(page: Page, path: string, method: string, reachAt = 1) {
 	let seen = 0;
