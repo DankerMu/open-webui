@@ -9,6 +9,7 @@ import {
 	MODEL,
 	openNewChat,
 	prompt,
+	routeSocket,
 	sendAndStop,
 	sendLog,
 	sendText,
@@ -469,13 +470,14 @@ test('(R2) a reloaded chat with an active task keeps its columns generating', as
 		await expect(cursor(page, reply).first(), 'the column is generating').toBeVisible();
 });
 
-// A saved chat whose one reply a1 is stored with `done: false`.
-async function pendingChat(page: Page, title: string) {
+// Give each chat distinct content even when their message ids are identical.
+async function savedTurn(page: Page, title: string, done = false) {
 	const turn = finishedTurn(MODEL);
-	const reply = { ...turn.history.messages.a1, done: false, content: '' };
+	const user = { ...turn.history.messages.u1, content: `text of ${title}` };
+	const reply = { ...turn.history.messages.a1, done, content: done ? `reply to ${title}` : '' };
 	return createChat(page, MODEL, {}, title, {
-		history: { messages: { ...turn.history.messages, a1: reply }, currentId: 'a1' },
-		messages: [turn.messages[0], reply]
+		history: { messages: { u1: user, a1: reply }, currentId: 'a1' },
+		messages: [user, reply]
 	});
 }
 
@@ -490,38 +492,169 @@ function lastReadFrames(page: Page, id: string) {
 	return frames;
 }
 
-test('(R3) a load that waits for its task read does not end the replies of the chat opened meanwhile', async ({
+// Observe the page actually parsing the delayed JSON, then let its promise continuations and
+// Svelte updates run. A network response alone can arrive before the page reads the body.
+async function afterRead(page: Page, path: string, resume: () => void) {
+	await page.evaluate((path) => {
+		const json = Response.prototype.json;
+		Response.prototype.json = async function () {
+			const body = await json.call(this);
+			if (new URL(this.url).pathname === path) {
+				Response.prototype.json = json;
+				requestAnimationFrame(() => requestAnimationFrame(() => console.debug('parsed ' + path)));
+			}
+			return body;
+		};
+	}, path);
+	const parsed = page.waitForEvent('console', (message) => message.text() === 'parsed ' + path);
+	resume();
+	await parsed;
+}
+
+async function rejectRead(page: Page, path: string) {
+	await page.route('**' + path, (route) =>
+		route.request().method() === 'GET'
+			? route.fulfill({ status: 404, json: { detail: 'Fixture missing chat' } })
+			: route.fallback()
+	);
+	return async () => {
+		const { errors } = fixtures.get(page)!;
+		for (const expected of [
+			({ text, url }: PageError) => url.endsWith(path) && text.includes('status of 404'),
+			({ text, url }: PageError) =>
+				url.includes('/apis/chats/index.ts') && text.includes('Fixture missing chat'),
+			({ text, url }: PageError) =>
+				url.includes('/chat/Chat.svelte') && text.includes('getChatById failed')
+		]) {
+			await expect.poll(() => errors.filter(expected).length).toBe(1);
+			errors.splice(errors.findIndex(expected), 1);
+		}
+	};
+}
+
+async function checkY(page: Page, y: string, done: boolean) {
+	await expect(page, 'the page is on Y').toHaveURL(`/c/${y}`);
+	await expect(page).toHaveTitle(/^Load Y /);
+	await expect(page.locator('#message-u1')).toContainText('text of Load Y');
+	if (done) {
+		await expect(page.locator('#message-a1')).toContainText('reply to Load Y');
+		await expect(stopButton(page)).toBeHidden();
+	} else {
+		await expect(cursor(page, 'a1'), "Y's reply shows its loading cursor").toBeVisible();
+		await expect(stopButton(page), 'Stop shows').toBeVisible();
+		await expect(
+			page.locator('#message-a1 button[aria-label="Regenerate"]'),
+			"Y's reply has no Regenerate"
+		).toHaveCount(0);
+	}
+}
+
+for (const [id, stage] of [
+	['R3', 'task read before Y finishes'],
+	['S1', 'task read after Y finishes'],
+	['S2', 'chat read'],
+	['S3', 'tags read'],
+	['S4', 'rejected chat read']
+]) {
+	test(`(${id}) X's late ${stage} cannot change Y or complete its navigation`, async ({ page }) => {
+		await stubSend(page);
+		const x = await savedTurn(page, 'Load X');
+		const done = id === 'S2';
+		const y = await savedTurn(page, 'Load Y', done);
+		const row = `/api/v1/chats/${x}`;
+		const path = stage.startsWith('task')
+			? `/api/tasks/chat/${x}`
+			: id === 'S3'
+				? row + '/tags'
+				: row;
+		const rejected = id === 'S4' ? await rejectRead(page, path) : null;
+		let taskReads = 0;
+		await page.route('**/api/tasks/chat/*', (route) => {
+			if (route.request().method() !== 'GET') return route.fallback();
+			taskReads++;
+			const active = route.request().url().endsWith(`/${y}`) && !done;
+			return route.fulfill({ json: { task_ids: active ? ['fixture-task-held'] : [] } });
+		});
+		const held = await hold(page, path, 'GET');
+		const tasksY = await hold(page, `/api/tasks/chat/${y}`, 'GET');
+		const readY = lastReadFrames(page, y);
+		await openNewChat(page);
+		await page.getByRole('button', { name: 'Open Sidebar' }).first().click();
+		await page.locator(`a[href="/c/${x}"]`).first().click();
+		await held.reached;
+		await page.locator(`a[href="/c/${y}"]`).first().click();
+		await tasksY.reached;
+		if (id === 'R3') {
+			await afterRead(page, path, held.release);
+			expect(readY.count, "X's load must not mark Y read").toBe(0);
+		}
+		tasksY.release();
+		await expect.poll(() => readY.count).toBe(1);
+		await checkY(page, y, done);
+		if (id !== 'R3') await afterRead(page, path, held.release);
+		if (rejected) await rejected();
+		await checkY(page, y, done);
+		expect(readY.count).toBe(1);
+		expect(taskReads, 'no new task read on behalf of X').toBe(stage.startsWith('task') ? 2 : 1);
+	});
+}
+
+test('(S5) a rejected read of the current chat returns to New Chat', async ({ page }) => {
+	await stubSend(page);
+	const x = await savedTurn(page, 'Missing');
+	const rejected = await rejectRead(page, `/api/v1/chats/${x}`);
+	await openNewChat(page, `/c/${x}`);
+	await rejected();
+	await expect(page).toHaveURL('/');
+	await expect(page.locator('#chat-input')).toBeVisible();
+});
+
+test('(S6) a reload of the same chat keeps its active task and lets navigation finish', async ({
 	page
 }) => {
+	const emit = await routeSocket(page);
 	await stubSend(page);
-	const x = await pendingChat(page, 'r3 X');
-	const y = await pendingChat(page, 'r3 Y');
-	// X has no task; Y has one. Each chat's read is held until the case releases it.
-	await page.route('**/api/tasks/chat/*', (route) => {
-		if (route.request().method() !== 'GET') return route.fallback();
-		const active = route.request().url().endsWith(`/${y}`);
-		return route.fulfill({ json: { task_ids: active ? ['fixture-task-held'] : [] } });
+	const y = await savedTurn(page, 'Load Y');
+	const path = `/api/tasks/chat/${y}`;
+	const first = await hold(page, path, 'GET');
+	await openNewChat(page, `/c/${y}`);
+	await first.reached;
+	await page.route('**' + path, (route) => route.fulfill({ json: { task_ids: ['active'] } }), {
+		times: 1
 	});
-	const tasksX = await hold(page, `/api/tasks/chat/${x}`, 'GET');
-	const tasksY = await hold(page, `/api/tasks/chat/${y}`, 'GET');
-	const readY = lastReadFrames(page, y);
-	await openNewChat(page);
+	await afterRead(page, path, () => emit({ chat_id: y, data: { type: 'chat:reload' } }));
+	await afterRead(page, path, first.release);
+	await checkY(page, y, false);
+	// Finish the visible message without ending the task. Now only its ID keeps Stop visible.
+	emit({
+		chat_id: y,
+		message_id: 'a1',
+		data: {
+			type: 'chat:outlet',
+			data: { messages: [{ id: 'a1', content: 'finished', done: true }] }
+		}
+	});
+	await expect(page.locator('#message-a1')).toContainText('finished');
+	await expect(stopButton(page)).toBeVisible();
+});
+
+test('(S7) a late inactive event reload cannot replace Y’s finished reply', async ({ page }) => {
+	const emit = await routeSocket(page);
+	await stubSend(page);
+	const x = await savedTurn(page, 'Load X');
+	const y = await savedTurn(page, 'Load Y', true);
+	await page.route(`**/api/tasks/chat/${x}`, (route) =>
+		route.fulfill({ json: { task_ids: ['active'] } })
+	);
+	await openNewChat(page, `/c/${x}`);
+	await expect(stopButton(page)).toBeVisible();
+	const path = `/api/v1/chats/${x}`;
+	const reload = await hold(page, path, 'GET');
+	emit({ chat_id: x, message_id: 'a1', data: { type: 'chat:active', data: { active: false } } });
+	await reload.reached;
 	await page.getByRole('button', { name: 'Open Sidebar' }).first().click();
-	await page.locator(`a[href="/c/${x}"]`).first().click();
-	await tasksX.reached;
 	await page.locator(`a[href="/c/${y}"]`).first().click();
-	await tasksY.reached;
-	tasksX.release();
-	// X's load marks the chat on the page read once it returns: by then the page shows Y.
-	await expect
-		.poll(() => readY.count, { message: "X's load has finished and marked Y read" })
-		.toBe(1);
-	tasksY.release();
-	await expect(page, 'the page is on Y').toHaveURL(`/c/${y}`);
-	await expect(cursor(page, 'a1'), "Y's reply shows its loading cursor").toBeVisible();
-	await expect(stopButton(page), 'Stop shows').toBeVisible();
-	await expect(
-		page.locator('#message-a1 button[aria-label="Regenerate"]'),
-		"Y's reply has no Regenerate"
-	).toHaveCount(0);
+	await checkY(page, y, true);
+	await afterRead(page, path, reload.release);
+	await checkY(page, y, true);
 });
