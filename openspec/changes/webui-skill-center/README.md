@@ -1,3 +1,80 @@
-# webui-skill-center
+# Plan 3 WP3 · 技能中心与智能体技能绑定
 
-Plan 3 WP3 — 技能中心、个人添加、脚本包归属与智能体绑定
+[总任务 #1282](https://github.com/DankerMu/open-webui/issues/1282) 跟踪实施进度。这里记录 2026-12-24 规划完成时的任务边界。[提案](proposal.md) 说明交付范围，[设计](design.md) 记录 WP2 现状和产品决定，[任务清单](tasks.md) 说明每组验收和先后关系。
+
+## WP2 留下了什么
+
+[智能体中心 #1064](https://github.com/DankerMu/open-webui/issues/1064) 已合并并归档。服务端已检查原生技能和脚本包是否公开，现有对话框只支持一并发布本人的原生技能和知识库。WP3 补上脚本包编辑、发布和运行端消费。此前独立桌面验收已暂停，合并记录仅说明交付状态。
+
+## 如何开工
+
+- 无前置任务的 9 项为 [#1283](https://github.com/DankerMu/open-webui/issues/1283)、[#1284](https://github.com/DankerMu/open-webui/issues/1284)、[#1285](https://github.com/DankerMu/open-webui/issues/1285)、[#1300](https://github.com/DankerMu/open-webui/issues/1300)、[#1301](https://github.com/DankerMu/open-webui/issues/1301)、[#1309](https://github.com/DankerMu/open-webui/issues/1309)、[#1310](https://github.com/DankerMu/open-webui/issues/1310)、[#1311](https://github.com/DankerMu/open-webui/issues/1311)、[#1329](https://github.com/DankerMu/open-webui/issues/1329)。同文件改动需要在合并前重新核对。
+- 先建立所有权和个人可用性，再验证两仓注册协议。[#1306](https://github.com/DankerMu/open-webui/issues/1306) 开放员工上传前，必须通过 [#1305](https://github.com/DankerMu/open-webui/issues/1305) 的真实客户端交接验证。已删除的同名包重建后，旧挂载不能看到新私有文件。
+- [#1300](https://github.com/DankerMu/open-webui/issues/1300) 至 [#1303](https://github.com/DankerMu/open-webui/issues/1303) 在 OCU 仓库实现，仍在这里跟踪。其余 57 项在 WebUI 仓库完成。
+- 规划审核和 issue 对齐均已通过。任务的完成状态以 GitHub 为准。所有实现和功能验收完成后再归档本 change。生产部署沿用 Plan 3 的统一安排。
+
+## 任务与依赖
+
+| 组  | GitHub                                                      | 交付项                                  | 责任范围            | 前置 issue                                                                                                            |
+| --- | ----------------------------------------------------------- | --------------------------------------- | ------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| 1   | [#1283](https://github.com/DankerMu/open-webui/issues/1283) | 建立个人添加与脚本包名称占用记录        | 数据迁移            | 无                                                                                                                    |
+| 2   | [#1284](https://github.com/DankerMu/open-webui/issues/1284) | 让脚本包所有者可读                      | 上传读取            | 无                                                                                                                    |
+| 3   | [#1285](https://github.com/DankerMu/open-webui/issues/1285) | 约束原生技能管理资格                    | 原生权限            | 无                                                                                                                    |
+| 4   | [#1286](https://github.com/DankerMu/open-webui/issues/1286) | 用公开意图原子修改原生技能授权          | 原生发布            | #1285                                                                                                                 |
+| 5   | [#1287](https://github.com/DankerMu/open-webui/issues/1287) | 让原生技能内容与公开意图同事务保存      | 原生内容授权        | #1286                                                                                                                 |
+| 6   | [#1288](https://github.com/DankerMu/open-webui/issues/1288) | 清理原生技能的个人添加                  | 原生删除            | #1283、#1285                                                                                                          |
+| 7   | [#1289](https://github.com/DankerMu/open-webui/issues/1289) | 保护在用名称并让首传默认私有            | 上传事务            | #1283、#1284                                                                                                          |
+| 8   | [#1290](https://github.com/DankerMu/open-webui/issues/1290) | 删除脚本包但保留名称归属                | 上传删除            | #1289                                                                                                                 |
+| 9   | [#1291](https://github.com/DankerMu/open-webui/issues/1291) | 串行化上传技能授权和个人开关写入        | 上传生命周期        | #1290                                                                                                                 |
+| 10  | [#1292](https://github.com/DankerMu/open-webui/issues/1292) | 统一个人可用性和 OCU 注册清单           | 技能可用性          | #1283、#1284、#1291                                                                                                   |
+| 11  | [#1293](https://github.com/DankerMu/open-webui/issues/1293) | 提供按读权限下载的 ZIP                  | 用户下载            | #1284                                                                                                                 |
+| 12  | [#1294](https://github.com/DankerMu/open-webui/issues/1294) | 合并两类技能的查询与分页                | 中心查询            | #1285、#1292、#1293                                                                                                   |
+| 13  | [#1295](https://github.com/DankerMu/open-webui/issues/1295) | 持久化个人添加和移除                    | 个人安装            | #1288、#1292、#1294                                                                                                   |
+| 14  | [#1296](https://github.com/DankerMu/open-webui/issues/1296) | 发布与撤回脚本包                        | 上传发布            | #1292                                                                                                                 |
+| 15  | [#1297](https://github.com/DankerMu/open-webui/issues/1297) | 允许所有者管理脚本包显示名              | 上传标签            | #1290、#1292                                                                                                          |
+| 16  | [#1298](https://github.com/DankerMu/open-webui/issues/1298) | 对齐原生技能的运行时读取资格            | 聊天原生注入        | #1294                                                                                                                 |
+| 17  | [#1299](https://github.com/DankerMu/open-webui/issues/1299) | 用创建标识和摘要约束内部注册下载        | 内部注册表协议      | #1289、#1290、#1292                                                                                                   |
+| 18  | [#1300](https://github.com/DankerMu/open-webui/issues/1300) | 按创建标识隔离注册表下载、缓存和挂载    | OCU 技能缓存        | 无                                                                                                                    |
+| 19  | [#1301](https://github.com/DankerMu/open-webui/issues/1301) | 编码动态技能清单并标明边界              | 清单生成            | 无                                                                                                                    |
+| 20  | [#1302](https://github.com/DankerMu/open-webui/issues/1302) | 消费本次清单中的智能体脚本包绑定        | Computer Use filter | #1301                                                                                                                 |
+| 21  | [#1303](https://github.com/DankerMu/open-webui/issues/1303) | 验证同名重建后旧挂载的隔离              | 挂载契约            | #1300                                                                                                                 |
+| 22  | [#1304](https://github.com/DankerMu/open-webui/issues/1304) | 固定已经合并的 OCU 清单与 filter 版本   | OCU 固定版本        | #1299、#1302、#1303                                                                                                   |
+| 23  | [#1305](https://github.com/DankerMu/open-webui/issues/1305) | 用固定 OCU 客户端验证真实注册表交接     | 跨仓注册表验收      | #1295、#1299、#1304                                                                                                   |
+| 24  | [#1306](https://github.com/DankerMu/open-webui/issues/1306) | 支持员工上传和同名替换                  | 上传入口            | #1290、#1295、#1296、#1305                                                                                            |
+| 25  | [#1307](https://github.com/DankerMu/open-webui/issues/1307) | 验证网关与内部技能清单隔离              | 网关回归            | #1292、#1293、#1295、#1296、#1299、#1306                                                                              |
+| 26  | [#1308](https://github.com/DankerMu/open-webui/issues/1308) | 验证员工脚本包从发布到个人启用          | 注册表冒烟          | #1290、#1291、#1292、#1293、#1295、#1297、#1299、#1306                                                                |
+| 27  | [#1309](https://github.com/DankerMu/open-webui/issues/1309) | 去除技能列表的批量导入导出入口          | 原生列表            | 无                                                                                                                    |
+| 28  | [#1310](https://github.com/DankerMu/open-webui/issues/1310) | 将原生技能的管理动作移到条目            | 原生管理动作        | 无                                                                                                                    |
+| 29  | [#1311](https://github.com/DankerMu/open-webui/issues/1311) | 收敛技能列表的查询控制                  | 列表检索            | 无                                                                                                                    |
+| 30  | [#1312](https://github.com/DankerMu/open-webui/issues/1312) | 让原生编辑器保存与发布分离              | 原生编辑器          | #1287                                                                                                                 |
+| 31  | [#1313](https://github.com/DankerMu/open-webui/issues/1313) | 让技能页展示合并的全部与我的            | 中心列表            | #1288、#1294、#1295、#1309、#1310、#1311                                                                              |
+| 32  | [#1314](https://github.com/DankerMu/open-webui/issues/1314) | 开放员工技能消费入口                    | 工作空间导航        | #1285、#1312、#1313                                                                                                   |
+| 33  | [#1315](https://github.com/DankerMu/open-webui/issues/1315) | 用合并总数更新技能页签                  | 页签计数            | #1294、#1313                                                                                                          |
+| 34  | [#1316](https://github.com/DankerMu/open-webui/issues/1316) | 在技能卡片上添加与移除                  | 个人添加界面        | #1295、#1313、#1314                                                                                                   |
+| 35  | [#1317](https://github.com/DankerMu/open-webui/issues/1317) | 下载说明型技能                          | 原生下载            | #1313、#1314                                                                                                          |
+| 36  | [#1318](https://github.com/DankerMu/open-webui/issues/1318) | 下载脚本包原件                          | 脚本包下载          | #1293、#1313                                                                                                          |
+| 37  | [#1319](https://github.com/DankerMu/open-webui/issues/1319) | 在中心发布或撤回技能                    | 中心发布开关        | #1287、#1296、#1313、#1314                                                                                            |
+| 38  | [#1320](https://github.com/DankerMu/open-webui/issues/1320) | 从中心管理定向授权                      | 管理员访问控制      | #1291、#1310、#1313、#1319                                                                                            |
+| 39  | [#1321](https://github.com/DankerMu/open-webui/issues/1321) | 在中心上传和替换脚本包                  | 上传交互            | #1306、#1313、#1315、#1319                                                                                            |
+| 40  | [#1322](https://github.com/DankerMu/open-webui/issues/1322) | 在中心编辑脚本包显示名                  | 脚本包标签界面      | #1297、#1313                                                                                                          |
+| 41  | [#1323](https://github.com/DankerMu/open-webui/issues/1323) | 在中心确认删除技能                      | 卡片删除            | #1288、#1290、#1310、#1313、#1314、#1315                                                                              |
+| 42  | [#1324](https://github.com/DankerMu/open-webui/issues/1324) | 在卡片管理脚本包个人开关                | 个人开关界面        | #1292、#1313、#1316                                                                                                   |
+| 43  | [#1325](https://github.com/DankerMu/open-webui/issues/1325) | 按可用集合展示原生功能菜单              | 聊天功能菜单        | #1294、#1316                                                                                                          |
+| 44  | [#1326](https://github.com/DankerMu/open-webui/issues/1326) | 按可用集合筛选美元符号提及              | 原生提及            | #1294、#1316                                                                                                          |
+| 45  | [#1327](https://github.com/DankerMu/open-webui/issues/1327) | 让斜杠菜单区分两类可用项                | 斜杠菜单            | #1292、#1294、#1316、#1324                                                                                            |
+| 46  | [#1328](https://github.com/DankerMu/open-webui/issues/1328) | 给受控 OCU 提示提供按用户区分的技能清单 | 浏览器测试提示桩    | #1301                                                                                                                 |
+| 47  | [#1329](https://github.com/DankerMu/open-webui/issues/1329) | 让测试模型区分实际收到的技能来源和次数  | 浏览器桩模型观测    | 无                                                                                                                    |
+| 48  | [#1330](https://github.com/DankerMu/open-webui/issues/1330) | 保持草稿与默认技能选择一致              | 聊天选择状态        | #1298、#1325、#1326、#1327、#1328、#1329                                                                              |
+| 49  | [#1331](https://github.com/DankerMu/open-webui/issues/1331) | 将管理员旧页签操作的浏览器验收切到中心  | 管理员浏览器用例    | #1320、#1321、#1322、#1323                                                                                            |
+| 50  | [#1332](https://github.com/DankerMu/open-webui/issues/1332) | 将个人旧页签操作的浏览器验收切到中心    | 个人偏好浏览器用例  | #1322、#1324、#1327                                                                                                   |
+| 51  | [#1333](https://github.com/DankerMu/open-webui/issues/1333) | 撤除旧管理员设置页签                    | 管理员设置          | #1314、#1318、#1331、#1332                                                                                            |
+| 52  | [#1334](https://github.com/DankerMu/open-webui/issues/1334) | 撤除旧个人设置页签并更新退出条件        | 个人设置与行数约束  | #1332、#1333                                                                                                          |
+| 53  | [#1335](https://github.com/DankerMu/open-webui/issues/1335) | 让智能体编辑器列出所有可读的原生技能    | 原生绑定选择        | #1294、#1298                                                                                                          |
+| 54  | [#1336](https://github.com/DankerMu/open-webui/issues/1336) | 在智能体编辑器绑定可读脚本包            | 智能体绑定          | #1294                                                                                                                 |
+| 55  | [#1337](https://github.com/DankerMu/open-webui/issues/1337) | 保护不可用的存量绑定                    | 绑定兼容            | #1336                                                                                                                 |
+| 56  | [#1338](https://github.com/DankerMu/open-webui/issues/1338) | 一并发布原生技能时只提交发布意图        | 原生依赖发布        | #1286                                                                                                                 |
+| 57  | [#1339](https://github.com/DankerMu/open-webui/issues/1339) | 让被拒的智能体一并发布本人的包          | 发布对话框          | #1296、#1336、#1338                                                                                                   |
+| 58  | [#1340](https://github.com/DankerMu/open-webui/issues/1340) | 验证智能体编辑器和卡片的真实发布链      | 智能体发布联调      | #1306、#1319、#1335、#1337、#1339                                                                                     |
+| 59  | [#1341](https://github.com/DankerMu/open-webui/issues/1341) | 验证智能体绑定从保存到模型请求          | 跨仓运行验收        | #1295、#1304、#1306、#1327、#1328、#1329、#1330、#1335、#1337                                                         |
+| 60  | [#1342](https://github.com/DankerMu/open-webui/issues/1342) | 同步技能词汇和权限说明                  | 术语与运维          | #1286、#1306、#1314、#1319                                                                                            |
+| 61  | [#1343](https://github.com/DankerMu/open-webui/issues/1343) | 重写技能中心用户流程与回滚说明          | 使用指南            | #1303、#1305、#1307、#1308、#1315、#1317、#1318、#1320、#1321、#1322、#1323、#1324、#1334、#1335、#1340、#1341、#1342 |
