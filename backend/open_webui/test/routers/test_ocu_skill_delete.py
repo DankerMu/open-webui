@@ -8,7 +8,14 @@ from threading import Event
 from unittest.mock import patch
 
 import pytest
-from open_webui.test.ocu_harness import _delete_user, _installed, _SelectRecorder, _session_headers, get_client
+from open_webui.test.ocu_harness import (
+    _delete_user,
+    _installed,
+    _SelectRecorder,
+    _session_headers,
+    _wait_in_sql_hook,
+    get_client,
+)
 from open_webui.test.routers import (
     test_models_access_update,
     test_ocu_skill_internal_routes,
@@ -160,7 +167,7 @@ def _hold_first_write(operation, *args):
         )
         if not paused.is_set() and statement.startswith(writes):
             paused.set()
-            assert release.wait(10)
+            assert _wait_in_sql_hook(release, 10)
 
     event.listen(async_engine.sync_engine, 'before_cursor_execute', hold_first_write)
     try:

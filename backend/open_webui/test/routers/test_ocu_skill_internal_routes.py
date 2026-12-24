@@ -11,7 +11,7 @@ from threading import Event
 from unittest.mock import patch
 
 import pytest
-from open_webui.test.ocu_harness import _SelectRecorder, _session_headers, get_client
+from open_webui.test.ocu_harness import _SelectRecorder, _session_headers, _wait_in_sql_hook, get_client
 from open_webui.test.routers import test_ocu_skill_user_routes, test_ocu_skills
 from open_webui.test.routers.test_ocu_skill_user_routes import MATRIX, _set_bypass, _toggle, _user_item, _user_listing
 from open_webui.test.routers.test_ocu_skills import (
@@ -369,7 +369,7 @@ def test_registry_read_cannot_cross_a_private_recreation(user_matrix, internal_k
     def pause(_conn, _cursor, statement, *_args):
         if not paused.is_set() and statement.startswith('SELECT') and 'FROM ocu_skill ' in statement:
             paused.set()
-            assert release.wait(15)
+            assert _wait_in_sql_hook(release, 15)
 
     # Pause after the list selects metadata, or before the download selects the bytes.
     hook = 'after_cursor_execute' if listing else 'before_cursor_execute'

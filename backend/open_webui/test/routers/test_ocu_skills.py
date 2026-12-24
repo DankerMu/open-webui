@@ -17,6 +17,7 @@ from open_webui.test.ocu_harness import (
     _insert_user,
     _SelectRecorder,
     _session_headers,
+    _wait_in_sql_hook,
     get_client,
     skill_zip,
 )
@@ -464,7 +465,7 @@ def test_concurrent_creations_never_overwrite_the_winner(admin, second_admin, re
     def meet(conn, _cursor, statement, *_args):
         if conn not in connections and statement.startswith(('UPDATE ocu_skill', 'INSERT INTO ocu_skill')):
             connections.add(conn)
-            barrier.wait()
+            _wait_in_sql_hook(barrier)
 
     actors = [admin, second_admin]
     bodies = [_skill_zip_for(INVOICE, description=f'upload {i}') for i in range(2)]
