@@ -39,7 +39,7 @@ async def _wipe_registry() -> None:
         await db.commit()
 
 
-async def _seed_skill(name: str, *, updated_at: int) -> None:
+async def _seed_skill(name: str, *, updated_at: int, created_by: str = 'admin-creator') -> None:
     from open_webui.internal.db import get_async_db
     from open_webui.models.ocu_skills import OcuSkill
 
@@ -51,7 +51,7 @@ async def _seed_skill(name: str, *, updated_at: int) -> None:
                 zip_sha256=f'sha-{name}',
                 size=len(name) + 10,
                 data=b'PK\x03\x04' + name.encode(),
-                created_by='admin-creator',
+                created_by=created_by,
                 created_at=updated_at - 5,
                 updated_at=updated_at,
             )

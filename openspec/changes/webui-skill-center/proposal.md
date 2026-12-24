@@ -44,3 +44,11 @@ WebUI 的技能表、授权、接口、聊天与工作空间界面、测试和�
 - Blast radius: 回填错配会改变包的归属，推断添加会改变已有员工的个人选择。
 - Selected risk packs: Schema, Auth, Shared state, Resource limits, Legacy compatibility, Rollback, Migration notes
 - Evidence floor: [任务 1.1](tasks.md) 的存量库测试、空库往返和仓库后端门禁。
+
+### #1284 · 上传读取
+
+- Issue type: feature
+- Fixture level: expanded（与上游建议一致）
+- Blast radius: 遗漏所有者会使私有包对本人不可见，错误放宽会暴露他人私有包。
+- Selected risk packs: API, Auth, Resource limits, Legacy compatibility, Error handling, Documentation
+- Evidence floor: [任务 2.1](tasks.md) 及对应门禁。

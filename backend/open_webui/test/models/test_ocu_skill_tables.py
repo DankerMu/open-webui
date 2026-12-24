@@ -186,6 +186,24 @@ async def test_readable_skills_filters_by_read_grant_and_reports_enabled_without
 
 @pytest.mark.asyncio
 @pytest.mark.usefixtures('_empty_registry')
+async def test_owner_reads_only_requested_live_names_once_even_with_overlapping_grants():
+    from open_webui.models.access_grants import AccessGrants
+    from open_webui.models.ocu_skills import OcuSkills
+
+    await _seed('own-c', 'own-b', 'own-a')
+    await AccessGrants.grant_access('ocu_skill', 'own-c', 'user', 'admin-id', 'read')
+    with _SelectRecorder() as recorder:
+        rows = await OcuSkills.readable_skills('admin-id', False, names=['own-c', 'own-a', 'ghost', 'own-a'])
+        assert await OcuSkills.readable_skills('admin-id', False, names=[]) == []
+
+    assert [row.name for row in rows] == ['own-a', 'own-c']
+    fields = {'name', 'description', 'display_name', 'zip_sha256', 'enabled'}
+    assert all(set(row.model_dump()) == fields for row in rows)
+    recorder.assert_no_skill_data_select()
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures('_empty_registry')
 async def test_get_metadata_skips_data_and_returns_none_for_unknown():
     from open_webui.models.ocu_skills import OcuSkills
 
