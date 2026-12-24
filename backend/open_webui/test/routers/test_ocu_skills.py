@@ -212,9 +212,9 @@ ADMIN_ROUTES = ['/admin', 'POST /a/access', 'POST /a/display-name', 'DELETE /a',
         ('false', 'admin', dict.fromkeys([*ADMIN_ROUTES, '/', 'POST /a/toggle'], 404)),
         ('true', 'admin', {'/admin': 200, 'POST /a/display-name': 422}),
         # A mounted toggle resolves the session before the body: a user session without a body is 422.
-        ('true', 'user', {**dict.fromkeys(ADMIN_ROUTES, 401), '/': 200, 'POST /a/toggle': 422}),
+        ('true', 'user', {**dict.fromkeys(ADMIN_ROUTES, 401), 'DELETE /a': 404, '/': 200, 'POST /a/toggle': 422}),
     ],
-    ids=['workspace-off-404', 'workspace-on-positive-control', 'workspace-on-user-401'],
+    ids=['workspace-off-404', 'workspace-on-positive-control', 'workspace-on-user'],
 )
 def test_fresh_process_admin_routes_follow_workspace_mount(workspace, role, expected):
     from open_webui.test.ocu_office_flag_process import run_office_flag_process
@@ -364,6 +364,7 @@ def test_delete_of_unknown_name_is_404_and_purges_orphans(admin, seeded_grants):
 
     assert response.status_code == 404
     assert (_grants('ocu_skill', 'ghost'), _disables('ghost')) == ([], [])
+    assert _reservation('ghost') is None
     assert _registry_state() == before
 
 
@@ -399,12 +400,12 @@ async def _seed_orphans(name: str, group_id: str) -> None:
     await _seed_disable(name)
 
 
-def _reservation():
+def _reservation(name=INVOICE):
     from open_webui.internal.db import engine
 
     with engine.connect() as conn:
         return conn.execute(
-            text('SELECT owner_id, generation FROM ocu_skill_name_owner WHERE name = :name'), {'name': INVOICE}
+            text('SELECT owner_id, generation FROM ocu_skill_name_owner WHERE name = :name'), {'name': name}
         ).one_or_none()
 
 
@@ -457,7 +458,7 @@ def test_concurrent_creations_never_overwrite_the_winner(admin, second_admin, re
 
     if reserved:
         assert _upload(admin, _skill_zip_for(INVOICE)).status_code == 200
-        assert asyncio.run(OcuSkills.delete_with_grants_and_disables(INVOICE))
+        assert asyncio.run(OcuSkills.delete_with_grants_and_disables(INVOICE, actor=admin.id, is_admin=True))
     barrier, connections = Barrier(2, timeout=10), set()
 
     def meet(conn, _cursor, statement, *_args):
@@ -502,7 +503,11 @@ def test_admin_recreation_is_private_and_only_inherits_a_surviving_account(admin
     choices = text('SELECT skill_kind FROM skill_user_install WHERE skill_key = :n AND user_id = :u')
     with engine.connect() as conn:
         assert set(conn.scalars(choices, {'n': INVOICE, 'u': USER_U})) == {'native', 'uploaded'}
-    assert asyncio.run(OcuSkills.delete_with_grants_and_disables(INVOICE))
+    assert asyncio.run(OcuSkills.delete_with_grants_and_disables(INVOICE, actor=admin.id, is_admin=True))
+    with engine.begin() as conn:
+        assert list(conn.scalars(choices, {'n': INVOICE, 'u': USER_U})) == ['native']
+        # Simulate an old client leaving an orphan after deletion, before recreation.
+        conn.execute(text("INSERT INTO skill_user_install VALUES (:u, 'uploaded', :n)"), {'n': INVOICE, 'u': USER_U})
     if gone:
         asyncio.run(_delete_user(admin.id))
     asyncio.run(_seed_orphans(INVOICE, 'old-group'))
@@ -768,7 +773,7 @@ def test_admin_writes_refuse_non_admins_and_change_nothing(member, seeded_grants
 
     response = get_client().request(method, f'{SKILLS_PATH}{path}', headers=headers, **payload)
 
-    assert response.status_code == 401
+    assert response.status_code == (403 if route == 'delete' and caller == 'user-role' else 401)
     assert _registry_state() == before
 
 

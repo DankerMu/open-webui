@@ -68,7 +68,7 @@ async def _delete_skills(made):
         from sqlalchemy import delete
 
         for name in made['uploaded']:
-            await OcuSkills.delete_with_grants_and_disables(name)
+            await OcuSkills.delete_with_grants_and_disables(name, actor='cleanup', is_admin=True)
         async with get_async_db() as db:
             await db.execute(delete(OcuSkillNameOwner).where(OcuSkillNameOwner.name.in_(made['uploaded'])))
             await db.commit()

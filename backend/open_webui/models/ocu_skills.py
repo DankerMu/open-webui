@@ -43,7 +43,11 @@ class OcuSkillNameOwner(Base):
 
 
 class SkillNameConflict(Exception):
-    """Another creation committed while this upload was waiting for the name."""
+    """The name belongs to someone else or its generation changed while waiting."""
+
+
+class SkillManagementDenied(Exception):
+    """The package is readable but this caller may not manage it."""
 
 
 class OcuSkillUserDisable(Base):
@@ -78,34 +82,44 @@ class OcuSkillReadableModel(BaseModel):
     enabled: bool
 
 
-async def _purge_grants_and_disables(db: AsyncSession, name: str) -> None:
+async def _purge_package_state(db: AsyncSession, name: str) -> None:
     await db.execute(
         delete(AccessGrant).where(AccessGrant.resource_type == OCU_SKILL_RESOURCE_TYPE, AccessGrant.resource_id == name)
     )
     await db.execute(delete(OcuSkillUserDisable).where(OcuSkillUserDisable.skill_name == name))
+    await db.execute(
+        text("DELETE FROM skill_user_install WHERE skill_kind = 'uploaded' AND skill_key = :name"), {'name': name}
+    )
 
 
-async def _lock_upload_name(db: AsyncSession, name: str, actor: str) -> tuple[OcuSkillNameOwner, bool]:
+async def _lock_upload_name(db: AsyncSession, name: str, actor: str) -> tuple[OcuSkillNameOwner, bool, OcuSkill | None]:
     """Pin the observed generation before waiting. Never retry a lost claim as a replacement."""
     owner = await db.get(OcuSkillNameOwner, name, populate_existing=True)
+    reserved = owner is not None
     if owner is None:
         # The primary key arbitrates simultaneous first uploads. An unregistered live row
         # supplies its actual creator below, in the same transaction, before commit.
         owner = OcuSkillNameOwner(name=name, owner_id=actor, generation=uuid.uuid4().hex)
         db.add(owner)
-        await db.flush()
-        return owner, False
+        try:
+            await db.flush()
+        except IntegrityError as exc:
+            raise SkillNameConflict(name) from exc
+    else:
+        # A conditional write acquires SQLite's writer lock and PostgreSQL's row lock.
+        result = await db.execute(
+            update(OcuSkillNameOwner)
+            .where(OcuSkillNameOwner.name == name, OcuSkillNameOwner.generation == owner.generation)
+            .values(generation=owner.generation)
+            .execution_options(synchronize_session=False)
+        )
+        if not result.rowcount:
+            raise SkillNameConflict(name)
 
-    # A conditional write acquires SQLite's writer lock and PostgreSQL's row lock.
-    result = await db.execute(
-        update(OcuSkillNameOwner)
-        .where(OcuSkillNameOwner.name == name, OcuSkillNameOwner.generation == owner.generation)
-        .values(generation=owner.generation)
-        .execution_options(synchronize_session=False)
-    )
-    if not result.rowcount:
-        raise SkillNameConflict(name)
-    return owner, True
+    row = await db.get(OcuSkill, name, populate_existing=True, with_for_update=True)
+    if row is not None:
+        owner.owner_id = row.created_by
+    return owner, reserved, row
 
 
 class OcuSkillTable:
@@ -188,42 +202,63 @@ class OcuSkillTable:
             result = await db.execute(select(OcuSkill).order_by(OcuSkill.name))
             return [OcuSkillModel.model_validate(row) for row in result.scalars().all()]
 
-    async def delete_with_grants_and_disables(self, name: str, db: AsyncSession | None = None) -> bool:
-        """Delete the row, its grants and every disable in one commit; return whether the row existed.
-
-        The grant and disable deletes run even without a row, so a grant orphaned by an access
-        update racing a delete is purged by the next delete of that name.
-        """
+    async def delete_with_grants_and_disables(
+        self, name: str, *, actor: str, is_admin: bool, can_manage: bool = False, db: AsyncSession | None = None
+    ) -> bool:
+        """Serialize with uploads and never let an old delete follow a name across generations."""
         async with get_async_db_context(db) as db:
-            result = await db.execute(delete(OcuSkill).where(OcuSkill.name == name))
-            await _purge_grants_and_disables(db, name)
-            await db.commit()
-            return result.rowcount > 0
+            try:
+                owner, reserved, row = await _lock_upload_name(db, name, actor)
+                if not is_admin and not (row and row.created_by == actor and can_manage):
+                    if row and (
+                        row.created_by == actor
+                        or await AccessGrants.has_access(actor, OCU_SKILL_RESOURCE_TYPE, name, db=db)
+                    ):
+                        raise SkillManagementDenied(name)
+                    await db.rollback()
+                    return False
+
+                if row is not None:
+                    await db.delete(row)
+                elif not reserved:
+                    # An administrator can purge orphaned state without reserving an unknown name.
+                    await db.delete(owner)
+                await _purge_package_state(db, name)
+                await db.commit()
+                return row is not None
+            except SkillNameConflict:
+                await db.rollback()
+                return False
+            except Exception:
+                await db.rollback()
+                raise
 
     async def upsert(
-        self, *, name: str, description: str, data: bytes, created_by: str, db: AsyncSession | None = None
+        self,
+        *,
+        name: str,
+        description: str,
+        data: bytes,
+        created_by: str,
+        is_admin: bool = False,
+        db: AsyncSession | None = None,
     ) -> OcuSkillModel:
-        """Upload as an administrator. Commit the name, owner and ZIP together."""
+        """Commit the name, owner and ZIP together. Only administrators can act for another owner."""
         digest = hashlib.sha256(data).hexdigest()
         async with get_async_db_context(db) as db:
             try:
-                owner, reserved = await _lock_upload_name(db, name, created_by)
-                row = await db.get(OcuSkill, name, populate_existing=True, with_for_update=True)
+                owner, reserved, row = await _lock_upload_name(db, name, created_by)
+                if not is_admin and owner.owner_id != created_by:
+                    raise SkillNameConflict(name)
                 now = int(time.time())
                 if row is None:
                     if reserved:
-                        if not await db.scalar(select(User.id).where(User.id == owner.owner_id)):
+                        if is_admin and not await db.scalar(select(User.id).where(User.id == owner.owner_id)):
                             owner.owner_id = created_by
                         owner.generation = uuid.uuid4().hex
-                    await _purge_grants_and_disables(db, name)
-                    await db.execute(
-                        text("DELETE FROM skill_user_install WHERE skill_kind = 'uploaded' AND skill_key = :name"),
-                        {'name': name},
-                    )
+                    await _purge_package_state(db, name)
                     row = OcuSkill(name=name, created_by=owner.owner_id, created_at=now)
                     db.add(row)
-                else:
-                    owner.owner_id = row.created_by
 
                 row.description, row.data, row.zip_sha256 = description, data, digest
                 row.size, row.updated_at = len(data), now

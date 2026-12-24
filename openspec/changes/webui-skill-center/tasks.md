@@ -152,7 +152,7 @@ Minimal mergeable slice: atomic: 名称占用、创建标识和私有默认必�
 
 ## 8. [webui] 删除脚本包但保留名称归属
 
-- [ ] 8.1 按所有者及管理资格删除，原子清除包、显示名、授权、添加和关闭，保留名称、所有者和最后 `generation`。验证管理员代重建和名称竞争。用 `make test-backend` 验证。按真实行补齐未登记名称，按用户 ID 判定，账号删除才由重建的管理员接管；同字节重建也换标识且无旧设置，重复删除 404。失败回滚，并发重建不串代。非所有者冲突仅在存储层证明，暂不开放员工上传。
+- [x] 8.1 按所有者及管理资格删除，原子清除包、显示名、授权、添加和关闭，保留名称、所有者和最后 `generation`。验证管理员代重建和名称竞争。用 `make test-backend` 验证。按真实行补齐未登记名称，按用户 ID 判定，账号删除才由重建的管理员接管；同字节重建也换标识且无旧设置，重复删除 404。失败回滚，并发重建不串代。非所有者冲突仅在存储层证明，暂不开放员工上传。
 
 归属：上传删除
 
@@ -165,6 +165,14 @@ Minimal mergeable slice: atomic: 名称占用、创建标识和私有默认必�
 Suggested fixture level: expanded - 共享 API、权限或事务边界
 
 Minimal mergeable slice: atomic: 释放名称和清理数据不能分开提交。
+
+**#1290 验证范围**（任务 8.1）
+
+- 选用 API、Auth。真实 DELETE 覆盖管理员与具备 `workspace.skills` 的员工所有者成功 200 true，失权所有者、可读非所有者 403，不可读、缺失、重复或工作区关闭 404，匿名及待审核 401。越权不改状态。管理员清理未知名孤儿授权和关闭记录仍返回 404，不得为不存在的包创建占用。
+- 选用 Schema、Resource limits、Legacy compatibility。按存活包真实创建者补齐缺失记录，同一事务清除 ZIP、显示名、授权及所有人的 uploaded 添加和关闭，不读 ZIP。保留名称、用户 ID、最后创建标识，不影响同键原生记录及智能体绑定。删除后现有列表和内部清单无该包，内部下载 404。
+- 选用 Concurrency、Error handling。与上传共用按名称排序的写入约束，故障注入验证完整回滚，旧请求不能删除同名新包。真实会话竞争重建只有一个成功。同字节也换代，原账号在则保留归属，删除账号后仅管理员重建可接管。存储层验证其他用户不能替换或抢占，不开放员工上传。
+- 选用 Documentation。同步删除说明和决策记录，运行 `make test-backend`、`make coverage-gate PART=backend`、`make lint-scoped`、`make smoke`、`make doc-gate`、`make decisions-verify`。
+- 未选 Config、File IO、Release。沿用数据库存储、现有配置及依赖。授权和开关写入的并发保护由第 9 组交付，用户下载由第 11 组交付。
 
 ## 9. [webui] 串行化上传技能授权和个人开关写入
 
