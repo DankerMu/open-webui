@@ -196,18 +196,7 @@ async def create_new_skill(
             detail=ERROR_MESSAGES.ID_TAKEN,
         )
 
-    # Strip public/user grants the requesting user is not permitted to assign
-    # (matches the channel/notes/calendar pattern). Without this, a user with
-    # workspace.skills permission could attach principal_id='*' read/write
-    # grants in the create payload, bypassing the sharing.public_skills gate
-    # that the dedicated /access/update endpoint already enforces.
-    form_data.access_grants = await filter_allowed_access_grants(
-        await Config.get('user.permissions'),
-        user.id,
-        user.role,
-        form_data.access_grants,
-        'sharing.public_skills',
-    )
+    await _check_save_grants(user, db, form_data)
 
     try:
         skill = await Skills.insert_new_skill(user.id, form_data, db=db)
@@ -295,49 +284,21 @@ async def update_skill_by_id(
     user=Depends(get_verified_user),
     db: AsyncSession = Depends(get_async_session),
 ):
-    await _writable_skill(id, user, db)
-
-    # Strip public/user grants the requesting user is not permitted to assign
-    # (matches the channel/notes/calendar pattern). The access check above only
-    # restricts WHO can write to the skill; this filter restricts WHICH grants
-    # they may set, so a non-admin owner cannot make their own skill publicly
-    # readable/writable without sharing.public_skills permission.
-    form_data.access_grants = await filter_allowed_access_grants(
-        await Config.get('user.permissions'),
-        user.id,
-        user.role,
-        form_data.access_grants,
-        'sharing.public_skills',
-    )
-
     try:
-        updated = {
-            **form_data.model_dump(exclude={'id'}),
-        }
-
-        skill = await Skills.update_skill_by_id(id, updated, db=db)
-
-        if skill:
-            await publish_event(
-                request,
-                EVENTS.SKILL_UPDATED,
-                actor=user,
-                subject_id=skill.id,
-                data={'name': skill.name},
-            )
-            return skill
-        else:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=ERROR_MESSAGES.DEFAULT('Error updating skill'),
-            )
-    except HTTPException:
-        raise
-    except Exception as e:
+        async with db.begin():
+            row = await _locked_writable_skill(id, user, db)
+            await _check_save_grants(user, db, form_data)
+            # Older editors always send is_active=True. Only the toggle route changes activation.
+            updated = form_data.model_dump(exclude={'id', 'is_active'}, exclude_unset=True)
+            if 'meta' in updated:
+                updated['meta'] = {**(row.meta or {}), **updated['meta']}
+            skill = await Skills.update_skill_by_id(id, updated, db=db, commit=False)
+    except (SQLAlchemyError, UnicodeError) as exc:
         raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=ERROR_MESSAGES.DEFAULT(e, 'Error updating skill'),
-        )
+            status_code=status.HTTP_400_BAD_REQUEST, detail=ERROR_MESSAGES.DEFAULT('Error updating skill')
+        ) from exc
+    await publish_event(request, EVENTS.SKILL_UPDATED, actor=user, subject_id=id, data={'name': skill.name})
+    return skill
 
 
 ############################
@@ -371,6 +332,21 @@ async def _checked_grants(user: UserModel, db: AsyncSession, change: bool | list
     return await filter_allowed_access_grants(permissions, user.id, user.role, change, 'sharing.public_skills', db=db)
 
 
+async def _check_save_grants(user: UserModel, db: AsyncSession, form: SkillForm) -> None:
+    if form.published:
+        await _checked_grants(user, db, True)
+    elif form.access_grants is not None:
+        form.access_grants = await _checked_grants(user, db, form.access_grants)
+
+
+async def _locked_writable_skill(id: str, user: UserModel, db: AsyncSession) -> Skill:
+    row = await Skills.lock_for_write(id, db)
+    if row is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=ERROR_MESSAGES.NOT_FOUND)
+    await _require_skill_management(user, db, row)
+    return row
+
+
 @router.post('/id/{id}/access/update', response_model=Optional[SkillModel])
 async def update_skill_access_by_id(
     request: Request,
@@ -382,10 +358,7 @@ async def update_skill_access_by_id(
     intent = form_data.published if isinstance(form_data, SkillPublicationForm) else form_data.access_grants
     try:
         async with db.begin():
-            row = await Skills.lock_for_write(id, db)
-            if row is None:
-                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=ERROR_MESSAGES.NOT_FOUND)
-            await _require_skill_management(user, db, row)
+            row = await _locked_writable_skill(id, user, db)
             skill = await Skills.apply_grants(row, await _checked_grants(user, db, intent), db)
     except (SQLAlchemyError, UnicodeError) as exc:
         raise HTTPException(

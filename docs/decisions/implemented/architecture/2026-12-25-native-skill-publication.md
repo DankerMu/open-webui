@@ -27,4 +27,4 @@ references: docs/plans/2026-12-08-agent-platform.md, webui-skill-center, DankerM
 
 ## Consequences
 
-新客户端可单独发布或撤回。旧客户端仍可整表替换，提交的公开授权未获许可时整次拒绝。此变更只涉及授权接口，创建和内容编辑另行处理。
+新客户端可单独发布或撤回。旧客户端仍可整表替换，提交的公开授权未获许可时整次拒绝。[创建与编辑](2026-12-25-native-skill-save.md)也复用这套公开状态校验和授权写入规则。

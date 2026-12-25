@@ -104,7 +104,7 @@ Minimal mergeable slice: atomic: 该入口的两种请求意图必须明确互�
 
 ## 5. [webui] 让原生技能内容与公开意图同事务保存
 
-- [ ] 5.1 原生创建和更新支持同事务可选严格布尔 `published`；不传授权与公开意图的普通更新保留当前授权、激活、未修改的元数据和归属。用 `make test-backend` 验证。显式授权与公开意图同给或非法格式 422；创建、更新和旧授权载荷新增公开都需两项分享权限。并发授权增撤与普通编辑不相互覆盖，失去分享资格不导致普通内容保存悄然撤销授权，失败不写半份数据。
+- [x] 5.1 原生创建和更新支持同事务可选严格布尔 `published`；不传授权与公开意图的普通更新保留当前授权、激活、未修改的元数据和归属。用 `make test-backend` 验证。显式授权与公开意图同给或非法格式 422；创建、更新和旧授权载荷新增公开都需两项分享权限。并发授权增撤与普通编辑不相互覆盖，失去分享资格不导致普通内容保存悄然撤销授权，失败不写半份数据。
 
 归属：原生内容授权
 
@@ -117,6 +117,14 @@ Minimal mergeable slice: atomic: 该入口的两种请求意图必须明确互�
 Suggested fixture level: expanded - 内容、授权与全局启停共享数据库事务
 
 Minimal mergeable slice: atomic: 同一次编辑的正文和可见性必须一起提交或一起失败。
+
+**#1287 验证范围**（任务 5.1）
+
+- 选用 API、Schema。真实调用原生创建与更新，支持可选严格布尔 `published`。与显式 `access_grants` 同时提交、非法布尔或显式 null 的公开意图返回 422，原状态不变。保持原生 ID 校验及成功响应。创建省略两字段时默认私有。
+- 选用 Auth、Legacy compatibility。复用第 4 组发布校验、旧授权过滤及管理资格。管理员和有写资格的员工成功，员工新增公开须两项分享权限，旧授权载荷也不能绕过。无分享资格者仍可普通保存或撤回，不能重新发布。保留匿名、非管理人员、缺失目标及写失败的既有错误语义。
+- 选用 Concurrency、Error handling。两种会话共享模式下，用真实数据库验证等待时增撤定向授权、撤回公开、停用和写资格变化。普通保存保留当前授权、启停、未改元数据和归属。发布只改公开通配，内容与授权一起成功或一起回滚，失败无事件。核对提交结果与存储行。
+- 选用 Documentation。同步说明和决策，执行 `make test-backend`、`make coverage-gate PART=backend`、`make lint-scoped`、`make smoke`、`make doc-gate`、`make decisions-verify`。
+- 未选 Config、File IO、Resource limits、Release。无配置、文件、批处理或依赖改动。前端表单、访问对话框、其他资源均不在本组。
 
 ## 6. [webui] 清理原生技能的个人添加
 

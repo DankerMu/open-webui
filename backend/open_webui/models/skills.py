@@ -1,12 +1,13 @@
 import logging
 import time
+from contextlib import nullcontext
 from typing import Optional
 
 from open_webui.internal.db import Base, get_async_db_context
 from open_webui.models.access_grants import AccessGrant, AccessGrantModel, AccessGrants
 from open_webui.models.groups import Groups
 from open_webui.models.users import User, UserModel, UserResponse, Users
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
 from sqlalchemy import JSON, BigInteger, Boolean, Column, String, Text, delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -91,6 +92,13 @@ class SkillForm(BaseModel):
     meta: SkillMeta = SkillMeta()
     is_active: bool = True
     access_grants: Optional[list[dict]] = None
+    published: StrictBool = False
+
+    @model_validator(mode='after')
+    def _one_grant_intent(self) -> 'SkillForm':
+        if {'published', 'access_grants'} <= self.model_fields_set:
+            raise ValueError('Provide either published or access_grants')
+        return self
 
 
 class SkillListResponse(BaseModel):
@@ -111,14 +119,14 @@ class SkillsTable:
             await db.execute(update(Skill).where(Skill.id == id).values(updated_at=Skill.updated_at))
         return await db.get(Skill, id, populate_existing=True, with_for_update=True)
 
-    async def apply_grants(self, skill: Skill, change: bool | list[dict], db: AsyncSession) -> SkillModel:
+    async def apply_grants(self, skill: Skill, change: bool | list[dict] | None, db: AsyncSession) -> SkillModel:
         """Apply an authorized intent to the locked row. Read the result before releasing the lock."""
         grants = select(AccessGrant).filter_by(resource_type='skill', resource_id=skill.id)
         if isinstance(change, list):
             await AccessGrants.set_access_grants('skill', skill.id, change, db=db, commit=False)
         elif change:
             await AccessGrants.grant_access('skill', skill.id, 'user', '*', 'read', db=db, commit=False)
-        else:
+        elif change is False:
             await db.execute(
                 delete(AccessGrant).filter_by(
                     resource_type='skill', resource_id=skill.id, principal_type='user', principal_id='*'
@@ -153,16 +161,18 @@ class SkillsTable:
             try:
                 result = Skill(
                     **{
-                        **form_data.model_dump(exclude={'access_grants'}),
+                        **form_data.model_dump(exclude={'access_grants', 'published'}),
                         'user_id': user_id,
                         'updated_at': int(time.time()),
                         'created_at': int(time.time()),
                     }
                 )
                 db.add(result)
+                # A reused ID must start without grants left by the previous resource.
                 await AccessGrants.set_access_grants('skill', result.id, form_data.access_grants, db=db, commit=False)
+                saved = await self.apply_grants(result, True if form_data.published else None, db)
                 await db.commit()
-                return await self._to_skill_model(result, db=db)
+                return saved
             except Exception as e:
                 await db.rollback()
                 log.exception(f'Error creating a new skill: {e}')
@@ -336,20 +346,24 @@ class SkillsTable:
             return SkillListResponse(items=[], total=0)
 
     async def update_skill_by_id(
-        self, id: str, updated: dict, db: Optional[AsyncSession] = None
+        self, id: str, updated: dict, db: Optional[AsyncSession] = None, *, commit: bool = True
     ) -> Optional[SkillModel]:
-        async with get_async_db_context(db) as db:
+        """With commit=False the caller holds the skill lock and owns the transaction."""
+        async with get_async_db_context(db) if commit else nullcontext(db) as db:
             try:
-                access_grants = updated.pop('access_grants', None)
-                await db.execute(update(Skill).filter_by(id=id).values(**updated, updated_at=int(time.time())))
-                if access_grants is not None:
-                    await AccessGrants.set_access_grants('skill', id, access_grants, db=db, commit=False)
-                await db.commit()
-
-                # populate_existing: the Core update above bypasses any identity-map copy
+                changes = updated.copy()
+                intent = changes.pop('published', changes.pop('access_grants', None))
+                await db.execute(update(Skill).filter_by(id=id).values(**changes, updated_at=int(time.time())))
                 skill = await db.get(Skill, id, populate_existing=True)
-                return await self._to_skill_model(skill, db=db)
+                if skill is None:
+                    raise ValueError('Skill no longer exists')
+                saved = await self.apply_grants(skill, intent, db)
+                if commit:
+                    await db.commit()
+                return saved
             except Exception as e:
+                if not commit:
+                    raise
                 await db.rollback()
                 log.exception(f'Failed to update the skill by id {id}: {e}')
                 return None
