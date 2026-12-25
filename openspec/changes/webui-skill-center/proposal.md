@@ -244,3 +244,11 @@ WebUI 的技能表、授权、接口、聊天与工作空间界面、测试和�
 - Blast radius: 如果混用管理员和员工会话，或忽略已删除名称的归属，测试会误报授权成功或破坏下轮数据。
 - Selected risk packs: API, Auth, File IO, Schema, Shared state, Legacy compatibility, Error handling, Documentation
 - Evidence floor: [任务 26.1](tasks.md) 及对应门禁。
+
+### #1309 · 原生技能列表批量入口
+
+- Issue type: refactor
+- Fixture level: expanded（上游建议 compact，移除实际文件解析和批量下载，且须保障单项与共享编辑器兼容）
+- Blast radius: 只移除按钮会遗留文件导入路径，误删共用代码会让创建或单项操作失效。
+- Selected risk packs: File IO, Legacy compatibility, Documentation
+- Evidence floor: [任务 27.1](tasks.md) 及对应门禁。

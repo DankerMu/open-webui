@@ -22,12 +22,10 @@
 		getSkills,
 		getSkillById,
 		getSkillItems,
-		exportSkills,
-		createNewSkill,
 		deleteSkillById,
 		toggleSkillById
 	} from '$lib/apis/skills';
-	import { capitalizeFirstLetter, parseFrontmatter, formatSkillName, slugify } from '$lib/utils';
+	import { capitalizeFirstLetter } from '$lib/utils';
 	import TagInput from '$lib/components/common/Tags/TagInput.svelte';
 
 	import Tooltip from '../common/Tooltip.svelte';
@@ -48,9 +46,6 @@
 
 	let shiftKey = false;
 	let loaded = false;
-
-	let importFiles;
-	let importInputElement: HTMLInputElement;
 
 	let query = '';
 	let searchDebounceTimer: ReturnType<typeof setTimeout>;
@@ -76,29 +71,6 @@
 				label: $i18n.t('Create'),
 				href: '/workspace/skills/create',
 				visible: $user?.role === 'admin' || $user?.permissions?.workspace?.skills
-			},
-			{
-				id: 'skills-import',
-				label: $i18n.t('Import JSON'),
-				onClick: () => importInputElement?.click(),
-				visible: $user?.role === 'admin' || $user?.permissions?.workspace?.skills_import
-			},
-			{
-				id: 'skills-export',
-				label: $i18n.t('Export JSON'),
-				onClick: async () => {
-					const _skills = await exportSkills(localStorage.token).catch((error) => {
-						toast.error(`${error}`);
-						return null;
-					});
-					if (_skills) {
-						let blob = new Blob([JSON.stringify(_skills)], {
-							type: 'application/json'
-						});
-						saveAs(blob, `skills-export-${Date.now()}.json`);
-					}
-				},
-				visible: $user?.role === 'admin' || $user?.permissions?.workspace?.skills_export
 			}
 		]);
 	}
@@ -264,72 +236,6 @@
 </svelte:head>
 
 {#if loaded}
-	<input
-		bind:this={importInputElement}
-		bind:files={importFiles}
-		type="file"
-		accept=".md,.json"
-		hidden
-		on:change={() => {
-			if (importFiles && importFiles.length > 0) {
-				const file = importFiles[0];
-				const ext = file.name.split('.').pop()?.toLowerCase();
-
-				if (ext === 'json') {
-					// JSON import: create skills via API
-					const reader = new FileReader();
-					reader.onload = async (event) => {
-						try {
-							const content = event.target?.result;
-							if (typeof content !== 'string') return;
-
-							const parsedSkills = JSON.parse(content);
-							const items = Array.isArray(parsedSkills) ? parsedSkills : [parsedSkills];
-
-							for (const skill of items) {
-								await createNewSkill(localStorage.token, skill).catch((error) => {
-									toast.error(`${error}`);
-								});
-							}
-
-							toast.success($i18n.t('Skill imported successfully'));
-							page = 1;
-							loadSkillItems();
-							_skills.set(await getSkills(localStorage.token));
-						} catch (e) {
-							toast.error($i18n.t('Invalid JSON file'));
-						}
-					};
-					reader.readAsText(file);
-				} else {
-					// Markdown import: parse frontmatter and open in editor
-					const reader = new FileReader();
-					reader.onload = (event) => {
-						const mdContent = event.target?.result;
-						if (typeof mdContent === 'string') {
-							const fm = parseFrontmatter(mdContent);
-							const fileName = file.name.replace(/\.md$/, '');
-							const rawName = fm.name || fileName;
-							const displayName = formatSkillName(rawName);
-							sessionStorage.skill = JSON.stringify({
-								name: displayName,
-								id: slugify(rawName),
-								description: fm.description || '',
-								content: mdContent,
-								is_active: true,
-								access_grants: []
-							});
-							goto('/workspace/skills/create');
-						}
-					};
-					reader.readAsText(file);
-				}
-
-				importInputElement.value = '';
-			}
-		}}
-	/>
-
 	<div class="space-y-1">
 		<div class="flex h-8 w-full items-center gap-2">
 			<div class="flex min-w-0 flex-1">
