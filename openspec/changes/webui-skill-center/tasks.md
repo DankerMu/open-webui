@@ -569,7 +569,7 @@ Minimal mergeable slice: atomic: 员工入口与防止非本人覆盖是同一�
 
 ## 25. [webui] 验证网关与内部技能清单隔离
 
-- [ ] 25.1 用本地网关演练一位读者在添加、关闭和移除时的清单与下载边界，保留内部路径拒绝证据。用 `make smoke-proxy` 验证。浏览器能按权限下载，不能经代理使用内部密钥路由，直连 WebUI 的测试内部查询仅返回有效项，撤权后再读不可见，测试自行清理。
+- [x] 25.1 用本地网关演练一位读者在添加、关闭和移除时的清单与下载边界，保留内部路径拒绝证据。用 `make smoke-proxy` 验证。浏览器能按权限下载，不能经代理使用内部密钥路由，直连 WebUI 的测试内部查询仅返回有效项，撤权后再读不可见，测试自行清理。
 
 归属：网关回归
 
@@ -582,6 +582,13 @@ Minimal mergeable slice: atomic: 员工入口与防止非本人覆盖是同一�
 Suggested fixture level: expanded - 内外访问的权限边界
 
 Minimal mergeable slice: atomic: 同一网关请求链的内外身份对照才可排除旁路。
+
+**#1307 验证范围**（任务 25.1）
+
+- 选用 API、Auth、File IO。用 `make smoke-proxy` 让同一普通读者仅凭会话经本地 nginx 获取定向授权的原始 ZIP，校验内容。无权时为 404 且不返回 ZIP。保留直连错密钥 401、代理两个内部路径均为 nginx 404 和原用户列表的正例。
+- 选用 Shared state。读者有权但未添加、添加、关闭、再启用、移除、重新添加、撤权后，逐步直连本地 WebUI 以内部身份读取该用户的 user-config。只在已添加、启用且有权时出现本包一次，核对创建标识和摘要。关闭或移除不影响仍获授权时的会话下载。保留其他合法条目。
+- 选用 Legacy compatibility、Error handling。保留网关原有场景、用户和哨兵。成功及失败只清理本轮数据，失败不得泄露凭据，清理出错要报错。以 `make test-smoke-cleanup` 和 `make smoke-proxy` 验证。
+- 选用 Documentation。验证矩阵说明命令和证据边界，用 `make doc-gate` 验证。不选 Config、Schema、Resource limits、Release。沿用固定网关、本地环境和现有数据契约，不修改生产部署、容量策略、缓存或旧挂载。
 
 ## 26. [webui] 验证员工脚本包从发布到个人启用
 
