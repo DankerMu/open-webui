@@ -16,7 +16,6 @@
 	export let onSubmit: Function;
 	export let edit = false;
 	export let skill = null;
-	export let clone = false;
 	export let disabled = false;
 
 	const i18n = getContext('i18n');
@@ -30,7 +29,7 @@
 
 	let accessGrants = [];
 	let showAccessControlModal = false;
-	$: if (!edit && !clone && name) {
+	$: if (!edit && name) {
 		id = slugify(name);
 	}
 

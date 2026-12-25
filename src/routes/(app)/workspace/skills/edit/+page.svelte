@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { toast } from 'svelte-sonner';
 	import { goto } from '$app/navigation';
-	import { skills } from '$lib/stores';
+	import { skills, user } from '$lib/stores';
+	import { mayManageNativeSkill } from '$lib/utils/skill-management';
 	import { onMount, getContext } from 'svelte';
 
 	const i18n = getContext('i18n');
@@ -46,7 +47,7 @@
 			});
 
 			if (_skill) {
-				disabled = !_skill.write_access ?? true;
+				disabled = !mayManageNativeSkill($user, _skill);
 				skill = {
 					id: _skill.id,
 					name: _skill.name,

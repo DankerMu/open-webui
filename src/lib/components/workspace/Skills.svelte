@@ -2,13 +2,14 @@
 	import dayjs from 'dayjs';
 	import relativeTime from 'dayjs/plugin/relativeTime';
 	import { toast } from 'svelte-sonner';
-	import fileSaver from 'file-saver';
-	const { saveAs } = fileSaver;
+	import { mayManageNativeSkill } from '$lib/utils/skill-management';
 
 	dayjs.extend(relativeTime);
 
 	import { onMount, getContext, tick, onDestroy } from 'svelte';
-	const i18n = getContext('i18n');
+	import type { Writable } from 'svelte/store';
+	import type { i18n as I18n } from 'i18next';
+	const i18n = getContext<Writable<I18n>>('i18n');
 
 	import {
 		WEBUI_NAME,
@@ -18,20 +19,13 @@
 		workspaceCounts
 	} from '$lib/stores';
 	import { goto } from '$app/navigation';
-	import {
-		getSkills,
-		getSkillById,
-		getSkillItems,
-		deleteSkillById,
-		toggleSkillById
-	} from '$lib/apis/skills';
+	import { getSkills, getSkillItems, deleteSkillById, toggleSkillById } from '$lib/apis/skills';
 	import { capitalizeFirstLetter } from '$lib/utils';
 	import TagInput from '$lib/components/common/Tags/TagInput.svelte';
 
 	import Tooltip from '../common/Tooltip.svelte';
-	import ConfirmDialog from '../common/ConfirmDialog.svelte';
 	import DeleteConfirmDialog from '$lib/components/common/ConfirmDialog.svelte';
-	import EllipsisHorizontal from '../icons/EllipsisHorizontal.svelte';
+	import Pencil from '../icons/Pencil.svelte';
 	import GarbageBin from '../icons/GarbageBin.svelte';
 	import Search from '../icons/Search.svelte';
 	import XMark from '../icons/XMark.svelte';
@@ -39,29 +33,37 @@
 	import ViewSelector from './common/ViewSelector.svelte';
 	import Badge from '$lib/components/common/Badge.svelte';
 	import Switch from '../common/Switch.svelte';
-	import SkillMenu from './Skills/SkillMenu.svelte';
 	import Pagination from '../common/Pagination.svelte';
 	import ChevronDown from '../icons/ChevronDown.svelte';
 	import ChevronUp from '../icons/ChevronUp.svelte';
 
-	let shiftKey = false;
+	let saving = false;
 	let loaded = false;
 
 	let query = '';
 	let searchDebounceTimer: ReturnType<typeof setTimeout>;
 
-	let selectedSkill = null;
+	type Skill = {
+		id: string;
+		name: string;
+		description?: string;
+		user?: { name: string; email: string };
+		is_active: boolean;
+		write_access?: boolean;
+		updated_at: number;
+		created_at: number;
+	};
+	let selectedSkill: Skill | null = null;
 	let showDeleteConfirm = false;
 
-	let filteredItems = null;
-	let total = null;
+	let filteredItems: Skill[] | null = null;
+	let total = 0;
 	let loading = false;
 
 	let tagsContainerElement: HTMLDivElement;
 	let viewOption = '';
 	let sortKey = 'updated_at';
 	let sortDirection = 'desc';
-	let openSkillMenuId: string | null = null;
 	let page = 1;
 
 	$: if (loaded) {
@@ -136,89 +138,46 @@
 		}
 	};
 
-	const openSkill = (skill) => {
-		goto(`/workspace/skills/edit?id=${encodeURIComponent(skill.id)}`);
-	};
-
-	const shouldIgnoreRowClick = (target: EventTarget | null) => {
-		return target instanceof Element && !!target.closest('button, a, input, [role="menu"]');
-	};
-
-	const cloneHandler = async (skill) => {
-		const _skill = await getSkillById(localStorage.token, skill.id).catch((error) => {
-			toast.error(`${error}`);
-			return null;
-		});
-
-		if (_skill) {
-			sessionStorage.skill = JSON.stringify({
-				..._skill,
-				id: `${_skill.id}_clone`,
-				name: `${_skill.name} (Clone)`
-			});
-			goto('/workspace/skills/create');
+	const manage = async (skill: Skill | null, action: 'toggle' | 'delete') => {
+		if (!skill || saving || !mayManageNativeSkill($user, skill)) return;
+		saving = true;
+		try {
+			if (action === 'toggle') {
+				const updated = await toggleSkillById(localStorage.token, skill.id);
+				if (updated?.id !== skill.id || typeof updated.is_active !== 'boolean') {
+					throw new Error($i18n.t('Something went wrong :/'));
+				}
+				skill.is_active = updated.is_active;
+			} else {
+				if ((await deleteSkillById(localStorage.token, skill.id)) !== true) {
+					throw new Error($i18n.t('Something went wrong :/'));
+				}
+				filteredItems = filteredItems?.filter((item) => item.id !== skill.id) ?? null;
+				toast.success($i18n.t('Skill deleted successfully'));
+			}
+		} catch (error) {
+			const message =
+				error && typeof error === 'object' && 'message' in error ? error.message : error;
+			toast.error(typeof message === 'string' ? message : $i18n.t('Something went wrong :/'));
+		} finally {
+			// A lost response can still mean the change committed. Re-read before enabling retry.
+			if (action === 'delete' && filteredItems?.length === 0 && page > 1) page--;
+			else await loadSkillItems();
+			try {
+				const current = await getSkills(localStorage.token);
+				if (current) _skills.set(current);
+				else toast.error($i18n.t('Something went wrong :/'));
+			} catch (error) {
+				toast.error(String(error));
+			} finally {
+				saving = false;
+			}
 		}
 	};
 
-	const exportHandler = async (skill) => {
-		const _skill = await getSkillById(localStorage.token, skill.id).catch((error) => {
-			toast.error(`${error}`);
-			return null;
-		});
-
-		if (_skill) {
-			let blob = new Blob([JSON.stringify([_skill])], {
-				type: 'application/json'
-			});
-			saveAs(blob, `skill-${_skill.id}-export-${Date.now()}.json`);
-		}
-	};
-
-	const deleteHandler = async (skill) => {
-		const res = await deleteSkillById(localStorage.token, skill.id).catch((error) => {
-			toast.error(`${error}`);
-			return null;
-		});
-
-		if (res) {
-			toast.success($i18n.t('Skill deleted successfully'));
-		}
-
-		page = 1;
-		loadSkillItems();
-		await _skills.set(await getSkills(localStorage.token));
-	};
-
-	onMount(async () => {
+	onMount(() => {
 		viewOption = localStorage?.workspaceViewOption || '';
 		loaded = true;
-
-		const onKeyDown = (event) => {
-			if (event.key === 'Shift') {
-				shiftKey = true;
-			}
-		};
-
-		const onKeyUp = (event) => {
-			if (event.key === 'Shift') {
-				shiftKey = false;
-			}
-		};
-
-		const onBlur = () => {
-			shiftKey = false;
-		};
-
-		window.addEventListener('keydown', onKeyDown);
-		window.addEventListener('keyup', onKeyUp);
-		window.addEventListener('blur', onBlur);
-
-		return () => {
-			clearTimeout(searchDebounceTimer);
-			window.removeEventListener('keydown', onKeyDown);
-			window.removeEventListener('keyup', onKeyUp);
-			window.removeEventListener('blur', onBlur);
-		};
 	});
 
 	onDestroy(() => {
@@ -335,21 +294,12 @@
 
 				<div class="grid gap-y-0.5">
 					{#each filteredItems as skill (skill.id)}
+						{@const writable = mayManageNativeSkill($user, skill)}
 						<div
-							class="group flex min-h-8 w-full cursor-pointer items-center gap-2 overflow-hidden rounded-xl px-2 py-1 text-left"
-							role="button"
-							tabindex="0"
-							on:click={(e) => {
-								if (shouldIgnoreRowClick(e.target)) return;
-								openSkill(skill);
-							}}
-							on:keydown={(e) => {
-								if (e.currentTarget !== e.target) return;
-								if (e.key === 'Enter' || e.key === ' ') {
-									e.preventDefault();
-									openSkill(skill);
-								}
-							}}
+							id="skill-item-{skill.id}"
+							class="flex min-h-8 w-full items-center gap-2 overflow-hidden rounded-xl px-2 py-1 text-left"
+							role="group"
+							aria-label={skill.name}
 						>
 							<div class="flex min-w-0 flex-1 items-center gap-1 overflow-hidden">
 								<div class="flex min-w-0 flex-1 flex-col overflow-hidden">
@@ -357,7 +307,7 @@
 										<div class="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
 											<Tooltip content={skill.id} className="min-w-0" placement="top-start">
 												<div
-													class="truncate text-[0.8125rem] leading-5 text-gray-800 group-hover:underline dark:text-gray-200"
+													class="truncate text-[0.8125rem] leading-5 text-gray-800 dark:text-gray-200"
 												>
 													{skill.name}
 												</div>
@@ -385,7 +335,7 @@
 												<Badge type="muted" content={$i18n.t('Inactive')} />
 											{/if}
 
-											{#if !skill.write_access}
+											{#if !writable}
 												<Badge type="muted" content={$i18n.t('Read Only')} />
 											{/if}
 										</div>
@@ -419,80 +369,42 @@
 								</Tooltip>
 							</div>
 
-							{#if skill.write_access}
-								<div class="ml-2 flex shrink-0 flex-row items-center self-center">
-									{#if shiftKey}
-										<Tooltip content={$i18n.t('Delete')}>
-											<button
-												class="flex size-6 items-center justify-center rounded-lg text-gray-400 transition dark:text-gray-500"
-												type="button"
-												aria-label={$i18n.t('Delete')}
-												on:click={(e) => {
-													e.preventDefault();
-													e.stopPropagation();
-													deleteHandler(skill);
-												}}
-											>
-												<GarbageBin className="size-4" />
-											</button>
-										</Tooltip>
-									{:else}
-										<div class="flex shrink-0 flex-row items-center gap-1.5 self-center">
-											<SkillMenu
-												show={openSkillMenuId === skill.id}
-												editHandler={() => {
-													goto(`/workspace/skills/edit?id=${encodeURIComponent(skill.id)}`);
-												}}
-												cloneHandler={() => {
-													cloneHandler(skill);
-												}}
-												exportHandler={() => {
-													exportHandler(skill);
-												}}
-												deleteHandler={async () => {
-													selectedSkill = skill;
-													showDeleteConfirm = true;
-												}}
-												onClose={() => {
-													openSkillMenuId = null;
-												}}
-											>
-												<button
-													class="flex size-6 items-center justify-center rounded-lg text-gray-400 transition dark:text-gray-500"
-													type="button"
-													aria-label={$i18n.t('Skill Menu')}
-													on:click={(e) => {
-														e.preventDefault();
-														e.stopPropagation();
-														openSkillMenuId = openSkillMenuId === skill.id ? null : skill.id;
-													}}
-												>
-													<EllipsisHorizontal className="size-4" />
-												</button>
-											</SkillMenu>
-
-											<button
-												class="flex h-6 items-center"
-												type="button"
-												on:click={(e) => {
-													e.stopPropagation();
-													e.preventDefault();
-												}}
-											>
-												<Tooltip
-													content={skill.is_active ? $i18n.t('Enabled') : $i18n.t('Disabled')}
-												>
-													<Switch
-														bind:state={skill.is_active}
-														on:change={async () => {
-															toggleSkillById(localStorage.token, skill.id);
-														}}
-													/>
-												</Tooltip>
-											</button>
-										</div>
-									{/if}
-								</div>
+							{#if writable}
+								<fieldset
+									disabled={saving}
+									class="ml-2 flex shrink-0 items-center gap-1.5 disabled:opacity-60"
+								>
+									<Tooltip content={$i18n.t('Edit')}>
+										<button
+											class="focus-ring flex size-6 items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800"
+											type="button"
+											aria-label={$i18n.t('Edit')}
+											on:click={() =>
+												goto(`/workspace/skills/edit?id=${encodeURIComponent(skill.id)}`)}
+										>
+											<Pencil className="size-4" />
+										</button>
+									</Tooltip>
+									<Tooltip content={$i18n.t('Delete')}>
+										<button
+											class="focus-ring flex size-6 items-center justify-center rounded-lg text-gray-500 hover:bg-red-50 hover:text-red-600 dark:hover:bg-gray-800"
+											type="button"
+											aria-label={$i18n.t('Delete')}
+											on:click={() => {
+												selectedSkill = skill;
+												showDeleteConfirm = true;
+											}}
+										>
+											<GarbageBin className="size-4" />
+										</button>
+									</Tooltip>
+									<Switch
+										state={skill.is_active}
+										ariaLabel={$i18n.t('Enabled')}
+										tooltip
+										on:change={() => manage(skill, 'toggle')}
+									/>
+								</fieldset>
 							{/if}
 						</div>
 					{/each}
@@ -519,12 +431,10 @@
 	<DeleteConfirmDialog
 		bind:show={showDeleteConfirm}
 		title={$i18n.t('Delete skill?')}
-		on:confirm={() => {
-			deleteHandler(selectedSkill);
-		}}
+		on:confirm={() => manage(selectedSkill, 'delete')}
 	>
 		<div class=" text-sm text-gray-500 truncate">
-			{$i18n.t('This will delete')} <span class="  font-normal">{selectedSkill.name}</span>.
+			{$i18n.t('This will delete')} <span class="font-normal">{selectedSkill?.name}</span>.
 		</div>
 	</DeleteConfirmDialog>
 {:else}

@@ -637,7 +637,7 @@ Minimal mergeable slice: atomic: 按钮、文件选择和拖放都能进入同�
 
 ## 28. [webui] 将原生技能的管理动作移到条目
 
-- [ ] 28.1 移除条目菜单的克隆、复制、额外导出、快捷删除与专属代码。直接展示有资格者的编辑、全局开关和需确认的删除。用 `make verify-ui` 验证。Shift 或点空白处不再直接删除，读者没有管理入口，取消确认保留条目，编辑、启停及确认后删除均生效。
+- [x] 28.1 移除条目菜单的克隆、复制、额外导出、快捷删除与专属代码。直接展示有资格者的编辑、全局开关和需确认的删除。用 `make verify-ui` 验证。Shift 或点空白处不再直接删除，读者没有管理入口，取消确认保留条目，编辑、启停及确认后删除均生效。
 
 归属：原生管理动作
 
@@ -650,6 +650,13 @@ Minimal mergeable slice: atomic: 按钮、文件选择和拖放都能进入同�
 Suggested fixture level: expanded - 既有管理权限和删除交互
 
 Minimal mergeable slice: atomic: 移除旧菜单时必须同时接住写者的正常操作，避免管理中断。
+
+**#1310 验证范围**（任务 28.1）
+
+- 选用 Auth、API。用 `make verify-ui` 验证管理员或有工作空间管理权限且拥有条目或写授权的员工可直接编辑、全局启停和删除。只读者即使能进技能页也没有这些入口，不能点行或用键盘进入管理。保持后端鉴权和路由不变。
+- 选用 Shared state、Error handling。桌面验证编辑保存、停用和再启用后读取服务端结果。Shift、点击空白或取消确认不发送删除，确认只删除目标一次，刷新后核对结果。失败给出提示，不能误报成功、留下错误开关状态或重复提交。保留其他条目和取消时的授权与个人状态。
+- 选用 File IO、Legacy compatibility。删除旧菜单、克隆与复制、单项额外导出、快捷删除和专用监听、草稿传递。保留在线新建、编辑器解析、搜索排序分页和任务 27 的文件反例。用 `make test-frontend`、`make typecheck`、`make lint-scoped`、`make anti-drift` 和上述浏览器验证，附桌面截图及无意外控制台和页面错误的证据。
+- 选用 Documentation。同步验证矩阵，执行 `make doc-gate`。不选 Config、Schema、Resource limits、Release。沿用既有部署、数据格式、容量及依赖，只按门禁要求收紧已下降的错误上限。
 
 ## 29. [webui] 收敛技能列表的查询控制
 

@@ -1,6 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import * as fs from 'node:fs';
-import { admin, openAuthenticatedPage, test, type Admin } from './ocu-auth';
+import { admin, openAuthenticatedPage, post, test, type Admin } from './ocu-auth';
 import {
 	addMember,
 	addSkill,
@@ -45,6 +45,8 @@ const formatCount = (count: number) =>
 		.format(count)
 		.toLowerCase();
 
+const skillRow = (page: Page, id: string) => page.locator(`[id="skill-item-${id}"]`);
+
 test('route /workspace/skills keeps online editing without list file actions', async ({ page }) => {
 	// The list and both editor routes can all be cold on a fresh CI worker.
 	test.setTimeout(90_000);
@@ -57,7 +59,9 @@ test('route /workspace/skills keeps online editing without list file actions', a
 	try {
 		await page.goto('/workspace/skills');
 		const list = page.locator('#workspace-container');
-		const row = list.getByRole('button').filter({ hasText: skill.id });
+		await expect(list.getByText(`/${skill.id}`, { exact: true })).toBeVisible();
+		await expect(list.getByRole('button', { name: '技能菜单' })).toHaveCount(0);
+		const row = skillRow(page, skill.id);
 		await expect(row).toBeVisible();
 		const nav = page.locator('nav').filter({ has: tab(page, 'skills') });
 		const create = nav.getByRole('button', { name: '创建', exact: true });
@@ -93,14 +97,13 @@ test('route /workspace/skills keeps online editing without list file actions', a
 					);
 			}
 		}, skill);
-		await row.hover();
-		await row.locator('button[aria-label="技能菜单"]').click();
-		for (const name of ['编辑', '复制', '导出', '删除'])
-			await expect(page.getByRole('button', { name, exact: true })).toBeVisible();
+		await expect(row.getByRole('button', { name: /复制|导出/ })).toHaveCount(0);
+		for (const name of ['编辑', '删除'])
+			await expect(row.getByRole('button', { name, exact: true })).toBeVisible();
 		await expect(page).toHaveURL(/\/workspace\/skills$/);
 		expect(await page.evaluate(() => sessionStorage.getItem('skill'))).toBeNull();
 		await page.screenshot({ path: `${evidence}/workspace-skills.png` });
-		await page.getByRole('button', { name: '编辑', exact: true }).click();
+		await row.getByRole('button', { name: '编辑', exact: true }).click();
 		await expect(page).toHaveURL(`${BASE_URL}/workspace/skills/edit?id=${skill.id}`);
 		const name = page.getByRole('textbox', { name: '技能名称' });
 		await expect(name).toHaveValue(skill.name);
@@ -118,6 +121,157 @@ test('route /workspace/skills keeps online editing without list file actions', a
 	} finally {
 		await cleanUp(api, { skills: [skill.id] });
 	}
+});
+
+test('route /workspace/skills gates management and confirms deletion even with Shift', async ({
+	page,
+	browser
+}) => {
+	test.setTimeout(120_000);
+	const check = collectErrors(page);
+	await openAuthenticatedPage(page);
+	const api = await admin(page);
+	const prefix = runPrefix('manage');
+	const read = `${prefix}-read`;
+	const write = `${prefix}-write`;
+	const path = `/api/v1/skills/id/${write}`;
+	const member = await addMember(api, prefix, '技能协作者');
+	const skills: string[] = [];
+	try {
+		for (const [id, name] of [
+			[read, '费用报销'],
+			[write, '出差申请']
+		]) {
+			await addSkill(api, { id, name });
+			skills.push(id);
+			await post(api, `/api/v1/skills/id/${id}/access/update`, {
+				access_grants: (id === read ? ['read'] : ['read', 'write']).map((permission) => ({
+					principal_type: 'user',
+					principal_id: member.id,
+					permission
+				}))
+			});
+		}
+		const stored = async () => {
+			const response = await api.request.get(path, { headers: api.headers });
+			expect(response.status()).toBe(200);
+			return response.json();
+		};
+		const original = await stored();
+		const context = await openMemberContext(browser, member);
+		try {
+			await context.addInitScript(() => localStorage.setItem('locale', 'zh-CN'));
+			const editor = await context.newPage();
+			const errors = collectErrors(editor, [
+				{ path: `${path}/toggle`, status: 400, times: 1 },
+				{ path: `${path}/delete`, status: 400, times: 1 }
+			]);
+			const deletes: string[] = [];
+			editor.on('request', (request) => {
+				if (request.method() === 'DELETE') deletes.push(new URL(request.url()).pathname);
+			});
+			await editor.goto('/workspace/skills');
+			await expect(editor.getByText('费用报销', { exact: true })).toBeVisible();
+			await expect(editor.getByRole('button', { name: /费用报销/ })).toHaveCount(0);
+			const reader = skillRow(editor, read);
+			await expect(reader.getByText('只读')).toBeVisible();
+			await expect(reader.locator('button, a, [tabindex="0"]')).toHaveCount(0);
+			await reader.click();
+			await reader.dispatchEvent('keydown', { key: 'Enter' });
+			const row = skillRow(editor, write);
+			const active = row.getByRole('switch', { name: '已启用' });
+			const remove = row.getByRole('button', { name: '删除' });
+			await expect(active).toBeChecked();
+			await editor.screenshot({ path: `${evidence}/skill-management.png`, animations: 'disabled' });
+			await row.click({ modifiers: ['Shift'] });
+			await expect(editor).toHaveURL(`${BASE_URL}/workspace/skills`);
+
+			// Hold the first toggle at the HTTP boundary while checking the busy state.
+			let release!: () => void;
+			const held = new Promise<void>((resolve) => (release = resolve));
+			await editor.route(
+				`**${path}/toggle`,
+				async (route) => {
+					await held;
+					await route.fulfill({ status: 400, json: { detail: { message: '切换失败' } } });
+				},
+				{ times: 1 }
+			);
+			try {
+				await active.click();
+				await expect(active).toBeDisabled();
+			} finally {
+				release();
+			}
+			await expect(editor.getByText('切换失败', { exact: true })).toBeVisible();
+			await expect(active).toBeChecked();
+			for (const enabled of [false, true]) {
+				const response = editor.waitForResponse(`**${path}/toggle`);
+				await active.click();
+				expect((await response).status()).toBe(200);
+				await expect(active).toBeChecked({ checked: enabled });
+				expect((await stored()).is_active).toBe(enabled);
+				if (enabled) continue;
+				await row.getByRole('button', { name: '编辑' }).click();
+				await editor.getByRole('textbox', { name: '技能名称' }).fill('差旅申请');
+				await editor.getByRole('button', { name: '保存', exact: true }).click();
+				await expect(editor.getByText('技能更新成功')).toBeVisible();
+				expect(await stored()).toMatchObject({
+					name: '差旅申请',
+					is_active: false,
+					user_id: original.user_id
+				});
+				await tab(editor, 'skills').click();
+				await expect(active).not.toBeChecked();
+			}
+
+			const installed = await editor.request.put(`/api/v1/skill-center/native/${write}/install`, {
+				data: { added: true }
+			});
+			expect(await installed.json()).toMatchObject({ key: write, added: true });
+			const beforeCancel = await stored();
+			const dialog = editor.getByRole('dialog', { name: '要删除此技能吗？' });
+			await expect(editor.getByText('技能更新成功')).toBeHidden();
+			await remove.click({ modifiers: ['Shift'] });
+			await expect(dialog).toContainText('差旅申请');
+			await expect(dialog).toHaveCSS('opacity', '1');
+			await editor.screenshot({ path: `${evidence}/skill-delete.png`, animations: 'disabled' });
+			await dialog.getByRole('button', { name: '取消' }).click();
+			await expect(dialog).toBeHidden();
+			expect(deletes).toEqual([]);
+			expect(await stored()).toEqual(beforeCancel);
+			const mine = await editor.request.get('/api/v1/skill-center/?kind=native&view=mine');
+			expect((await mine.json()).items).toContainEqual(
+				expect.objectContaining({ key: write, added: true })
+			);
+			await editor.route(
+				`**${path}/delete`,
+				(route) => route.fulfill({ status: 400, json: { detail: { message: '删除失败' } } }),
+				{ times: 1 }
+			);
+			await remove.click();
+			await dialog.getByRole('button', { name: '确认' }).click();
+			await expect(editor.getByText('删除失败', { exact: true })).toBeVisible();
+			await expect(editor.getByText('技能删除成功')).toHaveCount(0);
+			expect(await stored()).toEqual(beforeCancel);
+			expect(deletes.splice(0)).toEqual([`${path}/delete`]);
+			await remove.click();
+			await dialog.getByRole('button', { name: '确认' }).click();
+			await expect(editor.getByText('技能删除成功')).toBeVisible();
+			skills.pop();
+			await editor.reload();
+			await expect(reader).toBeVisible();
+			await expect(row).toHaveCount(0);
+			expect(deletes).toEqual([`${path}/delete`]);
+			expect((await api.request.get(path, { headers: api.headers })).status()).toBe(404);
+			errors();
+		} finally {
+			await context.close();
+		}
+	} finally {
+		await cleanUp(api, { skills, userId: member.id });
+	}
+	check(0);
 });
 
 test('workspace tabs: zh-CN labels in order, the agents count, addresses, landing and the guard', async ({
