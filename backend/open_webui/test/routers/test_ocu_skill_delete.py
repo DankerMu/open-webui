@@ -63,11 +63,9 @@ def _choices():
 @pytest.fixture
 def package(user_matrix):
     from open_webui.internal.db import engine
-    from open_webui.models.ocu_skills import OcuSkills
 
     owner = user_matrix['N']
-    asyncio.run(_seed_skill(INVOICE, updated_at=23, created_by=owner.id))
-    asyncio.run(OcuSkills.set_display_name(INVOICE, '发票'))
+    asyncio.run(_seed_skill(INVOICE, updated_at=23, created_by=owner.id, display_name='发票'))
     asyncio.run(_seed_orphans(INVOICE, 'old-group'))
     with engine.begin() as conn:
         conn.execute(
@@ -161,6 +159,7 @@ def _hold_first_write(operation, *args):
     def hold_first_write(_conn, _cursor, statement, *_args):
         writes = (
             'UPDATE skill SET',
+            'UPDATE ocu_skill SET display_name',
             'UPDATE ocu_skill_name_owner',
             'INSERT INTO ocu_skill',
             'DELETE FROM ocu_skill',

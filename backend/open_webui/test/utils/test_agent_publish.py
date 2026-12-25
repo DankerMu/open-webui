@@ -49,7 +49,7 @@ async def _insert_skill(made, owner, kind, *, grants=PUBLIC, display=None, activ
     if grants:
         await AccessGrants.set_access_grants('ocu_skill', skill_id, grants)
     if display:
-        await OcuSkills.set_display_name(skill_id, display)
+        await OcuSkills.set_display_name(skill_id, display, actor=owner.id, is_admin=True)
     return SimpleNamespace(id=skill_id, name=display or skill_id)
 
 

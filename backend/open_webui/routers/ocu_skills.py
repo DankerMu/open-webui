@@ -326,12 +326,21 @@ def _checked_display_name(display_name: str | None) -> str | None:
     raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=detail)
 
 
-@router.post('/{name}/display-name', response_model=OcuSkillAdminItem, dependencies=[Depends(get_admin_user)])
-async def update_skill_display_name(name: str, form_data: OcuSkillDisplayNameForm):
-    skill = await OcuSkills.set_display_name(name, _checked_display_name(form_data.display_name))
-    if skill is None:
-        raise _skill_not_found()
-    return _admin_item(skill, await AccessGrants.get_grants_by_resource(OCU_SKILL_RESOURCE_TYPE, name))
+@router.post('/{name}/display-name', response_model=OcuSkillAdminItem | OcuSkillUserItem)
+async def update_skill_display_name(name: str, form_data: OcuSkillDisplayNameForm, user=Depends(get_verified_user)):
+    try:
+        result = await OcuSkills.set_display_name(
+            name,
+            _checked_display_name(form_data.display_name),
+            actor=user.id,
+            is_admin=user.role == 'admin',
+            check_management=partial(_may_manage, user.id),
+        )
+    except SkillManagementDenied as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=ERROR_MESSAGES.ACCESS_PROHIBITED) from exc
+    except SkillUnavailable as exc:
+        raise _skill_not_found() from exc
+    return _user_item(result) if isinstance(result, OcuSkillReadableModel) else _admin_item(*result)
 
 
 @router.delete('/{name}', response_model=bool)

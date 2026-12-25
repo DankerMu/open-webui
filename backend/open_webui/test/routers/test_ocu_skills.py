@@ -48,7 +48,7 @@ async def _wipe_registry() -> None:
         await db.commit()
 
 
-async def _seed_skill(name: str, *, updated_at: int, created_by: str = 'admin-creator') -> None:
+async def _seed_skill(name: str, *, updated_at: int, created_by: str = 'admin-creator', display_name=None) -> None:
     from open_webui.internal.db import get_async_db
     from open_webui.models.ocu_skills import OcuSkill
 
@@ -56,6 +56,7 @@ async def _seed_skill(name: str, *, updated_at: int, created_by: str = 'admin-cr
         db.add(
             OcuSkill(
                 name=name,
+                display_name=display_name,
                 description=f'{name} description',
                 zip_sha256=hashlib.sha256(b'PK\x03\x04' + name.encode()).hexdigest(),
                 size=len(name) + 10,
@@ -204,15 +205,14 @@ def test_admin_listing_refuses_user_role_and_no_session(member, seeded_grants):
     assert client.get(ADMIN_PATH).status_code == 401
 
 
-ADMIN_ROUTES = ['/admin', 'POST /a/access', 'POST /a/display-name']
-USER_ROUTES = {'DELETE /a': 404, '/': 200, 'POST /a/toggle': 422, 'POST /upload': 403}
-WORKSPACE_ROUTES = [*ADMIN_ROUTES, *USER_ROUTES, 'POST /a/publish', '/a/download']
+ADMIN_ROUTES = ['/admin', 'POST /a/access']
+USER_ROUTES = {'DELETE /a': 404, '/': 200, 'POST /a/toggle': 422, 'POST /upload': 403, 'POST /a/display-name': 422}
 
 
 @pytest.mark.parametrize(
     'workspace,role,expected',
     [
-        ('false', 'admin', dict.fromkeys(WORKSPACE_ROUTES, 404)),
+        ('false', 'admin', dict.fromkeys([*ADMIN_ROUTES, *USER_ROUTES, 'POST /a/publish', '/a/download'], 404)),
         ('true', 'admin', {'/admin': 200, 'POST /a/display-name': 422, 'POST /a/publish': 422}),
         # A mounted toggle resolves the session before the body: a user session without a body is 422.
         ('true', 'user', {**dict.fromkeys(ADMIN_ROUTES, 401), **USER_ROUTES}),

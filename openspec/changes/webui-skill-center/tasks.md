@@ -339,7 +339,7 @@ Minimal mergeable slice: atomic: 两方向是同一目标状态接口，缺任�
 
 ## 15. [webui] 允许所有者管理脚本包显示名
 
-- [ ] 15.1 为持有管理资格的所有者开放显示名修改和清空，管理员仍返回管理项，员工仅收 `{name,description,display_name,enabled}`。用 `make test-backend` 验证。32 字边界、空白、非法字符、缺键、无权与未找到按契约拒绝或清空，成功不改 ZIP、英文名、创建标识或授权；并发删除重建不误改新包。
+- [x] 15.1 为持有管理资格的所有者开放显示名修改和清空，管理员仍返回管理项，员工仅收 `{name,description,display_name,enabled}`。用 `make test-backend` 验证。32 字边界、空白、非法字符、缺键、无权与未找到按契约拒绝或清空，成功不改 ZIP、英文名、创建标识或授权；并发删除重建不误改新包。
 
 归属：上传标签
 
@@ -352,6 +352,13 @@ Minimal mergeable slice: atomic: 两方向是同一目标状态接口，缺任�
 Suggested fixture level: expanded - 共享 API、权限或事务边界
 
 Minimal mergeable slice: atomic: 校验与分角色响应同属显示名接口。
+
+**#1297 验证范围**（任务 15.1）
+
+- 选用 API、Auth、Schema。现有 display-name 接口支持管理员及具备管理资格的员工所有者。管理员保留管理项，员工只收 name、description、display_name 和实际 enabled。匿名与待审核 401，可读非所有者和失权所有者 403，不可见、缺失、工作区关闭 404。拒绝不写入。
+- 选用 Error handling、Resource limits。验证 32 字、竖线、首尾空白、空串与 null 清空，超长或非法字符 400，缺键与类型错 422，保留原校验细节。成功只改显示名，不读 ZIP，保留英文名、创建标识、内容、摘要、归属、授权、时间、添加和关闭。内部清单不带标签。
+- 选用 Concurrency、Legacy compatibility。沿用名称锁，等待中失权、删除重建和提交失败不误写。覆盖两种会话共享配置、普通替换保留显示名，删除重建重置，原管理员客户端兼容。
+- 选用 Documentation。更新直接说明及决策。执行 `make test-backend`、`make coverage-gate PART=backend`、`make lint-scoped`、`make smoke`、`make doc-gate`、`make decisions-verify`。未选 Config、File IO、Release，不改文件、部署、依赖和界面。
 
 ## 16. [webui] 对齐原生技能的运行时读取资格
 

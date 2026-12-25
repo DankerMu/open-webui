@@ -28,7 +28,7 @@ class OcuSkill(Base):
 
     name = Column(Text, primary_key=True)
     description = Column(Text, nullable=False)
-    # Administrator-set label for the WebUI only; NULL shows the English name.
+    # Display label for the WebUI only; NULL shows the English name.
     display_name = Column(Text, nullable=True)
     zip_sha256 = Column(Text, nullable=False)
     size = Column(BigInteger, nullable=False)
@@ -288,25 +288,28 @@ class OcuSkillTable:
             return OcuSkillModel.model_validate(row) if row else None
 
     async def set_display_name(
-        self, name: str, display_name: str | None, db: AsyncSession | None = None
-    ) -> OcuSkillModel | None:
-        """Write only display_name (NULL clears it) and return the row; None when no skill has that name.
-
-        One UPDATE, then a metadata read that leaves the deferred data unloaded; updated_at stays,
-        because the label is not part of the skill's content.
-        """
-        async with get_async_db_context(db) as db:
-            # synchronize_session=False: the 'auto' default may add a SELECT or RETURNING to the UPDATE.
-            result = await db.execute(
-                update(OcuSkill)
-                .where(OcuSkill.name == name)
-                .values(display_name=display_name)
-                .execution_options(synchronize_session=False)
+        self,
+        name: str,
+        display_name: str | None,
+        *,
+        actor: str,
+        is_admin: bool,
+        check_management: ManagementCheck | None = None,
+        db: AsyncSession | None = None,
+    ) -> OcuSkillReadableModel | tuple[OcuSkillModel, list[AccessGrantModel]]:
+        """Return the caller's projection from the same generation as the label write."""
+        async with locked_package(name, actor, db) as (db, row):
+            await _require_manager(db, row, actor, is_admin, check_management)
+            row.display_name = display_name
+            await db.flush()
+            if not is_admin:
+                (item,) = await _readable_skills(db, actor, False, [name])
+                return item
+            # Stay on the lock holder's connection even when session sharing is disabled.
+            grants = await db.scalars(
+                select(AccessGrant).filter_by(resource_type=OCU_SKILL_RESOURCE_TYPE, resource_id=name)
             )
-            if not result.rowcount:
-                return None
-            await db.commit()
-            return await self.get_metadata(name, db=db)
+            return OcuSkillModel.model_validate(row), [AccessGrantModel.model_validate(g) for g in grants]
 
     async def readable_skills(
         self, user_id: str, bypass: bool, names: list[str] | None = None, db: AsyncSession | None = None
