@@ -13,13 +13,14 @@ CDPATH='' cd -- "$smoke_dir/.." || exit $?
 # OCU_INTERNAL_TOKEN default or override that make dev-bg started it with.
 source scripts/dev-env.sh || exit $?
 source scripts/seed.sh || exit $?
+# Keep seed, Hurl and the employee session on the same owned loopback server.
+[[ "$BACKEND_PORT" = 8080 ]] || { echo "smoke requires BACKEND_PORT=8080" >&2; exit 2; }
+export BASE_URL=http://127.0.0.1:8080 NO_PROXY=127.0.0.1 no_proxy=127.0.0.1
 seed_begin || exit $?
 seed_account || exit $?
 printf 'seed_email=%s\nseed_password=%s\nocu_internal_token=%s\n' \
   "$SEED_EMAIL" "$SEED_PASSWORD" "$OCU_INTERNAL_TOKEN" > "$seed_scratch/secrets" || exit $?
-seed_transport hurl --test smoke/*.hurl --variable base_url=http://localhost:8080 \
+seed_transport hurl --test smoke/*.hurl --variable base_url="$BASE_URL" \
   --secrets-file "$seed_scratch/secrets" || exit $?
-# Use the existing seed session over stdin. Keep this child in the foreground
-# so the shell waits for its owned account cleanup even on interruption.
-seed_check_interrupt
-.venv/bin/python scripts/smoke_proxy_skills.py < "$seed_scratch/response"
+seed_session="$seed_scratch/response"
+seed_transport .venv/bin/python scripts/smoke_proxy_skills.py

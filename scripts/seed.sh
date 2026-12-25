@@ -10,11 +10,14 @@ seed_cleanup() {
   [ "$seed_interrupted" -eq 0 ] || result=$seed_interrupted
   if [ -n "$seed_child" ]; then
     kill "$seed_child" 2>/dev/null || :
-    for ((attempt = 0; attempt < 20; attempt++)); do
-      kill -0 "$seed_child" 2>/dev/null || break
-      sleep 0.05
-    done
-    kill -KILL "$seed_child" 2>/dev/null || :
+    # The session consumer handles TERM and finishes bounded account and ZIP cleanup.
+    if [ -z "$seed_session" ]; then
+      for ((attempt = 0; attempt < 20; attempt++)); do
+        kill -0 "$seed_child" 2>/dev/null || break
+        sleep 0.05
+      done
+      kill -KILL "$seed_child" 2>/dev/null || :
+    fi
     wait "$seed_child" 2>/dev/null || :
   fi
   if [ -n "$seed_scratch" ]; then
@@ -35,7 +38,7 @@ seed_begin() {
   SEED_EMAIL="${SEED_EMAIL:-admin@harness.local}"
   SEED_PASSWORD="${SEED_PASSWORD:-harness-admin-pw}"
   SEED_NAME="${SEED_NAME:-Harness Admin}"
-  seed_child= seed_scratch= seed_interrupted=0
+  seed_child= seed_session= seed_scratch= seed_interrupted=0
   trap seed_cleanup EXIT
   # Defer exit until allocations and child PID assignment have completed.
   trap 'seed_interrupted=130' INT
@@ -51,7 +54,7 @@ seed_begin() {
 
 seed_transport() {
   seed_check_interrupt
-  "$@" &
+  "$@" < "${seed_session:-/dev/null}" &
   seed_child=$!
   seed_check_interrupt
   wait "$seed_child"

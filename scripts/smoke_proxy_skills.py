@@ -301,6 +301,9 @@ class EmployeeSmoke:
 
 
 def interrupt(_signum, _frame):
+    # Both the foreground process group and the seed parent can signal this child.
+    for sig in INTERRUPTS:
+        signal.signal(sig, signal.SIG_IGN)
     raise KeyboardInterrupt
 
 
