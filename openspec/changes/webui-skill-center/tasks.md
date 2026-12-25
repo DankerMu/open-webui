@@ -615,7 +615,7 @@ Minimal mergeable slice: atomic: 跨身份、跨端点的单次冒烟用于证�
 
 ## 27. [webui] 去除技能列表的批量导入导出入口
 
-- [ ] 27.1 去除技能列表的批量导入导出和 Markdown 文件导入交互，删除仅供这些入口使用的监听与客户端代码。用 `make verify-ui` 验证。原按钮和文件选择不再触发旧动作，在线创建、编辑和其余列表操作仍可达；不改后端接口。
+- [x] 27.1 去除技能列表的批量导入导出和 Markdown 文件导入交互，删除仅供这些入口使用的监听与客户端代码。用 `make verify-ui` 验证。原按钮和文件选择不再触发旧动作，在线创建、编辑和其余列表操作仍可达；不改后端接口。
 
 归属：原生列表
 
@@ -628,6 +628,12 @@ Minimal mergeable slice: atomic: 跨身份、跨端点的单次冒烟用于证�
 Suggested fixture level: compact - 精简页面本地入口，不改后端协议
 
 Minimal mergeable slice: atomic: 按钮、文件选择和拖放都能进入同一旧导入导出流程，必须一并移除。
+
+**#1309 验证范围**（任务 27.1）
+
+- 选用 File IO、Legacy compatibility。用 `make verify-ui` 在桌面进入含自有条目的技能列表。管理员也看不到列表级导入、批量导出及对应文件选择，投放 JSON 或 Markdown 不产生技能写入、编辑草稿或导出下载。核对在线创建、已有条目编辑及其余列表操作仍可达，保留权限判断。留存截图，无意外控制台或页面错误。
+- 检查专用文件输入、处理器和无调用者的批量客户端已删除，保留单项导出及其他条目动作、共享编辑器的 Markdown 解析、其他工作区和后端。执行 `make test-frontend`、`make typecheck`、`make lint-scoped` 和 `make anti-drift`。选用 Documentation，核对验证矩阵并运行 `make doc-gate`。
+- 不选 API、Auth、Schema。本组仅移除本页旧交互，没有新的文件读写、路径处理或协议变化。不选 Config、Shared state、Resource limits、Error handling、Release，沿用既有环境、共享动作注册、限制和错误处理，不调整依赖。
 
 ## 28. [webui] 将原生技能的管理动作移到条目
 

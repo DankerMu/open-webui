@@ -3,6 +3,7 @@ import * as fs from 'node:fs';
 import { admin, openAuthenticatedPage, test, type Admin } from './ocu-auth';
 import {
 	addMember,
+	addSkill,
 	cleanUp,
 	collectErrors,
 	createAgent,
@@ -43,6 +44,81 @@ const formatCount = (count: number) =>
 	new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 })
 		.format(count)
 		.toLowerCase();
+
+test('route /workspace/skills keeps online editing without list file actions', async ({ page }) => {
+	// The list and both editor routes can all be cold on a fresh CI worker.
+	test.setTimeout(90_000);
+	const check = collectErrors(page);
+	await openAuthenticatedPage(page);
+	await page.evaluate(() => localStorage.setItem('locale', 'zh-CN'));
+	const api = await admin(page);
+	const skill = { id: runPrefix('skill'), name: '整理会议纪要' };
+	await addSkill(api, skill);
+	try {
+		await page.goto('/workspace/skills');
+		const list = page.locator('#workspace-container');
+		const row = list.getByRole('button').filter({ hasText: skill.id });
+		await expect(row).toBeVisible();
+		const nav = page.locator('nav').filter({ has: tab(page, 'skills') });
+		const create = nav.getByRole('button', { name: '创建', exact: true });
+		await expect(create).toBeVisible();
+		expect.soft(await nav.locator('button[aria-label="打开创建菜单"]').count()).toBe(0);
+		await expect(page.getByText(/^(导入|导出) JSON$/)).toHaveCount(0);
+		expect.soft(await list.locator('input[type=file]').count()).toBe(0);
+
+		const effects: string[] = [];
+		page.on('filechooser', () => effects.push('chooser'));
+		page.on('download', () => effects.push('download'));
+		page.on('request', (request) => {
+			const path = new URL(request.url()).pathname;
+			if (
+				path.startsWith('/api/v1/skills/') &&
+				(request.method() !== 'GET' || path.endsWith('/export'))
+			)
+				effects.push(path);
+		});
+		await row.evaluate((target, skill) => {
+			const files = [
+				new File([JSON.stringify([{ ...skill, content: 'Dropped' }])], 'skills.json', {
+					type: 'application/json'
+				}),
+				new File(['---\nname: dropped\n---\nDropped'], 'SKILL.md', { type: 'text/markdown' })
+			];
+			for (const file of files) {
+				const dataTransfer = new DataTransfer();
+				dataTransfer.items.add(file);
+				for (const event of ['dragenter', 'dragover', 'drop'])
+					target.dispatchEvent(
+						new DragEvent(event, { bubbles: true, cancelable: true, dataTransfer })
+					);
+			}
+		}, skill);
+		await row.hover();
+		await row.locator('button[aria-label="技能菜单"]').click();
+		for (const name of ['编辑', '复制', '导出', '删除'])
+			await expect(page.getByRole('button', { name, exact: true })).toBeVisible();
+		await expect(page).toHaveURL(/\/workspace\/skills$/);
+		expect(await page.evaluate(() => sessionStorage.getItem('skill'))).toBeNull();
+		await page.screenshot({ path: `${evidence}/workspace-skills.png` });
+		await page.getByRole('button', { name: '编辑', exact: true }).click();
+		await expect(page).toHaveURL(`${BASE_URL}/workspace/skills/edit?id=${skill.id}`);
+		const name = page.getByRole('textbox', { name: '技能名称' });
+		await expect(name).toHaveValue(skill.name);
+		await tab(page, 'skills').click();
+		await expect(row).toBeVisible();
+		await create.click();
+		await expect(page).toHaveURL(/\/workspace\/skills\/create$/);
+		await expect(name).toHaveValue('');
+		await page
+			.getByRole('textbox', { name: '技能说明' })
+			.fill('---\nname: daily-notes\n---\nNotes');
+		await expect(name).toHaveValue('Daily Notes');
+		expect(effects).toEqual([]);
+		check(0);
+	} finally {
+		await cleanUp(api, { skills: [skill.id] });
+	}
+});
 
 test('workspace tabs: zh-CN labels in order, the agents count, addresses, landing and the guard', async ({
 	page,
