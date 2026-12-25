@@ -220,3 +220,11 @@ WebUI 的技能表、授权、接口、聊天与工作空间界面、测试和�
 - Blast radius: 旧请求可能把别名写到重建包，员工若收到管理项会看见其他人的授权。
 - Selected risk packs: API, Auth, Schema, Concurrency, Error handling, Resource limits, Legacy compatibility, Documentation
 - Evidence floor: [任务 15.1](tasks.md) 及对应门禁。
+
+### #1298 · 原生技能运行时读取
+
+- Issue type: feature
+- Fixture level: expanded（与上游建议一致）
+- Blast radius: 调用者如果继承智能体作者的权限，私有内容可能被注入无权使用它的员工请求。
+- Selected risk packs: API, Auth, Shared state, Resource limits, Legacy compatibility, Error handling, Documentation
+- Evidence floor: [任务 16.1](tasks.md) 及对应门禁。
