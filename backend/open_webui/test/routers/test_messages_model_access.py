@@ -61,6 +61,7 @@ class _Upstream:
 
     def __init__(self):
         self.calls: list[dict] = []
+        self.completions: list[dict] = []
 
     async def request(self, method, url, data=None, **kwargs):
         body = json.loads(data) if isinstance(data, (str, bytes)) else data
@@ -70,6 +71,7 @@ class _Upstream:
         if url.endswith('/messages'):
             return _UpstreamResponse(ANTHROPIC_MESSAGE)
         if url.endswith('/chat/completions'):
+            self.completions.append(body)
             return _UpstreamResponse(COMPLETION)
         raise AssertionError(f'unexpected upstream request {method} {url}')
 
@@ -175,6 +177,7 @@ def world(monkeypatch):
             'app': main.app,
             'ids': ids,
             'upstream': upstream,
+            'caller': state['caller'],
             'headers': _session_headers(state['caller'].id),
         }
     finally:

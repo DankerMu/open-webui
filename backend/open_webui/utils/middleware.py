@@ -2772,12 +2772,12 @@ async def process_chat_payload(request, form_data, user, metadata, model):
 
     if skill_ids:
         from open_webui.models.skills import Skills as SkillsModel
+        from open_webui.routers.ocu_skills import admin_bypass
 
-        accessible_skills = {s.id: s for s in await SkillsModel.get_skills(user_id=user.id, ids=skill_ids)}
-        for sid in skill_ids:
-            s = accessible_skills.get(sid)
-            if s and s.is_active:
-                available_skills.append(s)
+        reader_id = None if admin_bypass(user) else user.id
+        skills = await SkillsModel.get_skills(user_id=reader_id, ids=skill_ids)
+        active = {skill.id: skill for skill in skills if skill.is_active}
+        available_skills = [active[sid] for sid in skill_ids if sid in active]
 
         skill_manifest = ''
         for skill in available_skills:
