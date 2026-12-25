@@ -133,7 +133,7 @@ async def _lock_upload_name(db: AsyncSession, name: str, actor: str) -> tuple[Oc
 
 
 @asynccontextmanager
-async def _locked_package(name: str, actor: str, db: AsyncSession | None = None):
+async def locked_package(name: str, actor: str, db: AsyncSession | None = None):
     async with get_async_db_context(db) as db:
         try:
             _, _, row = await _lock_upload_name(db, name, actor)
@@ -321,14 +321,14 @@ class OcuSkillTable:
     async def set_read_grants(
         self, name: str, actor: str, grants: list[dict]
     ) -> tuple[OcuSkillModel, list[AccessGrantModel]]:
-        async with _locked_package(name, actor) as (db, row):
+        async with locked_package(name, actor) as (db, row):
             stored = await AccessGrants.set_access_grants(OCU_SKILL_RESOURCE_TYPE, name, grants, db=db, commit=False)
             return OcuSkillModel.model_validate(row), stored
 
     async def set_published(
         self, name: str, published: bool, *, actor: str, is_admin: bool, check_management: ManagementCheck
     ) -> bool:
-        async with _locked_package(name, actor) as (db, row):
+        async with locked_package(name, actor) as (db, row):
             await _require_manager(db, row, actor, is_admin, check_management)
             current = select(public_read_grant(OcuSkill, name))
             if not published:
@@ -351,7 +351,7 @@ class OcuSkillTable:
     async def set_enabled(
         self, user_id: str, name: str, enabled: bool, db: AsyncSession | None = None, *, bypass: bool = False
     ) -> OcuSkillReadableModel:
-        async with _locked_package(name, user_id, db) as (db, _):
+        async with locked_package(name, user_id, db) as (db, _):
             readable = await _readable_skills(db, user_id, bypass, [name], switch=enabled)
             if not readable:
                 raise SkillUnavailable(name)

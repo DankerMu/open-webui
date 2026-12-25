@@ -292,7 +292,7 @@ Minimal mergeable slice: atomic: 单一分页总数必须在两类过滤并合�
 
 ## 13. [webui] 持久化个人添加和移除
 
-- [ ] 13.1 实现 `PUT /api/v1/skill-center/{kind}/{key}/install`，以会话用户为准幂等写入并返回新状态；与同一资源删除排序。用 `make test-backend`（真实数据库与 API 用例）验证。两种类别可独立添加，同人重复请求无重复行。移除保留关闭，失权隐藏、复权恢复，未知或不可读 404、非法正文 422，竞争删除不遗留记录。
+- [x] 13.1 实现 `PUT /api/v1/skill-center/{kind}/{key}/install`，以会话用户为准幂等写入并返回新状态；与同一资源删除排序。用 `make test-backend`（真实数据库与 API 用例）验证。两种类别可独立添加，同人重复请求无重复行。移除保留关闭，失权隐藏、复权恢复，未知或不可读 404、非法正文 422，竞争删除不遗留记录。
 
 归属：个人安装
 
@@ -305,6 +305,13 @@ Minimal mergeable slice: atomic: 单一分页总数必须在两类过滤并合�
 Suggested fixture level: expanded - 共享 API、权限或事务边界
 
 Minimal mergeable slice: atomic: 添加和移除共用同一主键与目标状态，必须可逆。
+
+**#1295 验证范围**（任务 13.1）
+
+- 选用 API、Auth、Schema。真实 PUT `/api/v1/skill-center/{kind}/{key}/install` 只按当前会话用户写入，严格布尔 added，返回与查询一致的单项。无需管理权限。匿名及待审核 401，类别或正文非法 422，未知和不可读均 404，工作区关闭时上传项 404、原生仍可操作。
+- 选用 Concurrency、Error handling。两类各自按删除的写锁规则复核读权，多次添加只有一条记录，多次移除无残留。交错删除、撤权与添加，删除后不留孤儿，重用原生 ID 不继承，旧请求不得写入同名重建的脚本包。写入失败保留原状态。覆盖两种会话共享配置。
+- 选用 Resource limits、Legacy compatibility。沿用中心轻量投影，不读取正文或 ZIP。隔离同键类别与其他用户。个人关闭跨移除再添加保留，失权隐藏、恢复后原选择可见。移除不影响默认资格，不改变全局启停、授权和发布。核对个人列表和内部清单。
+- 选用 Documentation。同步路由快照和决策，执行 `make test-backend`、`make coverage-gate PART=backend`、`make lint-scoped`、`make smoke`、`make doc-gate`、`make decisions-verify`。未选 Config、File IO、Release。沿用已有配置和存储，无依赖和部署改动，卡片操作另做。
 
 ## 14. [webui] 发布与撤回脚本包
 
