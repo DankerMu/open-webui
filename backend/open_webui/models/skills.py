@@ -6,6 +6,7 @@ from typing import Optional
 from open_webui.internal.db import Base, get_async_db_context
 from open_webui.models.access_grants import AccessGrant, AccessGrantModel, AccessGrants
 from open_webui.models.groups import Groups
+from open_webui.models.skill_installs import SkillUserInstall
 from open_webui.models.users import User, UserModel, UserResponse, Users
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
 from sqlalchemy import JSON, BigInteger, Boolean, Column, String, Text, delete, func, or_, select, update
@@ -384,16 +385,24 @@ class SkillsTable:
             except Exception:
                 return None
 
-    async def delete_skill_by_id(self, id: str, db: Optional[AsyncSession] = None) -> bool:
-        try:
-            async with get_async_db_context(db) as db:
-                await AccessGrants.revoke_all_access('skill', id, db=db)
+    async def delete_skill_by_id(self, id: str, db: Optional[AsyncSession] = None, *, commit: bool = True) -> bool:
+        """With commit=False, use the caller's locked row and transaction even without session sharing."""
+        async with get_async_db_context(db) if commit else nullcontext(db) as db:
+            try:
+                if commit:
+                    await self.lock_for_write(id, db)
+                await AccessGrants.revoke_all_access('skill', id, db=db, commit=False)
+                await db.execute(delete(SkillUserInstall).where(SkillUserInstall.for_skill('native', id)))
                 await db.execute(delete(Skill).filter_by(id=id))
-                await db.commit()
-
+                if commit:
+                    await db.commit()
                 return True
-        except Exception:
-            return False
+            except Exception:
+                if not commit:
+                    raise
+                await db.rollback()
+                log.exception('Failed to delete skill %s', id)
+                return False
 
 
 Skills = SkillsTable()

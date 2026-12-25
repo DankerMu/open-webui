@@ -415,15 +415,13 @@ async def delete_skill_by_id(
     user=Depends(get_verified_user),
     db: AsyncSession = Depends(get_async_session),
 ):
-    skill = await _writable_skill(id, user, db)
-
-    result = await Skills.delete_skill_by_id(id, db=db)
-    if result:
-        await publish_event(
-            request,
-            EVENTS.SKILL_DELETED,
-            actor=user,
-            subject_id=id,
-            data={'name': skill.name},
-        )
-    return result
+    try:
+        async with db.begin():
+            skill = await _locked_writable_skill(id, user, db)
+            await Skills.delete_skill_by_id(id, db=db, commit=False)
+    except SQLAlchemyError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail=ERROR_MESSAGES.DEFAULT('Error deleting skill')
+        ) from exc
+    await publish_event(request, EVENTS.SKILL_DELETED, actor=user, subject_id=id, data={'name': skill.name})
+    return True

@@ -164,3 +164,11 @@ WebUI 的技能表、授权、接口、聊天与工作空间界面、测试和�
 - Blast radius: 保存内容时覆盖管理员刚撤销的授权或全局停用状态会让技能重新公开或启用。
 - Selected risk packs: API, Auth, Schema, Concurrency, Error handling, Legacy compatibility, Documentation
 - Evidence floor: [任务 5.1](tasks.md) 及对应门禁。
+
+### #1288 · 原生技能删除
+
+- Issue type: feature
+- Fixture level: expanded（与上游建议一致）
+- Blast radius: 授权与添加分开提交会在删除失败后丢失原数据，也可能让同 ID 新技能继承旧选择。
+- Selected risk packs: API, Schema, Auth, Concurrency, Error handling, Legacy compatibility, Documentation
+- Evidence floor: [任务 6.1](tasks.md) 及对应门禁。
