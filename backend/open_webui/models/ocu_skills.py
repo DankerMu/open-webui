@@ -11,10 +11,10 @@ from contextlib import asynccontextmanager
 from open_webui.internal.db import Base, get_async_db_context
 from open_webui.models.access_grants import AccessGrant, AccessGrantModel, AccessGrants
 from open_webui.models.groups import Group, GroupMember
-from open_webui.models.skill_installs import SkillUserInstall
+from open_webui.models.skill_installs import SkillUserInstall, public_grants, public_read_grant, skill_state
 from open_webui.models.users import User
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy import BigInteger, Column, LargeBinary, Text, and_, case, delete, func, or_, select, text, update
+from sqlalchemy import BigInteger, Column, LargeBinary, Text, and_, case, delete, func, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import deferred, synonym, undefer
@@ -146,33 +146,14 @@ async def _locked_package(name: str, actor: str, db: AsyncSession | None = None)
             raise
 
 
-def _public_grants(name):
-    return and_(
-        AccessGrant.resource_type == OCU_SKILL_RESOURCE_TYPE,
-        AccessGrant.resource_id == name,
-        AccessGrant.principal_type == 'user',
-        AccessGrant.principal_id == '*',
-    )
-
-
-def _published(name):
-    return select(AccessGrant.id).where(_public_grants(name), AccessGrant.permission == 'read').exists()
+def uploaded_disabled(user_id: str):
+    disable = OcuSkillUserDisable
+    return select(disable.user_id).where(disable.user_id == user_id, disable.skill_name == OcuSkill.name).exists()
 
 
 def _enabled_for(user_id: str, switch: bool | None):
-    """For a toggle, project the requested switch under the lock, subject to the same eligibility as a list."""
-    installed = (
-        select(SkillUserInstall.user_id)
-        .where(SkillUserInstall.user_id == user_id, SkillUserInstall.for_skill('uploaded', OcuSkill.name))
-        .exists()
-    )
-    admin_owner = select(User.id).where(User.id == OcuSkill.created_by, User.role == 'admin').exists()
-    eligible = or_(OcuSkill.created_by == user_id, and_(admin_owner, _published(OcuSkill.name)), installed)
-    if switch is not None:
-        return and_(eligible, switch)
-    disable = OcuSkillUserDisable
-    disabled = select(disable.user_id).where(disable.user_id == user_id, disable.skill_name == OcuSkill.name).exists()
-    return and_(eligible, ~disabled)
+    active = switch if switch is not None else ~uploaded_disabled(user_id)
+    return skill_state(OcuSkill, 'uploaded', user_id, active)['enabled']
 
 
 async def _readable_skills(
@@ -194,16 +175,20 @@ async def _readable_skills(
     return [OcuSkillReadableModel.model_validate(row) for row in (await db.execute(query)).mappings()]
 
 
+async def skill_principals(db, user_id):
+    groups = select(Group.id).join(GroupMember).where(GroupMember.user_id == user_id)
+    return {'user_id': user_id, 'group_ids': list(await db.scalars(groups))}
+
+
 async def _filter_readable(db, query, user_id, bypass):
     if bypass:
         return query
-    groups = select(Group.id).join(GroupMember).where(GroupMember.user_id == user_id)
-    principals = {'user_id': user_id, 'group_ids': list(await db.scalars(groups))}
+    principals = await skill_principals(db, user_id)
     return AccessGrants.has_permission_filter(db, query, OcuSkill, principals, OCU_SKILL_RESOURCE_TYPE)
 
 
 @asynccontextmanager
-async def _skill_read_snapshot():
+async def skill_read_snapshot():
     """Pin group membership and the authorized package projection to one snapshot."""
     async with get_async_db_context() as db:
         if db.get_bind().dialect.name == 'sqlite':
@@ -216,7 +201,7 @@ async def _skill_read_snapshot():
 
 
 async def _registry_snapshot(email: str, admin_bypass: bool):
-    async with _skill_read_snapshot() as db:
+    async with skill_read_snapshot() as db:
         user = (await db.execute(select(User.id, User.role).where(func.lower(User.email) == email.lower()))).first()
         if not user:
             return []
@@ -251,7 +236,7 @@ class OcuSkillTable:
         """Select bytes only from a live row readable by this user, independent of enablement."""
         if not user_id:
             return None
-        async with _skill_read_snapshot() as db:
+        async with skill_read_snapshot() as db:
             query = select(OcuSkill.data).where(OcuSkill.name == name)
             return await db.scalar(await _filter_readable(db, query, user_id, bypass))
 
@@ -345,9 +330,9 @@ class OcuSkillTable:
     ) -> bool:
         async with _locked_package(name, actor) as (db, row):
             await _require_manager(db, row, actor, is_admin, check_management)
-            current = select(_published(name))
+            current = select(public_read_grant(OcuSkill, name))
             if not published:
-                await db.execute(delete(AccessGrant).where(_public_grants(name)))
+                await db.execute(delete(AccessGrant).where(public_grants(OcuSkill, name)))
             elif not await db.scalar(current):
                 db.add(
                     AccessGrant(

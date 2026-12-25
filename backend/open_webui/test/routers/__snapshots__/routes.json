@@ -2178,6 +2178,12 @@
 		"tags": ["tools"]
 	},
 	{
+		"path": "/api/v1/skill-center/",
+		"methods": ["GET"],
+		"name": "list_skill_center",
+		"tags": ["skill-center"]
+	},
+	{
 		"path": "/api/v1/skills/",
 		"methods": ["GET"],
 		"name": "get_skills",

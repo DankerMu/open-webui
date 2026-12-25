@@ -180,3 +180,11 @@ WebUI 的技能表、授权、接口、聊天与工作空间界面、测试和�
 - Blast radius: 只按名称取件或将管理资格当成读权会向无权用户返回私有 ZIP。
 - Selected risk packs: API, Auth, File IO, Concurrency, Resource limits, Legacy compatibility, Error handling, Documentation
 - Evidence floor: [任务 11.1](tasks.md) 及对应门禁。
+
+### #1294 · 技能中心合并查询
+
+- Issue type: feature
+- Fixture level: expanded（与上游建议一致）
+- Blast radius: 按类别分开计数或分页会漏项，管理资格混入读权限会泄露不可读技能的存在。
+- Selected risk packs: API, Auth, Schema, Shared state, Resource limits, Legacy compatibility, Error handling, Documentation
+- Evidence floor: [任务 12.1](tasks.md) 及对应门禁。

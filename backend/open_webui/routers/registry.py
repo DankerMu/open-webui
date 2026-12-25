@@ -39,6 +39,7 @@ from open_webui.routers import (
     prompts,
     retrieval,
     scim,
+    skill_center,
     skills,
     tasks,
     terminals,
@@ -73,6 +74,7 @@ def register_routers(app: FastAPI) -> None:
     app.include_router(knowledge.router, prefix='/api/v1/knowledge', tags=['knowledge'])
     app.include_router(prompts.router, prefix='/api/v1/prompts', tags=['prompts'])
     app.include_router(tools.router, prefix='/api/v1/tools', tags=['tools'])
+    app.include_router(skill_center.router, prefix='/api/v1/skill-center', tags=['skill-center'])
     app.include_router(skills.router, prefix='/api/v1/skills', tags=['skills'])
 
     app.include_router(memories.router, prefix='/api/v1/memories', tags=['memories'])
