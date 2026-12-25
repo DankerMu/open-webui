@@ -7,10 +7,11 @@ from open_webui.config import BYPASS_ADMIN_ACCESS_CONTROL
 from open_webui.constants import ERROR_MESSAGES
 from open_webui.events import EVENTS, publish_event
 from open_webui.internal.db import get_async_session
-from open_webui.models.access_grants import AccessGrants
+from open_webui.models.access_grants import AccessGrants, has_public_read_access_grant, has_public_write_access_grant
 from open_webui.models.config import Config
 from open_webui.models.groups import Groups
 from open_webui.models.skills import (
+    Skill,
     SkillAccessListResponse,
     SkillAccessResponse,
     SkillForm,
@@ -22,7 +23,8 @@ from open_webui.models.skills import (
 from open_webui.models.users import UserModel
 from open_webui.utils.access_control import filter_allowed_access_grants, has_permission
 from open_webui.utils.auth import get_admin_user, get_verified_user
-from pydantic import BaseModel
+from pydantic import BaseModel, StrictBool
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 log = logging.getLogger(__name__)
@@ -144,7 +146,7 @@ async def export_skills(
         return await Skills.get_skills(db=db, user_id=user.id)
 
 
-async def _require_skill_management(user: UserModel, db: AsyncSession, skill: SkillModel | None = None) -> None:
+async def _require_skill_management(user: UserModel, db: AsyncSession, skill: SkillModel | Skill | None = None) -> None:
     """Creation needs workspace permission alone. Existing skills also require write authority."""
     if user.role == 'admin':
         return
@@ -343,37 +345,58 @@ async def update_skill_by_id(
 ############################
 
 
-class SkillAccessGrantsForm(BaseModel):
+class SkillAccessGrantsForm(BaseModel, extra='forbid'):
     access_grants: list[dict]
+
+
+class SkillPublicationForm(BaseModel, extra='forbid'):
+    published: StrictBool
+
+
+async def _checked_grants(user: UserModel, db: AsyncSession, change: bool | list[dict]) -> bool | list[dict]:
+    if change is False:
+        return False
+    permissions = await Config.get('user.permissions')
+    # Check the original intent: a rejected wildcard must not turn into a partial grant replacement.
+    if user.role != 'admin' and (
+        change is True or has_public_read_access_grant(change) or has_public_write_access_grant(change)
+    ):
+        if not (
+            await has_permission(user.id, 'sharing.skills', permissions, db=db)
+            and await has_permission(user.id, 'sharing.public_skills', permissions, db=db)
+        ):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=ERROR_MESSAGES.ACCESS_PROHIBITED)
+    if change is True:
+        return True
+    return await filter_allowed_access_grants(permissions, user.id, user.role, change, 'sharing.public_skills', db=db)
 
 
 @router.post('/id/{id}/access/update', response_model=Optional[SkillModel])
 async def update_skill_access_by_id(
     request: Request,
     id: str,
-    form_data: SkillAccessGrantsForm,
+    form_data: SkillAccessGrantsForm | SkillPublicationForm,
     user=Depends(get_verified_user),
     db: AsyncSession = Depends(get_async_session),
 ):
-    await _writable_skill(id, user, db)
-
-    form_data.access_grants = await filter_allowed_access_grants(
-        await Config.get('user.permissions'),
-        user.id,
-        user.role,
-        form_data.access_grants,
-        'sharing.public_skills',
-    )
-
-    await AccessGrants.set_access_grants('skill', id, form_data.access_grants, db=db)
-
-    skill = await Skills.get_skill_by_id(id, db=db)
+    intent = form_data.published if isinstance(form_data, SkillPublicationForm) else form_data.access_grants
+    try:
+        async with db.begin():
+            row = await Skills.lock_for_write(id, db)
+            if row is None:
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=ERROR_MESSAGES.NOT_FOUND)
+            await _require_skill_management(user, db, row)
+            skill = await Skills.apply_grants(row, await _checked_grants(user, db, intent), db)
+    except (SQLAlchemyError, UnicodeError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail=ERROR_MESSAGES.DEFAULT('Error updating skill access')
+        ) from exc
     await publish_event(
         request,
         EVENTS.SKILL_UPDATED,
         actor=user,
         subject_id=id,
-        data={'access_updated': True, 'name': skill.name if skill else None},
+        data={'access_updated': True, 'name': skill.name},
     )
     return skill
 

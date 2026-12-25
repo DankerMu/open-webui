@@ -333,10 +333,10 @@ class AccessGrantsTable:
         principal_id: str,
         permission: str,
         db: Optional[AsyncSession] = None,
+        commit: bool = True,
     ) -> Optional[AccessGrantModel]:
-        """Add a single access grant. Idempotent (ignores duplicates)."""
-        async with get_async_db_context(db) as db:
-            # Check for existing grant
+        """Add one grant idempotently. With commit=False, flush in the caller's transaction."""
+        async with get_async_db_context(db) if commit else nullcontext(db) as db:
             result = await db.execute(
                 select(AccessGrant).filter_by(
                     resource_type=resource_type,
@@ -360,7 +360,7 @@ class AccessGrantsTable:
                 created_at=int(time.time()),
             )
             db.add(grant)
-            await db.commit()
+            await (db.commit() if commit else db.flush())
             return AccessGrantModel.model_validate(grant)
 
     async def revoke_access(

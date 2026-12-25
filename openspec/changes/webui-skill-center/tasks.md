@@ -80,7 +80,7 @@ Minimal mergeable slice: atomic: 同一管理资格必须守住所有可替代�
 
 ## 4. [webui] 用公开意图原子修改原生技能授权
 
-- [ ] 4.1 为原生 `access/update` 增加严格布尔 `{published}`，与旧 `{access_grants}` 二选一，操作结果返回存储后的授权。按事务中的当前授权只改公开通配，保留管理员主动定向授权路径。用 `make test-backend` 验证。两字段同时给或均缺、非法类型 422；管理员并发新增或撤销具名授权不会被旧快照还原或丢弃。新公开校验两项分享权限，无发布权者可撤回；显式整表请求保留既有过滤且不能绕过权限。
+- [x] 4.1 为原生 `access/update` 增加严格布尔 `{published}`，与旧 `{access_grants}` 二选一，操作结果返回存储后的授权。按事务中的当前授权只改公开通配，保留管理员主动定向授权路径。用 `make test-backend` 验证。两字段同时给或均缺、非法类型 422；管理员并发新增或撤销具名授权不会被旧快照还原或丢弃。新公开校验两项分享权限，无发布权者可撤回；显式整表请求保留既有过滤且不能绕过权限。
 
 归属：原生发布
 
@@ -93,6 +93,14 @@ Minimal mergeable slice: atomic: 同一管理资格必须守住所有可替代�
 Suggested fixture level: expanded - 共享 API、权限或事务边界
 
 Minimal mergeable slice: atomic: 该入口的两种请求意图必须明确互斥，才能防止把发布误作整表替换。
+
+**#1286 验证范围**（任务 4.1）
+
+- 选用 API、Schema。原生 `POST /api/v1/skills/id/{id}/access/update` 只接收一个意图，严格布尔 published 或兼容的 access_grants 数组；同时出现、均缺、null 或错误类型 422。成功返回含实际授权的原生技能，核对响应与数据库。
+- 选用 Auth、Legacy compatibility。保留 #1285 管理及写资格、401/404 和旧显式授权过滤。员工新增公开需要两项分享权限，旧整表不得绕过或部分落库。有管理权但缺任一分享权限仍能撤回。管理员可显式更换定向授权，公开开关不能重新过滤已有具名授权。
+- 选用 Concurrency、Error handling。持有写权后读取最新状态，开只补 `user:*:read`，关移除公开通配。验证管理员把 A 改为 B 后发布或撤回保留 B、不恢复 A，重复操作幂等，失去写授权不再可写，失败不改内容、激活、授权且不发成功事件。真实数据库及路由覆盖两种会话共享模式。
+- 选用 Documentation。记录决策，执行 `make test-backend`、`make coverage-gate PART=backend`、`make lint-scoped`、`make smoke`、`make doc-gate`、`make decisions-verify`。
+- 未选 Config、File IO、Resource limits、Release。无配置、文件、批量或依赖改动。普通保存由第 5 组接续，不改前端。
 
 ## 5. [webui] 让原生技能内容与公开意图同事务保存
 

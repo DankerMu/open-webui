@@ -148,3 +148,11 @@ WebUI 的技能表、授权、接口、聊天与工作空间界面、测试和�
 - Blast radius: 固定旧提交会让浏览器加载旧过滤器，掩盖清单与生产客户端不兼容。
 - Selected risk packs: Config, API, File IO, Error handling, Legacy compatibility, Release, Documentation
 - Evidence floor: [任务 22.1](tasks.md) 及对应门禁。
+
+### #1286 · 原生技能授权更新
+
+- Issue type: feature
+- Fixture level: expanded（与上游建议一致）
+- Blast radius: 用旧授权列表发布会恢复已撤销的权限或覆盖新增授权。
+- Selected risk packs: API, Auth, Schema, Concurrency, Error handling, Legacy compatibility, Documentation
+- Evidence floor: [任务 4.1](tasks.md) 及对应门禁。

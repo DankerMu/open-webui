@@ -160,6 +160,7 @@ def _hold_first_write(operation, *args):
 
     def hold_first_write(_conn, _cursor, statement, *_args):
         writes = (
+            'UPDATE skill SET',
             'UPDATE ocu_skill_name_owner',
             'INSERT INTO ocu_skill',
             'DELETE FROM ocu_skill',
