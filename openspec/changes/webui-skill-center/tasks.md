@@ -98,7 +98,7 @@ Minimal mergeable slice: atomic: 该入口的两种请求意图必须明确互�
 
 - 选用 API、Schema。原生 `POST /api/v1/skills/id/{id}/access/update` 只接收一个意图，严格布尔 published 或兼容的 access_grants 数组；同时出现、均缺、null 或错误类型 422。成功返回含实际授权的原生技能，核对响应与数据库。
 - 选用 Auth、Legacy compatibility。保留 #1285 管理及写资格、401/404 和旧显式授权过滤。员工新增公开需要两项分享权限，旧整表不得绕过或部分落库。有管理权但缺任一分享权限仍能撤回。管理员可显式更换定向授权，公开开关不能重新过滤已有具名授权。
-- 选用 Concurrency、Error handling。持有写权后读取最新状态，开只补 user:*:read，关移除公开通配。验证管理员把 A 改为 B 后发布或撤回保留 B、不恢复 A，重复操作幂等，失去写授权不再可写，失败不改内容、激活、授权且不发成功事件。真实数据库及路由覆盖两种会话共享模式。
+- 选用 Concurrency、Error handling。持有写权后读取最新状态，开只补 `user:*:read`，关移除公开通配。验证管理员把 A 改为 B 后发布或撤回保留 B、不恢复 A，重复操作幂等，失去写授权不再可写，失败不改内容、激活、授权且不发成功事件。真实数据库及路由覆盖两种会话共享模式。
 - 选用 Documentation。记录决策，执行 `make test-backend`、`make coverage-gate PART=backend`、`make lint-scoped`、`make smoke`、`make doc-gate`、`make decisions-verify`。
 - 未选 Config、File IO、Resource limits、Release。无配置、文件、批量或依赖改动。普通保存由第 5 组接续，不改前端。
 
