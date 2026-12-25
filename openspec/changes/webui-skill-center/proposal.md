@@ -236,3 +236,11 @@ WebUI 的技能表、授权、接口、聊天与工作空间界面、测试和�
 - Blast radius: 代理错误放行内部接口或把可下载误当成已启用，都会让回归测试漏掉授权错误。
 - Selected risk packs: API, Auth, File IO, Shared state, Legacy compatibility, Error handling, Documentation
 - Evidence floor: [任务 25.1](tasks.md) 及对应门禁。
+
+### #1308 · 员工发布与个人启用冒烟
+
+- Issue type: test
+- Fixture level: expanded（与上游建议一致）
+- Blast radius: 如果混用管理员和员工会话，或忽略已删除名称的归属，测试会误报授权成功或破坏下轮数据。
+- Selected risk packs: API, Auth, File IO, Schema, Shared state, Legacy compatibility, Error handling, Documentation
+- Evidence floor: [任务 26.1](tasks.md) 及对应门禁。

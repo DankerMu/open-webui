@@ -18,4 +18,8 @@ seed_account || exit $?
 printf 'seed_email=%s\nseed_password=%s\nocu_internal_token=%s\n' \
   "$SEED_EMAIL" "$SEED_PASSWORD" "$OCU_INTERNAL_TOKEN" > "$seed_scratch/secrets" || exit $?
 seed_transport hurl --test smoke/*.hurl --variable base_url=http://localhost:8080 \
-  --secrets-file "$seed_scratch/secrets"
+  --secrets-file "$seed_scratch/secrets" || exit $?
+# Use the existing seed session over stdin. Keep this child in the foreground
+# so the shell waits for its owned account cleanup even on interruption.
+seed_check_interrupt
+.venv/bin/python scripts/smoke_proxy_skills.py < "$seed_scratch/response"

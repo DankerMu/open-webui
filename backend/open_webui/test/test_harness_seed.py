@@ -100,6 +100,11 @@ try:
         status, _ = request(os.environ['BASE_URL'] + '/health')
         save()
         sys.exit(0 if record['health_only'] and status == 200 else 93)
+    if command == 'python' and args == ['scripts/smoke_proxy_skills.py']:
+        record['admin_session'] = json.load(sys.stdin).get('role') == 'admin'
+        record['token_matches'] = os.environ.get('OCU_INTERNAL_TOKEN') == token
+        save()
+        sys.exit(0 if record['admin_session'] and record['token_matches'] else 97)
     if command == 'curl':
         body = None
         for index, arg in enumerate(args):
@@ -215,6 +220,8 @@ def harness(tmp_path):
     receiver = binaries / 'receiver'
     receiver.write_text(f'#!{sys.executable}\n' + _RECEIVER, encoding='utf-8')
     receiver.chmod(0o700)
+    (workspace / '.venv/bin').mkdir(parents=True)
+    (workspace / '.venv/bin/python').symlink_to(receiver)
     names = ('bash', 'mktemp', 'mkdir', 'chmod', 'rm', 'cat', 'sed', 'python', 'python3', 'env', 'sleep', 'git')
     executables = {name: path for name in names if (path := shutil.which(name))}
     for name in (*executables, 'curl', 'hurl'):
@@ -576,5 +583,7 @@ def test_smoke_passes_the_dev_env_internal_token_as_a_secret(harness, surface, c
     require(len(hurl) == 1, 'Smoke did not run Hurl exactly once')
     require(hurl[0].get('secret_file'), 'Smoke did not pass its values through the secrets file')
     require(hurl[0].get('token_matches') is True, "Hurl's ocu_internal_token is not the effective dev-env token")
+    sessions = [row for row in rows if row.get('admin_session') and row.get('token_matches')]
+    require(len(sessions) == 1, 'Employee smoke did not receive the seed session and registry key privately')
     require_completed_private_transports([row for row in rows if row['command'] in ('curl', 'hurl')])
     require_clean_scratch(harness)
