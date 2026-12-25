@@ -26,4 +26,4 @@ references: docs/plans/2026-12-08-agent-platform.md, webui-skill-center, DankerM
 
 ## Consequences
 
-普通替换不会撤销已公开包的授权。[删除脚本包](2026-12-24-skill-delete-reservation.md)也要先取得同一名称的写权。旧版服务会自动公开首次上传，回退时须先停用上传。员工上传及内部清单协议另行交付。
+普通替换不会撤销已公开包的授权。[删除脚本包](2026-12-24-skill-delete-reservation.md)也要先取得同一名称的写权。旧版服务会自动公开首次上传，回退时须先停用上传。[员工上传](2026-12-25-employee-skill-upload.md)沿用这组事务规则。

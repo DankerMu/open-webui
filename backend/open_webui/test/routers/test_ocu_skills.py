@@ -204,8 +204,9 @@ def test_admin_listing_refuses_user_role_and_no_session(member, seeded_grants):
     assert client.get(ADMIN_PATH).status_code == 401
 
 
-ADMIN_ROUTES = ['/admin', 'POST /a/access', 'POST /a/display-name', 'DELETE /a', 'POST /upload']
-WORKSPACE_ROUTES = [*ADMIN_ROUTES, '/', 'POST /a/toggle', 'POST /a/publish', '/a/download']
+ADMIN_ROUTES = ['/admin', 'POST /a/access', 'POST /a/display-name']
+USER_ROUTES = {'DELETE /a': 404, '/': 200, 'POST /a/toggle': 422, 'POST /upload': 403}
+WORKSPACE_ROUTES = [*ADMIN_ROUTES, *USER_ROUTES, 'POST /a/publish', '/a/download']
 
 
 @pytest.mark.parametrize(
@@ -214,13 +215,14 @@ WORKSPACE_ROUTES = [*ADMIN_ROUTES, '/', 'POST /a/toggle', 'POST /a/publish', '/a
         ('false', 'admin', dict.fromkeys(WORKSPACE_ROUTES, 404)),
         ('true', 'admin', {'/admin': 200, 'POST /a/display-name': 422, 'POST /a/publish': 422}),
         # A mounted toggle resolves the session before the body: a user session without a body is 422.
-        ('true', 'user', {**dict.fromkeys(ADMIN_ROUTES, 401), 'DELETE /a': 404, '/': 200, 'POST /a/toggle': 422}),
+        ('true', 'user', {**dict.fromkeys(ADMIN_ROUTES, 401), **USER_ROUTES}),
     ],
     ids=['workspace-off-404', 'workspace-on-positive-control', 'workspace-on-user'],
 )
-def test_fresh_process_admin_routes_follow_workspace_mount(workspace, role, expected):
+def test_fresh_process_admin_routes_follow_workspace_mount(workspace, role, expected, monkeypatch):
     from open_webui.test.ocu_office_flag_process import run_office_flag_process
 
+    monkeypatch.setenv('USER_PERMISSIONS_WORKSPACE_SKILLS_ACCESS', 'false')
     result = run_office_flag_process(office='true', workspace=workspace, skills_paths=list(expected), skills_role=role)
 
     assert result['exit'] == 0, result['stderr'][-2000:]
@@ -455,10 +457,15 @@ def test_first_upload_replaces_orphaned_grants_and_disables(admin):
 @pytest.mark.usefixtures('registry')
 @pytest.mark.parametrize('reserved', [False, True])
 def test_concurrent_creations_never_overwrite_the_winner(admin, second_admin, reserved):
+    _race_creations([admin, second_admin], reserved)
+
+
+def _race_creations(actors, reserved=False):
     from open_webui.internal.db import async_engine
     from open_webui.models.ocu_skills import OcuSkills
 
     if reserved:
+        admin = actors[0]
         assert _upload(admin, _skill_zip_for(INVOICE)).status_code == 200
         assert asyncio.run(OcuSkills.delete_with_grants_and_disables(INVOICE, actor=admin.id, is_admin=True))
     barrier, connections = Barrier(2, timeout=10), set()
@@ -468,7 +475,6 @@ def test_concurrent_creations_never_overwrite_the_winner(admin, second_admin, re
             connections.add(conn)
             _wait_in_sql_hook(barrier)
 
-    actors = [admin, second_admin]
     bodies = [_skill_zip_for(INVOICE, description=f'upload {i}') for i in range(2)]
     event.listen(async_engine.sync_engine, 'before_cursor_execute', meet)
     try:
@@ -481,7 +487,7 @@ def test_concurrent_creations_never_overwrite_the_winner(admin, second_admin, re
     row = asyncio.run(OcuSkills.get_by_name(INVOICE))
     assert row.data == bodies[winner] and row.zip_sha256 == hashlib.sha256(row.data).hexdigest()
     owner, generation = _reservation()
-    assert row.created_by == owner == (admin if reserved else actors[winner]).id
+    assert row.created_by == owner == actors[0 if reserved else winner].id
     assert uuid.UUID(generation).version == 4 and uuid.UUID(generation).hex == generation
     assert not _grants('ocu_skill', INVOICE)
 
@@ -760,7 +766,6 @@ ADMIN_WRITES = {
     # The admin dependency runs before body validation: a non-admin learns nothing about the form.
     'access-invalid-body': ('POST', '/a/access', {'access_grants': [{**EVERYONE_READ, 'permission': 'write'}]}),
     'delete': ('DELETE', '/a', None),
-    'upload': ('POST', '/upload', _skill_zip_for(INVOICE)),
 }
 
 
@@ -771,9 +776,7 @@ def test_admin_writes_refuse_non_admins_and_change_nothing(member, seeded_grants
     headers = _session_headers(member.id) if caller == 'user-role' else {}
     before = _registry_state()
 
-    payload = {'content': body} if isinstance(body, bytes) else {'json': body}
-
-    response = get_client().request(method, f'{SKILLS_PATH}{path}', headers=headers, **payload)
+    response = get_client().request(method, f'{SKILLS_PATH}{path}', headers=headers, json=body)
 
     assert response.status_code == (403 if route == 'delete' and caller == 'user-role' else 401)
     assert _registry_state() == before
