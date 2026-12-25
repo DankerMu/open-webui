@@ -31,7 +31,7 @@ from open_webui.models.ocu_skills import (
 from open_webui.models.users import UserModel
 from open_webui.utils.access_control import has_permission
 from open_webui.utils.auth import get_admin_user, get_verified_user
-from open_webui.utils.ocu_skill_zip import SkillZipError, validate_skill_zip
+from open_webui.utils.ocu_skill_zip import SKILL_NAME_RE, SkillZipError, validate_skill_zip
 from pydantic import BaseModel, Field, StrictBool, StrictStr
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -182,6 +182,24 @@ def _user_item(skill: OcuSkillReadableModel) -> OcuSkillUserItem:
 @router.get('/', response_model=list[OcuSkillUserItem])
 async def list_skills(user=Depends(get_verified_user)):
     return [_user_item(skill) for skill in await OcuSkills.readable_skills(user.id, _admin_bypass(user))]
+
+
+@router.get('/{name}/download', response_class=Response)
+async def download_skill(name: str, user=Depends(get_verified_user)):
+    if not SKILL_NAME_RE.fullmatch(name):
+        raise _skill_not_found()
+    data = await OcuSkills.download_for_user(user.id, name, _admin_bypass(user))
+    if data is None:
+        raise _skill_not_found()
+    return Response(
+        content=data,
+        media_type='application/zip',
+        headers={
+            'Content-Disposition': f'attachment; filename="{name}.zip"',
+            # The same URL may refer to a private recreation or a different signed-in user.
+            'Cache-Control': 'private, no-store',
+        },
+    )
 
 
 @router.post('/{name}/toggle', response_model=OcuSkillUserItem)

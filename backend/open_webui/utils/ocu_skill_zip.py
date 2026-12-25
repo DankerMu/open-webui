@@ -19,7 +19,7 @@ MAX_ENTRIES = 2000
 MAX_UNCOMPRESSED_BYTES = 200 * 1024 * 1024
 MAX_SKILL_MD_BYTES = 1024 * 1024
 _CHUNK_BYTES = 64 * 1024
-_NAME = re.compile(r'[a-z0-9][a-z0-9-]{0,63}')
+SKILL_NAME_RE = re.compile(r'[a-z0-9][a-z0-9-]{0,63}')
 _DRIVE = re.compile(r'[A-Za-z]:')
 # zipfile only bounds the output of these two methods per read; BZIP2 and LZMA entries expand
 # a whole compressed chunk at once, so a 2 KB archive can take gigabytes before any count runs.
@@ -153,7 +153,7 @@ def _frontmatter(skill_md: bytes) -> tuple[str, str]:
     if not isinstance(meta, dict):
         raise SkillZipError('SKILL.md frontmatter is not a mapping')
     name, description = meta.get('name'), meta.get('description')
-    if not isinstance(name, str) or not _NAME.fullmatch(name):
+    if not isinstance(name, str) or not SKILL_NAME_RE.fullmatch(name):
         raise SkillZipError(
             f'frontmatter name must be a string matching ^[a-z0-9][a-z0-9-]{{0,63}}$, got {_quoted(name)}'
         )
