@@ -4,12 +4,15 @@ import hashlib
 import http.client
 import io
 import json
+import logging
 import runpy
 import secrets
+import signal
 import sqlite3
 import zipfile
 from contextlib import closing
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -185,3 +188,55 @@ def test_interrupted_upload_only_retires_own_unused_name(gateway, fault):
     assert requests[-1][1:3] == ('DELETE', f'{PREFIX}/{name}')
     names = db.execute('SELECT name FROM ocu_skill_name_owner ORDER BY rowid').fetchall()
     assert names == ([('sentinel',)] if fault == 'lost-upload-response' else [('sentinel',), (name,)])
+
+
+@pytest.mark.parametrize('interrupt', [signal.SIGINT, signal.SIGTERM, signal.SIGHUP])
+def test_upload_finishes_before_interrupted_lifecycle_cleans_up(gateway, interrupt):
+    from smoke_proxy_support import run_owned_lifecycle
+
+    smoke, _, requests, responses, db = gateway
+    name = smoke.skills.name
+    events, failures = [], []
+
+    def commit():
+        db.execute('INSERT INTO ocu_skill_name_owner VALUES (?, ?)', (name, smoke.owner_id))
+        db.execute('INSERT INTO ocu_skill VALUES (?)', (name,))
+        db.commit()
+        events.append('commit')
+
+    def upload():
+        assert requests[-1][1:3] == ('POST', f'{PREFIX}/upload') and requests[-1][-1]
+        signal.raise_signal(interrupt)
+        commit()
+        return 200, [], {}
+
+    def delete():
+        assert requests[-1][1:3] == ('DELETE', f'{PREFIX}/{name}')
+        events.append('delete')
+        removed = db.execute('DELETE FROM ocu_skill WHERE name=?', (name,)).rowcount
+        db.commit()
+        return (200 if removed else 404), [], bool(removed)
+
+    responses.extend([(200, [], {'email': smoke.foreign_email_raw, 'enabled_skills': []}), upload, delete])
+    harness = SimpleNamespace(
+        run=smoke.skills.run,
+        cleanup_data=lambda: smoke.skills.cleanup(failures),
+        cleanup_procs=smoke.cleanup_procs,
+        assert_sentinel=smoke.assert_sentinel,
+        scratch=None,
+        secrets=smoke.secrets,
+    )
+    handlers = {sig: signal.getsignal(sig) for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)}
+    mask = signal.pthread_sigmask(signal.SIG_UNBLOCK, {interrupt})
+    try:
+        assert run_owned_lifecycle(harness, logging.getLogger(__name__)) == 130
+        assert signal.pthread_sigmask(signal.SIG_BLOCK, set()) == mask - {interrupt}
+    finally:
+        signal.pthread_sigmask(signal.SIG_SETMASK, mask)
+        for sig, handler in handlers.items():
+            signal.signal(sig, handler)
+    if 'commit' not in events:
+        commit()  # WebUI finishes its POST even if the client abandoned the response.
+    assert events == ['commit', 'delete'] and not failures
+    assert db.execute('SELECT name FROM ocu_skill').fetchall() == []
+    assert db.execute('SELECT name FROM ocu_skill_name_owner').fetchall() == [('sentinel',)]

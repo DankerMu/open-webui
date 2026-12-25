@@ -7,6 +7,7 @@ import logging
 import os
 import re
 import secrets
+import signal
 import sqlite3
 import zipfile
 from contextlib import closing
@@ -95,14 +96,14 @@ class SkillJudge:
         # The fresh employee, never the admin, uploads and deletes. Even a name collision
         # cannot replace another user's package. Arm cleanup before a response can be lost.
         self.delete_statuses = (200, 404)
-        self._request(
-            self.backend,
-            'POST',
-            f'{SKILLS}/upload',
-            {'Cookie': self.smoke.owner_cookie, 'Content-Type': 'application/zip'},
-            self.archive,
-        )
-        self.delete_statuses = (200,)
+        # Let the bounded POST finish before cancellation can race its commit with DELETE.
+        mask = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGINT, signal.SIGTERM, signal.SIGHUP})
+        try:
+            headers = {'Cookie': self.smoke.owner_cookie, 'Content-Type': 'application/zip'}
+            self._request(self.backend, 'POST', f'{SKILLS}/upload', headers, self.archive)
+            self.delete_statuses = (200,)
+        finally:
+            signal.pthread_sigmask(signal.SIG_SETMASK, mask)
 
     def run(self):
         smoke = self.smoke
