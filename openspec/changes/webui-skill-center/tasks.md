@@ -269,7 +269,7 @@ Minimal mergeable slice: atomic: 只新增一个下载接口及其授权证明�
 
 ## 12. [webui] 合并两类技能的查询与分页
 
-- [ ] 12.1 注册 `GET /api/v1/skill-center/`，按设计的字段和查询参数合并可读元数据；全部和我的独立过滤，排序后每页 30。原生资格复用相同判定并叠加全局 is_active。用 `make test-backend` 验证。同键两项不串，合并后跨第 30 条仍稳定，搜索中英文与描述。无权限数据不进总数；管理资格、个人关闭、激活和来源准确；非法参数 422，功能关闭仅原生。真实路由同时核对管理员绕过开启与关闭时对私有脚本包的中心结果、个人列表、管理列表和会话下载，管理可见不等于可读。
+- [x] 12.1 注册 `GET /api/v1/skill-center/`，按设计的字段和查询参数合并可读元数据；全部和我的独立过滤，排序后每页 30。原生资格复用相同判定并叠加全局 is_active。用 `make test-backend` 验证。同键两项不串，合并后跨第 30 条仍稳定，搜索中英文与描述。无权限数据不进总数；管理资格、个人关闭、激活和来源准确；非法参数 422，功能关闭仅原生。真实路由同时核对管理员绕过开启与关闭时对私有脚本包的中心结果、个人列表、管理列表和会话下载，管理可见不等于可读。
 
 归属：中心查询
 
@@ -282,6 +282,13 @@ Minimal mergeable slice: atomic: 只新增一个下载接口及其授权证明�
 Suggested fixture level: expanded - 共享 API、权限或事务边界
 
 Minimal mergeable slice: atomic: 单一分页总数必须在两类过滤并合并之后计算。
+
+**#1294 验证范围**（任务 12.1）
+
+- 选用 API、Schema、Resource limits。真实 GET `/api/v1/skill-center/` 返回设计规定的轻量字段、类型专有状态及过滤后总数。默认全部，`mine` 为本人拥有或添加的可读项并集，按 (kind,key) 区分。搜索去首尾空白，名称、显示名和描述按不区分大小写的字面子串匹配，叠加 kind 与 usable。按更新时间秒降序、类别和键升序合并，31 项同时间跨页返回 30、1、0 条，总数均 31。查询不取原生正文或 ZIP，无逐项数据库请求，不暴露授权或联系方式。
+- 选用 Auth、Error handling。匿名与待审核 401，非法枚举、布尔、非正整数页码 422。缺失所有者为 null，非管理人员能读。OCU 关闭时只返回可读原生项，上传专属请求 404。管理员读取绕过两态同时对照中心、个人列表、管理列表、会话下载，私有不可读项不计数。
+- 选用 Shared state、Legacy compatibility。复用权限与可用性判断，覆盖直接、组、通配、所有者、协作者、缺管理资格、角色变化、撤权、同键异类、关闭与停用。核对 owned、published、added、default_enabled、enabled、write_access 以及原生 is_active 或上传 disabled。保留旧列表及内部清单。
+- 选用 Documentation。同步路由快照、说明和决策。执行 `make test-backend`、`make coverage-gate PART=backend`、`make lint-scoped`、`make smoke`、`make doc-gate`、`make decisions-verify`。未选 Config、File IO、Release。只读现有配置与数据，不新增依赖或文件写入，添加和 UI 另做。
 
 ## 13. [webui] 持久化个人添加和移除
 

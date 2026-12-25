@@ -169,7 +169,7 @@ def _skill_not_found() -> HTTPException:
     return HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=ERROR_MESSAGES.NOT_FOUND)
 
 
-def _admin_bypass(user: UserModel) -> bool:
+def admin_bypass(user: UserModel) -> bool:
     return user.role == 'admin' and BYPASS_ADMIN_ACCESS_CONTROL
 
 
@@ -181,14 +181,14 @@ def _user_item(skill: OcuSkillReadableModel) -> OcuSkillUserItem:
 
 @router.get('/', response_model=list[OcuSkillUserItem])
 async def list_skills(user=Depends(get_verified_user)):
-    return [_user_item(skill) for skill in await OcuSkills.readable_skills(user.id, _admin_bypass(user))]
+    return [_user_item(skill) for skill in await OcuSkills.readable_skills(user.id, admin_bypass(user))]
 
 
 @router.get('/{name}/download', response_class=Response)
 async def download_skill(name: str, user=Depends(get_verified_user)):
     if not SKILL_NAME_RE.fullmatch(name):
         raise _skill_not_found()
-    data = await OcuSkills.download_for_user(user.id, name, _admin_bypass(user))
+    data = await OcuSkills.download_for_user(user.id, name, admin_bypass(user))
     if data is None:
         raise _skill_not_found()
     return Response(
@@ -205,7 +205,7 @@ async def download_skill(name: str, user=Depends(get_verified_user)):
 @router.post('/{name}/toggle', response_model=OcuSkillUserItem)
 async def toggle_skill(name: str, form_data: OcuSkillToggleForm, user=Depends(get_verified_user)):
     try:
-        item = await OcuSkills.set_enabled(user.id, name, form_data.enabled, bypass=_admin_bypass(user))
+        item = await OcuSkills.set_enabled(user.id, name, form_data.enabled, bypass=admin_bypass(user))
     except SkillUnavailable as exc:
         raise _skill_not_found() from exc
     return _user_item(item)
