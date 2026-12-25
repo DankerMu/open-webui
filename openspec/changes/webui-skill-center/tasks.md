@@ -509,7 +509,7 @@ Minimal mergeable slice: atomic: 固定值及同一取件契约的校验必须�
 
 ## 23. [webui] 用固定 OCU 客户端验证真实注册表交接
 
-- [ ] 23.1 从 WebUI 固定的 OCU 提交载入真实技能管理器，在隔离临时缓存中对接本地 WebUI 测试注册表。用 `make test-backend` 的跨仓契约用例验证。管理员创建私有包并仅定向授权给两名员工，未添加者无挂载，已添加者下载与摘要相符。删除并私有重建后旧标识被拒，旧目录不含新内容；缺固定提交必须失败。只使用测试身份，不泄露密钥。
+- [x] 23.1 从 WebUI 固定的 OCU 提交载入真实技能管理器，在隔离临时缓存中对接本地 WebUI 测试注册表。用 `make test-backend` 的跨仓契约用例验证。管理员创建私有包并仅定向授权给两名员工，未添加者无挂载，已添加者下载与摘要相符。删除并私有重建后旧标识被拒，旧目录不含新内容；缺固定提交必须失败。只使用测试身份，不泄露密钥。
 
 归属：跨仓注册表验收
 
@@ -522,6 +522,13 @@ Minimal mergeable slice: atomic: 固定值及同一取件契约的校验必须�
 Suggested fixture level: expanded - 固定版本、内部身份和宿主机缓存交接
 
 Minimal mergeable slice: atomic: 同一受控会话串接真实清单、下载和卷源，拆开将丢失两端实际身份的一致性证明。
+
+**#1305 验证范围**（任务 23.1）
+
+- 选用 Config、Release、Error handling。测试按 `constraints.yaml` 的完整提交从 OCU Git 对象取出生产 skill_manager，缺提交或模块须明确失败，不用本地 HEAD 或复制客户端。先用缺固定版本或旧版不兼容的对照证明测试会失败。
+- 选用 API、Auth、Schema。真实本地 WebUI 数据库、授权及内部注册路由对接受控测试身份和固定客户端。管理员上传初始私有包，仅向两名员工定向授权，其中一人添加。验证未添加用户无该挂载，已添加用户的 ZIP 下载携带清单身份对且字节摘要相符。不记录或输出凭据。
+- 选用 File IO、Shared state、Legacy compatibility。使用隔离临时目录，核对实际解压内容及只读卷源。同名删除并私有重建后旧标识返回 409 且不含 ZIP，新私有内容不能进入旧目录，旧用户新清单不再列出。临时服务和测试记录须清理。执行 `make test-backend`、`make coverage-gate PART=backend`、`make lint-scoped`。
+- 未选 Resource limits、Documentation。纯跨仓契约测试，不改生产端、额度或部署，不启动真实容器。
 
 ## 24. [webui] 支持员工上传和同名替换
 
