@@ -532,7 +532,7 @@ Minimal mergeable slice: atomic: 同一受控会话串接真实清单、下载�
 
 ## 24. [webui] 支持员工上传和同名替换
 
-- [ ] 24.1 在个人可用判定、添加接口和两仓创建标识联调完成后，开放持有 `workspace.skills` 的员工上传。身份与权限先于读包，沿用大小、保留名、路径和内容校验。用 `make test-backend` 验证。本人首传、替换、同名重建成功；管理员代替换不改归属。非所有者覆盖、重建、同邮箱新账号抢名及首次竞争败方 409；401、403 不读包，400、413 不写，OCU 关闭 404。员工上传发布后未添加者（含有读取绕过的管理员）不获启用，添加后才进入清单。
+- [x] 24.1 在个人可用判定、添加接口和两仓创建标识联调完成后，开放持有 `workspace.skills` 的员工上传。身份与权限先于读包，沿用大小、保留名、路径和内容校验。用 `make test-backend` 验证。本人首传、替换、同名重建成功；管理员代替换不改归属。非所有者覆盖、重建、同邮箱新账号抢名及首次竞争败方 409；401、403 不读包，400、413 不写，OCU 关闭 404。员工上传发布后未添加者（含有读取绕过的管理员）不获启用，添加后才进入清单。
 
 归属：上传入口
 
@@ -545,6 +545,13 @@ Minimal mergeable slice: atomic: 同一受控会话串接真实清单、下载�
 Suggested fixture level: expanded - 共享 API、权限或事务边界
 
 Minimal mergeable slice: atomic: 员工入口与防止非本人覆盖是同一授权边界。
+
+**#1306 验证范围**（任务 24.1）
+
+- 选用 API、Auth、Resource limits。真实 POST 上传入口先验身份与 `workspace.skills`，匿名和待审核 401，只有导入权或无管理资格 403，均不读取请求体。工作区关闭 404。保留管理员操作、流式 50 MB 限制、保留名、路径和 ZIP 内容验证，400/413 不落库。
+- 选用 File IO、Concurrency、Error handling。本人首传与重建默认私有，原地替换保留创建标识与个人状态。管理员代替换不转移归属。其他人无论是否可读均不能覆盖或抢占保留名，同邮箱新账号不能继承。竞争首传一次 200、一次 409，不泄露原主，不改赢家数据。失败完整回滚。
+- 选用 Legacy compatibility、Release。核对 #1305 的跨仓验证已合入。员工发布后未添加的他人（含开启绕过的管理员）不能进入启用清单，添加后才进入。管理列表和定向授权仍限管理员，服务端不开放其他管理权限。
+- 选用 Documentation。同步权限、上传说明及决策。执行 `make test-backend`、`make coverage-gate PART=backend`、`make lint-scoped`、`make smoke`、`make doc-gate`、`make decisions-verify`。未选 Config、Schema，无新配置、表结构或依赖。上传界面和部署不在本组。
 
 ## 25. [webui] 验证网关与内部技能清单隔离
 

@@ -17,7 +17,7 @@
 | `sharing.public_skills`    | 共享权限 →「公开分享“技能”」     | `USER_PERMISSIONS_WORKSPACE_SKILLS_ALLOW_PUBLIC_SHARING`    |
 
 - 开关里的「模型」就是「工作空间」里的「智能体」标签：智能体是在那里创建的自定义模型。
-- 「技能」对应「工作空间」的「技能」标签。员工删除、发布或撤回自己的[脚本包](uploaded-skills.md)需要 `workspace.skills`。发布还需要 `sharing.skills` 和 `sharing.public_skills`。失去分享权限后仍可撤回。员工仍不能上传脚本包。
+- 「技能」对应「工作空间」的「技能」标签。员工上传[脚本包](uploaded-skills.md)需要 `workspace.skills`，单独的导入权限不够。员工只能替换、重建、删除、发布或撤回自己的包，这些操作也需要管理权限。发布还需要 `sharing.skills` 和 `sharing.public_skills`。失去分享权限后仍可撤回。定向授权仍由管理员操作。
 - 已验证的员工可以通过 `GET /api/v1/skill-center/` 查询有权读取的技能，无需管理权限。「我的」只包含本人创建或明确添加且仍可读的条目。关闭工作区时只列出说明型技能。
 - 员工可向 `PUT /api/v1/skill-center/{kind}/{key}/install` 提交 `{"added":true}` 添加或 `{"added":false}` 移除自己可读的技能。说明型技能用 `native` 加 ID，脚本包用 `uploaded` 加英文名。接口只改本人选择，返回更新后的条目。移除不会取消默认可用资格，也不改变授权、全局启停或个人关闭记录。
 - 员工创建原生技能需要 `workspace.skills`，单独的导入权限不够。编辑内容、修改授权、全局启停和删除还要求本人是所有者或有写权限。失去 `workspace.skills` 后，即使仍有写授权也无法执行这些操作。详情读取沿用原有读权限。

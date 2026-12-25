@@ -1,4 +1,4 @@
-"""Administrator-uploaded OCU skills: ZIP bytes in the DB, per-user disables."""
+"""Uploaded OCU skills: ZIP bytes in the DB, per-user disables."""
 
 from __future__ import annotations
 
@@ -59,7 +59,7 @@ class SkillNameConflict(SkillUnavailable):
 
 
 class SkillManagementDenied(Exception):
-    """The package is readable but this caller may not manage it."""
+    """The caller lacks permission to upload or manage this package."""
 
 
 class OcuSkillUserDisable(Base):
@@ -411,6 +411,7 @@ class OcuSkillTable:
         data: bytes,
         created_by: str,
         is_admin: bool = False,
+        check_management: ManagementCheck | None = None,
         db: AsyncSession | None = None,
     ) -> OcuSkillModel:
         """Commit the name, owner and ZIP together. Only administrators can act for another owner."""
@@ -418,6 +419,8 @@ class OcuSkillTable:
         async with get_async_db_context(db) as db:
             try:
                 owner, reserved, row = await _lock_upload_name(db, name, created_by)
+                if not is_admin and check_management and not await check_management(db):
+                    raise SkillManagementDenied(name)
                 if not is_admin and owner.owner_id != created_by:
                     raise SkillNameConflict(name)
                 now = int(time.time())

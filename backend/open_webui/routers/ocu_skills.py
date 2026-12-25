@@ -1,4 +1,4 @@
-"""Administrator-uploaded OCU skill registry, mounted under /api/v1/ocu/skills.
+"""Uploaded OCU skill registry, mounted under /api/v1/ocu/skills.
 
 Routes register unconditionally here; the workspace-enabled branch of the OCU
 router decides whether this router is mounted at all.
@@ -272,8 +272,8 @@ async def update_skill_access(name: str, form_data: OcuSkillAccessForm, user=Dep
     return _admin_item(skill, grants)
 
 
-async def _may_manage(user_id: str, db: AsyncSession, *, publishing: bool = False) -> bool:
-    """Check employee permissions after acquiring the package lock."""
+async def _may_manage(user_id: str, db: AsyncSession | None = None, *, publishing: bool = False) -> bool:
+    """Check employee permissions before reading an upload and under the package lock."""
     permissions = await Config.get('user.permissions')
     if not await has_permission(user_id, 'workspace.skills', permissions, db=db):
         return False
@@ -360,8 +360,11 @@ async def _read_capped_body(request: Request) -> bytes:
 
 
 @router.post('/upload', response_model=OcuSkillUploaded)
-async def upload_skill(request: Request, user=Depends(get_admin_user)):
-    # No body parameter: FastAPI resolves get_admin_user before the handler reads a single byte.
+async def upload_skill(request: Request, user=Depends(get_verified_user)):
+    # Keep the body out of the route signature so authorization precedes even the first chunk.
+    is_admin = user.role == 'admin'
+    if not is_admin and not await _may_manage(user.id):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=ERROR_MESSAGES.ACCESS_PROHIBITED)
     body = await _read_capped_body(request)
     try:
         name, description = await asyncio.to_thread(validate_skill_zip, body)
@@ -371,8 +374,15 @@ async def upload_skill(request: Request, user=Depends(get_admin_user)):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"'{name}' is a reserved built-in skill")
     try:
         skill = await OcuSkills.upsert(
-            name=name, description=description, data=body, created_by=user.id, is_admin=user.role == 'admin'
+            name=name,
+            description=description,
+            data=body,
+            created_by=user.id,
+            is_admin=is_admin,
+            check_management=partial(_may_manage, user.id),
         )
+    except SkillManagementDenied as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=ERROR_MESSAGES.ACCESS_PROHIBITED) from exc
     except (IntegrityError, SkillNameConflict) as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"skill '{name}' already exists") from exc
     return OcuSkillUploaded(**skill.model_dump(include=set(OcuSkillUploaded.model_fields)))

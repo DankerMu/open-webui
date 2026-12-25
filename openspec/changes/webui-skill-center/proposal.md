@@ -204,3 +204,11 @@ WebUI 的技能表、授权、接口、聊天与工作空间界面、测试和�
 - Blast radius: 各自通过的客户端与服务端仍可能在参数、可用性或创建标识上不兼容。
 - Selected risk packs: API, Config, Auth, Schema, File IO, Shared state, Legacy compatibility, Error handling, Release
 - Evidence floor: [任务 23.1](tasks.md) 及对应门禁。
+
+### #1306 · 员工上传脚本包
+
+- Issue type: feature
+- Fixture level: expanded（与上游建议一致）
+- Blast radius: 未授权读取上传体会消耗资源，错误判断所有者可能让其他员工覆盖或接管同名脚本。
+- Selected risk packs: API, Auth, File IO, Concurrency, Resource limits, Legacy compatibility, Error handling, Release, Documentation
+- Evidence floor: [任务 24.1](tasks.md) 及对应门禁。
