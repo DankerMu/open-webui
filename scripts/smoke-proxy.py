@@ -18,6 +18,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from smoke_proxy_resources import ResourceJudge
+from smoke_proxy_skills import SkillJudge
 from smoke_proxy_support import (
     GIT_ENV,
     assert_download_variants,
@@ -138,6 +139,7 @@ class Smoke:
         self.proxy_port = 0
         self.office_port = 0
         self.resources = ResourceJudge(self, log)
+        self.skills = SkillJudge(self)
 
     def status(self) -> None:
         try:
@@ -684,6 +686,7 @@ class Smoke:
         admin_token = self.admin_cookie.split('=', 1)[-1]
         auth = {'Authorization': f'Bearer {admin_token}'}
         failures: list[str] = []
+        self.skills.cleanup(failures)
         for key in ('chat', 'foreign_chat', 'office_chat'):
             if key in self.created:
                 self._cleanup_request(
@@ -769,6 +772,7 @@ class Smoke:
         self.alternate_header_control()
         self.extra_matrix()
         self.hurl()
+        self.skills.run()
         self.resources.run()
         self.websocket()
         self.assert_private()

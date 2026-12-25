@@ -140,7 +140,7 @@ test-harness-script-root:
 	cd backend && uv run --no-sync pytest -q -p no:cacheprovider open_webui/test/test_harness_script_root.py
 
 test-smoke-cleanup:
-	cd backend && uv run --no-sync pytest -q -p no:cacheprovider open_webui/test/test_smoke_proxy_cleanup.py open_webui/test/test_smoke_proxy_office.py open_webui/test/test_smoke_proxy_resources.py
+	cd backend && uv run --no-sync pytest -q -p no:cacheprovider open_webui/test/test_smoke_proxy_cleanup.py open_webui/test/test_smoke_proxy_office.py open_webui/test/test_smoke_proxy_resources.py open_webui/test/test_smoke_proxy_skills.py
 
 test-coverage-gate:
 	cd backend && uv run --no-sync pytest -q -p no:cacheprovider open_webui/test/test_coverage_gate.py
@@ -171,7 +171,7 @@ smoke-stub:
 	bash scripts/smoke-stub.sh
 
 smoke-proxy:
-	python3 scripts/smoke-proxy.py
+	bash -c 'source scripts/dev-env.sh && exec uv run --no-sync python scripts/smoke-proxy.py'
 
 e2e:
 	bash scripts/seed.sh

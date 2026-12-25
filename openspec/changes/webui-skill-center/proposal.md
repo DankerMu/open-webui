@@ -228,3 +228,11 @@ WebUI 的技能表、授权、接口、聊天与工作空间界面、测试和�
 - Blast radius: 调用者如果继承智能体作者的权限，私有内容可能被注入无权使用它的员工请求。
 - Selected risk packs: API, Auth, Shared state, Resource limits, Legacy compatibility, Error handling, Documentation
 - Evidence floor: [任务 16.1](tasks.md) 及对应门禁。
+
+### #1307 · 网关清单隔离验证
+
+- Issue type: test
+- Fixture level: expanded（与上游建议一致）
+- Blast radius: 代理错误放行内部接口或把可下载误当成已启用，都会让回归测试漏掉授权错误。
+- Selected risk packs: API, Auth, File IO, Shared state, Legacy compatibility, Error handling, Documentation
+- Evidence floor: [任务 25.1](tasks.md) 及对应门禁。
