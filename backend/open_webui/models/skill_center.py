@@ -137,7 +137,7 @@ async def search_skill_center(user: UserModel, filters: SkillSearch, kinds, mana
 @asynccontextmanager
 async def _locked_native(key: str):
     async with get_async_db() as db, db.begin():
-        row = await Skills.lock_for_write(key, db, identity_only=True)
+        row = await Skills.lock_for_write(key, db, for_install=True)
         if row is None:
             raise SkillUnavailable(key)
         yield db, row

@@ -1,6 +1,7 @@
 """A personal skill choice belongs to one session user, kind and live resource (#1295)."""
 
 import asyncio
+from unittest.mock import patch
 
 import pytest
 from open_webui.test.ocu_harness import _SelectRecorder, _session_headers, get_client
@@ -11,6 +12,7 @@ from open_webui.test.routers.test_ocu_skill_internal_routes import _config_names
 from open_webui.test.routers.test_ocu_skill_user_routes import _set_bypass, _toggle, _user_listing
 from open_webui.test.routers.test_ocu_skills import INVOICE, _skill_zip_for, _upload
 from open_webui.test.routers.test_skill_center import URL, _center, _native
+from open_webui.test.routers.test_skill_content_publication import _submit
 from open_webui.test.routers.test_skill_management import _stored, _write
 from open_webui.test.routers.test_skill_publication import _set
 from sqlalchemy import event, text
@@ -202,6 +204,38 @@ def test_waiting_choice_cannot_cross_uploaded_generations(pair, user_matrix, add
         before = _snapshot()
     assert delayed.result().status_code == 404
     assert _snapshot() == before
+
+
+@pytest.mark.usefixtures('sharing')
+@pytest.mark.parametrize('added', [True, False])
+@pytest.mark.parametrize('legacy', [True, False])
+def test_native_choice_survives_edits_but_not_same_second_recreation(pair, user_matrix, denied, added, legacy):
+    from open_webui.internal.db import engine
+
+    owner, reader = user_matrix['A'], pair[0]
+    denied['workspace', 'skills'] = denied['sharing', 'skills'] = denied['sharing', 'public_skills'] = True
+    if legacy:
+        with engine.begin() as conn:
+            conn.execute(text("UPDATE skill SET meta='{}' WHERE id=:key"), {'key': INVOICE})
+    fields = {'published': True, 'is_active': False, 'meta': {'tags': ['edited'], '_creation_id': 'forged'}}
+    _change(reader, 'native', added)
+    with patch('open_webui.models.skills.time') as clock:
+        clock.time.return_value = _stored(INVOICE).created_at
+        with _hold_first_write(_put, reader, 'native', {'added': not added}) as editing:
+            edited = _submit(owner, INVOICE, False, fields)
+            assert edited.status_code == 200 and edited.json()['meta'] == {'tags': ['edited']}
+        assert editing.result().status_code == 200
+        original = _stored(INVOICE).model_dump(exclude={'access_grants'})
+        with _hold_first_write(_put, reader, 'native', {'added': added}) as delayed:
+            assert _write(owner, INVOICE, 'delete', None).status_code == 200
+            created = _submit(owner, INVOICE, True, fields)
+            assert created.status_code == 200 and created.json()['meta'] == {'tags': ['edited']}
+            assert _stored(INVOICE).model_dump(exclude={'access_grants'}) == original
+            _change(reader, 'native', not added)
+            before = _snapshot(), _stored(INVOICE)
+    assert delayed.result().status_code == 404
+    assert (_snapshot(), _stored(INVOICE)) == before
+    _change(reader, 'native', added)
 
 
 @KINDS

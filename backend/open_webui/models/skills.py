@@ -2,6 +2,7 @@ import logging
 import time
 from contextlib import nullcontext
 from typing import Optional
+from uuid import uuid4
 
 from open_webui.internal.db import Base, get_async_db_context
 from open_webui.models.access_grants import AccessGrant, AccessGrantModel, AccessGrants
@@ -14,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only
 
 log = logging.getLogger(__name__)
+_CREATION_ID = '_creation_id'
 
 ####################
 # Skills DB Schema
@@ -114,13 +116,22 @@ class SkillAccessListResponse(BaseModel):
 
 
 class SkillsTable:
-    async def lock_for_write(self, id: str, db: AsyncSession, *, identity_only: bool = False) -> Skill | None:
+    async def lock_for_write(self, id: str, db: AsyncSession, *, for_install: bool = False) -> Skill | None:
         """Take write authority before reading the current owner and grants."""
+        if for_install:
+            # A choice queued before deletion must not follow the ID to a replacement.
+            before = (await db.execute(select(Skill.meta).where(Skill.id == id))).first()
+            if before is None:
+                return None
+            creation_id = (before.meta or {}).get(_CREATION_ID)
         if db.get_bind().dialect.name == 'sqlite':
             # SELECT FOR UPDATE has no effect on SQLite. Reserve the writer without changing content or timestamps.
             await db.execute(update(Skill).where(Skill.id == id).values(updated_at=Skill.updated_at))
-        options = [load_only(Skill.id)] if identity_only else ()
-        return await db.get(Skill, id, populate_existing=True, with_for_update=True, options=options)
+        options = [load_only(Skill.id, Skill.meta)] if for_install else ()
+        row = await db.get(Skill, id, populate_existing=True, with_for_update=True, options=options)
+        if for_install and row is not None and (row.meta or {}).get(_CREATION_ID) != creation_id:
+            return None
+        return row
 
     async def apply_grants(self, skill: Skill, change: bool | list[dict] | None, db: AsyncSession) -> SkillModel:
         """Apply an authorized intent to the locked row. Read the result before releasing the lock."""
@@ -170,6 +181,8 @@ class SkillsTable:
                         'created_at': int(time.time()),
                     }
                 )
+                # SkillMeta excludes this server-only identity from client input and responses.
+                result.meta[_CREATION_ID] = uuid4().hex
                 db.add(result)
                 # A reused ID must start without grants left by the previous resource.
                 await AccessGrants.set_access_grants('skill', result.id, form_data.access_grants, db=db, commit=False)
