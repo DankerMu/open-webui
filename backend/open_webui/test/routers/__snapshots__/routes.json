@@ -2184,6 +2184,12 @@
 		"tags": ["skill-center"]
 	},
 	{
+		"path": "/api/v1/skill-center/{kind}/{key}/install",
+		"methods": ["PUT"],
+		"name": "update_skill_installation",
+		"tags": ["skill-center"]
+	},
+	{
 		"path": "/api/v1/skills/",
 		"methods": ["GET"],
 		"name": "get_skills",

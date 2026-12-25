@@ -11,6 +11,7 @@ from open_webui.models.users import User, UserModel, UserResponse, Users
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
 from sqlalchemy import JSON, BigInteger, Boolean, Column, String, Text, delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import load_only
 
 log = logging.getLogger(__name__)
 
@@ -113,12 +114,13 @@ class SkillAccessListResponse(BaseModel):
 
 
 class SkillsTable:
-    async def lock_for_write(self, id: str, db: AsyncSession) -> Skill | None:
+    async def lock_for_write(self, id: str, db: AsyncSession, *, identity_only: bool = False) -> Skill | None:
         """Take write authority before reading the current owner and grants."""
         if db.get_bind().dialect.name == 'sqlite':
             # SELECT FOR UPDATE has no effect on SQLite. Reserve the writer without changing content or timestamps.
             await db.execute(update(Skill).where(Skill.id == id).values(updated_at=Skill.updated_at))
-        return await db.get(Skill, id, populate_existing=True, with_for_update=True)
+        options = [load_only(Skill.id)] if identity_only else ()
+        return await db.get(Skill, id, populate_existing=True, with_for_update=True, options=options)
 
     async def apply_grants(self, skill: Skill, change: bool | list[dict] | None, db: AsyncSession) -> SkillModel:
         """Apply an authorized intent to the locked row. Read the result before releasing the lock."""

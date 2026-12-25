@@ -1,14 +1,25 @@
 """Combined metadata queries for native skills and uploaded packages."""
 
+from contextlib import asynccontextmanager
 from typing import Annotated, Literal
 
+from open_webui.internal.db import get_async_db
 from open_webui.models.access_grants import AccessGrants
-from open_webui.models.ocu_skills import OcuSkill, skill_principals, skill_read_snapshot, uploaded_disabled
-from open_webui.models.skill_installs import skill_state
-from open_webui.models.skills import Skill
+from open_webui.models.ocu_skills import (
+    OcuSkill,
+    SkillUnavailable,
+    locked_package,
+    skill_principals,
+    skill_read_snapshot,
+    uploaded_disabled,
+)
+from open_webui.models.skill_installs import SkillUserInstall, skill_state
+from open_webui.models.skills import Skill, Skills
 from open_webui.models.users import User, UserIdNameResponse, UserModel
 from pydantic import BaseModel, BeforeValidator, Field
-from sqlalchemy import func, literal, select, union_all
+from sqlalchemy import delete, func, literal, select, union_all
+
+SkillKind = Literal['native', 'uploaded']
 
 
 class SkillItem(BaseModel):
@@ -105,7 +116,7 @@ def _integer(value):
 
 class SkillSearch(BaseModel):
     view: Literal['all', 'mine'] = 'all'
-    kind: Literal['native', 'uploaded'] | None = None
+    kind: SkillKind | None = None
     usable: Literal['true', 'false'] | None = None
     query: str = ''
     page: Annotated[int, BeforeValidator(_integer)] = Field(default=1, ge=1)
@@ -121,3 +132,38 @@ async def search_skill_center(user: UserModel, filters: SkillSearch, kinds, mana
         if filters.usable is not None:
             stmt = stmt.where(rows.c.enabled == (filters.usable == 'true'))
         return await _page(db, stmt, filters.query.strip().casefold(), (filters.page - 1) * size, size)
+
+
+@asynccontextmanager
+async def _locked_native(key: str):
+    async with get_async_db() as db, db.begin():
+        row = await Skills.lock_for_write(key, db, identity_only=True)
+        if row is None:
+            raise SkillUnavailable(key)
+        yield db, row
+
+
+async def set_skill_installation(
+    user: UserModel, kind: SkillKind, key: str, added: bool, manage: bool, bypass: bool
+) -> NativeItem | UploadedItem:
+    """Serialize personal changes with deletion, checking read access after the resource lock."""
+    lock = _locked_native(key) if kind == 'native' else locked_package(key, user.id)
+    async with lock as (db, _):
+        principals = await skill_principals(db, user.id)
+        items = _projection(db, user, principals, manage, bypass, kind).subquery()
+        stmt = select(items).where(items.c.key == key)
+        current = (await db.execute(stmt)).mappings().one_or_none()
+        if current is None:
+            raise SkillUnavailable(key)
+        if current['added'] == added:
+            return _item(current)
+        if added:
+            db.add(SkillUserInstall(user_id=user.id, skill_kind=kind, skill_key=key))
+            await db.flush()
+        else:
+            await db.execute(
+                delete(SkillUserInstall).where(
+                    SkillUserInstall.user_id == user.id, SkillUserInstall.for_skill(kind, key)
+                )
+            )
+        return _item((await db.execute(stmt)).mappings().one())
