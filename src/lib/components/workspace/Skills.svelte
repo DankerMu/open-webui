@@ -41,7 +41,8 @@
 	let loaded = false;
 
 	let query = '';
-	let searchDebounceTimer: ReturnType<typeof setTimeout>;
+	let searchDebounceTimer: ReturnType<typeof setTimeout> | undefined;
+	let readSequence = 0;
 
 	type Skill = {
 		id: string;
@@ -58,12 +59,13 @@
 
 	let filteredItems: Skill[] | null = null;
 	let total = 0;
-	let loading = false;
+	let loading = true;
 
 	let tagsContainerElement: HTMLDivElement;
 	let viewOption = '';
 	let sortKey = 'updated_at';
 	let sortDirection = 'desc';
+	const perPage = 30;
 	let page = 1;
 
 	$: if (loaded) {
@@ -78,8 +80,9 @@
 	}
 
 	const loadSkillItems = async () => {
-		if (!loaded) return;
+		if (!loaded || searchDebounceTimer !== undefined) return;
 
+		const sequence = ++readSequence;
 		loading = true;
 		try {
 			const res = await getSkillItems(
@@ -89,27 +92,35 @@
 				page,
 				sortKey,
 				sortDirection
-			).catch((error) => {
-				toast.error(`${error}`);
-				return null;
-			});
-
-			if (res) {
-				filteredItems = res.items;
-				total = res.total;
-				workspaceCounts.update((counts) => ({ ...counts, skills: total }));
+			);
+			if (sequence !== readSequence) return;
+			if (!Array.isArray(res?.items) || !Number.isSafeInteger(res.total) || res.total < 0) {
+				throw new Error('Invalid skill list');
 			}
-		} catch (err) {
-			console.error(err);
-		} finally {
-			loading = false;
+			// Even if the DELETE response never arrived, the new total identifies the last page.
+			const lastPage = Math.max(1, Math.ceil(res.total / perPage));
+			if (page > lastPage) {
+				page = lastPage;
+				return; // The reactive page change starts a new read. Keep old controls hidden.
+			}
+			filteredItems = res.items;
+			total = res.total;
+			workspaceCounts.update((counts) => ({ ...counts, skills: total }));
+		} catch {
+			if (sequence !== readSequence) return;
+			// A failed read must never re-enable an old switch: the endpoint inverts stored state.
+			filteredItems = null;
 		}
+		loading = false;
 	};
 
 	const handleSearchInput = () => {
+		// Invalidate in-flight reads now, not after the debounce window.
+		readSequence++;
 		loading = true;
 		clearTimeout(searchDebounceTimer);
 		searchDebounceTimer = setTimeout(() => {
+			searchDebounceTimer = undefined;
 			if (page !== 1) {
 				page = 1;
 			} else {
@@ -139,7 +150,14 @@
 	};
 
 	const manage = async (skill: Skill | null, action: 'toggle' | 'delete') => {
-		if (!skill || saving || !mayManageNativeSkill($user, skill)) return;
+		if (
+			!skill ||
+			saving ||
+			loading ||
+			!filteredItems?.includes(skill) ||
+			!mayManageNativeSkill($user, skill)
+		)
+			return;
 		saving = true;
 		try {
 			if (action === 'toggle') {
@@ -147,12 +165,10 @@
 				if (updated?.id !== skill.id || typeof updated.is_active !== 'boolean') {
 					throw new Error($i18n.t('Something went wrong :/'));
 				}
-				skill.is_active = updated.is_active;
 			} else {
 				if ((await deleteSkillById(localStorage.token, skill.id)) !== true) {
 					throw new Error($i18n.t('Something went wrong :/'));
 				}
-				filteredItems = filteredItems?.filter((item) => item.id !== skill.id) ?? null;
 				toast.success($i18n.t('Skill deleted successfully'));
 			}
 		} catch (error) {
@@ -161,8 +177,7 @@
 			toast.error(typeof message === 'string' ? message : $i18n.t('Something went wrong :/'));
 		} finally {
 			// A lost response can still mean the change committed. Re-read before enabling retry.
-			if (action === 'delete' && filteredItems?.length === 0 && page > 1) page--;
-			else await loadSkillItems();
+			await loadSkillItems();
 			try {
 				const current = await getSkills(localStorage.token);
 				if (current) _skills.set(current);
@@ -181,6 +196,8 @@
 	});
 
 	onDestroy(() => {
+		loaded = false;
+		readSequence++;
 		clearTimeout(searchDebounceTimer);
 	});
 </script>
@@ -250,11 +267,22 @@
 			</div>
 		</div>
 
-		{#if filteredItems === null || loading}
+		{#if loading}
 			<div class="w-full h-full flex justify-center items-center my-16 mb-24">
 				<Spinner className="size-5" />
 			</div>
-		{:else if (filteredItems ?? []).length !== 0}
+		{:else if filteredItems === null}
+			<div class="flex items-center justify-center gap-3 py-16 text-sm" role="alert">
+				{$i18n.t('Something went wrong :/')}
+				<button
+					type="button"
+					class="focus-ring rounded-lg bg-gray-100 px-3 py-1.5 hover:bg-gray-200 dark:bg-gray-850 dark:hover:bg-gray-800"
+					on:click={loadSkillItems}
+				>
+					{$i18n.t('Retry')}
+				</button>
+			</div>
+		{:else if filteredItems.length !== 0}
 			<div class="my-1">
 				<div
 					class="flex w-full items-center gap-2 px-1.5 pb-0.5 text-xs text-gray-400 dark:text-gray-600"
@@ -411,9 +439,9 @@
 				</div>
 			</div>
 
-			{#if total > 30}
+			{#if total > perPage}
 				<div class="flex justify-center mt-4 mb-2">
-					<Pagination bind:page count={total} perPage={30} />
+					<Pagination bind:page count={total} {perPage} />
 				</div>
 			{/if}
 		{:else}

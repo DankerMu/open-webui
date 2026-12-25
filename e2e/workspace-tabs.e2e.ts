@@ -274,6 +274,202 @@ test('route /workspace/skills gates management and confirms deletion even with S
 	check(0);
 });
 
+const listPath = '/api/v1/skills/list';
+const skillSearch = (page: Page) => page.getByRole('textbox', { name: '搜索技能' });
+
+test('route /workspace/skills discards a search that read the state before the toggle', async ({
+	page
+}) => {
+	test.setTimeout(90_000);
+	const check = collectErrors(page);
+	await openAuthenticatedPage(page);
+	await page.evaluate(() => localStorage.setItem('locale', 'zh-CN'));
+	const api = await admin(page);
+	const id = runPrefix('racing');
+	const second = `${id}-later`;
+	const skills: string[] = [];
+	const commit = Promise.withResolvers<void>();
+	const release = Promise.withResolvers<void>();
+	try {
+		await addSkill(api, { id, name: id });
+		skills.push(id);
+		await page.goto('/workspace/skills');
+		const toggle = skillRow(page, id).getByRole('switch');
+		const post = `**/api/v1/skills/id/${id}/toggle`;
+		await page.route(post, async (route) => {
+			await commit.promise;
+			await route.continue();
+		});
+		const snapshot = Promise.withResolvers<void>();
+		const matches = (url: URL) => url.pathname === listPath && url.searchParams.get('query') === id;
+		await page.route(
+			matches,
+			async (route) => {
+				const response = await route.fetch();
+				expect(await response.json()).toMatchObject({ items: [{ id, is_active: true }], total: 1 });
+				snapshot.resolve();
+				await release.promise;
+				await route.fulfill({ response });
+			},
+			{ times: 1 }
+		);
+		const started = page.waitForRequest(post);
+		await toggle.click();
+		await started;
+		await skillSearch(page).fill(id);
+		await snapshot.promise;
+		await addSkill(api, { id: second, name: second });
+		skills.push(second);
+		commit.resolve();
+		await expect(skillRow(page, second)).toBeVisible();
+		await expect(toggle).toBeEnabled();
+		await expect(toggle).not.toBeChecked();
+		const late = page.waitForResponse((response) => matches(new URL(response.url())));
+		release.resolve();
+		await (await late).finished();
+		await page.evaluate(
+			() =>
+				new Promise<void>((resolve) =>
+					requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+				)
+		);
+		await expect(toggle).not.toBeChecked();
+		await expect(skillRow(page, second)).toBeVisible();
+		await expect(tab(page, 'skills').locator('span').nth(1)).toHaveText('2');
+		const stored = await api.request.get(`/api/v1/skills/id/${id}`, { headers: api.headers });
+		expect((await stored.json()).is_active).toBe(false);
+		check(0);
+	} finally {
+		commit.resolve();
+		release.resolve();
+		await cleanUp(api, { skills });
+	}
+});
+
+test('route /workspace/skills retries only the read after a committed toggle and a failed refresh', async ({
+	page
+}) => {
+	test.setTimeout(90_000);
+	const id = runPrefix('uncertain');
+	const path = `/api/v1/skills/id/${id}/toggle`;
+	const check = collectErrors(
+		page,
+		[path, listPath].map((path) => ({ path, status: 400, times: 1 }))
+	);
+	await openAuthenticatedPage(page);
+	await page.evaluate(() => localStorage.setItem('locale', 'zh-CN'));
+	const api = await admin(page);
+	await addSkill(api, { id, name: id });
+	try {
+		await page.goto('/workspace/skills');
+		const toggle = skillRow(page, id).getByRole('switch');
+		await expect(toggle).toBeChecked();
+		let writes = 0;
+		await page.route(`**${path}`, async (route) => {
+			writes++;
+			const response = await route.fetch();
+			expect(await response.json()).toMatchObject({ id, is_active: false });
+			await route.fulfill({ status: 400, json: { detail: { message: '无法确认保存结果' } } });
+		});
+		await page.route(
+			(url) => url.pathname === listPath,
+			(route) => route.fulfill({ status: 400, json: { detail: { message: '读取失败' } } }),
+			{ times: 1 }
+		);
+		await toggle.click();
+		await expect(page.getByText('无法确认保存结果')).toBeVisible();
+		const retry = page.getByRole('button', { name: '重试', exact: true });
+		await expect(retry).toBeVisible();
+		await expect(toggle).toHaveCount(0);
+		await retry.click();
+		await expect(toggle).toBeEnabled();
+		await expect(toggle).not.toBeChecked();
+		expect(writes).toBe(1);
+		check();
+	} finally {
+		await cleanUp(api, { skills: [id] });
+	}
+});
+
+test('route /workspace/skills recovers the last page from the stored total after one delete per confirmation', async ({
+	page
+}) => {
+	test.setTimeout(120_000);
+	const refused: { path: string; status: number; times: number }[] = [];
+	const check = collectErrors(page, refused);
+	await openAuthenticatedPage(page);
+	await page.evaluate(() => localStorage.setItem('locale', 'zh-CN'));
+	const api = await admin(page);
+	const prefix = runPrefix('pages');
+	const skills = new Set<string>();
+	const add = async (index: number) => {
+		const id = `${prefix}-${index}`;
+		await addSkill(api, { id, name: id });
+		skills.add(id);
+	};
+	const rows = page.locator(`[id^="skill-item-${prefix}"]`);
+	const openLast = async () => {
+		await page.goto('/workspace/skills');
+		const filtered = page.waitForResponse((response) => {
+			const url = new URL(response.url());
+			return url.pathname === listPath && url.searchParams.get('query') === prefix;
+		});
+		await skillSearch(page).fill(prefix);
+		expect((await (await filtered).json()).total).toBe(31);
+		await expect(rows).toHaveCount(30);
+		await page.getByRole('button', { name: 'Page 2', exact: true }).click();
+		await expect(rows).toHaveCount(1);
+	};
+	const deletes: string[] = [];
+	page.on('request', (request) => {
+		if (request.method() === 'DELETE') deletes.push(new URL(request.url()).pathname);
+	});
+	try {
+		for (let i = 0; i < 31; i++) await add(i);
+		await openLast();
+		for (const outcome of ['refused', 'success', 'lost']) {
+			if (outcome === 'lost') {
+				await add(31);
+				await openLast();
+			}
+			const id = (await rows.getAttribute('id'))!.slice('skill-item-'.length);
+			expect(skills.has(id)).toBe(true);
+			const path = `/api/v1/skills/id/${id}/delete`;
+			if (outcome !== 'success') {
+				const declared = refused.find((item) => item.path === path);
+				if (declared) declared.times++;
+				else refused.push({ path, status: 400, times: 1 });
+			}
+			await page.route(
+				`**${path}`,
+				async (route) => {
+					if (outcome !== 'refused') {
+						const response = await route.fetch();
+						expect(await response.json()).toBe(true);
+						skills.delete(id);
+						if (outcome === 'success') return route.fulfill({ response });
+					}
+					await route.fulfill({ status: 400, json: { detail: { message: outcome } } });
+				},
+				{ times: 1 }
+			);
+			await rows.getByRole('button', { name: '删除' }).click();
+			const refreshed = page.waitForResponse((response) => {
+				const url = new URL(response.url());
+				return url.pathname === listPath && url.searchParams.get('query') === prefix;
+			});
+			await page.getByRole('dialog').getByRole('button', { name: '确认' }).click();
+			expect((await (await refreshed).json()).total).toBe(skills.size);
+			await expect(rows).toHaveCount(outcome === 'refused' ? 1 : 30);
+			await expect(skillRow(page, id)).toHaveCount(outcome === 'refused' ? 1 : 0);
+			expect(deletes.splice(0)).toEqual([path]);
+		}
+		check();
+	} finally {
+		await cleanUp(api, { skills: [...skills] });
+	}
+});
+
 test('workspace tabs: zh-CN labels in order, the agents count, addresses, landing and the guard', async ({
 	page,
 	browser
