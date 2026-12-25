@@ -246,7 +246,7 @@ Minimal mergeable slice: atomic: 个人列表与内部清单若采用不同判�
 
 ## 11. [webui] 提供按读权限下载的 ZIP
 
-- [ ] 11.1 实现会话 `GET /api/v1/ocu/skills/{name}/download`，附件名使用合法英文名，返回原始字节。用 `make test-backend` 验证。未添加或已关闭仍按读权下载，摘要相符。管理员读取绕过关闭时可列管理项但无权个人下载为 404，开启时能读。未认证或仅有内部密钥 401；失权、缺失及 OCU 关闭 404。
+- [x] 11.1 实现会话 `GET /api/v1/ocu/skills/{name}/download`，附件名使用合法英文名，返回原始字节。用 `make test-backend` 验证。未添加或已关闭仍按读权下载，摘要相符。管理员读取绕过关闭时可列管理项但无权个人下载为 404，开启时能读。未认证或仅有内部密钥 401；失权、缺失及 OCU 关闭 404。
 
 归属：用户下载
 
@@ -259,6 +259,13 @@ Minimal mergeable slice: atomic: 个人列表与内部清单若采用不同判�
 Suggested fixture level: expanded - 共享 API、权限或事务边界
 
 Minimal mergeable slice: atomic: 只新增一个下载接口及其授权证明。
+
+**#1293 验证范围**（任务 11.1）
+
+- 选用 API、Auth、File IO。真实 GET `/api/v1/ocu/skills/{name}/download` 仅按当前已验证用户读权限返回 200、原始 ZIP 和正确摘要。附件使用经过验证的英文名称加 .zip，显示名不参与。保留所有者、直接、组、通配及管理员读取绕过两态，未添加、已关闭或缺少管理权限仍能按读权限下载。
+- 选用 Concurrency、Resource limits、Error handling。授权与字节来自同一存活包，不做先授权再无条件按名下载。未认证、待审核和仅携带内部密钥返回 401，失权、不可读、非法名、缺失、仅有占用及工作区关闭返回 404，拒绝无 ZIP，下载不写入任何状态。
+- 选用 Legacy compatibility、Documentation。内部下载继续独立校验标识与摘要，普通列表不加载 ZIP。更新路由快照、说明及决策。执行 `make test-backend`、`make coverage-gate PART=backend`、`make lint-scoped`、`make smoke`、`make doc-gate`、`make decisions-verify`。
+- 未选 Schema、Config、Release。无表结构、配置、依赖或部署变动，前端入口由第 36 组接续。
 
 ## 12. [webui] 合并两类技能的查询与分页
 

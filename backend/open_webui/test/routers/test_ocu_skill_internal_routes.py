@@ -347,8 +347,8 @@ def test_replacement_invalidates_digest_and_identical_recreation_invalidates_gen
 
 
 @pytest.mark.parametrize('sharing', [True, False])
-@pytest.mark.parametrize('listing', [True, False])
-def test_registry_read_cannot_cross_a_private_recreation(user_matrix, internal_key, monkeypatch, sharing, listing):
+@pytest.mark.parametrize('endpoint', ['listing', 'internal', 'session'])
+def test_registry_read_cannot_cross_a_private_recreation(user_matrix, internal_key, monkeypatch, sharing, endpoint):
     from open_webui.internal import db
     from sqlalchemy import event
 
@@ -364,6 +364,10 @@ def test_registry_read_cannot_cross_a_private_recreation(user_matrix, internal_k
     previous = _user_config(reader.email, internal_key)
     entry = next(item for item in previous['enabled_skills'] if item['name'] == INVOICE)
     pair = {'generation': _reservation().generation, 'zip_sha256': hashlib.sha256(body).hexdigest()}
+    download = f'{path}/download'
+    reader_headers = _session_headers(reader.id)
+    if endpoint == 'session':
+        assert get_client().get(download, headers=reader_headers).content == body
     paused, release = Event(), Event()
 
     def pause(_conn, _cursor, statement, *_args):
@@ -372,15 +376,16 @@ def test_registry_read_cannot_cross_a_private_recreation(user_matrix, internal_k
             assert _wait_in_sql_hook(release, 15)
 
     # Pause after the list selects metadata, or before the download selects the bytes.
-    hook = 'after_cursor_execute' if listing else 'before_cursor_execute'
+    hook = 'after_cursor_execute' if endpoint == 'listing' else 'before_cursor_execute'
     event.listen(db.async_engine.sync_engine, hook, pause)
     try:
         with ThreadPoolExecutor(1) as pool:
-            read = (
-                pool.submit(_user_config, reader.email, internal_key)
-                if listing
-                else pool.submit(_download, INVOICE, internal_key, pair)
-            )
+            if endpoint == 'listing':
+                read = pool.submit(_user_config, reader.email, internal_key)
+            elif endpoint == 'session':
+                read = pool.submit(get_client().get, download, headers=reader_headers)
+            else:
+                read = pool.submit(_download, INVOICE, internal_key, pair)
             try:
                 assert paused.wait(10)
                 assert get_client().delete(path, headers=headers).status_code == 200
@@ -390,8 +395,15 @@ def test_registry_read_cannot_cross_a_private_recreation(user_matrix, internal_k
                 release.set()
     finally:
         event.remove(db.async_engine.sync_engine, hook, pause)
-    if listing:
+    if endpoint == 'listing':
         assert _pair(entry) == pair and read.result() == previous
+    elif endpoint == 'session':
+        # The selected snapshot may include the old package, never the new private bytes.
+        result = read.result()
+        assert (result.status_code == 200 and result.content == body) or (
+            result.status_code == 404 and b'PK\x03\x04' not in result.content
+        )
+        assert get_client().get(download, headers=reader_headers).status_code == 404
     else:
         _conflict(read.result())
     assert INVOICE not in _config_names(reader.email, internal_key)

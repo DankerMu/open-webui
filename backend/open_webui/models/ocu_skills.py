@@ -202,8 +202,9 @@ async def _filter_readable(db, query, user_id, bypass):
     return AccessGrants.has_permission_filter(db, query, OcuSkill, principals, OCU_SKILL_RESOURCE_TYPE)
 
 
-async def _registry_snapshot(email: str, admin_bypass: bool):
-    """Pin account, group membership and the authorized package projection to one snapshot."""
+@asynccontextmanager
+async def _skill_read_snapshot():
+    """Pin group membership and the authorized package projection to one snapshot."""
     async with get_async_db_context() as db:
         if db.get_bind().dialect.name == 'sqlite':
             # SQLite's legacy driver would otherwise start no transaction for SELECTs.
@@ -211,6 +212,11 @@ async def _registry_snapshot(email: str, admin_bypass: bool):
         else:
             # PostgreSQL READ COMMITTED can change snapshots between membership and package reads.
             await db.connection(execution_options={'isolation_level': 'REPEATABLE READ'})
+        yield db
+
+
+async def _registry_snapshot(email: str, admin_bypass: bool):
+    async with _skill_read_snapshot() as db:
         user = (await db.execute(select(User.id, User.role).where(func.lower(User.email) == email.lower()))).first()
         if not user:
             return []
@@ -241,6 +247,14 @@ async def _require_manager(
 
 
 class OcuSkillTable:
+    async def download_for_user(self, user_id: str, name: str, bypass: bool) -> bytes | None:
+        """Select bytes only from a live row readable by this user, independent of enablement."""
+        if not user_id:
+            return None
+        async with _skill_read_snapshot() as db:
+            query = select(OcuSkill.data).where(OcuSkill.name == name)
+            return await db.scalar(await _filter_readable(db, query, user_id, bypass))
+
     async def registry_entries(self, email: str, admin_bypass: bool):
         rows = await _registry_snapshot(email, admin_bypass)
         missing = [{'name': row.name, 'generation': uuid.uuid4().hex} for row in rows if row.generation is None]

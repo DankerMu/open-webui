@@ -2970,6 +2970,12 @@
 		"tags": ["ocu"]
 	},
 	{
+		"path": "/api/v1/ocu/skills/{name}/download",
+		"methods": ["GET"],
+		"name": "download_skill",
+		"tags": ["ocu"]
+	},
+	{
 		"path": "/api/v1/ocu/skills/{name}/toggle",
 		"methods": ["POST"],
 		"name": "toggle_skill",

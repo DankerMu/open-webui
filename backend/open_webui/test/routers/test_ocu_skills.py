@@ -205,12 +205,13 @@ def test_admin_listing_refuses_user_role_and_no_session(member, seeded_grants):
 
 
 ADMIN_ROUTES = ['/admin', 'POST /a/access', 'POST /a/display-name', 'DELETE /a', 'POST /upload']
+WORKSPACE_ROUTES = [*ADMIN_ROUTES, '/', 'POST /a/toggle', 'POST /a/publish', '/a/download']
 
 
 @pytest.mark.parametrize(
     'workspace,role,expected',
     [
-        ('false', 'admin', dict.fromkeys([*ADMIN_ROUTES, '/', 'POST /a/toggle', 'POST /a/publish'], 404)),
+        ('false', 'admin', dict.fromkeys(WORKSPACE_ROUTES, 404)),
         ('true', 'admin', {'/admin': 200, 'POST /a/display-name': 422, 'POST /a/publish': 422}),
         # A mounted toggle resolves the session before the body: a user session without a body is 422.
         ('true', 'user', {**dict.fromkeys(ADMIN_ROUTES, 401), 'DELETE /a': 404, '/': 200, 'POST /a/toggle': 422}),
