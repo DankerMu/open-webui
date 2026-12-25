@@ -128,7 +128,7 @@ Minimal mergeable slice: atomic: 同一次编辑的正文和可见性必须一�
 
 ## 6. [webui] 清理原生技能的个人添加
 
-- [ ] 6.1 删除原生技能时同事务清理 native 添加，隔离同键上传项及其他资源，确保原生 ID 重建不会继承添加。用 `make test-backend`（真实数据库与 API 用例）验证。删除成功无孤儿，模拟失败还原技能、授权和添加，另一类同键项完整保留。
+- [x] 6.1 删除原生技能时同事务清理 native 添加，隔离同键上传项及其他资源，确保原生 ID 重建不会继承添加。用 `make test-backend`（真实数据库与 API 用例）验证。删除成功无孤儿，模拟失败还原技能、授权和添加，另一类同键项完整保留。
 
 归属：原生删除
 
@@ -141,6 +141,13 @@ Minimal mergeable slice: atomic: 同一次编辑的正文和可见性必须一�
 Suggested fixture level: expanded - 共享 API、权限或事务边界
 
 Minimal mergeable slice: atomic: 清理只能与原有删除一起提交。
+
+**#1288 验证范围**（任务 6.1）
+
+- 选用 API、Auth、Legacy compatibility。真实 DELETE 成功返回 200 true，成功后才发送一次删除事件。管理员、合格所有者和写协作者可删，匿名、待审核及无写资格沿用 401，缺失及重复删除 404，拒绝时不改任何记录。
+- 选用 Schema、Concurrency。取得原生技能写锁后复核资格，同一事务清除当前技能、对应 skill 授权和所有用户的 native 添加。重用同 ID 后无旧授权及添加，其他技能和同键脚本包的内容、归属、授权、添加与开关均不变。不为原生名称保留占用。
+- 选用 Error handling。两种会话共享配置下，在清理期间或提交时注入失败，验证调用方可识别失败，技能、授权和全部添加均还原，不发送删除事件。个人添加接口及其与删除的真实竞争在第 13 组验收。
+- 选用 Documentation。记录删除和回滚边界，执行 `make test-backend`、`make coverage-gate PART=backend`、`make lint-scoped`、`make smoke`、`make doc-gate`、`make decisions-verify`。未选 Config、File IO、Resource limits、Release。只涉及现有数据库关联清理，不改文件、限额、配置或依赖。
 
 ## 7. [webui] 保护在用名称并让首传默认私有
 
