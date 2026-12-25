@@ -3,7 +3,7 @@ import time
 from typing import Optional
 
 from open_webui.internal.db import Base, get_async_db_context
-from open_webui.models.access_grants import AccessGrantModel, AccessGrants
+from open_webui.models.access_grants import AccessGrant, AccessGrantModel, AccessGrants
 from open_webui.models.groups import Groups
 from open_webui.models.users import User, UserModel, UserResponse, Users
 from pydantic import BaseModel, ConfigDict, Field
@@ -104,6 +104,30 @@ class SkillAccessListResponse(BaseModel):
 
 
 class SkillsTable:
+    async def lock_for_write(self, id: str, db: AsyncSession) -> Skill | None:
+        """Take write authority before reading the current owner and grants."""
+        if db.get_bind().dialect.name == 'sqlite':
+            # SELECT FOR UPDATE has no effect on SQLite. Reserve the writer without changing content or timestamps.
+            await db.execute(update(Skill).where(Skill.id == id).values(updated_at=Skill.updated_at))
+        return await db.get(Skill, id, populate_existing=True, with_for_update=True)
+
+    async def apply_grants(self, skill: Skill, change: bool | list[dict], db: AsyncSession) -> SkillModel:
+        """Apply an authorized intent to the locked row. Read the result before releasing the lock."""
+        grants = select(AccessGrant).filter_by(resource_type='skill', resource_id=skill.id)
+        if isinstance(change, list):
+            await AccessGrants.set_access_grants('skill', skill.id, change, db=db, commit=False)
+        elif change:
+            await AccessGrants.grant_access('skill', skill.id, 'user', '*', 'read', db=db, commit=False)
+        else:
+            await db.execute(
+                delete(AccessGrant).filter_by(
+                    resource_type='skill', resource_id=skill.id, principal_type='user', principal_id='*'
+                )
+            )
+        # get_async_db_context may allocate a different connection when session sharing is disabled.
+        stored = [AccessGrantModel.model_validate(row) for row in await db.scalars(grants)]
+        return await self._to_skill_model(skill, access_grants=stored)
+
     async def _get_access_grants(self, skill_id: str, db: Optional[AsyncSession] = None) -> list[AccessGrantModel]:
         return await AccessGrants.get_grants_by_resource('skill', skill_id, db=db)
 
