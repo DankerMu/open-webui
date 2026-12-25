@@ -108,3 +108,43 @@ WebUI 的技能表、授权、接口、聊天与工作空间界面、测试和�
 - Blast radius: 沿用旧权限或只核对名称会使旧清单下载到同名私有新包。
 - Selected risk packs: API, Auth, Schema, Concurrency, Resource limits, Legacy compatibility, Error handling, Release, Documentation
 - Evidence floor: [任务 17.1](tasks.md) 及对应门禁。
+
+### #1300 · OCU 缓存隔离
+
+- Issue type: feature
+- Fixture level: expanded（与上游建议一致）
+- Blast radius: 同名重建后若继续复用旧目录，原读者挂载的目录可能收到新的私有内容。
+- Selected risk packs: API, Auth, Schema, File IO, Concurrency, Resource limits, Legacy compatibility, Error handling, Release, Documentation
+- Evidence floor: [任务 18.1](tasks.md) 及对应门禁。
+
+### #1301 · OCU 动态技能清单编码
+
+- Issue type: feature
+- Fixture level: expanded（与上游建议一致）
+- Blast radius: 未编码的描述可能伪造条目，单个不可表示字符可能使整份清单无法解析。
+- Selected risk packs: API, Schema, Resource limits, Legacy compatibility, Error handling, Release, Documentation
+- Evidence floor: [任务 19.1](tasks.md) 及对应门禁。
+
+### #1302 · OCU 智能体脚本包绑定
+
+- Issue type: feature
+- Fixture level: expanded（与上游建议一致）
+- Blast radius: 把普通模型的元数据或用户伪造的清单当成智能体绑定，会给模型追加错误指令或污染其他会话。
+- Selected risk packs: API, Schema, Auth, Shared state, Resource limits, Legacy compatibility, Error handling, Release, Documentation
+- Evidence floor: [任务 20.1](tasks.md) 及对应门禁。
+
+### #1303 · OCU 旧挂载隔离验证
+
+- Issue type: test
+- Fixture level: expanded（与上游建议一致）
+- Blast radius: 只检查提示或模拟目录无法证明真实卷源不会接收到同名重建的新内容。
+- Selected risk packs: API, Schema, Auth, File IO, Shared state, Legacy compatibility, Error handling
+- Evidence floor: [任务 21.1](tasks.md) 及对应门禁。
+
+### #1304 · 固定 OCU 合并版本
+
+- Issue type: feature
+- Fixture level: expanded（与上游建议一致）
+- Blast radius: 固定旧提交会让浏览器加载旧过滤器，掩盖清单与生产客户端不兼容。
+- Selected risk packs: Config, API, File IO, Error handling, Legacy compatibility, Release, Documentation
+- Evidence floor: [任务 22.1](tasks.md) 及对应门禁。

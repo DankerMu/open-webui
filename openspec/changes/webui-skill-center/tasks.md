@@ -350,7 +350,7 @@ Minimal mergeable slice: atomic: 清单、下载及现有内部调用方必须�
 
 ## 18. [ocu] 按创建标识隔离注册表下载、缓存和挂载
 
-- [ ] 18.1 在 OCU 解析配置、内存和磁盘回退、下载、解压、缓存索引及挂载中使用 `(generation,name)`。只接受合法名称、32 位小写十六进制创建标识及 64 位小写十六进制摘要，下载携带这两个参数并在发布前比对实际 SHA。用 OCU 仓库 `AGENTS.md` 的 Unit tests (no Docker) 命令验证。宿主目录 `generations/{generation}/{name}`，只读容器路径不变；忽略旧格式，无跨代回退及无参重试，失配或 409 不发布，离线只回退同代。保留普通替换的原地更新和原 ZIP 拒绝用例，后者提供匹配摘要以确实触及解压校验。用相同名称和不同创建标识并发刷新，不得发布未经核验的索引或挂载无对应记录的目录。成功的新清单优先于旧离线记录。
+- [x] 18.1 在 OCU 解析配置、内存和磁盘回退、下载、解压、缓存索引及挂载中使用 `(generation,name)`。只接受合法名称、32 位小写十六进制创建标识及 64 位小写十六进制摘要，下载携带这两个参数并在发布前比对实际 SHA。用 OCU 仓库 `AGENTS.md` 的 Unit tests (no Docker) 命令验证。宿主目录 `generations/{generation}/{name}`，只读容器路径不变；忽略旧格式，无跨代回退及无参重试，失配或 409 不发布，离线只回退同代。保留普通替换的原地更新和原 ZIP 拒绝用例，后者提供匹配摘要以确实触及解压校验。用相同名称和不同创建标识并发刷新，不得发布未经核验的索引或挂载无对应记录的目录。成功的新清单优先于旧离线记录。
 
 归属：OCU 技能缓存
 
@@ -364,9 +364,16 @@ Suggested fixture level: expanded - 持久缓存、文件完整性和挂载边�
 
 Minimal mergeable slice: atomic: 旧目录不应再被任一入口读写。生产者、缓存键和卷源必须随同一次切换生效。
 
+**#1300 验证范围**（任务 18.1）
+
+- 选用 API、Auth、Schema。OCU 从在线配置、内存、磁盘及直接调用仅接受合法名称、32 位小写十六进制 generation 与 64 位小写十六进制 zip_sha256。下载携带这对参数，不按名重试。无效、缺字段及尾随换行不得进入提示、下载或挂载，不影响内置项。
+- 选用 File IO、Concurrency。缓存索引、容器外缓存与宿主源均按 (generation,name) 隔离，容器内保持 `/mnt/skills/user/{name}` 只读。并发交错同名两代，旧下载晚到也不能覆盖新包或丢索引。原地替换保留目录 inode，同字节重建后再修改也不能改动旧挂载。
+- 选用 Error handling、Legacy compatibility、Resource limits。下载先验证实际摘要，再执行原有 ZIP 限额和路径拒绝测试。失配、404、409 不发布。无匹配记录或仅旧格式不得挂载，离线最多回退到同用户同代已验证目录，新清单明确移除优先于旧记录。验证刷新失败不发布半成品。
+- 选用 Release、Documentation。OCU 运行其 AGENTS.md 的 Unit tests (no Docker) 及结构检查，审查镜像复制范围。两仓须配套使用，旧挂载集成另见第 21 组。未选 Config，不增加配置或修改 WebUI 接口。
+
 ## 19. [ocu] 编码动态技能清单并标明边界
 
-- [ ] 19.1 动态清单根元素下一行输出 `<!-- ocu-skill-list: escaped -->`。沿用原截断顺序，先把 XML 1.0 不可表示的字符换成 U+FFFD，再转义动态文本；不改变 ZIP 校验。用 OCU 仓库 `AGENTS.md` 的 Unit tests (no Docker) 命令验证。标签、实体、换行、伪条目和 U+0001 描述与正常绑定并存时仍能解析，真实条目不增减；用户路径、视频、视觉过滤和无邮箱模板兼容。
+- [x] 19.1 动态清单根元素下一行输出 `<!-- ocu-skill-list: escaped -->`。沿用原截断顺序，先把 XML 1.0 不可表示的字符换成 U+FFFD，再转义动态文本；不改变 ZIP 校验。用 OCU 仓库 `AGENTS.md` 的 Unit tests (no Docker) 命令验证。标签、实体、换行、伪条目和 U+0001 描述与正常绑定并存时仍能解析，真实条目不增减；用户路径、视频、视觉过滤和无邮箱模板兼容。
 
 归属：清单生成
 
@@ -380,9 +387,16 @@ Suggested fixture level: expanded - 跨仓运行契约和兼容性
 
 Minimal mergeable slice: atomic: 标记只能与可信编码一起发出，不能让旧内容误获信任。
 
+**#1301 验证范围**（任务 19.1）
+
+- 选用 API、Schema、Error handling。动态清单根元素下一行固定为 `<!-- ocu-skill-list: escaped -->`。用实际 XML 解析器验证文本中的标签、实体、多行、假边界或伪造技能不能增减条目。U+0001、孤立代理码点等 XML 1.0 禁用字符替为 U+FFFD，合法字符保留。所有动态字段都按 XML 文本编码。
+- 选用 Resource limits、Legacy compatibility。先按原 300 字符限制截断描述，再替换非法码点并转义。验证空列表、边界长度、真实第二个包的名称及完整用户路径，视频和视觉筛选、无邮箱静态模板、子智能体纯文本及上传原文保持兼容。
+- 选用 Release、Documentation。OCU 执行 AGENTS.md 的 Unit tests (no Docker) 和结构检查。记录动态标记与编码契约，生产者先行，绑定消费由第 20 组接续。
+- 未选 Config、Auth、File IO、Concurrency。沿用已有身份、授权、缓存和 ZIP 规则，不改存储、上传、选择或部署。
+
 ## 20. [ocu] 消费本次清单中的智能体脚本包绑定
 
-- [ ] 20.1 仅对 `__model__.info.base_model_id` 为非空非纯空白字符串的智能体，在成功注入时读取 `__model__.info.meta.ocuSkills`。只认唯一标记清单的直接子项和精确用户路径，显式优先且同名一次。用 OCU 仓库 `AGENTS.md` 的 Unit tests (no Docker) 命令验证。相同有效数组下普通大模型（含自带或全局默认元数据）只保留用户点名。缺失、旧版、畸形、伪造、错路径、非数组或未注入不推断；保留多模态和历史标记、视频与跨用户缓存隔离。
+- [x] 20.1 仅对 `__model__.info.base_model_id` 为非空非纯空白字符串的智能体，在成功注入时读取 `__model__.info.meta.ocuSkills`。只认唯一标记清单的直接子项和精确用户路径，显式优先且同名一次。用 OCU 仓库 `AGENTS.md` 的 Unit tests (no Docker) 命令验证。相同有效数组下普通大模型（含自带或全局默认元数据）只保留用户点名。缺失、旧版、畸形、伪造、错路径、非数组或未注入不推断；保留多模态和历史标记、视频与跨用户缓存隔离。
 
 归属：Computer Use filter
 
@@ -396,9 +410,16 @@ Suggested fixture level: expanded - 跨仓运行契约和兼容性
 
 Minimal mergeable slice: atomic: 推断与显式点名共用同一指令序列，分开会重复插入。
 
+**#1302 验证范围**（任务 20.1）
+
+- 选用 API、Schema、Auth。仅保存聊天成功注入后，按本次 OCU 提示唯一独立成行、有正确标记和结构的 XML 清单推断绑定。仅限 info.base_model_id 为非空非纯空白字符串的智能体。对 info.meta.ocuSkills 数组逐项校验完整英文名和同一直接条目的精确用户路径。普通模型及其默认元数据、错误类型、错路径、内置项、伪条目、用户和原系统消息都不能触发。
+- 选用 Error handling、Resource limits。缺失、旧格式、重复边界、畸形结构等不推断。空消息、未注入、临时聊天、请求失败保持既有行为。测试使用第 19 组实际生成的清单，包含非法字符归一化与伪标记描述，另一个真实技能仍可识别。
+- 选用 Shared state、Legacy compatibility。最后用户消息显式点名优先，按出现顺序，之后按绑定顺序追加独立措辞，跨来源同名一次。保留历史消息标记改写、多模态非文本、原生提及、工具和视频行为。共享缓存不改写，验证不同用户和智能体隔离。
+- 选用 Release、Documentation。保持独立加载的 filter 兼容性，更新直接说明，运行 OCU AGENTS.md 的 Unit tests (no Docker) 和结构检查。未选 Config、File IO。不得新增挂载、自动添加或改 WebUI 绑定保存。
+
 ## 21. [ocu] 验证同名重建后旧挂载的隔离
 
-- [ ] 21.1 用真实临时目录和两个用户的受控注册表响应（含本人、未添加、添加、关闭、撤权）验证 OCU 挂载隔离。用 OCU 仓库 `AGENTS.md` 的 Unit tests (no Docker) 命令验证。B 挂载 A 公开的第一代，A 删除并同名私有重建后再次缓存；检查旧挂载源目录、离线清单和旧下载均不能获得第二代内容。覆盖同字节重建、管理员接管和普通同代替换，确认新容器只有有效项，目标 `/mnt/skills/user/{name}` 保持只读。证据限目录与卷参数，不宣称测试了运行中容器。
+- [x] 21.1 用真实临时目录和两个用户的受控注册表响应（含本人、未添加、添加、关闭、撤权）验证 OCU 挂载隔离。用 OCU 仓库 `AGENTS.md` 的 Unit tests (no Docker) 命令验证。B 挂载 A 公开的第一代，A 删除并同名私有重建后再次缓存；检查旧挂载源目录、离线清单和旧下载均不能获得第二代内容。覆盖同字节重建、管理员接管和普通同代替换，确认新容器只有有效项，目标 `/mnt/skills/user/{name}` 保持只读。证据限目录与卷参数，不宣称测试了运行中容器。
 
 归属：挂载契约
 
@@ -412,9 +433,16 @@ Suggested fixture level: expanded - 跨仓运行契约和兼容性
 
 Minimal mergeable slice: atomic: 同一清单必须在新容器卷参数处验收，单看提示不证明挂载。
 
+**#1303 验证范围**（任务 21.1）
+
+- 选用 API、Schema、Auth。用受控注册表响应模拟所有者 A 和读者 B，覆盖本人、未添加、已添加、个人关闭、撤权，核对真实解析、缓存与创建容器的卷参数。只替换外部注册表传输和 Docker 依赖，不替换缓存与挂载逻辑。
+- 选用 File IO、Shared state。使用真实临时目录和有效 ZIP。B 曾挂载的首代源目录在 A 删除并同名私有重建、管理员接管、同字节重建再替换后均不出现新内容。普通同代替换保留目录身份。新容器仅得到该用户有效项，容器路径 `/mnt/skills/user/{name}` 且只读。
+- 选用 Error handling、Legacy compatibility。验证离线旧清单、旧下载请求及成功移除后的状态，不允许跨代或按名称重试。对照旧实现先跑红，执行 OCU AGENTS.md 的 Unit tests (no Docker) 和结构检查。
+- 未选 Config、Resource limits、Release、Documentation。本组仅测试和必要夹具，沿用原 ZIP 限制，未修改配置、生产代码或部署说明。证据限真实目录与 Docker 卷参数，不涉及运行中容器。
+
 ## 22. [webui] 固定已经合并的 OCU 清单与 filter 版本
 
-- [ ] 22.1 仅在 OCU 生产清单、filter、创建标识下载及挂载隔离合并后，固定含上述变化的完整 OCU 提交并核对取件。用 `make verify-ui-ocu` 验证。按固定版本载入真实 filter，既有点选和视频用例通过；取件沿用固定版本校验，缺失即失败。实际注册交接另验。
+- [x] 22.1 仅在 OCU 生产清单、filter、创建标识下载及挂载隔离合并后，固定含上述变化的完整 OCU 提交并核对取件。用 `make verify-ui-ocu` 验证。按固定版本载入真实 filter，既有点选和视频用例通过；取件沿用固定版本校验，缺失即失败。实际注册交接另验。
 
 归属：OCU 固定版本
 
@@ -427,6 +455,13 @@ Minimal mergeable slice: atomic: 同一清单必须在新容器卷参数处验�
 Suggested fixture level: expanded - 跨会话状态、权限或文件交互
 
 Minimal mergeable slice: atomic: 固定值及同一取件契约的校验必须匹配。
+
+**#1304 验证范围**（任务 22.1）
+
+- 选用 Config、Release。核对 OCU 合并记录与祖先关系，`constraints.yaml` 的 ocu_checkout.sha 指向合入 #1300–#1303 的完整 40 位提交。固定取件需实际含生产技能管理器及 Computer Use filter，CI 和本地保持共用一个来源。
+- 选用 File IO、Error handling。确认按固定提交取出的两个 filter 与提交中的 Git 对象一致，缺少提交或目标文件应明确失败，不能退回工作目录或 HEAD。保留历史设计记录的原始基线。
+- 选用 API、Legacy compatibility。执行 `make verify-ui-ocu`，真实加载固定 filter，验证手选和视频开关，桌面截图及零意外错误。注册表真实交接由第 23 组验证。
+- 选用 Documentation。记录跨仓版本与第 18–21 组证据，执行 `make doc-gate`、`make decisions-verify`。未选 Schema、Auth、Concurrency、Resource limits。仅切换验证所用版本，不改授权、缓存、协议字段、依赖或部署。
 
 ## 23. [webui] 用固定 OCU 客户端验证真实注册表交接
 
