@@ -240,3 +240,170 @@ def test_upload_finishes_before_interrupted_lifecycle_cleans_up(gateway, interru
     assert events == ['commit', 'delete'] and not failures
     assert db.execute('SELECT name FROM ocu_skill').fetchall() == []
     assert db.execute('SELECT name FROM ocu_skill_name_owner').fetchall() == [('sentinel',)]
+
+
+def session_reply(name, archive, readable):
+    if not readable:
+        return 404, [], {}
+    return (
+        200,
+        [('Content-Type', 'application/zip'), ('Content-Disposition', f'attachment; filename="{name}.zip"')],
+        archive[0],
+    )
+
+
+def package_reply(request, items, owner, db, fault, archive, generation):
+    _, method, path, headers, body = request
+    if path == f'{PREFIX}/upload':
+        assert headers['Cookie'] == f'token={owner["token"]}'
+        text = zipfile.ZipFile(io.BytesIO(body)).read('SKILL.md').decode()
+        name = text.split('name: ')[1].splitlines()[0]
+        items.append(
+            dict(
+                name=name,
+                generation=generation,
+                category='user',
+                zip_sha256=hashlib.sha256(body).hexdigest(),
+                description=text.split('description: ')[1].splitlines()[0],
+            )
+        )
+        if fault == 'collision':
+            return 409, [], {}
+        db.execute(
+            'INSERT INTO ocu_skill_name_owner VALUES (?, ?, ?)',
+            (name, owner['id'], 'c' * 32 if fault == 'generation' else generation),
+        )
+        db.commit()
+        archive.append(body)
+        return 200, [], items[0]
+    name = items[0]['name']
+    if method == 'DELETE':
+        assert path == f'{PREFIX}/{name}' and headers['Cookie'] == f'token={owner["token"]}'
+        if fault == 'collision':
+            return 404, [], {}
+        residue = {
+            'grant': "INSERT INTO access_grant VALUES ('ocu_skill', ?)",
+            'addition': "INSERT INTO skill_user_install VALUES ('uploaded', ?)",
+            'disable': 'INSERT INTO ocu_skill_user_disable VALUES (?)',
+        }
+        if fault in residue:
+            db.execute(residue[fault], (name,))
+            db.commit()
+        return 200, [], True
+
+
+def internal_reply(requests, items, downloads, key, archive, db, fault, generation):
+    _, _, path, headers, _ = requests[-1]
+    pair = f'?generation={generation}&zip_sha256={items[0]["zip_sha256"]}'
+    previous = [row[1] for row in requests]
+    if not headers:
+        downloads.append(401)
+    elif 'DELETE' in previous:
+        assert path.endswith(pair) and headers == {'X-Internal-Api-Key': key}
+        assert db.execute('SELECT 1 FROM ocu_skill_name_owner WHERE name=?', (items[0]['name'],)).fetchone()
+        downloads.append(404)
+    else:
+        assert headers == {'X-Internal-Api-Key': key}
+        downloads.append(200 if path.endswith(pair) else 409)
+    if downloads[-1] == 200:
+        return 200, [('Content-Type', 'application/zip')], b'wrong' if fault == 'wrong-bytes' else archive[0]
+    return downloads[-1], [], archive[0] if fault == 'denied-bytes' else b''
+
+
+@pytest.mark.parametrize(
+    'fault',
+    [None, 'collision', 'wrong-bytes', 'denied-bytes', 'grant', 'addition', 'disable', 'generation', 'interrupted'],
+)
+def test_employee_publication_uses_reader_identity_and_retires_only_clean_reservations(gateway, fault):
+    from smoke_proxy_skills import EmployeeSmoke
+    from smoke_proxy_support import Fail
+
+    smoke, key, requests, responses, db = gateway
+    actor = EmployeeSmoke({'role': 'admin', 'token': smoke.admin_cookie})
+    actor.root = smoke.root
+    db.executescript(
+        'ALTER TABLE ocu_skill_name_owner ADD COLUMN generation;'
+        'CREATE TABLE access_grant(resource_type, resource_id);'
+        'CREATE TABLE skill_user_install(skill_kind, skill_key);'
+        'CREATE TABLE ocu_skill_user_disable(skill_name);'
+    )
+    users, items, archive, downloads, mutations = [], [], [], [], []
+    enabled = iter([False, False, False, True, False, True, False])
+    readable = iter([False, True, True, True, True, False])
+    generation = 'b' * 32
+
+    def reply():
+        port, method, path, headers, body = requests[-1]
+        assert port == 8080
+        if path == '/api/v1/auths/add':
+            user = json.loads(body)
+            assert user['role'] == 'user' and headers['Cookie'] == f'token={smoke.admin_cookie}'
+            user.update(id=f'employee-{len(users)}', token=secrets.token_hex(24))
+            users.append(user)
+            return 200, [], user
+        owner, reader = users
+        if path.startswith('/api/v1/users/'):
+            assert method == 'DELETE' and headers['Cookie'] == f'token={smoke.admin_cookie}'
+            return 200, [], True
+        if path.startswith(f'{PREFIX}/api/internal/user-config/'):
+            assert path.endswith(reader['email']) and headers == {'X-Internal-Api-Key': key}
+            return 200, [], {'email': reader['email'], 'enabled_skills': items if next(enabled) else []}
+        if path == f'{PREFIX}/upload' or method == 'DELETE':
+            return package_reply(requests[-1], items, owner, db, fault, archive, generation)
+        name = items[0]['name']
+        if path.startswith(f'{PREFIX}/api/internal/skills/{name}/download'):
+            return internal_reply(requests, items, downloads, key, archive, db, fault, generation)
+        if path == f'{PREFIX}/{name}/download':
+            assert headers == {'Cookie': f'token={reader["token"]}'}
+            return session_reply(name, archive, next(readable))
+        payload = json.loads(body)
+        session = owner if path.endswith('/publish') else reader
+        assert headers['Cookie'] == f'token={session["token"]}'
+        mutations.append((method, path, payload))
+        if fault == 'interrupted':
+            raise KeyboardInterrupt
+        return 200, [], {'name': name, **payload}
+
+    responses.extend([reply] * 48)
+    if fault:
+        with pytest.raises(KeyboardInterrupt if fault == 'interrupted' else Fail):
+            actor.run()
+    else:
+        actor.run()
+        name = items[0]['name']
+        assert mutations == [
+            ('POST', f'{PREFIX}/{name}/publish', {'published': True}),
+            ('PUT', f'/api/v1/skill-center/uploaded/{name}/install', {'added': True}),
+            ('POST', f'{PREFIX}/{name}/toggle', {'enabled': False}),
+            ('POST', f'{PREFIX}/{name}/toggle', {'enabled': True}),
+            ('POST', f'{PREFIX}/{name}/publish', {'published': False}),
+        ]
+        assert set(downloads) == {200, 401, 409, 404} and downloads.count(409) >= 2
+        assert list(enabled) == list(readable) == []
+    assert len(users) == 2 and users[0]['email'] != users[1]['email']
+    assert sorted(r[2] for r in requests if r[2].startswith('/api/v1/users/')) == [
+        '/api/v1/users/employee-0',
+        '/api/v1/users/employee-1',
+    ]
+    names = db.execute('SELECT name FROM ocu_skill_name_owner ORDER BY rowid').fetchall()
+    assert names[0] == ('sentinel',) and len(names) == 1 + (fault in ('grant', 'addition', 'disable', 'generation'))
+
+
+@pytest.mark.parametrize('foreign', [False, True])
+def test_lost_account_response_must_prove_identity_before_cleanup(gateway, foreign):
+    from smoke_proxy_skills import EmployeeSmoke
+    from smoke_proxy_support import Fail
+
+    smoke, _, requests, responses, _ = gateway
+    actor = EmployeeSmoke({'role': 'admin', 'token': smoke.admin_cookie})
+
+    def recover():
+        original = json.loads(requests[0][-1])
+        assert requests[-1][2] == '/api/v1/auths/signin'
+        assert json.loads(requests[-1][-1]) == {k: original[k] for k in ('email', 'password')}
+        return 200, [], {'id': 'target', 'role': 'user', 'email': 'other' if foreign else original['email']}
+
+    responses.extend([OSError(), recover, (200, [], True)])
+    with pytest.raises(Fail):
+        actor.run()
+    assert [row[2] for row in requests if row[1] == 'DELETE'] == ([] if foreign else ['/api/v1/users/target'])

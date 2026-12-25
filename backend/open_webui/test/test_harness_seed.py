@@ -27,6 +27,7 @@ import os
 import signal
 import stat
 import sys
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -59,6 +60,11 @@ def private_file(value):
 
 
 def request(url, data=None):
+    if url.startswith('http://127.0.0.1:8081/'):
+        return 200, b'{"role":"admin","issuer":"foreign"}'
+    for local in ('http://127.0.0.1:8080/', 'http://localhost:8080/'):
+        if url.startswith(local):
+            url = os.environ['OBS_LOCAL_URL'] + '/' + url.removeprefix(local)
     wire = None if data is None else json.dumps(data).encode()
     req = urllib.request.Request(url, data=wire, headers={'Content-Type': 'application/json'})
     try:
@@ -78,6 +84,8 @@ def fault():
         sys.exit(42)
 
     def retire(_signum, _frame):
+        if command == 'python':
+            time.sleep(1.2)  # A protected DB cleanup can exceed the curl/Hurl kill deadline.
         record['phase'] = 'retired'
         record['inputs_alive'] = all(Path(item['path']).is_file() for item in record['inputs'])
         save()
@@ -100,6 +108,16 @@ try:
         status, _ = request(os.environ['BASE_URL'] + '/health')
         save()
         sys.exit(0 if record['health_only'] and status == 200 else 93)
+    if command == 'python' and args == ['scripts/smoke_proxy_skills.py']:
+        response = next(Path(os.environ['TMPDIR']).glob('seed.*/response'))
+        assert os.path.samestat(response.stat(), os.fstat(sys.stdin.fileno()))
+        private_file(response)
+        session = json.load(sys.stdin)
+        record['admin_session'] = session.get('role') == 'admin' and session.get('issuer') == 'local'
+        record['token_matches'] = os.environ.get('OCU_INTERNAL_TOKEN') == token
+        fault()
+        save()
+        sys.exit(0 if record['admin_session'] and record['token_matches'] else 97)
     if command == 'curl':
         body = None
         for index, arg in enumerate(args):
@@ -131,7 +149,8 @@ try:
                         values[key.strip()] = value.strip()
                 record['secret_file'] = arg == '--secrets-file'
         fault()
-        status, _ = request(os.environ['BASE_URL'] + '/api/v1/auths/signin', {
+        record['origin'] = values['base_url']
+        status, _ = request(values['base_url'] + '/api/v1/auths/signin', {
             'email': values.get('seed_email'), 'password': values.get('seed_password'),
         })
         record['authenticated'] = status == 200
@@ -215,6 +234,8 @@ def harness(tmp_path):
     receiver = binaries / 'receiver'
     receiver.write_text(f'#!{sys.executable}\n' + _RECEIVER, encoding='utf-8')
     receiver.chmod(0o700)
+    (workspace / '.venv/bin').mkdir(parents=True)
+    (workspace / '.venv/bin/python').symlink_to(receiver)
     names = ('bash', 'mktemp', 'mkdir', 'chmod', 'rm', 'cat', 'sed', 'python', 'python3', 'env', 'sleep', 'git')
     executables = {name: path for name in names if (path := shutil.which(name))}
     for name in (*executables, 'curl', 'hurl'):
@@ -252,12 +273,13 @@ def harness(tmp_path):
             self.send_response(status)
             self.send_header('Content-Type', 'application/json')
             self.end_headers()
-            self.wfile.write(b'{"role":"admin"}' if status == 200 else b'{"detail":"denied"}')
+            self.wfile.write(b'{"role":"admin","issuer":"local"}' if status == 200 else b'{"detail":"denied"}')
 
     server = ThreadingHTTPServer(('127.0.0.1', 0), AuthBoundary)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     env['BASE_URL'] = f'http://127.0.0.1:{server.server_port}'
+    env['OBS_LOCAL_URL'] = env['BASE_URL']
     try:
         yield workspace, scratch, sentinel, record, env, state
     finally:
@@ -425,7 +447,19 @@ def require_clean_scratch(harness):
     )
 
 
-@pytest.mark.parametrize('transport', ['curl', 'hurl'])
+def test_smoke_does_not_forward_a_foreign_seed_session(harness):
+    _, _, _, record, env, state = harness
+    email, password = f'local-{uuid4().hex}@harness.local', uuid4().hex
+    env.update(BASE_URL='http://127.0.0.1:8081', SEED_EMAIL=email, SEED_PASSWORD=password, OBS_PASSWORD=password)
+    state.update(account=True, matches=lambda credentials: credentials == (email, password))
+    status, _, disclosed = launch(harness, PrivateInvocation(['bash', 'scripts/smoke.sh'], env))
+    require(status == 0 and not disclosed, 'Employee smoke received a foreign seed session')
+    require(state['requests'] == [('signin', True)] * 2, 'Seed and Hurl must both authenticate locally')
+    require(any(row.get('origin') == 'http://127.0.0.1:8080' for row in observations(record)), 'Wrong Hurl origin')
+    require_clean_scratch(harness)
+
+
+@pytest.mark.parametrize('transport', ['curl', 'hurl', 'python'])
 @pytest.mark.parametrize('failure', ['nonzero', 'missing', 'SIGINT', 'SIGTERM', 'SIGHUP'])
 def test_failed_transport_retires_owned_child_before_private_files(harness, transport, failure):
     _, _, _, record, base_env, state = harness
@@ -435,7 +469,7 @@ def test_failed_transport_retires_owned_child_before_private_files(harness, tran
     interrupt = getattr(signal, failure) if failure.startswith('SIG') else None
     if failure == 'missing':
         binaries = Path(env['PATH'].split(os.pathsep)[0])
-        (binaries / transport).unlink()
+        (harness[0] / '.venv/bin/python' if transport == 'python' else binaries / transport).unlink()
         env['PATH'] = str(binaries)
     else:
         env.update(
@@ -576,5 +610,7 @@ def test_smoke_passes_the_dev_env_internal_token_as_a_secret(harness, surface, c
     require(len(hurl) == 1, 'Smoke did not run Hurl exactly once')
     require(hurl[0].get('secret_file'), 'Smoke did not pass its values through the secrets file')
     require(hurl[0].get('token_matches') is True, "Hurl's ocu_internal_token is not the effective dev-env token")
+    sessions = [row for row in rows if row.get('admin_session') and row.get('token_matches')]
+    require(len(sessions) == 1, 'Employee smoke did not receive the seed session and registry key privately')
     require_completed_private_transports([row for row in rows if row['command'] in ('curl', 'hurl')])
     require_clean_scratch(harness)
