@@ -196,3 +196,11 @@ WebUI 的技能表、授权、接口、聊天与工作空间界面、测试和�
 - Blast radius: 未隔离用户和类别的添加操作会改动他人选择，晚到的请求可能在删除后留下孤儿记录。
 - Selected risk packs: API, Auth, Schema, Concurrency, Resource limits, Legacy compatibility, Error handling, Documentation
 - Evidence floor: [任务 13.1](tasks.md) 及对应门禁。
+
+### #1305 · 真实注册表交接验证
+
+- Issue type: test
+- Fixture level: expanded（与上游建议一致）
+- Blast radius: 各自通过的客户端与服务端仍可能在参数、可用性或创建标识上不兼容。
+- Selected risk packs: API, Config, Auth, Schema, File IO, Shared state, Legacy compatibility, Error handling, Release
+- Evidence floor: [任务 23.1](tasks.md) 及对应门禁。
