@@ -284,3 +284,11 @@ WebUI 的技能表、授权、接口、聊天与工作空间界面、测试和�
 - Blast radius: 混用两类同名键会操作错误条目，迟到的查询会让“我的”显示不属于当前视图的内容。
 - Selected risk packs: API, Schema, Auth, Shared state, Resource limits, Legacy compatibility, Error handling, Documentation
 - Evidence floor: [任务 31.1](tasks.md) 及对应门禁。
+
+### #1314 · 已验证员工的技能消费入口
+
+- Issue type: feature
+- Fixture level: expanded（与上游建议一致）
+- Blast radius: 入口判定不一致会让员工无处进入技能中心，或让仅可使用技能的人打开管理界面。
+- Selected risk packs: Auth, Shared state, Legacy compatibility, Error handling, Documentation
+- Evidence floor: [任务 32.1](tasks.md) 及对应门禁。

@@ -728,7 +728,7 @@ Minimal mergeable slice: atomic: 合并页的筛选与卡片身份共同决定�
 
 ## 32. [webui] 开放员工技能消费入口
 
-- [ ] 32.1 同步工作空间可见性、落点、两个导航入口与深链接，允许已验证员工进入中心，消费模式隐藏和阻止创建或编辑。用 `make verify-ui`（桌面浏览器）验证。无任何工作空间权限仅落在技能，有智能体权限仍优先智能体。直接打开编辑页无权被拒，其他页签、地址、插件条件不变。
+- [x] 32.1 同步工作空间可见性、落点、两个导航入口与深链接，允许已验证员工进入中心，消费模式隐藏和阻止创建或编辑。用 `make verify-ui`（桌面浏览器）验证。无任何工作空间权限仅落在技能，有智能体权限仍优先智能体。直接打开编辑页无权被拒，其他页签、地址、插件条件不变。
 
 归属：工作空间导航
 
@@ -741,6 +741,13 @@ Minimal mergeable slice: atomic: 合并页的筛选与卡片身份共同决定�
 Suggested fixture level: expanded - 工作空间权限、状态或旧交互兼容
 
 Minimal mergeable slice: atomic: 跨入口的同一页面守卫必须同时移除只读限制并保留写限制。
+
+**#1314 验证范围**（任务 32.1）
+
+- 选用 Auth、Shared state。已验证员工即使没有工作空间权限也能从侧栏和用户菜单进入 `/workspace`，只显示并落在 `/workspace/skills`。可直接打开技能页，OCU 关闭时保留原生内容。没有 `workspace.skills` 不显示管理操作，直接访问和站内切换至创建、编辑页都应拒绝，不能挂载编辑器或触发详情与写入。保留匿名及待审核限制。
+- 选用 Legacy compatibility、Error handling。管理员和拥有智能体权限的员工优先进入智能体。核对五个原地址、顺序、当前标记和其他权限，提示词未授权仍返回首页，工具页签仍受插件条件控制。保留有技能管理资格者的原生创建和授权编辑。用权限组合单测、`make test-frontend`、`make typecheck`、`make lint-scoped`、`make coverage-gate PART=frontend` 和 `make anti-drift` 验证。
+- 选用 Documentation。同步验证矩阵，执行 `make doc-gate`、`make decisions-verify`，用 `make verify-ui` 核对两个入口、无权限员工和管理者的真实桌面导航及深链接，提交截图且无意外页面或控制台错误。授权组合可在浏览器会话边界投射，不修改环境全局权限。
+- 不选 API、Schema、Config、File IO、Resource limits、Release。只改前端导航与页面守卫，不改后端授权、请求格式、插件配置、文件、限额或依赖。页签计数由任务 33 接续。
 
 ## 33. [webui] 用合并总数更新技能页签
 

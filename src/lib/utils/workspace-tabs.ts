@@ -1,4 +1,5 @@
 import type { WorkspaceSection } from '$lib/stores';
+import { mayManageSkills } from './skill-management';
 
 type WorkspaceTab = { id: WorkspaceSection; href: string };
 type Viewer = {
@@ -19,20 +20,37 @@ export const WORKSPACE_TABS: readonly WorkspaceTab[] = [
 	{ id: 'tools', href: '/workspace/tools' }
 ];
 
-/**
- * The tabs `user` may view, in display order: an administrator sees every tab and another user
- * those whose `workspace.*` permission is on; the tools tab additionally needs plugins enabled.
- */
+export function canEnterWorkspace(user: Viewer | null | undefined): boolean {
+	return user?.role === 'admin' || user?.role === 'user';
+}
+
+/** Every verified employee can browse skills. The other tabs retain their existing gates. */
 export function visibleWorkspaceTabs(
 	user: Viewer | null | undefined,
 	config: Features | null | undefined
 ): WorkspaceTab[] {
+	if (!canEnterWorkspace(user)) return [];
 	const admin = user?.role === 'admin';
 	return WORKSPACE_TABS.filter(
 		({ id }) =>
 			(id !== 'tools' || Boolean(config?.features?.enable_plugins)) &&
-			(admin || Boolean(user?.permissions?.workspace?.[id]))
+			(id === 'skills' || admin || Boolean(user?.permissions?.workspace?.[id]))
 	);
+}
+
+/** Use SvelteKit's matched route, so a query, trailing slash or dynamic id cannot change the guard. */
+export function canOpenWorkspaceRoute(
+	user: Viewer | null | undefined,
+	config: Features | null | undefined,
+	routeId: string | null
+): boolean {
+	if (!canEnterWorkspace(user)) return false;
+	// Keep the existing admin deep-link policy and the separate functions redirect.
+	if (user?.role === 'admin') return true;
+	const [section, child] = routeId?.split('/workspace/')[1]?.split('/') ?? [];
+	if (!section || section === 'functions') return true;
+	if (section === 'skills' && child) return mayManageSkills(user);
+	return visibleWorkspaceTabs(user, config).some((tab) => tab.id === section);
 }
 
 /** Where `/workspace` sends `user`: the first tab the user may view, or `/` when there is none. */
