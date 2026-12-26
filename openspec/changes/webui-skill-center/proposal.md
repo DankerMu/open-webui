@@ -316,3 +316,11 @@ WebUI 的技能表、授权、接口、聊天与工作空间界面、测试和�
 - Blast radius: 下载若复用列表摘要、覆盖正文或重复写文件头，得到的文件不能复用；失权后仍下载可能暴露旧内容。
 - Selected risk packs: API, Auth, Schema, File IO, Shared state, Resource limits, Error handling, Legacy compatibility, Documentation
 - Evidence floor: [任务 35.1](tasks.md) 及对应门禁。
+
+### #1318 · 下载脚本包原件
+
+- Issue type: feature
+- Fixture level: expanded（与上游建议一致）
+- Blast radius: 错用内部接口、显示名或旧会话会越权或下载错误文件。失败响应不能保存为 ZIP。
+- Selected risk packs: API, Auth, Schema, File IO, Shared state, Resource limits, Error handling, Legacy compatibility, Documentation
+- Evidence floor: [任务 36.1](tasks.md) 及对应门禁。

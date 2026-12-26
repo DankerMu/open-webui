@@ -820,7 +820,7 @@ Minimal mergeable slice: atomic: 以一个下载文件同时证明数据读取�
 
 ## 36. [webui] 下载脚本包原件
 
-- [ ] 36.1 为可读包接入会话 ZIP 下载，处理无权、网络失败和浏览器资源释放。用 `make verify-ui-ocu`（隔离浏览器栈）验证。未添加或关闭可下载原始字节，英文附件名和 SHA 正确，无权后不落盘，不读取内部接口。
+- [x] 36.1 为可读包接入会话 ZIP 下载，处理无权、网络失败和浏览器资源释放。用 `make verify-ui-ocu`（隔离浏览器栈）验证。未添加或关闭可下载原始字节，英文附件名和 SHA 正确，无权后不落盘，不读取内部接口。
 
 归属：脚本包下载
 
@@ -833,6 +833,13 @@ Minimal mergeable slice: atomic: 以一个下载文件同时证明数据读取�
 Suggested fixture level: expanded - 跨会话状态、权限或文件交互
 
 Minimal mergeable slice: atomic: 只涉及一种二进制附件的完整下载路径。
+
+**#1318 验证范围**（任务 36.1）
+
+- 选用 API、Auth、Shared state。只读员工无需管理权限，未添加或个人关闭时均能用当前会话读取 `GET /api/v1/ocu/skills/{name}/download`。核对请求不走内部接口、不写入状态，离开页面或换账号后迟到响应不触发下载。撤权返回 404，无文件。
+- 选用 File IO、Schema、Resource limits。用有中文显示名的真实上传包，核对实际下载名为英文键加 `.zip`、文件字节与上传原件的 SHA-256 一致。保留二进制内容，不解包。验证对象 URL 用后释放。
+- 选用 Error handling、Legacy compatibility。网络失败、空文件或错误附件响应不落盘，当前用户收到提示并可重试。保持同键说明型技能下载、个人添加和开关、已有 JSON 接口行为。用前端单测和 `make verify-ui`（包含 `make verify-ui-ocu` 的隔离浏览器验证）核对，交付桌面截图，无意外控制台或页面错误。
+- 选用 Documentation。更新验证矩阵。运行 `make test-frontend`、`make typecheck`、`make lint-scoped`、`make coverage-gate PART=frontend`、`make anti-drift`、`make doc-gate`、`make decisions-verify`。不选 Config、Release，沿用当前部署和依赖，不改变后端下载协议。
 
 ## 37. [webui] 在中心发布或撤回技能
 

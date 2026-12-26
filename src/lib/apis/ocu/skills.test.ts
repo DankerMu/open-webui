@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
 	deleteSkill,
+	downloadSkill,
 	getAdminSkills,
 	getUserSkills,
 	toggleSkill,
@@ -54,9 +55,10 @@ const stubFetch = (response: () => Response) => {
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 
-// Every route, called once, so each error case runs against all seven.
+// Every route, called once for each error case.
 const routes: [string, () => Promise<unknown>][] = [
 	['getAdminSkills', () => getAdminSkills(TOKEN)],
+	['downloadSkill', () => downloadSkill(TOKEN, 'invoice-builder')],
 	['uploadSkill', () => uploadSkill(TOKEN, new Blob(['zip']))],
 	['updateSkillAccess', () => updateSkillAccess(TOKEN, 'invoice-builder', [])],
 	['updateSkillDisplayName', () => updateSkillDisplayName(TOKEN, 'invoice-builder', '发票生成')],
@@ -91,6 +93,67 @@ describe('ocu skills client', () => {
 		expect(headers.get('Authorization')).toBe(`Bearer ${TOKEN}`);
 		expect(headers.get('Content-Type')).toBe('application/zip');
 		expect(calls[0].init.body).toBe(zip);
+	});
+
+	describe('downloading a readable package', () => {
+		const bytes = new Uint8Array([80, 75, 3, 4, 0, 255]);
+		const attachment = (name: string) => ({
+			'Content-Type': 'application/zip',
+			'Content-Disposition': `attachment; filename="${name}.zip"`
+		});
+
+		it.each(['a', 'invoice-builder', '3'.repeat(64)])(
+			'requests the unmodified %s attachment using only the current session',
+			async (name) => {
+				const calls = stubFetch(() => new Response(bytes, { headers: attachment(name) }));
+				const file = await downloadSkill(TOKEN, name);
+				expect(calls).toHaveLength(1);
+				expect(calls[0].url).toBe(`/api/v1/ocu/skills/${name}/download`);
+				expect(calls[0].init.method).toBe('GET');
+				expect(calls[0].init.body).toBeUndefined();
+				expect([...new Headers(calls[0].init.headers)]).toEqual([
+					['authorization', `Bearer ${TOKEN}`]
+				]);
+				expect(file.name).toBe(name + '.zip');
+				expect(file.type).toBe('application/zip');
+				expect(new Uint8Array(await file.arrayBuffer())).toEqual(bytes);
+			}
+		);
+
+		it.each(['', '..', 'api/internal', '发票', 'a'.repeat(65)])(
+			'rejects invalid package name "%s" before fetching',
+			async (name) => {
+				const calls = stubFetch(() => json({}));
+				await expect(downloadSkill(TOKEN, name)).rejects.toThrow();
+				expect(calls).toHaveLength(0);
+			}
+		);
+
+		const headers = attachment('invoice-builder');
+		it.each([
+			['partial response', () => new Response(bytes, { status: 206, headers })],
+			['empty package', () => new Response(null, { headers })],
+			['wrong filename', () => new Response(bytes, { headers: attachment('another') })],
+			[
+				'missing attachment',
+				() => new Response(bytes, { headers: { 'Content-Type': 'application/zip' } })
+			],
+			[
+				'proxy page',
+				() => new Response('error', { headers: { ...headers, 'Content-Type': 'text/html' } })
+			],
+			['revoked access', () => json({}, 404)],
+			[
+				'network error',
+				() => {
+					throw new TypeError('Failed to fetch');
+				}
+			]
+		] as const)('does not return a file for %s', async (_, reply) => {
+			const calls = stubFetch(reply);
+			await expect(downloadSkill(TOKEN, 'invoice-builder')).rejects.toThrow();
+			expect(calls).toHaveLength(1);
+		});
 	});
 
 	it('replaces the read grants with three-key entries, dropping an AccessControl id', async () => {

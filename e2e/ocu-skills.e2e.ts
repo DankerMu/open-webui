@@ -627,7 +627,8 @@ test('skill center keeps identical keys independent across All, Mine and mixed p
 			for (const label of ['脚本包', '已发布', '不可用'])
 				await expect(zip.getByText(label, { exact: true })).toBeVisible();
 			await expect(manual.getByRole('switch')).toBeChecked();
-			await expect(zip.locator('button, a, [role="switch"]')).toHaveCount(1);
+			await expect(zip.locator('button, a, [role="switch"]')).toHaveCount(2);
+			await expect(zip.getByRole('button', { name: '下载', exact: true })).toBeEnabled();
 			await expect(zip.getByRole('button', { name: '移除', exact: true })).toBeVisible();
 			await expect(manual.getByRole('button', { name: '移除', exact: true })).toBeVisible();
 			await expect(meeting.getByRole('button', { name: '添加', exact: true })).toHaveCount(0);
