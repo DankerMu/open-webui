@@ -14,7 +14,7 @@ const WILDCARD_READ = { principal_type: 'user', principal_id: '*', permission: '
 export const MODEL_CLIENT_LOG = '{detail: Object}';
 
 /** A refusal the case provokes: `times` answers of `status` at the pathname `path`. */
-type DeclaredRefusal = { status: number; path: string; times: number };
+type DeclaredRefusal = { status: number; path: string; times: number; clientLog?: boolean };
 type Logged = { text: string; url: string };
 
 const failedLoad = (status: number, path?: string) => (error: Logged) =>
@@ -27,7 +27,7 @@ const failedLoad = (status: number, path?: string) => (error: Logged) =>
  * Page errors and console errors. A 400 resource line from `rejectedPath` is the expected trace of
  * a rejection the case provokes; the returned check takes how many of them must have appeared.
  * With a list, the check takes no count: each declaration's resource lines, one client line
- * `MODEL_CLIENT_LOG` per refusal, nothing else, and no page error.
+ * `MODEL_CLIENT_LOG` per refusal unless the API client handles it without logging, nothing else, and no page error.
  */
 export function collectErrors(page: Page, rejectedPath?: string): (expected: number) => void;
 export function collectErrors(page: Page, rejected: DeclaredRefusal[]): () => void;
@@ -49,7 +49,10 @@ export function collectErrors(page: Page, rejected?: string | DeclaredRefusal[])
 				expect(errors.filter(failedLoad(refusal.status, refusal.path)), refusal.path).toHaveLength(
 					refusal.times
 				);
-			const refusals = rejected.reduce((sum, refusal) => sum + refusal.times, 0);
+			const refusals = rejected.reduce(
+				(sum, refusal) => sum + (refusal.clientLog === false ? 0 : refusal.times),
+				0
+			);
 			expect(errors.filter(client), MODEL_CLIENT_LOG).toHaveLength(refusals);
 			expect(errors.filter((error) => !declared(error))).toEqual([]);
 		};
@@ -266,3 +269,12 @@ export async function expectListed(page: Page, query: string, ids: string[]) {
 	await expect(page.locator('[id^="model-item-"]')).toHaveCount(ids.length);
 	for (const id of ids) await expect(page.locator(`[id="model-item-${id}"]`)).toBeVisible();
 }
+
+// Let the client apply the completed response and paint before inspecting or using it.
+export const afterPaint = (page: Page) =>
+	page.evaluate(
+		() =>
+			new Promise<void>((resolve) =>
+				requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+			)
+	);

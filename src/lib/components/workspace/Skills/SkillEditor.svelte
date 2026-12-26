@@ -154,7 +154,9 @@
 				!edit && !intent.published && !intent.access_grants ? { access_grants: [] } : intent;
 			acceptStoredGrants(confirmedSkillGrants(result, id, expected));
 			if (collaborator && !(await refreshWriter(true))) return;
-			toast.success($i18n.t(edit ? 'Skill updated successfully' : 'Skill created successfully'));
+			toast.success(
+				edit ? $i18n.t('Skill updated successfully') : $i18n.t('Skill created successfully')
+			);
 			const refresh = await skills.load();
 			if (!active || refresh === 'stale') return;
 			if (refresh === 'failed') toast.error($i18n.t('Something went wrong :/'));

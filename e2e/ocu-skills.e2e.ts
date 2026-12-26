@@ -1,7 +1,15 @@
 import * as path from 'node:path';
 import { expect, type Page } from '@playwright/test';
 import { admin, openAuthenticatedPage, post, test } from './ocu-auth';
-import { addSkill, cleanUp, collectErrors, createAgent, runPrefix } from './agent-fixtures';
+import {
+	addMember,
+	addSkill,
+	cleanUp,
+	collectErrors,
+	createAgent,
+	openMemberContext,
+	runPrefix
+} from './agent-fixtures';
 import { evidence } from './ocu-fixtures';
 import {
 	DEEP_LINK,
@@ -518,4 +526,143 @@ test('workspace off: no skills tab and no skill request, even on the deep links'
 
 	expect(requests).toEqual([]);
 	checkErrors(0);
+});
+
+test('skill center keeps identical keys independent across All, Mine and mixed pages', async ({
+	page,
+	browser
+}) => {
+	test.setTimeout(120_000);
+	const check = collectErrors(page);
+	await openInChinese(page);
+	const api = await admin(page);
+	const member = await addMember(api, runPrefix('center'), '陈知行');
+	const native: string[] = [];
+	// The same invoice ZIP as the slash command case, in this run's isolated WebUI.
+	const file = `${SKILLS_PATH}/${INVOICE}`;
+	let uploaded = false;
+	try {
+		await uploadRaw(api, INVOICE_FIXTURE);
+		uploaded = true;
+		await post(api, file + '/display-name', { display_name: '发票助手' });
+		await post(api, file + '/publish', { published: true });
+		const context = await openMemberContext(browser, member);
+		try {
+			await context.addInitScript(() => localStorage.setItem('locale', 'zh-CN'));
+			const center = await context.newPage();
+			const errors = collectErrors(center);
+			await center.goto('/workspace/skills');
+			const employee = await admin(center);
+			const create = async (owner: typeof api, id: string, name: string, description: string) => {
+				await post(owner, '/api/v1/skills/create', {
+					id,
+					name,
+					description,
+					content: 'Test instructions.',
+					published: owner === api
+				});
+				native.push(id);
+			};
+			await create(
+				employee,
+				INVOICE,
+				'发票助手',
+				'校对发票抬头、税号与金额，标注需要人工复核的字段。'
+			);
+			await create(
+				employee,
+				'meeting-notes',
+				'会议纪要',
+				'归纳会议结论，按责任人整理待办事项和交付日期。'
+			);
+			await create(
+				api,
+				'expense-review',
+				'报销审核',
+				'按部门规则核对发票和费用明细，列出待补充的材料。'
+			);
+			for (const kind of ['native', 'uploaded']) {
+				const installed = await center.request.put(
+					`/api/v1/skill-center/${kind}/${INVOICE}/install`,
+					{ data: { added: true } }
+				);
+				expect(await installed.json()).toMatchObject({ kind, key: INVOICE, added: true });
+			}
+			await post(employee, file + '/toggle', { enabled: false });
+			await center.reload();
+			const all = center.getByRole('tab', { name: '全部', exact: true });
+			const mine = center.getByRole('tab', { name: '我的', exact: true });
+			const rows = center.locator('[id^="skill-item-"]');
+			const manual = center.locator('#skill-item-native-invoice-builder');
+			const zip = center.locator('#skill-item-uploaded-invoice-builder');
+			const meeting = center.locator('#skill-item-native-meeting-notes');
+			const expense = center.locator('#skill-item-native-expense-review');
+			await expect(all).toHaveAttribute('aria-selected', 'true');
+			await expect(manual).toHaveCount(1);
+			await expect(zip).toHaveCount(1);
+			for (const row of [manual, zip]) {
+				await expect(row.getByText('发票助手', { exact: true })).toBeVisible();
+				await expect(row.getByText('/invoice-builder', { exact: true })).toBeVisible();
+			}
+			for (const label of ['说明型', '未发布', '可用', '陈知行'])
+				await expect(manual.getByText(label, { exact: true })).toBeVisible();
+			for (const label of ['脚本包', '已发布', '不可用'])
+				await expect(zip.getByText(label, { exact: true })).toBeVisible();
+			await expect(manual.getByRole('switch')).toBeChecked();
+			await expect(zip.locator('button, a, [role="switch"]')).toHaveCount(0);
+			await expect(expense.getByText('可用', { exact: true })).toBeVisible();
+			await expect(rows.getByText(/^(我创建的|我添加的)$/)).toHaveCount(0);
+			await center.screenshot({ path: `${evidence}/skill-center-all.png`, animations: 'disabled' });
+			await mine.click();
+			await expect(expense).toHaveCount(0);
+			await expect(manual).toHaveCount(1);
+			await expect(manual.getByText('我创建的')).toBeVisible();
+			await expect(manual.getByText('我添加的')).toBeVisible();
+			await expect(zip.getByText('我添加的')).toBeVisible();
+			await expect(zip.getByText('我创建的')).toHaveCount(0);
+			await expect(meeting.getByText('我创建的')).toBeVisible();
+			await expect(meeting.getByText('我添加的')).toHaveCount(0);
+			await center.screenshot({
+				path: `${evidence}/skill-center-mine.png`,
+				animations: 'disabled'
+			});
+			for (let i = 0; i < 28; i++) await create(api, `invoice-${i}`, `发票复核 ${i}`, '复核');
+			await all.click();
+			const filtered = center.waitForResponse(
+				(res) => {
+					const url = new URL(res.url());
+					return (
+						url.pathname === '/api/v1/skill-center/' && url.searchParams.get('query') === '发票'
+					);
+				},
+				{ timeout: 20_000 }
+			);
+			await center.getByRole('textbox', { name: '搜索技能' }).fill('发票');
+			expect((await (await filtered).json()).total).toBe(31);
+			await expect(rows).toHaveCount(30);
+			const identities = () => rows.evaluateAll((cards) => cards.map((card) => card.id));
+			const first = await identities();
+			await center.getByRole('button', { name: 'Page 2', exact: true }).click();
+			await expect(rows).toHaveCount(1);
+			const keys = new Set([...first, ...(await identities())]);
+			expect(keys.size).toBe(31);
+			expect(keys.has('skill-item-uploaded-invoice-builder')).toBe(true);
+			expect(keys.has('skill-item-native-invoice-builder')).toBe(true);
+			await mine.click();
+			await expect(rows).toHaveCount(2);
+			await expect(manual).toBeVisible();
+			await expect(zip).toBeVisible();
+			await expect(meeting).toHaveCount(0);
+			errors(0);
+		} finally {
+			await context.close();
+		}
+	} finally {
+		try {
+			if (uploaded) await removeQuietly(api, file);
+		} finally {
+			await cleanUp(api, { skills: native, userId: member.id });
+		}
+	}
+	check(0);
 });

@@ -705,7 +705,7 @@ Minimal mergeable slice: atomic: 编辑器的可见开关和提交值必须一�
 
 ## 31. [webui] 让技能页展示合并的全部与我的
 
-- [ ] 31.1 沿用技能页已有入口，以 `kind` 与 `key` 标识卡片，切换为合并查询、搜索和分页，标明两类、作者、发布和可用状态。仅「我的」标明来源，保留已有原生管理入口。用 `make verify-ui` 验证。默认全部，搜索和切换我的回到第一页，双重来源去重、跨类型同名不串；空态、错误、快速切换及跨 30 项分页有对照。
+- [x] 31.1 沿用技能页已有入口，以 `kind` 与 `key` 标识卡片，切换为合并查询、搜索和分页，标明两类、作者、发布和可用状态。仅「我的」标明来源，保留已有原生管理入口。用 `make verify-ui` 验证。默认全部，搜索和切换我的回到第一页，双重来源去重、跨类型同名不串；空态、错误、快速切换及跨 30 项分页有对照。
 
 归属：中心列表
 
@@ -718,6 +718,13 @@ Minimal mergeable slice: atomic: 编辑器的可见开关和提交值必须一�
 Suggested fixture level: expanded - 工作空间权限、状态或旧交互兼容
 
 Minimal mergeable slice: atomic: 合并页的筛选与卡片身份共同决定当前结果，必须一起切换。
+
+**#1313 验证范围**（任务 31.1）
+
+- 选用 API、Schema、Auth。技能页使用会话请求 `GET /api/v1/skill-center/`，卡片和操作以 `(kind,key)` 定位。用 `make verify-ui` 验证跨类型同键独立显示说明型和脚本包、名称和说明、作者、发布和个人可用状态。处理无作者、空说明、脚本显示名，不能把全局启用等同个人可用。只在“我的”列明适用的创建与添加来源，兼具两种来源的条目只出现一次。
+- 选用 Shared state、Resource limits、Error handling。默认“全部”，用超过 30 项的查询核对分页、切换视图与改词回第 1 页。旧的成功或失败均不能覆盖最新卡片和总数，含防抖和快速切换；合法空态与失败重试区分，切换后不遗留旧标签下的数据。
+- 选用 Legacy compatibility。保持原生创建、写权判断、编辑、启停、确认删除及失败恢复，脚本包不得触发原生动作，OCU 关闭仍可用原生。沿用工作空间守卫、聊天与其他页签，页签总数的统一刷新由任务 33 处理，不提前增加脚本包操作。执行配套单测、`make test-frontend`、`make typecheck`、`make coverage-gate PART=frontend`、`make lint-scoped`、`make anti-drift` 和上述浏览器验证。
+- 选用 Documentation。同步验证矩阵和界面词条，`npm run i18n:parse`、`make doc-gate` 和 `make decisions-verify`，提交两种视图的桌面截图，无意外页面或控制台错误。不选 Config、File IO、Release，本组不改部署、文件处理或依赖。
 
 ## 32. [webui] 开放员工技能消费入口
 
