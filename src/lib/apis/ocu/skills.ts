@@ -115,8 +115,21 @@ export async function publishSkill(token: string, name: string, published: boole
 }
 
 // The route reads the raw request stream with a running size cap, so the body is the ZIP itself.
-export const uploadSkill = (token: string, file: Blob): Promise<OcuUploadedSkill> =>
-	requestSkills(token, 'POST', '/upload', { type: 'application/zip', data: file });
+export async function uploadSkill(token: string, file: Blob): Promise<OcuUploadedSkill> {
+	const stored = await requestSkills(token, 'POST', '/upload', {
+		type: 'application/zip',
+		data: file
+	});
+	if (
+		!validName(stored?.name) ||
+		typeof stored.description !== 'string' ||
+		stored.size !== file.size ||
+		typeof stored.zip_sha256 !== 'string' ||
+		!/^[a-f0-9]{64}$/.test(stored.zip_sha256)
+	)
+		throw new Error('Invalid package upload receipt');
+	return stored;
+}
 
 export const updateSkillAccess = (
 	token: string,
