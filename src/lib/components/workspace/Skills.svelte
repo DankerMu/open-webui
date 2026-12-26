@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { toast } from 'svelte-sonner';
+	import { readNativeSkillFile } from '$lib/utils/skill-markdown';
 	import { mayManageNativeSkill, mayManageSkills } from '$lib/utils/skill-management';
 
 	import { onMount, getContext, onDestroy } from 'svelte';
@@ -21,6 +22,7 @@
 	import Tooltip from '../common/Tooltip.svelte';
 	import DeleteConfirmDialog from '$lib/components/common/ConfirmDialog.svelte';
 	import Pencil from '../icons/Pencil.svelte';
+	import Download from '../icons/Download.svelte';
 	import GarbageBin from '../icons/GarbageBin.svelte';
 	import Search from '../icons/Search.svelte';
 	import XMark from '../icons/XMark.svelte';
@@ -30,6 +32,7 @@
 	import Pagination from '../common/Pagination.svelte';
 
 	let saving = false;
+	let downloading = false;
 	let loaded = false;
 	let retired = false;
 	const currentViewer = _skills.bindViewer();
@@ -139,6 +142,35 @@
 		const message =
 			error && typeof error === 'object' && 'message' in error ? error.message : error;
 		toast.error(typeof message === 'string' ? message : $i18n.t('Something went wrong :/'));
+	};
+
+	const download = async (skill: SkillItem) => {
+		if (
+			skill.kind !== 'native' ||
+			!verifyViewer() ||
+			downloading ||
+			loading ||
+			saving ||
+			!filteredItems?.includes(skill)
+		)
+			return;
+		downloading = true;
+		try {
+			const file = await readNativeSkillFile(token, skill.key);
+			if (!verifyViewer()) return;
+			const link = document.createElement('a');
+			link.href = URL.createObjectURL(file);
+			try {
+				link.download = 'SKILL.md';
+				link.click();
+			} finally {
+				URL.revokeObjectURL(link.href);
+			}
+		} catch {
+			if (verifyViewer()) toast.error($i18n.t('Download failed'));
+		} finally {
+			downloading = false;
+		}
 	};
 
 	const manage = async (skill: SkillItem | null, action: 'toggle' | 'delete' | 'choice') => {
@@ -284,6 +316,19 @@
 			<div class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,22rem),1fr))] gap-3">
 				{#each filteredItems as skill (skill.kind + ':' + skill.key)}
 					<SkillCard item={skill} {view} {saving} on:choice={() => manage(skill, 'choice')}>
+						{#if skill.kind === 'native'}
+							<Tooltip content={$i18n.t('Download')}>
+								<button
+									type="button"
+									class="focus-ring flex size-6 items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 disabled:opacity-50 dark:hover:bg-gray-800"
+									aria-label={$i18n.t('Download')}
+									disabled={saving || downloading}
+									on:click={() => download(skill)}
+								>
+									<Download />
+								</button>
+							</Tooltip>
+						{/if}
 						{#if skill.kind === 'native' && skill.write_access && mayManageNativeSkill($user, skill)}
 							<fieldset
 								disabled={saving}
