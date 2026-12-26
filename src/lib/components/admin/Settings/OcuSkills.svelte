@@ -8,14 +8,12 @@
 	import {
 		deleteSkill,
 		getAdminSkills,
-		updateSkillAccess,
 		updateSkillDisplayName,
 		uploadSkill,
-		type OcuAdminSkill,
-		type OcuSkillGrant
+		type OcuAdminSkill
 	} from '$lib/apis/ocu/skills';
 	import ConfirmDialog from '$lib/components/common/ConfirmDialog.svelte';
-	import AccessControlModal from '$lib/components/workspace/common/AccessControlModal.svelte';
+	import SkillAccess from '$lib/components/workspace/Skills/SkillAccess.svelte';
 	import AdminSettingRow from './AdminSettingRow.svelte';
 	import AdminSettingSection from './AdminSettingSection.svelte';
 
@@ -33,9 +31,8 @@
 	let uploadInput: HTMLInputElement;
 	let uploadError = '';
 
-	let showAccess = false;
-	let accessName = '';
-	let accessGrants: OcuSkillGrant[] = [];
+	let access: SkillAccess;
+	let savingAccess = false;
 
 	let showDelete = false;
 	let deleteName = '';
@@ -67,31 +64,6 @@
 		}
 	};
 
-	const openAccess = (skill: OcuAdminSkill) => {
-		accessName = skill.name;
-		accessGrants = skill.access_grants;
-		showAccess = true;
-	};
-
-	// AccessControl has already written the edited set into the bound accessGrants.
-	const saveAccess = async () => {
-		const name = accessName;
-		try {
-			const updated = await updateSkillAccess(localStorage.token, name, accessGrants);
-			skills = skills.map((skill) =>
-				skill.name === name ? { ...skill, access_grants: updated.access_grants } : skill
-			);
-		} catch (error) {
-			toast.error(reason(error));
-			await loadSkills();
-			if (accessName === name) {
-				accessGrants = skills.find((skill) => skill.name === name)?.access_grants ?? [];
-			}
-		} finally {
-			skillTotal.refresh();
-		}
-	};
-
 	// Sent as typed: the server trims it and stores '' as no display name.
 	const saveDisplayName = async (name: string) => {
 		try {
@@ -118,13 +90,7 @@
 	onMount(loadSkills);
 </script>
 
-<AccessControlModal
-	bind:show={showAccess}
-	bind:accessGrants
-	accessRoles={['read']}
-	shareOpen={false}
-	onChange={saveAccess}
-/>
+<SkillAccess bind:this={access} bind:busy={savingAccess} />
 
 <ConfirmDialog
 	bind:show={showDelete}
@@ -198,7 +164,8 @@
 								data-cy="ocu-skills-access-{skill.name}"
 								class={actionButtonClass}
 								type="button"
-								on:click={() => openAccess(skill)}
+								disabled={savingAccess}
+								on:click={() => access.open({ kind: 'uploaded', key: skill.name })}
 							>
 								{$i18n.t('Access')}
 							</button>

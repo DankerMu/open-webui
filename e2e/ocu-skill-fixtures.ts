@@ -1,8 +1,9 @@
 import { readFileSync } from 'node:fs';
 import * as path from 'node:path';
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import { openAuthenticatedPage, post, type Admin } from './ocu-auth';
 import { context } from './ocu-fixtures';
+import { hold } from './chat-send-fixtures';
 
 // smoke/fixtures/ocu-invoice-builder.zip (sha256 d421e2f8c090b3cf6b43784077603066e39462964a6ef193b92fec7a2333080c)
 // holds one SKILL.md named invoice-builder; it was built from the repo root with:
@@ -18,6 +19,61 @@ export const STUB_MODEL = 'ocu-stub-model';
 export const STUB_REPLY = 'Stub reply. Saw: no OCU system prompt.';
 
 export const byCy = (page: Page, cy: string) => page.locator(`[data-cy="${cy}"]`);
+
+// Return a committed settings write while a different access read occupies the center.
+export async function overlapPackageAccess(
+	page: Page,
+	open: Locator,
+	published: Locator,
+	makePublic: boolean
+) {
+	await page.goto('/workspace/skills' + new URL(DEEP_LINK, page.url()).search);
+	await expect(published).toBeChecked({ checked: !makePublic });
+	await byCy(page, 'ocu-skills-access-' + INVOICE).click();
+	const dialog = page.getByRole('dialog');
+	const committed = Promise.withResolvers<void>();
+	const reply = Promise.withResolvers<void>();
+	const path = SKILLS_PATH + '/' + INVOICE + '/access';
+	await page.route(
+		'**' + path,
+		async (route) => {
+			const response = await route.fetch();
+			expect(response.status()).toBe(200);
+			committed.resolve();
+			await reply.promise;
+			await route.fulfill({ response });
+		},
+		{ times: 1 }
+	);
+	try {
+		await dialog
+			.last()
+			.locator('select#models')
+			.selectOption(makePublic ? 'public' : 'private');
+		await committed.promise;
+		await dialog.last().getByRole('button').first().click();
+		await expect(dialog.locator('select#models')).toHaveCount(0);
+		await page.keyboard.press('Escape');
+		await expect(dialog).toHaveCount(0);
+		await expect(byCy(page, 'ocu-skills-access-' + INVOICE)).toHaveCount(0);
+		const read = await hold(page, SKILLS_PATH + '/admin', 'GET');
+		try {
+			await open.click();
+			await read.reached;
+			const refreshed = page.waitForResponse(
+				(response) => new URL(response.url()).pathname === '/api/v1/skill-center/'
+			);
+			reply.resolve();
+			expect((await refreshed).status()).toBe(200);
+		} finally {
+			read.release();
+		}
+		await expect(open).toBeEnabled();
+		await expect(published).toBeChecked({ checked: makePublic });
+	} finally {
+		reply.resolve();
+	}
+}
 
 /** Sign in, switch to Chinese on `/` and reload; a deep link must come after the reload. */
 export async function openInChinese(page: Page) {

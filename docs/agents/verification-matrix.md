@@ -77,3 +77,9 @@ The delete waits while the same employee updates their status through the sideba
 ### Workspace tabs — skill publication
 
 `make verify-ui-ocu` runs `ocu-skill-choices.e2e.ts` with an employee who owns a package and can write a native skill with the same key. The test holds a double click while an administrator changes both group grants. It checks the two boolean-only requests, retained grants and actual state after withdrawal. It projects the loss of a sharing permission in the browser. A simulated 403, mismatched replies after commit and a failed refresh exercise error reporting and read-only retry. Only the induced 403 and 400 console errors are expected. Screenshot in `.run/ui-evidence/skill-publication.png`.
+
+### Workspace tabs — administrator skill access
+
+The browser holds the settings overlay's committed response until the center starts reading the management list or a card's grants. Each change must produce one write and update the publication switch without reloading. Closing the access dialog during a group removal's preflight read must still revoke the grant exactly once.
+
+`make verify-ui-ocu` exercises same-key skills in `ocu-skill-choices.e2e.ts`. An administrator adds, promotes and removes a native user grant and edits a package's read-only group grant. It checks the card switches after access changes, including a change through the settings overlay. The employee who owns the package and can edit the native skill sees neither access entry. A controlled personal list omits the package. Its administration entry still allows grant removal, recovers from a simulated 403 and offers no personal actions. Screenshot in `.run/ui-evidence/skill-access.png`. The 403 is the only expected error in the administrator case. Actual read bypass on and off is covered by `test_admin_management_is_not_personal_read_access` in `make test-backend`, including the download response.

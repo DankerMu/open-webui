@@ -1,4 +1,5 @@
 import { WEBUI_API_BASE_URL } from '$lib/constants';
+import { skillGrantFields } from '$lib/utils/skill-management';
 
 // The shape GET /admin returns and POST /{name}/access accepts (read-only, never "anyone");
 // AccessControl adds an optional id.
@@ -57,9 +58,12 @@ const fetchSkills = async (
 const requestSkills = async (...args: Parameters<typeof fetchSkills>) =>
 	(await fetchSkills(...args)).json();
 
+const validName = (name: string) =>
+	typeof name === 'string' && /^[a-z0-9][a-z0-9-]{0,63}$/.test(name);
+
 export async function downloadSkill(token: string, name: string): Promise<File> {
 	// The upload key is both a single route segment and the attachment basename.
-	if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(name)) throw new Error('Invalid package name');
+	if (!validName(name)) throw new Error('Invalid package name');
 	const response = await fetchSkills(token, 'GET', `/${name}/download`);
 	const filename = `${name}.zip`;
 	if (
@@ -73,8 +77,33 @@ export async function downloadSkill(token: string, name: string): Promise<File> 
 	return new File([zip], filename, { type: zip.type });
 }
 
-export const getAdminSkills = (token: string): Promise<OcuAdminSkill[]> =>
-	requestSkills(token, 'GET', '/admin');
+export function packageGrants(grants: unknown): OcuSkillGrant[] {
+	if (
+		!Array.isArray(grants) ||
+		!grants.every(
+			(g) =>
+				g &&
+				['user', 'group'].includes(g.principal_type) &&
+				typeof g.principal_id === 'string' &&
+				g.principal_id &&
+				g.permission === 'read'
+		)
+	)
+		throw new Error('Invalid package access grants');
+	return grants;
+}
+
+export async function getAdminSkills(token: string): Promise<OcuAdminSkill[]> {
+	const rows = await requestSkills(token, 'GET', '/admin');
+	if (
+		!Array.isArray(rows) ||
+		!rows.every((row) => validName(row?.name)) ||
+		new Set(rows.map((row) => row.name)).size !== rows.length
+	)
+		throw new Error('Invalid package listing');
+	for (const row of rows) packageGrants(row.access_grants);
+	return rows;
+}
 
 export async function publishSkill(token: string, name: string, published: boolean): Promise<void> {
 	const stored = await requestSkills(token, 'POST', `/${encodeURIComponent(name)}/publish`, {
@@ -96,13 +125,7 @@ export const updateSkillAccess = (
 ): Promise<OcuAdminSkill> =>
 	requestSkills(token, 'POST', `/${encodeURIComponent(name)}/access`, {
 		type: 'application/json',
-		data: JSON.stringify({
-			access_grants: accessGrants.map(({ principal_type, principal_id, permission }) => ({
-				principal_type,
-				principal_id,
-				permission
-			}))
-		})
+		data: JSON.stringify({ access_grants: skillGrantFields(accessGrants) })
 	});
 
 // The server trims the value; an empty string or null clears the display name.

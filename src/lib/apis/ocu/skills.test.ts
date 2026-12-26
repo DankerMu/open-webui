@@ -84,6 +84,40 @@ describe('ocu skills client', () => {
 		expect(calls[0].init.body).toBeUndefined();
 	});
 
+	it.each(
+		[
+			null,
+			[null],
+			[...adminListing, ...adminListing],
+			[{ ...adminListing[0], name: '..' }],
+			[{ ...adminListing[0], access_grants: null }],
+			[
+				{
+					...adminListing[0],
+					access_grants: [{ principal_type: 'user', principal_id: '', permission: 'read' }]
+				}
+			],
+			[
+				{
+					...adminListing[0],
+					access_grants: [{ principal_type: 'anyone', principal_id: '*', permission: 'read' }]
+				}
+			],
+			[
+				{
+					...adminListing[0],
+					access_grants: [{ principal_type: 'user', principal_id: '*', permission: 'write' }]
+				}
+			]
+		].map((data) => ({ data }))
+	)(
+		'rejects an unusable access list %# instead of editing an empty grant set',
+		async ({ data }) => {
+			stubFetch(() => json(data));
+			await expect(getAdminSkills(TOKEN)).rejects.toThrow();
+		}
+	);
+
 	it('uploads the raw ZIP bytes as the request body, not multipart', async () => {
 		const calls = stubFetch(() => json(uploaded));
 		const zip = new Blob(['PK\u0003\u0004'], { type: 'application/zip' });

@@ -5,6 +5,7 @@ import { expect, type BrowserContext, type Locator, type Page } from '@playwrigh
 import {
 	addGroup,
 	addMember,
+	addSkill,
 	cleanUp,
 	collectErrors,
 	openMemberContext,
@@ -12,12 +13,15 @@ import {
 } from './agent-fixtures';
 import { admin, post, test } from './ocu-auth';
 import { evidence } from './ocu-fixtures';
+import { hold } from './chat-send-fixtures';
 import {
+	DEEP_LINK,
 	INVOICE,
 	INVOICE_FIXTURE,
 	SKILLS_PATH,
 	UPLOAD_PATH,
 	openInChinese,
+	overlapPackageAccess,
 	removeQuietly,
 	uploadRaw
 } from './ocu-skill-fixtures';
@@ -403,6 +407,7 @@ async function publishBoth(editor: Page, key: string, changeGrants: () => Promis
 	await expect(manual).toBeEnabled();
 	await expect(zip).toBeEnabled();
 	await expect(editor.getByRole('button', { name: '访问', exact: true })).toHaveCount(0);
+	await expect(editor.getByRole('button', { name: '管理 · 脚本包', exact: true })).toHaveCount(0);
 	const error = editor.getByText('发生错误', { exact: true });
 	await editor.route('**' + pack, (route) => route.fulfill({ status: 403, json: {} }), {
 		times: 1
@@ -589,4 +594,200 @@ test('a writer publishes and withdraws the two same-key skills without replaying
 		}
 	}
 	check(0);
+});
+
+test('administrator grants separate access to same-key skills and a management-only package', async ({
+	page
+}) => {
+	test.setTimeout(120_000);
+	page.setDefaultTimeout(12_000);
+	const path = SKILLS_PATH + '/' + INVOICE;
+	const native = '/api/v1/skills/id/' + INVOICE;
+	const check = collectErrors(page, [
+		{ path: path + '/access', status: 403, times: 1, clientLog: false }
+	]);
+	await openInChinese(page);
+	const api = await admin(page);
+	const prefix = runPrefix('access');
+	const member = await addMember(api, prefix, '临时同事');
+	const groups: string[] = [];
+	const skills: string[] = [];
+	let uploaded = false;
+	try {
+		await uploadRaw(api, INVOICE_FIXTURE);
+		uploaded = true;
+		await addSkill(api, { id: INVOICE, name: '编写发票' });
+		skills.push(INVOICE);
+		groups.push(await addGroup(api, prefix));
+		const userGrant = { principal_type: 'user', principal_id: member.id, permission: 'read' };
+		const groupGrant = { principal_type: 'group', principal_id: groups[0], permission: 'read' };
+		const manual = page.locator('#skill-item-native-' + INVOICE);
+		const pack = page.locator('#skill-item-uploaded-' + INVOICE);
+		const access = (row: Locator) => row.getByRole('button', { name: '访问', exact: true });
+		const published = (row: Locator) => row.getByRole('switch', { name: '发布', exact: true });
+		const dialog = page.getByRole('dialog').last();
+		const visibility = dialog.locator('select#models');
+		const level = dialog.getByRole('combobox', { name: '访问级别' });
+		const packageGrants = async () => {
+			const res = await api.request.get(SKILLS_PATH + '/admin', { headers: api.headers });
+			return (await res.json()).find((item: { name: string }) => item.name === INVOICE)
+				.access_grants;
+		};
+		const nativeGrants = async () => {
+			const res = await api.request.get(native, { headers: api.headers });
+			return (await res.json()).access_grants;
+		};
+		const add = async (name: string) => {
+			await dialog.getByRole('button', { name: '添加访问' }).click();
+			await dialog.getByRole('button', { name: new RegExp(name) }).click();
+			await dialog.getByRole('button', { name: '添加', exact: true }).click();
+		};
+		const remove = async (name: string) => {
+			await dialog
+				.locator('div.justify-between')
+				.filter({ hasText: name })
+				.last()
+				.getByRole('button')
+				.click();
+		};
+		const requests: string[] = [];
+		page.on('request', (req) => {
+			const pathname = new URL(req.url()).pathname;
+			if (pathname.startsWith(SKILLS_PATH) || pathname.startsWith(native))
+				requests.push(req.method() + ' ' + pathname);
+		});
+		await page.goto('/workspace/skills');
+		await expect(access(manual)).toBeEnabled();
+		await expect(access(pack)).toBeEnabled();
+		expect(requests).not.toContain('GET ' + SKILLS_PATH + '/admin');
+		await access(manual).click();
+		await expect(visibility).toHaveValue('private');
+		await page.keyboard.press('Escape');
+		await expect(dialog).toHaveCount(0);
+		expect(requests.filter((req) => req.startsWith('POST'))).toEqual([]);
+		await access(manual).click();
+		await add('临时同事');
+		await expect(level).toBeEnabled();
+		await level.selectOption('write');
+		await expect
+			.poll(nativeGrants)
+			.toEqual(
+				expect.arrayContaining([
+					expect.objectContaining(userGrant),
+					expect.objectContaining({ ...userGrant, permission: 'write' })
+				])
+			);
+		await visibility.selectOption('public');
+		await expect(published(manual)).toBeChecked();
+		await expect(published(pack)).not.toBeChecked();
+		await remove('临时同事');
+		await expect
+			.poll(nativeGrants)
+			.toEqual([expect.objectContaining({ principal_id: '*', permission: 'read' })]);
+		await page.keyboard.press('Escape');
+		await published(manual).click();
+		await expect(published(manual)).not.toBeChecked();
+		await access(manual).click();
+		await expect(visibility).toHaveValue('private');
+		await page.keyboard.press('Escape');
+
+		await access(pack).click();
+		await add(prefix + '-group');
+		await expect.poll(packageGrants).toEqual([groupGrant]);
+		await expect(level).toHaveCount(0);
+		await expect(visibility).toBeEnabled();
+		await page.keyboard.press('Escape');
+		await published(pack).click();
+		await expect(published(pack)).toBeChecked();
+		await access(pack).click();
+		await expect(visibility).toHaveValue('public');
+		await visibility.selectOption('private');
+		await expect(published(pack)).not.toBeChecked();
+		await expect.poll(packageGrants).toEqual([groupGrant]);
+		await page.keyboard.press('Escape');
+
+		// The old settings overlay can still edit the same package over a mounted center.
+		await page.goto('/workspace/skills' + new URL(DEEP_LINK, page.url()).search);
+		await expect(published(pack)).not.toBeChecked();
+		await page.locator('[data-cy="ocu-skills-access-' + INVOICE + '"]').click();
+		await expect(visibility).toHaveValue('private');
+		await visibility.selectOption('public');
+		await expect(published(pack)).toBeChecked();
+		await visibility.selectOption('private');
+		await expect.poll(packageGrants).toEqual([groupGrant]);
+		await expect(published(pack)).not.toBeChecked();
+		const manage = page.getByRole('button', { name: '管理 · 脚本包', exact: true });
+		const writes = () => requests.filter((req) => req === 'POST ' + path + '/access').length;
+		const before = writes();
+		await overlapPackageAccess(page, manage, published(pack), true);
+		expect(writes()).toBe(before + 1);
+		expect(await packageGrants()).toContainEqual({
+			...groupGrant,
+			principal_type: 'user',
+			principal_id: '*'
+		});
+		await overlapPackageAccess(page, access(pack), published(pack), false);
+		expect(writes()).toBe(before + 2);
+		expect(await packageGrants()).toEqual([groupGrant]);
+		await page.goto('/workspace/skills');
+
+		// Project only the personal list. The full administration list and access writes stay real.
+		await page.route(
+			(url) => url.pathname === center,
+			async (route) => {
+				const response = await route.fetch();
+				const body = await response.json();
+				const items = body.items.filter(
+					(item: { kind: string; key: string }) => item.kind !== 'uploaded' || item.key !== INVOICE
+				);
+				await route.fulfill({
+					response,
+					json: { items, total: body.total - (body.items.length - items.length) }
+				});
+			}
+		);
+		await page.reload();
+		await expect(manual).toBeVisible();
+		await expect(pack).toHaveCount(0);
+		await manage.click();
+		await expect(dialog).toContainText(INVOICE);
+		await expect(dialog.getByRole('button', { name: /下载|添加/ })).toHaveCount(0);
+		await access(dialog).click();
+		await expect(dialog.getByText(prefix + '-group')).toBeVisible();
+		await page.screenshot({ path: evidence + '/skill-access.png', animations: 'disabled' });
+		await page.route(
+			'**' + path + '/access',
+			(route) => route.fulfill({ status: 403, json: { detail: '禁止修改授权' } }),
+			{ times: 1 }
+		);
+		await remove(prefix + '-group');
+		await expect(page.getByText('禁止修改授权', { exact: true })).toBeVisible();
+		await expect(dialog.getByText(prefix + '-group')).toBeVisible();
+		expect(await packageGrants()).toEqual([groupGrant]);
+		const checkRead = await hold(page, SKILLS_PATH + '/admin', 'GET');
+		const beforeRemoval = writes();
+		try {
+			await remove(prefix + '-group');
+			await checkRead.reached;
+			await page.keyboard.press('Escape');
+			await expect(page.getByRole('dialog')).toHaveCount(1);
+		} finally {
+			checkRead.release();
+		}
+		await expect.poll(packageGrants).toEqual([]);
+		expect(writes()).toBe(beforeRemoval + 1);
+		await access(dialog).click();
+		await expect(visibility).toHaveValue('private');
+		await expect(dialog.getByText(prefix + '-group')).toHaveCount(0);
+		await expect(pack).toHaveCount(0);
+		expect(requests).not.toContain('GET ' + path + '/download');
+		expect(await nativeGrants()).toEqual([]);
+	} finally {
+		try {
+			if (uploaded) await removeQuietly(api, path);
+		} finally {
+			await cleanUp(api, { skills, groups, userId: member.id });
+		}
+	}
+	check();
 });
