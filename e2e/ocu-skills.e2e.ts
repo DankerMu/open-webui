@@ -694,16 +694,40 @@ test('skill center keeps identical keys independent across All, Mine and mixed p
 
 			// A filtered delete removes the native item only, even after a lost reply.
 			const deletion = `/api/v1/skills/id/${INVOICE}/delete`;
+			const commit = Promise.withResolvers<void>();
 			await center.route('**' + deletion, async (route) => {
+				await commit.promise;
 				const response = await route.fetch();
 				expect(await response.json()).toBe(true);
 				native.splice(native.indexOf(INVOICE), 1);
 				await route.fulfill({ response, json: false });
 			});
-			await manual.getByRole('button', { name: '删除' }).click();
-			await center.getByRole('dialog').getByRole('button', { name: '确认' }).click();
-			await expect(center.getByText('没有找到技能', { exact: true })).toBeVisible();
+			try {
+				await manual.getByRole('button', { name: '删除' }).click();
+				const started = center.waitForRequest('**' + deletion, { timeout: 15000 });
+				await center.getByRole('dialog').getByRole('button', { name: '确认' }).click();
+				await started;
+				// A profile refresh replaces the same employee's session object. Let its
+				// full count arrive while the write is still waiting at the HTTP boundary.
+				await center.locator('button[aria-label="用户菜单"]:visible').first().click();
+				await center.getByRole('button', { name: '更新您的状态' }).click();
+				await center.locator('#status-message').fill('核对发票');
+				const session = center.waitForResponse('**/api/v1/auths/', { timeout: 15000 });
+				const snapshot = center.waitForResponse('**/api/v1/skill-center/?view=all&page=1', {
+					timeout: 15000
+				});
+				await center.getByRole('dialog').getByRole('button', { name: '保存' }).click();
+				expect((await (await session).json()).id).toBe(member.id);
+				expect((await (await snapshot).json()).total).toBe(32);
+				await expectTotal(32);
+				const completed = center.waitForResponse('**' + deletion, { timeout: 15000 });
+				commit.resolve();
+				expect(await (await completed).json()).toBe(false);
+			} finally {
+				commit.resolve();
+			}
 			await expectTotal(31);
+			await expect(center.getByText('没有找到技能', { exact: true })).toBeVisible();
 			await expect(mine).toHaveAttribute('aria-selected', 'true');
 			await expect(center.getByRole('textbox', { name: '搜索技能' })).toHaveValue('发票');
 			await center.getByRole('button', { name: '清空搜索内容' }).click();

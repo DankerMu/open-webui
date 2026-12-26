@@ -97,6 +97,43 @@ describe('the unfiltered chat skill cache', () => {
 		expect(get(cache)).toBeNull();
 	});
 
+	it('still retires a pre-commit read when the current employee updates their profile', async () => {
+		const { user, cache, fetch } = fixture();
+		fetch.mockResolvedValueOnce(Response.json(old)).mockResolvedValueOnce(Response.json(current));
+		const finish = cache.beginWrite();
+		user.set({ id: 'owner' });
+		expect(await cache.load()).toBe('ready');
+		expect(get(cache)).toEqual(old);
+		expect(finish()).toBe(true);
+		expect(get(cache)).toBeNull();
+		expect(await cache.load()).toBe('ready');
+		expect(get(cache)).toEqual(current);
+	});
+
+	it('keeps the write owner while discarding reads made before a same-session profile refresh', async () => {
+		const { user, cache, fetch } = fixture();
+		const late = Promise.withResolvers<Response>();
+		fetch.mockReturnValueOnce(late.promise);
+		const write = cache.beginWrite();
+		const before = cache.load();
+		user.set({ id: 'owner' });
+		late.resolve(Response.json(old));
+		expect(await before).toBe('stale');
+		expect(get(cache)).toBeNull();
+		expect(write()).toBe(false);
+	});
+
+	it.each(['user', 'credential'])('does not carry a write across a %s change', async (change) => {
+		const { user, cache, fetch, storage } = fixture();
+		const finish = cache.beginWrite();
+		if (change === 'credential') storage.token = crypto.randomUUID();
+		user.set({ id: change === 'user' ? 'other' : 'owner' });
+		fetch.mockResolvedValueOnce(Response.json(current));
+		expect(await cache.load()).toBe('ready');
+		expect(finish()).toBeNull();
+		expect(get(cache)).toEqual(current);
+	});
+
 	it('does not accept a response after the browser credential changes', async () => {
 		const { cache, storage, fetch } = fixture();
 		fetch.mockResolvedValueOnce(Response.json(old)).mockResolvedValueOnce(Response.json(current));

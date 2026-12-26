@@ -57,3 +57,5 @@ The isolated `ocu-skills.e2e.ts` case uses a real ZIP and a native skill with th
 ### Workspace tabs — skill total
 
 `make verify-ui-ocu` uses a real ZIP and native skills in `ocu-skills.e2e.ts`. It compares the tab with the unfiltered center total through search, paging, Mine and removal of an addition. A native delete commits before the test replaces its reply with a failure. The count follows the stored result while the filter stays in place. Native creation and package upload and deletion from settings also refresh the count. The desktop screenshot is `.run/ui-evidence/skill-tab-total.png`. The count tests in `skill-total.test.ts` cover late replies, identity changes and recovery after a failed read.
+
+The delete waits while the same employee updates their status through the sidebar. After the pre-commit count arrives, the test releases the delete and checks the stored count, the tab and the filtered list without navigating. `skills.test.ts` distinguishes this profile refresh from logout, a new login, an account change and a credential change.
