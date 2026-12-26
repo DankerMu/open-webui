@@ -26,8 +26,19 @@ export function createSkillCache(user: Readable<{ id: string } | null | undefine
 		invalidate();
 	}
 
-	// This singleton has the lifetime of the session store, including logout and re-login.
-	user.subscribe(retireSession);
+	// Profile refreshes can change access, so retire reads. A write in the same
+	// session still owns its completion and must refresh the post-commit state.
+	let viewerId: string | undefined;
+	user.subscribe((viewer) => {
+		const sameSession =
+			viewer &&
+			viewer.id === viewerId &&
+			credential !== undefined &&
+			credential === localStorage.token;
+		viewerId = viewer?.id;
+		if (sameSession) invalidate();
+		else retireSession();
+	});
 
 	function signedIn() {
 		if (!get(user)) return false;

@@ -292,3 +292,11 @@ WebUI 的技能表、授权、接口、聊天与工作空间界面、测试和�
 - Blast radius: 入口判定不一致会让员工无处进入技能中心，或让仅可使用技能的人打开管理界面。
 - Selected risk packs: Auth, Shared state, Legacy compatibility, Error handling, Documentation
 - Evidence floor: [任务 32.1](tasks.md) 及对应门禁。
+
+### #1315 · 技能页签使用合并总数
+
+- Issue type: feature
+- Fixture level: expanded（与上游建议一致）
+- Blast radius: 工作空间初次加载与筛选结果会互相覆盖，导致不同视图的数字不一致或泄露其他用户的总数。
+- Selected risk packs: API, Auth, Shared state, Resource limits, Legacy compatibility, Error handling, Documentation
+- Evidence floor: [任务 33.1](tasks.md) 及对应门禁。
