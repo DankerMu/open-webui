@@ -31,6 +31,9 @@
 
 	let saving = false;
 	let loaded = false;
+	let retired = false;
+	const currentViewer = _skills.bindViewer();
+	const token = localStorage.token;
 
 	let query = '';
 	let searchDebounceTimer: ReturnType<typeof setTimeout> | undefined;
@@ -49,29 +52,45 @@
 	const perPage = SKILLS_PER_PAGE;
 	let page = 1;
 
-	$: if (loaded) {
+	// A storage notification can arrive after a queued click. Check at the
+	// action boundary too, then let the existing login bootstrap verify the new session.
+	const verifyViewer = () => {
+		if (retired) return false;
+		if (currentViewer()) return true;
+		retired = true;
+		loaded = false;
+		readSequence++;
+		clearTimeout(searchDebounceTimer);
+		filteredItems = selectedSkill = null;
+		showDeleteConfirm = false;
+		workspaceActions.set([]);
+		window.location.reload();
+		return false;
+	};
+
+	$: if (loaded && verifyViewer()) {
 		workspaceActions.set([
 			{
 				id: 'skills-new',
 				label: $i18n.t('Create'),
-				href: '/workspace/skills/create',
+				onClick: () => {
+					if (verifyViewer()) return goto('/workspace/skills/create');
+				},
 				visible: mayManageSkills($user)
 			}
 		]);
 	}
 
 	const loadSkillItems = async () => {
-		if (!loaded || searchDebounceTimer !== undefined) return;
+		if (!loaded || !verifyViewer() || searchDebounceTimer !== undefined) return;
 
 		const sequence = ++readSequence;
-		const token = localStorage.token;
 		loading = true;
 		try {
 			const res = await (view === 'all' && !query && page === 1
 				? skillTotal.firstPage()
 				: getSkillCenter(token, { view, query, page }));
-			if (sequence !== readSequence) return;
-			if (token !== localStorage.token) throw new Error('Session changed');
+			if (sequence !== readSequence || !verifyViewer()) return;
 			// Even if the DELETE response never arrived, the new total identifies the last page.
 			const lastPage = Math.max(1, Math.ceil(res.total / perPage));
 			if (page > lastPage) {
@@ -81,7 +100,7 @@
 			filteredItems = res.items;
 			total = res.total;
 		} catch {
-			if (sequence !== readSequence) return;
+			if (sequence !== readSequence || !verifyViewer()) return;
 			// A failed read must never re-enable an old switch: the endpoint inverts stored state.
 			filteredItems = null;
 		}
@@ -123,7 +142,15 @@
 	};
 
 	const manage = async (skill: SkillItem | null, action: 'toggle' | 'delete' | 'choice') => {
-		if (!skill || !loaded || saving || loading || !filteredItems?.includes(skill)) return;
+		if (
+			!skill ||
+			!loaded ||
+			!verifyViewer() ||
+			saving ||
+			loading ||
+			!filteredItems?.includes(skill)
+		)
+			return;
 		if (
 			action !== 'choice' &&
 			(skill.kind !== 'native' || !skill.write_access || !mayManageNativeSkill($user, skill))
@@ -131,9 +158,6 @@
 			return;
 		saving = true;
 		const finish = _skills.beginWrite();
-		const token = localStorage.token;
-		const owner = viewer;
-		const current = () => loaded && viewer === owner && token === localStorage.token;
 		try {
 			if (action === 'choice') {
 				await setSkillAddition(token, skill, !skill.added);
@@ -146,18 +170,19 @@
 				if ((await deleteSkillById(token, skill.key)) !== true) {
 					throw new Error($i18n.t('Something went wrong :/'));
 				}
-				if (current()) toast.success($i18n.t('Skill deleted successfully'));
+				if (verifyViewer()) toast.success($i18n.t('Skill deleted successfully'));
 			}
 		} catch (error) {
-			if (current()) reportFailure(action === 'choice' ? null : error);
+			if (verifyViewer()) reportFailure(action === 'choice' ? null : error);
 		} finally {
 			const warm = finish();
 			if (warm !== null) {
 				skillTotal.refresh();
 				await loadSkillItems();
-				if (warm && current()) {
+				if (warm && verifyViewer()) {
 					const status = await _skills.load();
-					if (status === 'failed' && current()) toast.error($i18n.t('Something went wrong :/'));
+					if (status === 'failed' && verifyViewer())
+						toast.error($i18n.t('Something went wrong :/'));
 				}
 			}
 			saving = false;
@@ -168,16 +193,19 @@
 	// Once loaded, the local write handler refreshes the current view itself.
 	onMount(() =>
 		_skills.writes.subscribe((count) => {
-			if (!count) loaded = true;
+			if (verifyViewer() && !count) loaded = true;
 		})
 	);
 
 	onDestroy(() => {
+		retired = true;
 		loaded = false;
 		readSequence++;
 		clearTimeout(searchDebounceTimer);
 	});
 </script>
+
+<svelte:window on:storage={verifyViewer} on:focus={verifyViewer} on:pageshow={verifyViewer} />
 
 <svelte:head>
 	<!-- LICENSE covers this Open WebUI browser-title identifier.
@@ -266,8 +294,10 @@
 										class="focus-ring flex size-6 items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800"
 										type="button"
 										aria-label={$i18n.t('Edit')}
-										on:click={() =>
-											goto(`/workspace/skills/edit?id=${encodeURIComponent(skill.key)}`)}
+										on:click={() => {
+											if (verifyViewer())
+												goto(`/workspace/skills/edit?id=${encodeURIComponent(skill.key)}`);
+										}}
 									>
 										<Pencil className="size-4" />
 									</button>
@@ -278,6 +308,7 @@
 										type="button"
 										aria-label={$i18n.t('Delete')}
 										on:click={() => {
+											if (!verifyViewer()) return;
 											selectedSkill = skill;
 											showDeleteConfirm = true;
 										}}

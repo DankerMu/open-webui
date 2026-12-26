@@ -51,6 +51,22 @@ export function createSkillCache(user: Readable<{ id: string } | null | undefine
 		return true;
 	}
 
+	// A mounted center belongs to one login, not whichever login is in shared
+	// browser storage when the user next clicks. Profile refreshes keep this lease.
+	function bindViewer() {
+		const owner = signedIn() ? session : null;
+		return () => {
+			const viewer = get(user);
+			return Boolean(
+				viewer &&
+				owner === session &&
+				credential &&
+				credential === localStorage.token &&
+				(!('token' in viewer) || viewer.token === credential)
+			);
+		};
+	}
+
 	async function load(): Promise<ReadResult> {
 		if (!signedIn()) return 'stale';
 		if (get(rows) !== null) return 'ready';
@@ -86,5 +102,11 @@ export function createSkillCache(user: Readable<{ id: string } | null | undefine
 		};
 	}
 
-	return { subscribe: rows.subscribe, load, beginWrite, writes: { subscribe: writes.subscribe } };
+	return {
+		subscribe: rows.subscribe,
+		load,
+		beginWrite,
+		bindViewer,
+		writes: { subscribe: writes.subscribe }
+	};
 }
