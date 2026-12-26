@@ -1,0 +1,110 @@
+import { get, writable } from 'svelte/store';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createSkillCache } from './skills';
+
+const old = [{ id: 'removed', name: 'Removed', is_active: true }];
+const current = [{ id: 'kept', name: 'Kept', is_active: true }];
+
+function fixture() {
+	const user = writable<{ id: string } | null>({ id: 'owner' });
+	const storage = { token: crypto.randomUUID() };
+	const fetch = vi.fn<typeof globalThis.fetch>();
+	vi.stubGlobal('localStorage', storage);
+	vi.stubGlobal('fetch', fetch);
+	return { user, storage, fetch, cache: createSkillCache(user) };
+}
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe('the unfiltered chat skill cache', () => {
+	it('shares a single read between chat and its menu and caches an empty result', async () => {
+		const { cache, fetch } = fixture();
+		fetch.mockResolvedValueOnce(Response.json([]));
+		expect(await Promise.all([cache.load(), cache.load()])).toEqual(['ready', 'ready']);
+		expect(await cache.load()).toBe('ready');
+		expect(get(cache)).toEqual([]);
+		expect(fetch).toHaveBeenCalledTimes(1);
+		expect(fetch.mock.calls[0][0]).toBe('/api/v1/skills/?');
+	});
+
+	it.each(['success', 'failure'])('drops a pre-write %s after a new read', async (reply) => {
+		const { cache, fetch } = fixture();
+		const late = Promise.withResolvers<Response>();
+		fetch.mockReturnValueOnce(late.promise).mockResolvedValueOnce(Response.json(current));
+		const first = cache.load();
+		const finish = cache.beginWrite();
+		expect(finish()).toBe(true);
+		expect(await cache.load()).toBe('ready');
+		late.resolve(
+			reply === 'success' ? Response.json(old) : Response.json({ detail: 'old' }, { status: 400 })
+		);
+		expect(await first).toBe('stale');
+		expect(get(cache)).toEqual(current);
+	});
+
+	it('retires reads started during the write without clearing the subsequent pending read', async () => {
+		const { cache, fetch } = fixture();
+		const before = Promise.withResolvers<Response>();
+		const after = Promise.withResolvers<Response>();
+		fetch.mockReturnValueOnce(before.promise).mockReturnValueOnce(after.promise);
+		const finish = cache.beginWrite();
+		const during = cache.load();
+		expect(finish()).toBe(true);
+		const next = cache.load();
+		before.resolve(Response.json(old));
+		expect(await during).toBe('stale');
+		expect(get(cache)).toBeNull();
+		const menu = cache.load();
+		after.resolve(Response.json(current));
+		expect(await Promise.all([next, menu])).toEqual(['ready', 'ready']);
+		expect(fetch).toHaveBeenCalledTimes(2);
+		expect(get(cache)).toEqual(current);
+	});
+
+	it('keeps a cold cache lazy and lets consumers retry null and rejected reads', async () => {
+		const { cache, fetch } = fixture();
+		expect(cache.beginWrite()()).toBe(false);
+		expect(fetch).not.toHaveBeenCalled();
+		fetch
+			.mockResolvedValueOnce(Response.json(null))
+			.mockResolvedValueOnce(Response.json({ detail: 'refused' }, { status: 400 }))
+			.mockResolvedValueOnce(Response.json(current));
+		expect(await cache.load()).toBe('failed');
+		expect(await cache.load()).toBe('failed');
+		expect(get(cache)).toBeNull();
+		expect(await cache.load()).toBe('ready');
+		expect(get(cache)).toEqual(current);
+		const finish = cache.beginWrite();
+		expect(get(cache)).toBeNull();
+		expect(finish()).toBe(true);
+	});
+
+	it('rejects old reads and write completions across logout and sign-in, even for the same id', async () => {
+		const { user, cache, fetch } = fixture();
+		const late = Promise.withResolvers<Response>();
+		fetch.mockReturnValueOnce(late.promise).mockResolvedValueOnce(Response.json(current));
+		const finish = cache.beginWrite();
+		const first = cache.load();
+		user.set(null);
+		expect(await cache.load()).toBe('stale');
+		user.set({ id: 'owner' });
+		expect(await cache.load()).toBe('ready');
+		late.resolve(Response.json(old));
+		expect(await first).toBe('stale');
+		expect(finish()).toBeNull();
+		expect(get(cache)).toEqual(current);
+		user.set({ id: 'reader' });
+		expect(get(cache)).toBeNull();
+	});
+
+	it('does not accept a response after the browser credential changes', async () => {
+		const { cache, storage, fetch } = fixture();
+		fetch.mockResolvedValueOnce(Response.json(old)).mockResolvedValueOnce(Response.json(current));
+		const first = cache.load();
+		storage.token = crypto.randomUUID();
+		expect(await first).toBe('stale');
+		expect(get(cache)).toBeNull();
+		expect(await cache.load()).toBe('ready');
+		expect(get(cache)).toEqual(current);
+	});
+});

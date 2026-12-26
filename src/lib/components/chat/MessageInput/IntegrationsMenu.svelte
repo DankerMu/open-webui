@@ -188,10 +188,12 @@
 			return;
 		}
 
-		if ($_skills === null) {
-			await _skills.set(await getSkills(localStorage.token));
-		}
+		const result = await _skills.load();
 		if (requestId !== skillRequestId) return;
+		if (result !== 'ready') {
+			skills = null;
+			return;
+		}
 		setSkills($_skills, q);
 	};
 

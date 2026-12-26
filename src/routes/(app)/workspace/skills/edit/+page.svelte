@@ -1,22 +1,26 @@
 <script lang="ts">
 	import { toast } from 'svelte-sonner';
 	import { goto } from '$app/navigation';
-	import { skills } from '$lib/stores';
-	import { onMount, getContext } from 'svelte';
+	import { skills, user } from '$lib/stores';
+	import { mayManageNativeSkill } from '$lib/utils/skill-management';
+	import { onMount, onDestroy, getContext } from 'svelte';
 
 	const i18n = getContext('i18n');
 
-	import { getSkillById, getSkills, updateSkillById } from '$lib/apis/skills';
+	import { getSkillById, updateSkillById } from '$lib/apis/skills';
 	import { page } from '$app/stores';
 
 	import SkillEditor from '$lib/components/workspace/Skills/SkillEditor.svelte';
 
 	let skill = null;
 	let disabled = false;
+	let active = true;
+	onDestroy(() => (active = false));
 
 	$: skillId = $page.url.searchParams.get('id');
 
 	const onSubmit = async (_skill) => {
+		const finish = skills.beginWrite();
 		const updatedSkill = await updateSkillById(localStorage.token, skillId, _skill).catch(
 			(error) => {
 				toast.error(`${error}`);
@@ -24,9 +28,8 @@
 			}
 		);
 
-		if (updatedSkill) {
+		if (finish() !== null && active && updatedSkill) {
 			toast.success($i18n.t('Skill updated successfully'));
-			await skills.set(await getSkills(localStorage.token));
 			skill = {
 				id: updatedSkill.id,
 				name: updatedSkill.name,
@@ -35,6 +38,9 @@
 				is_active: updatedSkill.is_active,
 				access_grants: updatedSkill?.access_grants === undefined ? [] : updatedSkill?.access_grants
 			};
+			if ((await skills.load()) === 'failed' && active) {
+				toast.error($i18n.t('Something went wrong :/'));
+			}
 		}
 	};
 
@@ -46,7 +52,7 @@
 			});
 
 			if (_skill) {
-				disabled = !_skill.write_access ?? true;
+				disabled = !mayManageNativeSkill($user, _skill);
 				skill = {
 					id: _skill.id,
 					name: _skill.name,

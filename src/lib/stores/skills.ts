@@ -1,0 +1,73 @@
+import { get, writable, type Readable } from 'svelte/store';
+import { getSkills } from '$lib/apis/skills';
+
+type Skill = { id: string; name: string; description?: string; is_active: boolean };
+type ReadResult = 'ready' | 'stale' | 'failed';
+
+// Only unfiltered reads are shared. Search results belong to their requesting component.
+export function createSkillCache(user: Readable<{ id: string } | null | undefined>) {
+	const rows = writable<Skill[] | null>(null);
+	let pending: Promise<ReadResult> | undefined;
+	let generation = 0;
+	let session = 0;
+	let credential: string | undefined;
+
+	function invalidate() {
+		const warm = pending !== undefined || get(rows) !== null;
+		generation++;
+		pending = undefined;
+		rows.set(null);
+		return warm;
+	}
+
+	function retireSession() {
+		session++;
+		credential = undefined;
+		invalidate();
+	}
+
+	// This singleton has the lifetime of the session store, including logout and re-login.
+	user.subscribe(retireSession);
+
+	function signedIn() {
+		if (!get(user)) return false;
+		if (credential !== localStorage.token) {
+			retireSession();
+			credential = localStorage.token;
+		}
+		return true;
+	}
+
+	async function load(): Promise<ReadResult> {
+		if (!signedIn()) return 'stale';
+		if (get(rows) !== null) return 'ready';
+		if (pending) return pending;
+		const requested = generation;
+		const current = () => requested === generation && credential === localStorage.token;
+		pending = getSkills(credential)
+			.then((items): ReadResult => {
+				if (!current()) return 'stale';
+				if (!Array.isArray(items)) return 'failed';
+				rows.set(items);
+				return 'ready';
+			})
+			.catch((): ReadResult => (current() ? 'failed' : 'stale'))
+			.finally(() => {
+				if (generation === requested) pending = undefined;
+			});
+		return pending;
+	}
+
+	// Retire both a read already underway and one that raced the write before its commit.
+	// A lost reply may also mean a commit. A retired session must not evict its successor.
+	function beginWrite() {
+		const owner = signedIn() ? session : null;
+		const warm = invalidate();
+		return () => {
+			if (!signedIn() || session !== owner) return null;
+			return invalidate() || warm;
+		};
+	}
+
+	return { subscribe: rows.subscribe, load, beginWrite };
+}

@@ -252,3 +252,11 @@ WebUI 的技能表、授权、接口、聊天与工作空间界面、测试和�
 - Blast radius: 只移除按钮会遗留文件导入路径，误删共用代码会让创建或单项操作失效。
 - Selected risk packs: File IO, Legacy compatibility, Documentation
 - Evidence floor: [任务 27.1](tasks.md) 及对应门禁。
+
+### #1310 · 原生条目管理与删除确认
+
+- Issue type: refactor
+- Fixture level: expanded（与上游建议一致）
+- Blast radius: 错误展示管理操作会误导只读员工，Shift 绕过确认会误删技能，乐观切换失败可能使界面状态失真。
+- Selected risk packs: API, Auth, File IO, Shared state, Legacy compatibility, Error handling, Documentation
+- Evidence floor: [任务 28.1](tasks.md) 及对应门禁。

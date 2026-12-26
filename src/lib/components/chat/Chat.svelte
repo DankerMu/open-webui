@@ -121,7 +121,6 @@
 		getTaskIdsByChatId
 	} from '$lib/apis';
 	import { getTools } from '$lib/apis/tools';
-	import { getSkills } from '$lib/apis/skills';
 	import { uploadFile } from '$lib/apis/files';
 	import { createOpenAITextStream } from '$lib/apis/streaming';
 	import { getFunctions } from '$lib/apis/functions';
@@ -1050,9 +1049,7 @@
 			if (!$functions) {
 				functions.set(await getFunctions(localStorage.token));
 			}
-			if (!$skills) {
-				skills.set(await getSkills(localStorage.token));
-			}
+			await skills.load();
 			if (selectedModels.length !== 1 && !atSelectedModel) {
 				return;
 			}
