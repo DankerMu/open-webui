@@ -387,10 +387,15 @@ test('route /workspace/skills/editor rechecks the writer after withdrawing publi
 	check(0);
 });
 
-for (const initial of [false, true]) {
-	test(`route /workspace/skills/editor saves an explicit return to published=${initial} after an invalid reply`, async ({
-		page
-	}) => {
+for (const [initial, refresh] of [
+	[false, false],
+	[true, false],
+	[false, true]
+] as const) {
+	const action = refresh
+		? 'accepts fresh grants without republishing'
+		: `saves an explicit return to published=${initial}`;
+	test(`route /workspace/skills/editor ${action} after an invalid reply`, async ({ page }) => {
 		test.setTimeout(100_000);
 		page.setDefaultTimeout(20_000);
 		const check = collectErrors(page);
@@ -435,7 +440,26 @@ for (const initial of [false, true]) {
 			expect(committed.access_grants).toHaveLength(expected(!initial).length);
 			await expect(page.getByText('发生错误', { exact: true })).toBeHidden();
 			await text(page).fill('保留新输入');
-			if (initial) {
+			if (refresh) {
+				const dialog = page.getByRole('dialog');
+				const level = dialog.getByRole('combobox', { name: '访问级别' });
+				await access(page).click();
+				await level.selectOption('write');
+				await expect(level).toHaveValue('write');
+				await page.keyboard.press('Escape');
+				await expect(dialog).toBeHidden();
+				await page.getByRole('button', { name: '保存', exact: true }).click();
+				await page.getByRole('button', { name: '访问控制 · 刷新' }).click();
+				await expect(level).toHaveValue('read');
+				await expect(dialog.locator('select#models')).toHaveValue('public');
+				await page.keyboard.press('Escape');
+				await expect(dialog).toBeHidden();
+				await expect(text(page)).toHaveValue('保留新输入');
+				// Another administrator withdraws after this editor accepted the refreshed grants.
+				await post(api, path + '/access/update', { published: false });
+				expect((await storedSkill(api, id)).access_grants).toEqual([expect.objectContaining(read)]);
+				await text(page).fill('只保存正文');
+			} else if (initial) {
 				await access(page).click();
 				await page.getByRole('dialog').locator('select#models').selectOption('public');
 				await page.keyboard.press('Escape');
@@ -446,15 +470,15 @@ for (const initial of [false, true]) {
 				id,
 				name: id,
 				description: '',
-				content: '保留新输入',
-				published: initial
+				content: refresh ? '只保存正文' : '保留新输入',
+				...(refresh ? {} : { published: initial })
 			});
 			await expect(page.getByText('技能更新成功')).toBeVisible();
 			const stored = await storedSkill(api, id);
 			expect(stored.access_grants).toEqual(expect.arrayContaining(expected(initial)));
 			expect(stored.access_grants).toHaveLength(expected(initial).length);
 			await page.reload();
-			await expect(text(page)).toHaveValue('保留新输入');
+			await expect(text(page)).toHaveValue(sent.content);
 			await expect(publish(page)).toBeChecked({ checked: initial });
 			check(0);
 		} finally {

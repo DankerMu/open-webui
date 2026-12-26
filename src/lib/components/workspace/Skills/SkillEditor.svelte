@@ -64,6 +64,14 @@
 		draft = grants;
 		published = isPublished(grants);
 	};
+	// Only a verified baseline retires a pending choice. A dialog edit or an
+	// authority-only retry must leave the previous publication outcome unresolved.
+	const acceptStoredGrants = (grants: AccessGrant[]) => {
+		stored = grants;
+		chooseAccess(grants);
+		unconfirmed = false;
+		conflict = null;
+	};
 
 	$: if (!edit && name) {
 		id = slugify(name);
@@ -106,10 +114,7 @@
 			return false;
 		}
 		retryAccess = false;
-		if (saved) {
-			stored = confirmedSkillGrants(current, id, {});
-			chooseAccess(stored);
-		}
+		if (saved) acceptStoredGrants(confirmedSkillGrants(current, id, {}));
 		writeAccess = current.write_access;
 		return true;
 	};
@@ -137,10 +142,7 @@
 			if (result?.error) throw result.error;
 			const expected =
 				!edit && !intent.published && !intent.access_grants ? { access_grants: [] } : intent;
-			stored = confirmedSkillGrants(result, id, expected);
-			unconfirmed = false;
-			conflict = null;
-			chooseAccess(stored);
+			acceptStoredGrants(confirmedSkillGrants(result, id, expected));
 			if (collaborator && !(await refreshWriter(true))) return;
 			toast.success($i18n.t(edit ? 'Skill updated successfully' : 'Skill created successfully'));
 			const refresh = await skills.load();
@@ -297,9 +299,7 @@
 							disabled={loading}
 							on:click={() => {
 								if (!conflict) return;
-								stored = conflict;
-								chooseAccess(stored);
-								conflict = null;
+								acceptStoredGrants(conflict);
 								showAccessControlModal = true;
 							}}>{$i18n.t('Access Control')} · {$i18n.t('Refresh')}</button
 						>
