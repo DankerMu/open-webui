@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { getContext, onDestroy } from 'svelte';
-	import type { Writable } from 'svelte/store';
+	import { get, type Writable } from 'svelte/store';
 	import type { i18n as I18n } from 'i18next';
 	import { toast } from 'svelte-sonner';
 	import { config, user, skills, skillTotal } from '$lib/stores';
@@ -41,13 +41,18 @@
 	let draft: AccessGrant[] = [];
 	$: packagesEnabled = workspaceFilesEnabled($config);
 
-	function authorized(item?: Target) {
+	// An accepted change outlives the dialog and even the settings overlay.
+	// Read current privileges directly, including after component subscriptions end.
+	function canSave(item?: Target) {
 		return (
-			active &&
 			currentViewer() &&
-			$user?.role === 'admin' &&
-			(item?.kind === 'native' || packagesEnabled)
+			get(user)?.role === 'admin' &&
+			(item?.kind === 'native' || workspaceFilesEnabled(get(config)))
 		);
+	}
+
+	function authorized(item?: Target) {
+		return active && canSave(item);
 	}
 
 	function report(error?: unknown) {
@@ -125,7 +130,7 @@
 		try {
 			// A full replacement must not replay changes made since opening the dialog.
 			const latest = await read(item);
-			if (!editing || !authorized(item)) return;
+			if (!canSave(item)) return;
 			if (!sameSkillGrants(stored, latest)) {
 				stored = draft = latest;
 				report();
@@ -134,7 +139,7 @@
 			await replace(item, next);
 			stored = draft = next;
 		} catch (error) {
-			if (authorized(item)) report(error);
+			if (canSave(item)) report(error);
 			await recover(item);
 		} finally {
 			const warm = finish();

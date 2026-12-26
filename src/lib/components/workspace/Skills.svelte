@@ -243,13 +243,18 @@
 	};
 
 	// A write can finish after remounting, or in a settings overlay over this page.
-	// Local writes refresh themselves. Let an external write refresh the tab count
-	// first so the visible list can share its post-commit read.
+	// Local writes start their own read synchronously after finish(). Otherwise
+	// join the tab count's refresh, even when an access dialog is busy reading.
 	onMount(() =>
 		_skills.writes.subscribe((count) => {
 			if (!verifyViewer() || count) return;
 			if (!loaded) loaded = true;
-			else if (!saving) queueMicrotask(loadSkillItems);
+			else {
+				const before = readSequence;
+				queueMicrotask(() => {
+					if (before === readSequence) loadSkillItems();
+				});
+			}
 		})
 	);
 

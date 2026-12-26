@@ -18,7 +18,7 @@ const admin = '/api/v1/ocu/skills/admin';
 const detail = '/api/v1/skills/id/weekly';
 const requests: string[] = [];
 const refresh = vi.fn(async () => {});
-let component: ReturnType<typeof mount>;
+let component: ReturnType<typeof mount> | undefined;
 
 function render(reply: (path: string, data: unknown) => unknown, role = 'admin', enabled = true) {
 	user.set({ role, id: 'me' } as SessionUser);
@@ -208,4 +208,44 @@ describe('administrator skill access', () => {
 		expect(requests).toEqual([admin, admin]);
 		expect(dialog()).toBeNull();
 	});
+
+	it.each([
+		{ item: native, closeSettings: false, fail: false },
+		{ item: pack, closeSettings: false, fail: false },
+		{ item: pack, closeSettings: true, fail: false },
+		{ item: pack, closeSettings: true, fail: true }
+	])(
+		'finishes an accepted removal after closing during the grant check %#',
+		async ({ item, closeSettings, fail }) => {
+			const gate = Promise.withResolvers<void>();
+			const bodies: unknown[] = [];
+			const stored = { ...row, id: item.key };
+			const access = render(async (path, data) => {
+				if (requests.length === 2) await gate.promise;
+				if (path === detail) return stored;
+				if (path === admin) return [stored];
+				bodies.push(data);
+				if (fail) throw new Error('access denied');
+				stored.access_grants = [];
+				return stored;
+			});
+			await access.open(item);
+			await vi.waitFor(() => expect(dialog()?.textContent).toContain('Staff'));
+			dialog()!.querySelector<HTMLButtonElement>('button.rounded-full')!.click();
+			await vi.waitFor(() => expect(requests).toHaveLength(2));
+			dialog()!.querySelector('button')!.click();
+			await tick();
+			expect(dialog()).toBeNull();
+			if (closeSettings) {
+				await unmount(component!);
+				component = undefined;
+			}
+			gate.resolve();
+			await vi.waitFor(() => expect(bodies).toEqual([{ access_grants: [] }]));
+			expect(stored.access_grants).toEqual(fail ? [group] : []);
+			expect(toast.error).toHaveBeenCalledTimes(fail ? 1 : 0);
+			expect(refresh).toHaveBeenCalledTimes(closeSettings ? 0 : 1);
+			expect(dialog()).toBeNull();
+		}
+	);
 });

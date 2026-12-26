@@ -13,6 +13,7 @@ import {
 } from './agent-fixtures';
 import { admin, post, test } from './ocu-auth';
 import { evidence } from './ocu-fixtures';
+import { hold } from './chat-send-fixtures';
 import {
 	DEEP_LINK,
 	INVOICE,
@@ -20,6 +21,7 @@ import {
 	SKILLS_PATH,
 	UPLOAD_PATH,
 	openInChinese,
+	overlapPackageAccess,
 	removeQuietly,
 	uploadRaw
 } from './ocu-skill-fixtures';
@@ -714,6 +716,19 @@ test('administrator grants separate access to same-key skills and a management-o
 		await visibility.selectOption('private');
 		await expect.poll(packageGrants).toEqual([groupGrant]);
 		await expect(published(pack)).not.toBeChecked();
+		const manage = page.getByRole('button', { name: '管理 · 脚本包', exact: true });
+		const writes = () => requests.filter((req) => req === 'POST ' + path + '/access').length;
+		const before = writes();
+		await overlapPackageAccess(page, manage, published(pack), true);
+		expect(writes()).toBe(before + 1);
+		expect(await packageGrants()).toContainEqual({
+			...groupGrant,
+			principal_type: 'user',
+			principal_id: '*'
+		});
+		await overlapPackageAccess(page, access(pack), published(pack), false);
+		expect(writes()).toBe(before + 2);
+		expect(await packageGrants()).toEqual([groupGrant]);
 		await page.goto('/workspace/skills');
 
 		// Project only the personal list. The full administration list and access writes stay real.
@@ -734,7 +749,7 @@ test('administrator grants separate access to same-key skills and a management-o
 		await page.reload();
 		await expect(manual).toBeVisible();
 		await expect(pack).toHaveCount(0);
-		await page.getByRole('button', { name: '管理 · 脚本包', exact: true }).click();
+		await manage.click();
 		await expect(dialog).toContainText(INVOICE);
 		await expect(dialog.getByRole('button', { name: /下载|添加/ })).toHaveCount(0);
 		await access(dialog).click();
@@ -749,8 +764,20 @@ test('administrator grants separate access to same-key skills and a management-o
 		await expect(page.getByText('禁止修改授权', { exact: true })).toBeVisible();
 		await expect(dialog.getByText(prefix + '-group')).toBeVisible();
 		expect(await packageGrants()).toEqual([groupGrant]);
-		await remove(prefix + '-group');
+		const checkRead = await hold(page, SKILLS_PATH + '/admin', 'GET');
+		const beforeRemoval = writes();
+		try {
+			await remove(prefix + '-group');
+			await checkRead.reached;
+			await page.keyboard.press('Escape');
+			await expect(page.getByRole('dialog')).toHaveCount(1);
+		} finally {
+			checkRead.release();
+		}
 		await expect.poll(packageGrants).toEqual([]);
+		expect(writes()).toBe(beforeRemoval + 1);
+		await access(dialog).click();
+		await expect(visibility).toHaveValue('private');
 		await expect(dialog.getByText(prefix + '-group')).toHaveCount(0);
 		await expect(pack).toHaveCount(0);
 		expect(requests).not.toContain('GET ' + path + '/download');
