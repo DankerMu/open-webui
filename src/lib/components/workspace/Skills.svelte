@@ -1,7 +1,11 @@
 <script lang="ts">
 	import { toast } from 'svelte-sonner';
 	import { readNativeSkillFile } from '$lib/utils/skill-markdown';
-	import { mayManageNativeSkill, mayManageSkills } from '$lib/utils/skill-management';
+	import {
+		mayChangeSkillPublication,
+		mayManageNativeSkill,
+		mayManageSkills
+	} from '$lib/utils/skill-management';
 
 	import { onMount, getContext, onDestroy } from 'svelte';
 	import type { Writable } from 'svelte/store';
@@ -15,6 +19,7 @@
 	import {
 		getSkillCenter,
 		setSkillAddition,
+		setSkillPublication,
 		SKILLS_PER_PAGE,
 		type SkillItem,
 		type SkillView
@@ -169,7 +174,10 @@
 		}
 	};
 
-	const manage = async (skill: SkillItem | null, action: 'toggle' | 'delete' | 'choice') => {
+	const manage = async (
+		skill: SkillItem | null,
+		action: 'toggle' | 'delete' | 'choice' | 'publish'
+	) => {
 		if (
 			!skill ||
 			!loaded ||
@@ -179,7 +187,9 @@
 			!filteredItems?.includes(skill)
 		)
 			return;
-		if (
+		if (action === 'publish') {
+			if (!mayChangeSkillPublication($user, skill)) return;
+		} else if (
 			action !== 'choice' &&
 			(skill.kind !== 'native' || !skill.write_access || !mayManageNativeSkill($user, skill))
 		)
@@ -187,7 +197,9 @@
 		saving = true;
 		const finish = _skills.beginWrite();
 		try {
-			if (action === 'choice') {
+			if (action === 'publish') {
+				await setSkillPublication(token, skill, !skill.published);
+			} else if (action === 'choice') {
 				await setSkillAddition(token, skill, !skill.added);
 			} else if (action === 'toggle') {
 				const updated = await toggleSkillById(token, skill.key);
@@ -201,7 +213,7 @@
 				if (verifyViewer()) toast.success($i18n.t('Skill deleted successfully'));
 			}
 		} catch (error) {
-			if (verifyViewer()) reportFailure(action === 'choice' ? null : error);
+			if (verifyViewer()) reportFailure(action === 'choice' || action === 'publish' ? null : error);
 		} finally {
 			const warm = finish();
 			if (warm !== null) {
@@ -312,6 +324,19 @@
 			<div class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,22rem),1fr))] gap-3">
 				{#each filteredItems as skill (skill.kind + ':' + skill.key)}
 					<SkillCard item={skill} {view} {saving} on:choice={() => manage(skill, 'choice')}>
+						{#if mayChangeSkillPublication($user, skill)}
+							<fieldset
+								disabled={saving}
+								class="flex items-center gap-1.5 text-xs disabled:opacity-60"
+							>
+								<span>{$i18n.t('Publish')}</span>
+								<Switch
+									ariaLabel={$i18n.t('Publish')}
+									state={skill.published}
+									on:change={() => manage(skill, 'publish')}
+								/>
+							</fieldset>
+						{/if}
 						<Tooltip content={$i18n.t('Download')}>
 							<button
 								type="button"

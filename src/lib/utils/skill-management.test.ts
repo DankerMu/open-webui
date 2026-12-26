@@ -1,6 +1,43 @@
 import { describe, expect, it } from 'vitest';
 import type { AccessGrant } from './agent-publish';
-import { mayManageNativeSkill, skillSaveIntent, confirmedSkillGrants } from './skill-management';
+import {
+	mayManageNativeSkill,
+	skillSaveIntent,
+	confirmedSkillGrants,
+	mayChangeSkillPublication
+} from './skill-management';
+
+describe('publication on a skill card', () => {
+	const user = {
+		role: 'user',
+		permissions: { workspace: { skills: true }, sharing: { skills: true, public_skills: true } }
+	};
+	const writer = { kind: 'native' as const, write_access: true, owned: false, published: false };
+	const pack = { ...writer, kind: 'uploaded' as const, owned: true };
+
+	it('requires management rights and distinguishes native collaborators from package readers', () => {
+		expect(mayChangeSkillPublication(user, writer)).toBe(true);
+		expect(mayChangeSkillPublication(user, pack)).toBe(true);
+		expect(mayChangeSkillPublication(user, { ...pack, owned: false })).toBe(false);
+		expect(mayChangeSkillPublication({ role: 'admin' }, { ...pack, owned: false })).toBe(true);
+		for (const item of [writer, pack]) {
+			expect(mayChangeSkillPublication(null, item)).toBe(false);
+			expect(mayChangeSkillPublication(user, { ...item, write_access: false })).toBe(false);
+			expect(mayChangeSkillPublication({ role: 'user' }, { ...item, published: true })).toBe(false);
+		}
+	});
+
+	it.each(['skills', 'public_skills'])('without sharing.%s a manager can only withdraw', (key) => {
+		const viewer = {
+			...user,
+			permissions: { ...user.permissions, sharing: { ...user.permissions.sharing, [key]: false } }
+		};
+		for (const item of [writer, pack]) {
+			expect(mayChangeSkillPublication(viewer, item)).toBe(false);
+			expect(mayChangeSkillPublication(viewer, { ...item, published: true })).toBe(true);
+		}
+	});
+});
 
 describe('native skill management', () => {
 	it('allows an administrator even when the read bypass is off', () => {

@@ -1,4 +1,7 @@
 import { WEBUI_API_BASE_URL } from '$lib/constants';
+import { publishSkill } from '$lib/apis/ocu/skills';
+import { updateSkillAccessGrants } from '$lib/apis/skills';
+import { confirmedSkillGrants } from '$lib/utils/skill-management';
 
 export type SkillView = 'all' | 'mine';
 export const SKILLS_PER_PAGE = 30;
@@ -50,6 +53,16 @@ function validItem(item: SkillItem) {
 	return item.kind === 'native'
 		? typeof item.is_active === 'boolean'
 		: item.kind === 'uploaded' && typeof item.disabled === 'boolean';
+}
+
+export async function setSkillPublication(
+	token: string,
+	{ kind, key }: Pick<SkillItem, 'kind' | 'key'>,
+	published: boolean
+): Promise<void> {
+	if (kind === 'uploaded') return publishSkill(token, key, published);
+	const stored = await updateSkillAccessGrants(token, key, published);
+	confirmedSkillGrants(stored, key, { published });
 }
 
 export async function setSkillAddition(

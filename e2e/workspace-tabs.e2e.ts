@@ -298,7 +298,7 @@ test('route /workspace/skills discards a search that read the state before the t
 		await addSkill(api, { id, name: id });
 		skills.push(id);
 		await page.goto('/workspace/skills');
-		const toggle = skillRow(page, id).getByRole('switch');
+		const toggle = skillRow(page, id).getByRole('switch', { name: '已启用', exact: true });
 		const post = `**/api/v1/skills/id/${id}/toggle`;
 		await page.route(post, async (route) => {
 			await commit.promise;
@@ -378,7 +378,7 @@ test('route /workspace/skills retries only the read after a committed toggle and
 	await addSkill(api, { id, name: id });
 	try {
 		await page.goto('/workspace/skills');
-		const toggle = skillRow(page, id).getByRole('switch');
+		const toggle = skillRow(page, id).getByRole('switch', { name: '已启用', exact: true });
 		await expect(toggle).toBeChecked();
 		let writes = 0;
 		await page.route(`**${path}`, async (route) => {
@@ -673,11 +673,13 @@ for (const [action, timing, firstStatus] of [
 				expect(await (await write).json()).toBe(true);
 				skills.pop();
 			} else {
-				await row.getByRole('switch').click();
+				await row.getByRole('switch', { name: '已启用', exact: true }).click();
 				expect((await write).status()).toBe(action === 'refused' ? 400 : 200);
 			}
 			expect((await refreshed).status()).toBe(200);
-			await expect(skillRow(page, witness).getByRole('switch')).toBeEnabled();
+			await expect(
+				skillRow(page, witness).getByRole('switch', { name: '已启用', exact: true })
+			).toBeEnabled();
 			const back = () => page.locator('a[href="/"][aria-label="新对话"]:visible').first().click();
 			if (failRead) {
 				expect(reads).toEqual([firstStatus]);
