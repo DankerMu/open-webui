@@ -1,5 +1,6 @@
 import { expect } from '@playwright/test';
 import { admin, openAuthenticatedPage, post, test } from './ocu-auth';
+import { submitSignIn } from './owner-sign-in';
 import {
 	addMember,
 	afterPaint,
@@ -10,6 +11,101 @@ import {
 } from './agent-fixtures';
 
 const listPath = '/api/v1/skill-center/';
+
+test('route /workspace/skills retires a card when another tab signs in', async ({
+	page,
+	browser,
+	baseURL
+}) => {
+	test.setTimeout(120_000);
+	await openAuthenticatedPage(page);
+	const api = await admin(page);
+	const id = runPrefix('switch');
+	const added: string[] = [];
+	const users: string[] = [];
+	const context = await browser.newContext({ baseURL, storageState: { cookies: [], origins: [] } });
+	try {
+		const first = await addMember(api, id + '-a');
+		users.push(first.id);
+		const next = await addMember(api, id + '-b');
+		users.push(next.id);
+		const access_grants = [first.id, next.id].map((principal_id) => ({
+			principal_type: 'user',
+			principal_id,
+			permission: 'read'
+		}));
+		await post(api, '/api/v1/skills/create', {
+			id,
+			name: id,
+			content: 'A shared skill',
+			access_grants: [...access_grants, { ...access_grants[0], permission: 'write' }]
+		});
+		added.push(id);
+		const install = listPath + 'native/' + id + '/install';
+		// Both employees have personally added this skill before the switch.
+		const setup = await openMemberContext(browser, next);
+		try {
+			expect(
+				await (await setup.request.put(install, { data: { added: true } })).json()
+			).toMatchObject({ added: true });
+		} finally {
+			await setup.close();
+		}
+		await context.addInitScript(() => localStorage.setItem('locale', 'zh-CN'));
+		const original = await context.newPage();
+		const login = await context.newPage();
+		const checkOriginal = collectErrors(original);
+		const checkLogin = collectErrors(login);
+		await Promise.all([original.goto('/auth'), login.goto('/auth')]);
+		await expect(login.locator('input[type=email]')).toBeVisible();
+		await submitSignIn(original, first);
+		expect(
+			await (await original.request.put(install, { data: { added: true } })).json()
+		).toMatchObject({ added: true });
+		await original.goto('/workspace/skills');
+		const row = original.locator('#skill-item-native-' + id);
+		const remove = row.getByRole('button', { name: '移除', exact: true });
+		await expect(row.getByRole('button', { name: '编辑' })).toBeVisible();
+		await expect(remove).toBeEnabled();
+		const writes: string[] = [];
+		original.on('request', (request) => {
+			if (request.method() === 'PUT') writes.push(new URL(request.url()).pathname);
+		});
+		// A click already in the event queue can run before the storage listener.
+		await remove.evaluate((button) => {
+			window.addEventListener(
+				'storage',
+				(event) => {
+					if (event.key === 'token') (button as HTMLButtonElement).click();
+				},
+				{ capture: true }
+			);
+		});
+		const resumed = original.waitForRequest(
+			(req) => req.method() === 'PUT' || new URL(req.url()).pathname === '/api/v1/auths/',
+			{ timeout: 20000 }
+		);
+		await submitSignIn(login, next);
+		expect((await resumed).method()).toBe('GET');
+		await expect(row.getByText('只读', { exact: true })).toBeVisible();
+		await expect(row.getByRole('button', { name: '编辑' })).toHaveCount(0);
+		await expect(remove).toBeEnabled();
+		expect(writes).toEqual([]);
+		const mine = await login.request.get(listPath + '?view=mine');
+		expect((await mine.json()).items).toContainEqual(
+			expect.objectContaining({ key: id, added: true })
+		);
+		await remove.click();
+		await expect(row.getByRole('button', { name: '添加', exact: true })).toBeEnabled();
+		expect(writes).toEqual([install]);
+		checkOriginal(0);
+		checkLogin(0);
+	} finally {
+		await context.close();
+		await cleanUp(api, { skills: added, userId: users.pop() });
+		if (users.length) await cleanUp(api, { userId: users.pop() });
+	}
+});
 
 for (const status of [200, 400]) {
 	test(`route /workspace/skills race ignores a delayed ${status} and retries only the chosen view`, async ({

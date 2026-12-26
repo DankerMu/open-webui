@@ -177,7 +177,8 @@ test('route /workspace/skills gates management and confirms deletion even with S
 			await expect(editor.getByRole('button', { name: /费用报销/ })).toHaveCount(0);
 			const reader = skillRow(editor, read);
 			await expect(reader.getByText('只读')).toBeVisible();
-			await expect(reader.locator('button, a, [tabindex="0"]')).toHaveCount(0);
+			await expect(reader.locator('button, a, [tabindex="0"]')).toHaveCount(1);
+			await expect(reader.getByRole('button', { name: '添加', exact: true })).toBeVisible();
 			await reader.click();
 			await reader.dispatchEvent('keydown', { key: 'Enter' });
 			const row = skillRow(editor, write);

@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { getSkillCenter } from './index';
+import { getSkillCenter, setSkillAddition } from './index';
 
 const native = {
-	kind: 'native',
+	kind: 'native' as const,
 	key: 'invoice',
 	name: 'Invoice',
 	display_name: null,
@@ -20,7 +20,7 @@ const native = {
 const { is_active, ...common } = native;
 const uploaded = {
 	...common,
-	kind: 'uploaded',
+	kind: 'uploaded' as const,
 	disabled: !is_active,
 	display_name: '开票',
 	owner: { id: 'a', name: 'Ada' }
@@ -36,6 +36,43 @@ function serve(body: unknown) {
 
 afterEach(() => {
 	vi.unstubAllGlobals();
+});
+
+describe('personal skill choices', () => {
+	it.each([
+		{ ...native, added: true, is_active: false },
+		{ ...uploaded, added: true, disabled: true },
+		{ ...native, added: false, default_enabled: true, enabled: true },
+		{ ...uploaded, added: false, disabled: true }
+	])('checks the stored choice even when availability differs %#', async (item) => {
+		const fetch = serve(item);
+		expect(await setSkillAddition('session', item, item.added)).toEqual(item);
+		expect(fetch).toHaveBeenCalledTimes(1);
+		const [url, init] = fetch.mock.calls[0];
+		expect(url).toBe(`/api/v1/skill-center/${item.kind}/invoice/install`);
+		expect(init?.method).toBe('PUT');
+		expect(init?.body).toBe(JSON.stringify({ added: item.added }));
+		const headers = new Headers(init?.headers);
+		expect(headers.get('content-type')).toBe('application/json');
+		expect(headers.get('authorization')).toBe('Bearer session');
+	});
+
+	it.each([401, 404, 500])('rejects HTTP %d without disclosing server details', async (status) => {
+		vi.stubGlobal('fetch', async () => new Response('private details', { status }));
+		await expect(setSkillAddition('session', native, true)).rejects.toThrow(`HTTP ${status}`);
+	});
+
+	it.each([
+		null,
+		native,
+		{ ...uploaded, added: true },
+		{ ...native, key: 'other', added: true },
+		{ ...native, added: 'true' },
+		{ ...native, added: true, enabled: null }
+	])('rejects an invalid or unrelated receipt %#', async (body) => {
+		serve(body);
+		await expect(setSkillAddition('session', native, true)).rejects.toThrow();
+	});
 });
 
 describe('the merged skill center', () => {

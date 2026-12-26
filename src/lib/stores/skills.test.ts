@@ -17,6 +17,53 @@ function fixture() {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('the unfiltered chat skill cache', () => {
+	it('binds an active center to the verified user throughout a same-session profile refresh', () => {
+		const { cache, user, storage } = fixture();
+		const active = cache.bindViewer();
+		expect(active()).toBe(true);
+		user.set({ id: 'owner' });
+		expect(active()).toBe(true);
+		user.set(null);
+		expect(active()).toBe(false);
+		expect(cache.bindViewer()()).toBe(false);
+		user.set({ id: 'owner' });
+		expect(active()).toBe(false);
+		const next = cache.bindViewer();
+		storage.token = crypto.randomUUID();
+		expect(next()).toBe(false);
+	});
+
+	it('cannot bind a new center with an old profile after another tab signs in', () => {
+		const { cache, user, storage } = fixture();
+		const viewer = { id: 'owner', token: storage.token };
+		user.set(viewer);
+		storage.token = crypto.randomUUID();
+		const old = cache.bindViewer();
+		expect(old()).toBe(false);
+		user.set({ id: 'reader' });
+		expect(old()).toBe(false);
+		expect(cache.bindViewer()()).toBe(true);
+	});
+
+	it('holds a remounted list until this session finishes writing, independent of old sessions', () => {
+		const { cache, user } = fixture();
+		const oldWrite = cache.beginWrite();
+		expect(get(cache.writes)).toBe(1);
+		user.set(null);
+		expect(get(cache.writes)).toBe(0);
+		user.set({ id: 'other' });
+		const first = cache.beginWrite();
+		const second = cache.beginWrite();
+		oldWrite();
+		user.set({ id: 'other' });
+		expect(get(cache.writes)).toBe(2);
+		first();
+		first();
+		expect(get(cache.writes)).toBe(1);
+		second();
+		expect(get(cache.writes)).toBe(0);
+	});
+
 	it('shares a single read between chat and its menu and caches an empty result', async () => {
 		const { cache, fetch } = fixture();
 		fetch.mockResolvedValueOnce(Response.json([]));

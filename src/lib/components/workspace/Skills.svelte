@@ -12,6 +12,7 @@
 	import { deleteSkillById, toggleSkillById } from '$lib/apis/skills';
 	import {
 		getSkillCenter,
+		setSkillAddition,
 		SKILLS_PER_PAGE,
 		type SkillItem,
 		type SkillView
@@ -30,10 +31,14 @@
 
 	let saving = false;
 	let loaded = false;
+	let retired = false;
+	const currentViewer = _skills.bindViewer();
+	const token = localStorage.token;
 
 	let query = '';
 	let searchDebounceTimer: ReturnType<typeof setTimeout> | undefined;
 	let readSequence = 0;
+	$: viewer = $user?.id;
 
 	const views: SkillView[] = ['all', 'mine'];
 	let view: SkillView = 'all';
@@ -47,27 +52,45 @@
 	const perPage = SKILLS_PER_PAGE;
 	let page = 1;
 
-	$: if (loaded) {
+	// A storage notification can arrive after a queued click. Check at the
+	// action boundary too, then let the existing login bootstrap verify the new session.
+	const verifyViewer = () => {
+		if (retired) return false;
+		if (currentViewer()) return true;
+		retired = true;
+		loaded = false;
+		readSequence++;
+		clearTimeout(searchDebounceTimer);
+		filteredItems = selectedSkill = null;
+		showDeleteConfirm = false;
+		workspaceActions.set([]);
+		window.location.reload();
+		return false;
+	};
+
+	$: if (loaded && verifyViewer()) {
 		workspaceActions.set([
 			{
 				id: 'skills-new',
 				label: $i18n.t('Create'),
-				href: '/workspace/skills/create',
+				onClick: () => {
+					if (verifyViewer()) return goto('/workspace/skills/create');
+				},
 				visible: mayManageSkills($user)
 			}
 		]);
 	}
 
 	const loadSkillItems = async () => {
-		if (!loaded || searchDebounceTimer !== undefined) return;
+		if (!loaded || !verifyViewer() || searchDebounceTimer !== undefined) return;
 
 		const sequence = ++readSequence;
 		loading = true;
 		try {
 			const res = await (view === 'all' && !query && page === 1
 				? skillTotal.firstPage()
-				: getSkillCenter(localStorage.token, { view, query, page }));
-			if (sequence !== readSequence) return;
+				: getSkillCenter(token, { view, query, page }));
+			if (sequence !== readSequence || !verifyViewer()) return;
 			// Even if the DELETE response never arrived, the new total identifies the last page.
 			const lastPage = Math.max(1, Math.ceil(res.total / perPage));
 			if (page > lastPage) {
@@ -77,7 +100,7 @@
 			filteredItems = res.items;
 			total = res.total;
 		} catch {
-			if (sequence !== readSequence) return;
+			if (sequence !== readSequence || !verifyViewer()) return;
 			// A failed read must never re-enable an old switch: the endpoint inverts stored state.
 			filteredItems = null;
 		}
@@ -108,7 +131,7 @@
 		page = 1;
 	};
 
-	$: if (loaded && page && view) {
+	$: if (loaded && viewer && page && view) {
 		loadSkillItems();
 	}
 
@@ -118,56 +141,71 @@
 		toast.error(typeof message === 'string' ? message : $i18n.t('Something went wrong :/'));
 	};
 
-	const manage = async (skill: SkillItem | null, action: 'toggle' | 'delete') => {
+	const manage = async (skill: SkillItem | null, action: 'toggle' | 'delete' | 'choice') => {
 		if (
-			skill?.kind !== 'native' ||
-			!skill.write_access ||
+			!skill ||
+			!loaded ||
+			!verifyViewer() ||
 			saving ||
 			loading ||
-			!filteredItems?.includes(skill) ||
-			!mayManageNativeSkill($user, skill)
+			!filteredItems?.includes(skill)
+		)
+			return;
+		if (
+			action !== 'choice' &&
+			(skill.kind !== 'native' || !skill.write_access || !mayManageNativeSkill($user, skill))
 		)
 			return;
 		saving = true;
 		const finish = _skills.beginWrite();
 		try {
-			if (action === 'toggle') {
-				const updated = await toggleSkillById(localStorage.token, skill.key);
+			if (action === 'choice') {
+				await setSkillAddition(token, skill, !skill.added);
+			} else if (action === 'toggle') {
+				const updated = await toggleSkillById(token, skill.key);
 				if (updated?.id !== skill.key || typeof updated.is_active !== 'boolean') {
 					throw new Error($i18n.t('Something went wrong :/'));
 				}
 			} else {
-				if ((await deleteSkillById(localStorage.token, skill.key)) !== true) {
+				if ((await deleteSkillById(token, skill.key)) !== true) {
 					throw new Error($i18n.t('Something went wrong :/'));
 				}
-				toast.success($i18n.t('Skill deleted successfully'));
+				if (verifyViewer()) toast.success($i18n.t('Skill deleted successfully'));
 			}
 		} catch (error) {
-			reportFailure(error);
+			if (verifyViewer()) reportFailure(action === 'choice' ? null : error);
 		} finally {
 			const warm = finish();
 			if (warm !== null) {
 				skillTotal.refresh();
 				await loadSkillItems();
-				if (warm && loaded) {
+				if (warm && verifyViewer()) {
 					const status = await _skills.load();
-					if (status === 'failed' && loaded) toast.error($i18n.t('Something went wrong :/'));
+					if (status === 'failed' && verifyViewer())
+						toast.error($i18n.t('Something went wrong :/'));
 				}
 			}
 			saving = false;
 		}
 	};
 
-	onMount(() => {
-		loaded = true;
-	});
+	// A request from a previous visit can still commit after this page remounts.
+	// Once loaded, the local write handler refreshes the current view itself.
+	onMount(() =>
+		_skills.writes.subscribe((count) => {
+			if (verifyViewer() && !count) loaded = true;
+		})
+	);
 
 	onDestroy(() => {
+		retired = true;
 		loaded = false;
 		readSequence++;
 		clearTimeout(searchDebounceTimer);
 	});
 </script>
+
+<svelte:window on:storage={verifyViewer} on:focus={verifyViewer} on:pageshow={verifyViewer} />
 
 <svelte:head>
 	<!-- LICENSE covers this Open WebUI browser-title identifier.
@@ -245,7 +283,7 @@
 		{:else if filteredItems.length !== 0}
 			<div class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,22rem),1fr))] gap-3">
 				{#each filteredItems as skill (skill.kind + ':' + skill.key)}
-					<SkillCard item={skill} {view}>
+					<SkillCard item={skill} {view} {saving} on:choice={() => manage(skill, 'choice')}>
 						{#if skill.kind === 'native' && skill.write_access && mayManageNativeSkill($user, skill)}
 							<fieldset
 								disabled={saving}
@@ -256,8 +294,10 @@
 										class="focus-ring flex size-6 items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800"
 										type="button"
 										aria-label={$i18n.t('Edit')}
-										on:click={() =>
-											goto(`/workspace/skills/edit?id=${encodeURIComponent(skill.key)}`)}
+										on:click={() => {
+											if (verifyViewer())
+												goto(`/workspace/skills/edit?id=${encodeURIComponent(skill.key)}`);
+										}}
 									>
 										<Pencil className="size-4" />
 									</button>
@@ -268,6 +308,7 @@
 										type="button"
 										aria-label={$i18n.t('Delete')}
 										on:click={() => {
+											if (!verifyViewer()) return;
 											selectedSkill = skill;
 											showDeleteConfirm = true;
 										}}

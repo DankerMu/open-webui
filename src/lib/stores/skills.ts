@@ -7,6 +7,7 @@ type ReadResult = 'ready' | 'stale' | 'failed';
 // Only unfiltered reads are shared. Search results belong to their requesting component.
 export function createSkillCache(user: Readable<{ id: string } | null | undefined>) {
 	const rows = writable<Skill[] | null>(null);
+	const writes = writable(0);
 	let pending: Promise<ReadResult> | undefined;
 	let generation = 0;
 	let session = 0;
@@ -22,6 +23,7 @@ export function createSkillCache(user: Readable<{ id: string } | null | undefine
 
 	function retireSession() {
 		session++;
+		writes.set(0);
 		credential = undefined;
 		invalidate();
 	}
@@ -49,6 +51,22 @@ export function createSkillCache(user: Readable<{ id: string } | null | undefine
 		return true;
 	}
 
+	// A mounted center belongs to one login, not whichever login is in shared
+	// browser storage when the user next clicks. Profile refreshes keep this lease.
+	function bindViewer() {
+		const owner = signedIn() ? session : null;
+		return () => {
+			const viewer = get(user);
+			return Boolean(
+				viewer &&
+				owner === session &&
+				credential &&
+				credential === localStorage.token &&
+				(!('token' in viewer) || viewer.token === credential)
+			);
+		};
+	}
+
 	async function load(): Promise<ReadResult> {
 		if (!signedIn()) return 'stale';
 		if (get(rows) !== null) return 'ready';
@@ -74,11 +92,21 @@ export function createSkillCache(user: Readable<{ id: string } | null | undefine
 	function beginWrite() {
 		const owner = signedIn() ? session : null;
 		const warm = invalidate();
+		if (owner !== null) writes.update((count) => count + 1);
+		let finished = false;
 		return () => {
-			if (!signedIn() || session !== owner) return null;
+			if (finished || !signedIn() || session !== owner) return null;
+			finished = true;
+			writes.update((count) => count - 1);
 			return invalidate() || warm;
 		};
 	}
 
-	return { subscribe: rows.subscribe, load, beginWrite };
+	return {
+		subscribe: rows.subscribe,
+		load,
+		beginWrite,
+		bindViewer,
+		writes: { subscribe: writes.subscribe }
+	};
 }

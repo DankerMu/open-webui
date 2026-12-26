@@ -15,15 +15,16 @@ export default async function ownerSignIn(config: FullConfig): Promise<void> {
 	const browser = await chromium.launch();
 	try {
 		const context = await browser.newContext({ baseURL });
-		await signIn(await context.newPage());
+		const page = await context.newPage();
+		await page.goto('/auth');
+		await submitSignIn(page, ownerCredentials());
 		process.env[OWNER_STATE_VARIABLE] = JSON.stringify(await context.storageState());
 	} finally {
 		await browser.close();
 	}
 }
 
-async function signIn(page: Page) {
-	await page.goto('/auth');
+export async function submitSignIn(page: Page, account: { email: string; password: string }) {
 	await expect(page.locator('input[type="email"], input[name="email"]').first()).toBeVisible({
 		timeout: UI_TIMEOUT
 	});
@@ -40,7 +41,7 @@ async function signIn(page: Page) {
 			setter.call(input, value);
 			input.dispatchEvent(new Event('input', { bubbles: true }));
 		}
-	}, ownerCredentials());
+	}, account);
 	await page.locator('button[type="submit"]').first().click();
 	await page.waitForURL(/\/$|\/c\//, { timeout: 20_000 });
 	await expect(page.locator('button[aria-label="Controls"]')).toBeVisible({ timeout: UI_TIMEOUT });
