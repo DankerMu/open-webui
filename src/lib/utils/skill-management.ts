@@ -40,6 +40,15 @@ export function sameSkillGrants(left: AccessGrant[], right: AccessGrant[]) {
 	return keys.size === right.length && right.every((grant) => keys.delete(key(grant)));
 }
 
+// Dialog rows may carry identifiers from a previous read. Only send grant fields.
+export function skillGrantFields(grants: AccessGrant[]) {
+	return grants.map(({ principal_type, principal_id, permission }) => ({
+		principal_type,
+		principal_id,
+		permission
+	}));
+}
+
 // Only explicit administrator changes beyond the public switch can replace all grants.
 // The ordinary and publication paths must not replay a snapshot from the editor.
 export function skillSaveIntent(
@@ -56,13 +65,7 @@ export function skillSaveIntent(
 		return changed || unconfirmed ? { published } : {};
 	}
 	if (!admin) throw new Error('Invalid skill grant replacement');
-	return {
-		access_grants: draft.map(({ principal_type, principal_id, permission }) => ({
-			principal_type,
-			principal_id,
-			permission
-		}))
-	};
+	return { access_grants: skillGrantFields(draft) };
 }
 
 export function confirmedSkillGrants(response: unknown, id: string, intent: Intent): AccessGrant[] {

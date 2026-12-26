@@ -12,7 +12,15 @@
 	import type { i18n as I18n } from 'i18next';
 	const i18n = getContext<Writable<I18n>>('i18n');
 
-	import { WEBUI_NAME, user, skills as _skills, workspaceActions, skillTotal } from '$lib/stores';
+	import {
+		WEBUI_NAME,
+		config,
+		user,
+		skills as _skills,
+		workspaceActions,
+		skillTotal
+	} from '$lib/stores';
+	import { workspaceFilesEnabled } from '$lib/apis/ocu';
 	import { goto } from '$app/navigation';
 	import { deleteSkillById, toggleSkillById } from '$lib/apis/skills';
 	import { downloadSkill } from '$lib/apis/ocu/skills';
@@ -34,10 +42,15 @@
 	import XMark from '../icons/XMark.svelte';
 	import Spinner from '../common/Spinner.svelte';
 	import SkillCard from './Skills/SkillCard.svelte';
+	import SkillAccess from './Skills/SkillAccess.svelte';
+	import AccessButton from '../common/AccessButton.svelte';
 	import Switch from '../common/Switch.svelte';
 	import Pagination from '../common/Pagination.svelte';
 
 	let saving = false;
+	let access: SkillAccess;
+	$: admin = $user?.role === 'admin';
+	$: packageAccess = admin && workspaceFilesEnabled($config);
 	let downloading = false;
 	let loaded = false;
 	let retired = false;
@@ -229,11 +242,14 @@
 		}
 	};
 
-	// A request from a previous visit can still commit after this page remounts.
-	// Once loaded, the local write handler refreshes the current view itself.
+	// A write can finish after remounting, or in a settings overlay over this page.
+	// Local writes refresh themselves. Let an external write refresh the tab count
+	// first so the visible list can share its post-commit read.
 	onMount(() =>
 		_skills.writes.subscribe((count) => {
-			if (verifyViewer() && !count) loaded = true;
+			if (!verifyViewer() || count) return;
+			if (!loaded) loaded = true;
+			else if (!saving) queueMicrotask(loadSkillItems);
 		})
 	);
 
@@ -257,6 +273,7 @@
 </svelte:head>
 
 {#if loaded}
+	<SkillAccess bind:this={access} bind:busy={saving} refresh={loadSkillItems} />
 	<div class="space-y-3 pb-4">
 		<div class="flex h-8 w-full items-center gap-2">
 			<div class="flex min-w-0 flex-1">
@@ -285,6 +302,16 @@
 					</div>
 				{/if}
 			</div>
+			{#if packageAccess}
+				<button
+					type="button"
+					class="focus-ring mr-3 shrink-0 rounded-lg px-2 py-1 text-sm hover:bg-gray-100 dark:hover:bg-gray-800"
+					disabled={saving}
+					on:click={() => access.open()}
+				>
+					{$i18n.t('Manage')} · {$i18n.t('Script package')}
+				</button>
+			{/if}
 			<div
 				role="tablist"
 				aria-label={$i18n.t('Skill Center')}
@@ -324,6 +351,13 @@
 			<div class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,22rem),1fr))] gap-3">
 				{#each filteredItems as skill (skill.kind + ':' + skill.key)}
 					<SkillCard item={skill} {view} {saving} on:choice={() => manage(skill, 'choice')}>
+						{#if admin && (skill.kind === 'native' || packageAccess)}
+							<AccessButton
+								disabled={saving}
+								on:click={() =>
+									access.open(skill, () => !loading && !!filteredItems?.includes(skill))}
+							/>
+						{/if}
 						{#if mayChangeSkillPublication($user, skill)}
 							<fieldset
 								disabled={saving}

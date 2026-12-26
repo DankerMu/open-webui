@@ -866,7 +866,7 @@ Minimal mergeable slice: atomic: 同一发布控件必须区分同键条目的�
 
 ## 38. [webui] 从中心管理定向授权
 
-- [ ] 38.1 把管理员访问控件及对应测试迁入中心，旧入口复用同一逻辑。原生可授权读写，上传仅授读，显式授权与开关保持同步。用 `make verify-ui-ocu` 验证。管理员定向增删、失败回退和员工无授权控件；另以受控响应模拟个人不可读但管理全列表可见，确认能管理且无个人下载入口。实际关闭读取绕过的权限证明由后端用例承担。
+- [x] 38.1 把管理员访问控件及对应测试迁入中心，旧入口复用同一逻辑。原生可授权读写，上传仅授读，显式授权与开关保持同步。用 `make verify-ui-ocu` 验证。管理员定向增删、失败回退和员工无授权控件；另以受控响应模拟个人不可读但管理全列表可见，确认能管理且无个人下载入口。实际关闭读取绕过的权限证明由后端用例承担。
 
 归属：管理员访问控制
 
@@ -879,6 +879,13 @@ Minimal mergeable slice: atomic: 同一发布控件必须区分同键条目的�
 Suggested fixture level: expanded - 跨会话状态、权限或文件交互
 
 Minimal mergeable slice: atomic: 管理员管理视图与访问编辑必须能走通不扩大个人读取的同一流程。
+
+**#1320 验证范围**（任务 38.1）
+
+- 选用 API、Schema、Legacy compatibility。管理员从中心按类别与键读取并增撤用户和组授权。原生详情与 `access/update` 支持读写，脚本包 `GET /admin` 和 `POST /{name}/access` 仅授读。显式替换后重读，与发布开关同步；开关仍仅传发布意图。复用旧入口的访问控件和验证，保留原生编辑器保存语义，不提前撤除旧设置。
+- 选用 Auth、Resource limits。员工含所有者和写协作者无定向授权入口，不读取管理员清单。OCU 关闭不请求包接口。仅管理可见包能经独立管理列表改授权，不混入个人分页、计数、下载或添加。管理清单不按卡片重复请求。浏览器受控响应模拟可见性差异，另跑 `make test-backend` 核对真实读取绕过开关关闭时的列表、添加、下载和授权边界。
+- 选用 Shared state、Error handling。同键不串写，取消不提交，重复提交、旧会话和迟到读取不能覆盖新选择。拒绝、失败或回执不符均提示并以存储状态恢复，不能把读取失败当空授权。用 `make verify-ui` 含 `make verify-ui-ocu` 隔离栈验证，交付桌面截图，无意外控制台或页面错误。
+- 选用 Documentation。更新验证矩阵和决策记录。执行 `make test-frontend`、`make typecheck`、`make lint-scoped`、`make coverage-gate PART=frontend`、`make anti-drift`、`make doc-gate`、`make decisions-verify`。不选 File IO、Config、Release，不改变文件读写、资源上限、依赖或部署配置。
 
 ## 39. [webui] 在中心上传和替换脚本包
 

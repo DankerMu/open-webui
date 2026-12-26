@@ -2,6 +2,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mount, tick, unmount } from 'svelte';
 import { toast } from 'svelte-sonner';
+import { config, user, type SessionUser } from '$lib/stores';
 import { i18n } from '../../../../../test/ocu-workspace-fixtures';
 import {
 	deleteSkill,
@@ -14,7 +15,8 @@ import {
 import OcuSkills from './OcuSkills.svelte';
 
 vi.mock('svelte-sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
-vi.mock('$lib/apis/ocu/skills', () => ({
+vi.mock('$lib/apis/ocu/skills', async (importOriginal) => ({
+	...(await importOriginal<typeof import('$lib/apis/ocu/skills')>()),
 	getAdminSkills: vi.fn(),
 	uploadSkill: vi.fn(),
 	updateSkillAccess: vi.fn(),
@@ -121,12 +123,16 @@ describe('admin workspace skills tab', () => {
 
 	beforeEach(() => {
 		localStorage.token = TOKEN;
+		user.set({ role: 'admin', id: 'admin-1' } as SessionUser);
+		config.set({ features: { enable_ocu_workspace: true } } as never);
 		stubPrincipalLookups();
 	});
 
 	afterEach(() => {
 		if (component) unmount(component);
 		component = undefined;
+		user.set(undefined);
+		config.set(undefined);
 		vi.clearAllMocks();
 		vi.unstubAllGlobals();
 		document.body.replaceChildren();
@@ -240,7 +246,11 @@ describe('admin workspace skills tab', () => {
 		vi.mocked(getAdminSkills).mockResolvedValue([
 			skill('invoice-builder', [groupGrant, userGrant])
 		]);
-		vi.mocked(updateSkillAccess).mockResolvedValue(skill('invoice-builder', [publicGrant]));
+		vi.mocked(updateSkillAccess).mockImplementation(async () => {
+			const changed = skill('invoice-builder', [publicGrant]);
+			vi.mocked(getAdminSkills).mockResolvedValue([changed]);
+			return changed;
+		});
 		await render();
 		byCy('ocu-skills-access-invoice-builder')!.click();
 		const dialog = () => document.body.querySelector<HTMLElement>('.modal');
@@ -263,7 +273,8 @@ describe('admin workspace skills tab', () => {
 			publicGrant
 		]);
 
-		// The row now holds the grants the server answered with.
+		// The server kept only the wildcard. Report the mismatch and show its stored grants.
+		await vi.waitFor(() => expect(toast.error).toHaveBeenCalledOnce());
 		(dialog()!.querySelector('button') as HTMLButtonElement).click();
 		await vi.waitFor(() => expect(dialog()).toBeNull());
 		byCy('ocu-skills-access-invoice-builder')!.click();
@@ -278,12 +289,15 @@ describe('admin workspace skills tab', () => {
 		await render();
 		byCy('ocu-skills-access-invoice-builder')!.click();
 		const dialog = () => document.body.querySelector<HTMLElement>('.modal');
-		await vi.waitFor(() => expect(dialog()?.querySelector('select')).not.toBeNull());
+		await vi.waitFor(() =>
+			expect(dialog()?.querySelector('select')).toBeInstanceOf(HTMLSelectElement)
+		);
 		const visibility = dialog()!.querySelector('select') as HTMLSelectElement;
 		visibility.value = 'public';
 		visibility.dispatchEvent(new Event('change'));
 		await vi.waitFor(() => expect(toast.error).toHaveBeenCalledWith('HTTP 422'));
-		await vi.waitFor(() => expect(getAdminSkills).toHaveBeenCalledTimes(2));
+		// Initial list, open, preflight and recovery.
+		await vi.waitFor(() => expect(getAdminSkills).toHaveBeenCalledTimes(4));
 		// The editor falls back to what the server still holds.
 		await vi.waitFor(() => expect(visibility.value).toBe('private'));
 	});

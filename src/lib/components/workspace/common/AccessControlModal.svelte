@@ -14,6 +14,8 @@
 	};
 
 	export let show = false;
+	export let busy = false;
+	export let resource = '';
 	export let accessGrants: AccessGrant[] = [];
 	export let accessControl: any = undefined;
 	export let accessRoles = ['read'];
@@ -31,6 +33,7 @@
 		<div class="flex justify-between dark:text-gray-100 px-4 pt-3 pb-1">
 			<div class="text-base font-normal self-center">
 				{$i18n.t('Access Control')}
+				{#if resource}<span class="ml-2 break-all text-sm text-gray-500">{resource}</span>{/if}
 			</div>
 			<button
 				class="self-center rounded-lg p-1 text-gray-500 transition hover:bg-gray-50 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-gray-200"
@@ -42,7 +45,7 @@
 			</button>
 		</div>
 
-		<div class="w-full px-4 pb-3 dark:text-white">
+		<fieldset disabled={busy} class="w-full min-w-0 px-4 pb-3 dark:text-white disabled:opacity-60">
 			<AccessControl
 				bind:accessGrants
 				bind:accessControl
@@ -53,6 +56,6 @@
 				{shareOpen}
 				{shareUsers}
 			/>
-		</div>
+		</fieldset>
 	</div>
 </Modal>

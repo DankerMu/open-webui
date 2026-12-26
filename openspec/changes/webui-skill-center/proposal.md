@@ -332,3 +332,11 @@ WebUI 的技能表、授权、接口、聊天与工作空间界面、测试和�
 - Blast radius: 同名两类技能若串写会公开错误对象，回送旧授权会恢复已撤销的访问，误判响应会让开关显示错误状态。
 - Selected risk packs: API, Auth, Schema, Shared state, Error handling, Legacy compatibility, Documentation
 - Evidence floor: [任务 37.1](tasks.md) 及对应门禁。
+
+### #1320 · 从中心管理定向授权
+
+- Issue type: feature
+- Fixture level: expanded（与上游建议一致）
+- Blast radius: 把管理清单并入可读列表会扩大个人访问；错用同名条目、旧会话或失败回执会覆盖授权或显示错误发布状态。
+- Selected risk packs: API, Auth, Schema, Shared state, Resource limits, Error handling, Legacy compatibility, Documentation
+- Evidence floor: [任务 38.1](tasks.md) 及对应门禁。
