@@ -30,9 +30,18 @@ function setMetadata(doc: Document, name: string, description: string) {
 	// Move that value to its first surviving reference rather than expanding the tree.
 	const anchors = new Map<string, Node>();
 	const references = new Map<Alias, Node>();
+	let anchorId = 0;
 	visit(doc, {
 		Value(_, node) {
-			if (node.anchor) anchors.set(node.anchor, node);
+			// Decimal padding on exponential output would append zeros to the exponent.
+			if (isScalar(node) && node.minFractionDigits && String(node.value).includes('e')) {
+				node.format = 'EXP';
+			}
+			if (node.anchor) {
+				// Bind aliases before moving values across a redefinition of the same anchor.
+				anchors.set(node.anchor, node);
+				node.anchor = `a${++anchorId}`;
+			}
 		},
 		Alias(key, node) {
 			const target = anchors.get(node.source);
@@ -43,7 +52,10 @@ function setMetadata(doc: Document, name: string, description: string) {
 				['name', 'description'].includes(String(target.value))
 			)
 				return new Scalar(target.value);
-			if (target) references.set(node, target);
+			if (target?.anchor) {
+				node.source = target.anchor;
+				references.set(node, target);
+			}
 		}
 	});
 	for (const [key, value] of Object.entries({ name, description })) {

@@ -75,6 +75,27 @@ describe('the native SKILL.md download', () => {
 		expect(body).toBe('Text');
 	});
 
+	it('keeps decimal values and numeric types when a small number ends in zeros', async () => {
+		const { fields, body } = await read(
+			'---\ntolerance: &t 0.00000010\nmetadata: {limits: [0.000000120, *t, 1.50]}\n---\n' +
+				skill.content
+		);
+		expect(fields).toMatchObject({ tolerance: 1e-7, metadata: { limits: [1.2e-7, 1e-7, 1.5] } });
+		expect(body).toBe(skill.content);
+	});
+
+	it.each(['name', 'description'])(
+		'keeps nested references to the original anchor when moving the old %s',
+		async (key) => {
+			const { fields, body } = await read(
+				`---\nfirst: &x one\n${key}: &old [*x]\nsecond: &x two\ncopy: *old\nlatest: *x\n---\n` +
+					skill.content
+			);
+			expect(fields).toMatchObject({ first: 'one', second: 'two', copy: ['one'], latest: 'two' });
+			expect(body).toBe(skill.content);
+		}
+	);
+
 	it('replaces a name spelled with an alias without a second name or opening delimiter', async () => {
 		const { fields, body } = await read('---\n--- # metadata\nk: &n name\n*n : stale\n---\nBody');
 		expect(fields.k).toBe('name');
