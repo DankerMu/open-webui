@@ -1,7 +1,7 @@
 <script lang="ts">
 	import dayjs from 'dayjs';
 	import relativeTime from 'dayjs/plugin/relativeTime';
-	import { getContext } from 'svelte';
+	import { createEventDispatcher, getContext } from 'svelte';
 	import type { Writable } from 'svelte/store';
 	import type { i18n as I18n } from 'i18next';
 	import type { SkillItem, SkillView } from '$lib/apis/skill-center';
@@ -12,6 +12,8 @@
 	const i18n = getContext<Writable<I18n>>('i18n');
 	export let item: SkillItem;
 	export let view: SkillView;
+	export let saving = false;
+	const dispatch = createEventDispatcher<{ choice: void }>();
 
 	$: label = item.display_name?.trim() || item.name;
 	$: author = item.owner?.name || $i18n.t('Deleted User');
@@ -78,9 +80,25 @@
 				{item.enabled ? $i18n.t('Available') : $i18n.t('Unavailable')}
 			</span>
 			<span>{item.published ? $i18n.t('Published') : $i18n.t('Unpublished')}</span>
+			{#if item.default_enabled && !item.owned}<span>{$i18n.t('Default')}</span>{/if}
+			{#if item.kind === 'uploaded' && item.disabled}<span>{$i18n.t('Disabled')}</span>{/if}
 			{#if item.kind === 'native' && !item.is_active}<span>{$i18n.t('Inactive')}</span>{/if}
 			{#if !item.write_access}<span>{$i18n.t('Read Only')}</span>{/if}
 		</div>
-		<slot />
+		<div class="ml-auto flex items-center gap-2">
+			{#if item.added || !item.default_enabled}
+				<button
+					type="button"
+					class="focus-ring rounded-lg px-3 py-1 text-xs font-medium transition disabled:opacity-50 {item.added
+						? 'bg-gray-100 text-gray-700 hover:bg-gray-200 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700'
+						: 'bg-gray-900 text-white hover:bg-gray-700 dark:bg-white dark:text-gray-900 dark:hover:bg-gray-200'}"
+					disabled={saving}
+					on:click={() => dispatch('choice')}
+				>
+					{item.added ? $i18n.t('Remove') : $i18n.t('Add')}
+				</button>
+			{/if}
+			<slot />
+		</div>
 	</div>
 </div>

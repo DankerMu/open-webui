@@ -12,6 +12,7 @@
 	import { deleteSkillById, toggleSkillById } from '$lib/apis/skills';
 	import {
 		getSkillCenter,
+		setSkillAddition,
 		SKILLS_PER_PAGE,
 		type SkillItem,
 		type SkillView
@@ -34,6 +35,7 @@
 	let query = '';
 	let searchDebounceTimer: ReturnType<typeof setTimeout> | undefined;
 	let readSequence = 0;
+	$: viewer = $user?.id;
 
 	const views: SkillView[] = ['all', 'mine'];
 	let view: SkillView = 'all';
@@ -62,12 +64,14 @@
 		if (!loaded || searchDebounceTimer !== undefined) return;
 
 		const sequence = ++readSequence;
+		const token = localStorage.token;
 		loading = true;
 		try {
 			const res = await (view === 'all' && !query && page === 1
 				? skillTotal.firstPage()
-				: getSkillCenter(localStorage.token, { view, query, page }));
+				: getSkillCenter(token, { view, query, page }));
 			if (sequence !== readSequence) return;
+			if (token !== localStorage.token) throw new Error('Session changed');
 			// Even if the DELETE response never arrived, the new total identifies the last page.
 			const lastPage = Math.max(1, Math.ceil(res.total / perPage));
 			if (page > lastPage) {
@@ -108,7 +112,7 @@
 		page = 1;
 	};
 
-	$: if (loaded && page && view) {
+	$: if (loaded && viewer && page && view) {
 		loadSkillItems();
 	}
 
@@ -118,49 +122,55 @@
 		toast.error(typeof message === 'string' ? message : $i18n.t('Something went wrong :/'));
 	};
 
-	const manage = async (skill: SkillItem | null, action: 'toggle' | 'delete') => {
+	const manage = async (skill: SkillItem | null, action: 'toggle' | 'delete' | 'choice') => {
+		if (!skill || !loaded || saving || loading || !filteredItems?.includes(skill)) return;
 		if (
-			skill?.kind !== 'native' ||
-			!skill.write_access ||
-			saving ||
-			loading ||
-			!filteredItems?.includes(skill) ||
-			!mayManageNativeSkill($user, skill)
+			action !== 'choice' &&
+			(skill.kind !== 'native' || !skill.write_access || !mayManageNativeSkill($user, skill))
 		)
 			return;
 		saving = true;
 		const finish = _skills.beginWrite();
+		const token = localStorage.token;
+		const owner = viewer;
+		const current = () => loaded && viewer === owner && token === localStorage.token;
 		try {
-			if (action === 'toggle') {
-				const updated = await toggleSkillById(localStorage.token, skill.key);
+			if (action === 'choice') {
+				await setSkillAddition(token, skill, !skill.added);
+			} else if (action === 'toggle') {
+				const updated = await toggleSkillById(token, skill.key);
 				if (updated?.id !== skill.key || typeof updated.is_active !== 'boolean') {
 					throw new Error($i18n.t('Something went wrong :/'));
 				}
 			} else {
-				if ((await deleteSkillById(localStorage.token, skill.key)) !== true) {
+				if ((await deleteSkillById(token, skill.key)) !== true) {
 					throw new Error($i18n.t('Something went wrong :/'));
 				}
-				toast.success($i18n.t('Skill deleted successfully'));
+				if (current()) toast.success($i18n.t('Skill deleted successfully'));
 			}
 		} catch (error) {
-			reportFailure(error);
+			if (current()) reportFailure(action === 'choice' ? null : error);
 		} finally {
 			const warm = finish();
 			if (warm !== null) {
 				skillTotal.refresh();
 				await loadSkillItems();
-				if (warm && loaded) {
+				if (warm && current()) {
 					const status = await _skills.load();
-					if (status === 'failed' && loaded) toast.error($i18n.t('Something went wrong :/'));
+					if (status === 'failed' && current()) toast.error($i18n.t('Something went wrong :/'));
 				}
 			}
 			saving = false;
 		}
 	};
 
-	onMount(() => {
-		loaded = true;
-	});
+	// A request from a previous visit can still commit after this page remounts.
+	// Once loaded, the local write handler refreshes the current view itself.
+	onMount(() =>
+		_skills.writes.subscribe((count) => {
+			if (!count) loaded = true;
+		})
+	);
 
 	onDestroy(() => {
 		loaded = false;
@@ -245,7 +255,7 @@
 		{:else if filteredItems.length !== 0}
 			<div class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,22rem),1fr))] gap-3">
 				{#each filteredItems as skill (skill.kind + ':' + skill.key)}
-					<SkillCard item={skill} {view}>
+					<SkillCard item={skill} {view} {saving} on:choice={() => manage(skill, 'choice')}>
 						{#if skill.kind === 'native' && skill.write_access && mayManageNativeSkill($user, skill)}
 							<fieldset
 								disabled={saving}

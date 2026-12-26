@@ -64,9 +64,10 @@ def test_image_placeholder_spec_is_required_and_repeatable(selection):
     assert selection('ocu-image-placeholder.e2e.ts', '2') == ('ocu-image-placeholder.e2e.ts', 2, None)
 
 
-def test_skills_spec_is_required_and_repeatable(selection):
-    assert 'ocu-skills.e2e.ts' in HARNESS.REQUIRED_SPECS
-    assert selection('ocu-skills.e2e.ts', '2') == ('ocu-skills.e2e.ts', 2, None)
+@pytest.mark.parametrize('spec', ['ocu-skills.e2e.ts', 'ocu-skill-choices.e2e.ts'])
+def test_skills_spec_is_required_and_repeatable(selection, spec):
+    assert spec in HARNESS.REQUIRED_SPECS
+    assert selection(spec, '2') == (spec, 2, None)
 
 
 def test_skill_display_name_spec_is_required_and_repeatable(selection):

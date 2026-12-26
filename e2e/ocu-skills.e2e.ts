@@ -627,7 +627,11 @@ test('skill center keeps identical keys independent across All, Mine and mixed p
 			for (const label of ['脚本包', '已发布', '不可用'])
 				await expect(zip.getByText(label, { exact: true })).toBeVisible();
 			await expect(manual.getByRole('switch')).toBeChecked();
-			await expect(zip.locator('button, a, [role="switch"]')).toHaveCount(0);
+			await expect(zip.locator('button, a, [role="switch"]')).toHaveCount(1);
+			await expect(zip.getByRole('button', { name: '移除', exact: true })).toBeVisible();
+			await expect(manual.getByRole('button', { name: '移除', exact: true })).toBeVisible();
+			await expect(meeting.getByRole('button', { name: '添加', exact: true })).toHaveCount(0);
+			await expect(expense.getByText('默认', { exact: true })).toBeVisible();
 			await expect(expense.getByText('可用', { exact: true })).toBeVisible();
 			await expect(rows.getByText(/^(我创建的|我添加的)$/)).toHaveCount(0);
 			await expectTotal(4);
@@ -681,10 +685,16 @@ test('skill center keeps identical keys independent across All, Mine and mixed p
 			await expectTotal(32);
 			await expect(otherTabs).toHaveText(otherCounts);
 			await center.screenshot({ path: `${evidence}/skill-tab-total.png`, animations: 'disabled' });
-			const removed = await center.request.put(`/api/v1/skill-center/uploaded/${INVOICE}/install`, {
-				data: { added: false }
+			const removed = center.waitForResponse(`**/api/v1/skill-center/uploaded/${INVOICE}/install`);
+			await zip.getByRole('button', { name: '移除' }).click();
+			expect(await (await removed).json()).toMatchObject({
+				added: false,
+				default_enabled: true,
+				disabled: true,
+				enabled: false
 			});
-			expect(await removed.json()).toMatchObject({ added: false });
+			await expect(rows).toHaveCount(1);
+			await expect(manual).toBeVisible();
 			await all.click();
 			await expect(rows).toHaveCount(30);
 			await mine.click();

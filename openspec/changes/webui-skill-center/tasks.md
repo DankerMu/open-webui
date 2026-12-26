@@ -774,7 +774,7 @@ Minimal mergeable slice: atomic: 仅一个计数来源与失效条件。
 
 ## 34. [webui] 在技能卡片上添加与移除
 
-- [ ] 34.1 给可读卡片接入个人添加与移除。准确区分本人、公开默认、已添加和关闭状态，变更后刷新卡片与我的。用 `make verify-ui-ocu`（含两类技能）验证。消费用户可操作，移除默认资格不丢失，重复点击不竞争，失败展示原状态和错误，重开状态一致。
+- [x] 34.1 给可读卡片接入个人添加与移除。准确区分本人、公开默认、已添加和关闭状态，变更后刷新卡片与我的。用 `make verify-ui-ocu`（含两类技能）验证。消费用户可操作，移除默认资格不丢失，重复点击不竞争，失败展示原状态和错误，重开状态一致。
 
 归属：个人添加界面
 
@@ -787,6 +787,13 @@ Minimal mergeable slice: atomic: 仅一个计数来源与失效条件。
 Suggested fixture level: expanded - 工作空间权限、状态或旧交互兼容
 
 Minimal mergeable slice: atomic: 同一用户选择必须能添加也能撤回。
+
+**#1316 验证范围**（任务 34.1）
+
+- 选用 API、Auth、Schema。用 `make verify-ui-ocu` 在无管理权限的已验证员工会话操作两类可读卡片。按种类和键发送 `PUT /api/v1/skill-center/{kind}/{key}/install`，请求体只有布尔 `added`。核对回执身份与选择，跨种类同键、其他用户和授权不变。
+- 选用 Shared state、Legacy compatibility。非默认且未添加的可读项可添加，显式添加均可移除。本人或管理员公开的默认资格不因移除丢失，已关闭脚本包再添加仍关闭，停用的说明型不误报可用。仅“我的”展示来源。核对当前视图、搜索、分页、重开和未筛选总数，保留管理权限及已有个人设置与聊天缓存契约，不提前交付个人开关或聊天筛选。
+- 选用 Error handling。重复点击只产生一次进行中的写入，拒绝时展示错误、状态不误改、可以重试。失权或回执不确定时重新核对，迟到结果不能覆盖新视图或新会话。用配套单测、`make test-frontend`、`make typecheck`、`make coverage-gate PART=frontend`、`make lint-scoped`、`make anti-drift` 和 `make verify-ui`（含两类技能的 OCU 套件）验证。
+- 选用 Documentation。同步验证矩阵与适用词条，执行 `make doc-gate` 和 `make decisions-verify`，保存桌面截图，无意外页面及控制台错误。不选 Config、File IO、Resource limits、Release，沿用接口、分页限制、部署与依赖，不接入文件操作。
 
 ## 35. [webui] 下载说明型技能
 

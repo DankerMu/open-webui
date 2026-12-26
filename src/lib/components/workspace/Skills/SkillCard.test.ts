@@ -47,6 +47,16 @@ describe('skill card state', () => {
 		expect(row.textContent).toContain('No description');
 		expect(row.textContent).toContain('Deleted User');
 		expect(row.textContent).toContain('Read Only');
+		expect(row.querySelector('button')?.textContent?.trim()).toBe('Add');
+	});
+
+	it('identifies a public default without offering an addition', () => {
+		const row = render(
+			{ ...base, kind: 'native', is_active: true, default_enabled: true, enabled: true },
+			'all'
+		);
+		expect(row.querySelector('button')).toBeNull();
+		expect(row.textContent).toContain('Default');
 	});
 
 	it('keeps a package label, key and author visible without leaking origin markers on All', () => {
@@ -60,6 +70,7 @@ describe('skill card state', () => {
 				description: '开具发票',
 				owner: { id: 'u', name: 'Ada' },
 				owned: true,
+				default_enabled: true,
 				added: true,
 				published: false,
 				enabled: true,
@@ -79,7 +90,8 @@ describe('skill card state', () => {
 		])
 			expect(row.textContent).toContain(label);
 		expect(row.textContent).not.toMatch(/Created by me|Added by me|Read Only/);
-		expect(row.querySelector('button')).toBeNull();
+		expect(row.querySelectorAll('button')).toHaveLength(1);
+		expect(row.querySelector('button')?.textContent?.trim()).toBe('Remove');
 	});
 
 	it('shows both applicable origins on one card in Mine', () => {
@@ -97,7 +109,7 @@ describe('skill card state', () => {
 			{ ...base, kind: 'uploaded', name: 'invoice', disabled: true, added: true },
 			'mine'
 		);
-		for (const label of ['invoice', 'Unavailable', 'Added by me'])
+		for (const label of ['invoice', 'Unavailable', 'Disabled', 'Added by me', 'Remove'])
 			expect(row.textContent).toContain(label);
 		expect(row.textContent).not.toContain('Created by me');
 	});

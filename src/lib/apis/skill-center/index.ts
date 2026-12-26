@@ -52,6 +52,26 @@ function validItem(item: SkillItem) {
 		: item.kind === 'uploaded' && typeof item.disabled === 'boolean';
 }
 
+export async function setSkillAddition(
+	token: string,
+	{ kind, key }: Pick<SkillItem, 'kind' | 'key'>,
+	added: boolean
+): Promise<SkillItem> {
+	const response = await fetch(
+		`${WEBUI_API_BASE_URL}/skill-center/${kind}/${encodeURIComponent(key)}/install`,
+		{
+			method: 'PUT',
+			headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+			body: JSON.stringify({ added })
+		}
+	);
+	if (!response.ok) throw new Error(`HTTP ${response.status}`);
+	const item: SkillItem = await response.json();
+	if (!validItem(item) || item.kind !== kind || item.key !== key || item.added !== added)
+		throw new Error('Invalid skill addition response');
+	return item;
+}
+
 export async function getSkillCenter(
 	token: string,
 	{ view = 'all', page = 1, query = '' }: { view?: SkillView; page?: number; query?: string } = {}

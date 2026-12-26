@@ -17,6 +17,25 @@ function fixture() {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('the unfiltered chat skill cache', () => {
+	it('holds a remounted list until this session finishes writing, independent of old sessions', () => {
+		const { cache, user } = fixture();
+		const oldWrite = cache.beginWrite();
+		expect(get(cache.writes)).toBe(1);
+		user.set(null);
+		expect(get(cache.writes)).toBe(0);
+		user.set({ id: 'other' });
+		const first = cache.beginWrite();
+		const second = cache.beginWrite();
+		oldWrite();
+		user.set({ id: 'other' });
+		expect(get(cache.writes)).toBe(2);
+		first();
+		first();
+		expect(get(cache.writes)).toBe(1);
+		second();
+		expect(get(cache.writes)).toBe(0);
+	});
+
 	it('shares a single read between chat and its menu and caches an empty result', async () => {
 		const { cache, fetch } = fixture();
 		fetch.mockResolvedValueOnce(Response.json([]));

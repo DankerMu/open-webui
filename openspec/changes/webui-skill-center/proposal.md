@@ -300,3 +300,11 @@ WebUI 的技能表、授权、接口、聊天与工作空间界面、测试和�
 - Blast radius: 工作空间初次加载与筛选结果会互相覆盖，导致不同视图的数字不一致或泄露其他用户的总数。
 - Selected risk packs: API, Auth, Shared state, Resource limits, Legacy compatibility, Error handling, Documentation
 - Evidence floor: [任务 33.1](tasks.md) 及对应门禁。
+
+### #1316 · 个人添加与移除
+
+- Issue type: feature
+- Fixture level: expanded（与上游建议一致）
+- Blast radius: 把已添加、默认资格或开关混为一谈会改变本人的有效选择，也可能在同名卡片上写错对象。
+- Selected risk packs: API, Auth, Schema, Shared state, Error handling, Legacy compatibility, Documentation
+- Evidence floor: [任务 34.1](tasks.md) 及对应门禁。
