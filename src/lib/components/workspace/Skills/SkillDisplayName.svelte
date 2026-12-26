@@ -29,7 +29,7 @@
 	async function save() {
 		if (busy || get(writes) || !current()) return;
 		busy = true;
-		const finish = skills.beginWrite();
+		const finish = skills.beginWrite('label');
 		try {
 			const stored = await updateSkillDisplayName(token, name, draft);
 			if (current()) {

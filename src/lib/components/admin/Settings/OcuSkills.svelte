@@ -3,7 +3,7 @@
 	import type { Writable } from 'svelte/store';
 	import type { i18n as i18nType } from 'i18next';
 	import { toast } from 'svelte-sonner';
-	import { skillTotal } from '$lib/stores';
+	import { skills as cache, skillTotal } from '$lib/stores';
 
 	import { deleteSkill, getAdminSkills, type OcuAdminSkill } from '$lib/apis/ocu/skills';
 	import ConfirmDialog from '$lib/components/common/ConfirmDialog.svelte';
@@ -48,7 +48,16 @@
 		}
 	};
 
-	onMount(loadSkills);
+	// A previous settings overlay may still be saving a label when this one opens.
+	onMount(() => {
+		const currentViewer = cache.bindViewer();
+		let started = false;
+		return cache.labelWrites.subscribe((pending) => {
+			if (started || pending || !currentViewer()) return;
+			started = true;
+			loadSkills();
+		});
+	});
 </script>
 
 <SkillAccess bind:this={access} bind:busy={savingAccess} />

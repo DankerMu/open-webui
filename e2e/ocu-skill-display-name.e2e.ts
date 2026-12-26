@@ -2,6 +2,7 @@ import { expect, type Locator, type Page } from '@playwright/test';
 import { admin, openAuthenticatedPage, post, test } from './ocu-auth';
 import { addMember, cleanUp, collectErrors, openMemberContext, runPrefix } from './agent-fixtures';
 import { evidence } from './ocu-fixtures';
+import { hold } from './chat-send-fixtures';
 import {
 	archive,
 	UPLOAD_PATH,
@@ -35,6 +36,39 @@ const displayNameSaved = (page: Page) =>
 
 const labelButton = (page: Page, key: string) =>
 	page.locator('#skill-item-uploaded-' + key).getByRole('button', { name: '显示名', exact: true });
+
+// A label editor can be destroyed while the server is still processing its save.
+async function reopenDuringSave(page: Page, key: string, open: Locator, label: string) {
+	const path = SKILLS_PATH + '/' + key + '/display-name';
+	const field = byCy(page, 'ocu-skills-display-name-input-' + key);
+	const pending = await hold(page, path, 'POST');
+	const writes: string[] = [];
+	page.on('request', (request) => {
+		if (new URL(request.url()).pathname === path && request.method() === 'POST')
+			writes.push(request.postDataJSON().display_name);
+	});
+	const reply = page.waitForResponse('**' + path);
+	try {
+		await field.fill(label);
+		await byCy(page, 'ocu-skills-display-name-save-' + key).click();
+		await pending.reached;
+		await page.keyboard.press('Escape');
+		await expect(field).toHaveCount(0);
+		// Deliver a queued action even if the button has since become disabled.
+		await open.dispatchEvent('click');
+		await expect(open).toBeDisabled({ timeout: 2_000 });
+		await expect(field).toHaveCount(0);
+	} finally {
+		pending.release();
+	}
+	expect((await reply).status()).toBe(200);
+	const card = page.locator('#skill-item-uploaded-' + key);
+	await expect(card.getByText(label || key, { exact: true })).toBeVisible();
+	await open.click();
+	await expect(field).toBeEnabled();
+	await expect(field).toHaveValue(label);
+	expect(writes).toEqual([label]);
+}
 
 test('center: an owner saves, corrects and clears a package label without changing the key', async ({
 	page,
@@ -99,6 +133,11 @@ test('center: an owner saves, corrects and clears a package label without changi
 			await setLabel('', 200);
 			await expect(card.getByText(key, { exact: true })).toBeVisible();
 			await expect(card.getByText('/' + key, { exact: true })).toHaveCount(0);
+			await edit.click();
+			await reopenDuringSave(editor, key, edit, '重开后核对');
+			expect((await stored()).display_name).toBe('重开后核对');
+			await reopenDuringSave(editor, key, edit, '');
+			await editor.keyboard.press('Escape');
 			expect(await stored()).toMatchObject({
 				name: key,
 				display_name: null,
@@ -170,6 +209,14 @@ test('admin tab: a saved display name survives a reload; a rejected one keeps th
 		expect((await listed.json()).find((skill: { name: string }) => skill.name === INVOICE)).toEqual(
 			expect.objectContaining({ name: INVOICE, display_name: DISPLAY_NAME })
 		);
+
+		await page.goto('/workspace/skills' + new URL(DEEP_LINK, page.url()).search);
+		await reopenDuringSave(page, INVOICE, labelButton(page, INVOICE), '从设置保存');
+		await page.keyboard.press('Escape');
+		const manage = page.getByRole('button', { name: '管理 · 脚本包', exact: true });
+		await manage.click();
+		await reopenDuringSave(page, INVOICE, manage, '管理清单修改');
+		await page.keyboard.press('Escape');
 	} finally {
 		await removeQuietly(api, `${SKILLS_PATH}/${INVOICE}`);
 	}

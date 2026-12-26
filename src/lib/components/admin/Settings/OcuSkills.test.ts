@@ -304,6 +304,27 @@ describe('admin workspace skills tab', () => {
 		expect(byCy('ocu-skills-display-name-save-invoice-builder')?.textContent?.trim()).toBe('Save');
 	});
 
+	it('remounts during a label save without making the previous value editable', async () => {
+		const name = 'invoice-builder';
+		let stored = skill(name, [], '原始');
+		const commit = Promise.withResolvers<void>();
+		vi.mocked(getAdminSkills).mockImplementation(async () => [stored]);
+		vi.mocked(updateSkillDisplayName).mockImplementation(async () => {
+			await commit.promise;
+			stored = skill(name, [], '已更改');
+			return stored;
+		});
+		await render();
+		await typeDisplayName(name, '已更改');
+		byCy('ocu-skills-display-name-save-' + name)!.click();
+		await unmount(component!);
+		await render();
+		commit.resolve();
+		await vi.waitFor(() => expect(displayNameInput(name)?.value).toBe('已更改'));
+		expect(displayNameInput(name).disabled).toBe(false);
+		expect(updateSkillDisplayName).toHaveBeenCalledOnce();
+	});
+
 	it('saves the typed display name once and shows the stored one', async () => {
 		vi.mocked(getAdminSkills).mockResolvedValue([skill('invoice-builder')]);
 		vi.mocked(updateSkillDisplayName).mockResolvedValue(

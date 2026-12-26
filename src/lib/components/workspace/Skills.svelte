@@ -53,6 +53,7 @@
 
 	let editingLabel = false;
 	let labelTarget: SkillItem;
+	const labelWrites = _skills.labelWrites;
 	let saving = false;
 	let access: SkillAccess;
 	$: admin = $user?.role === 'admin';
@@ -266,6 +267,8 @@
 			if (!verifyViewer() || count) return;
 			if (!loaded) loaded = true;
 			else {
+				// Retire the card snapshot before the deferred read can expose a stale editor.
+				loading = true;
 				const before = readSequence;
 				queueMicrotask(() => {
 					if (before === readSequence) loadSkillItems();
@@ -348,7 +351,7 @@
 				<button
 					type="button"
 					class="focus-ring mr-3 shrink-0 rounded-lg px-2 py-1 text-sm hover:bg-gray-100 dark:hover:bg-gray-800"
-					disabled={saving}
+					disabled={saving || !!$labelWrites}
 					on:click={() => access.open()}
 				>
 					{$i18n.t('Manage')} · {$i18n.t('Script package')}
@@ -429,10 +432,17 @@
 								<button
 									type="button"
 									aria-label={$i18n.t('Display name')}
-									disabled={saving}
+									disabled={saving || !!$labelWrites}
 									class="focus-ring flex size-6 items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 disabled:opacity-50 dark:hover:bg-gray-800"
 									on:click={() => {
-										if (!verifyViewer() || loading || !filteredItems?.includes(skill)) return;
+										if (
+											!verifyViewer() ||
+											saving ||
+											$labelWrites ||
+											loading ||
+											!filteredItems?.includes(skill)
+										)
+											return;
 										labelTarget = skill;
 										editingLabel = true;
 									}}
