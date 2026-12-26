@@ -74,3 +74,11 @@ describe('skill editor grant intent', () => {
 		).toThrow(/Invalid skill/);
 	});
 });
+
+describe('unconfirmed publication changes', () => {
+	it.each([true, false])('sends an explicit return to %s without replaying grants', (published) => {
+		const grants = published ? [open, group] : [group];
+		expect(skillSaveIntent(grants, grants, false, true)).toEqual({ published });
+		expect(skillSaveIntent(grants, grants, true, true)).toEqual({ published });
+	});
+});

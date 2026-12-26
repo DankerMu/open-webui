@@ -255,3 +255,210 @@ test('route /workspace/skills/editor preserves concurrent grants, inactive state
 	}
 	check(0);
 });
+
+test('route /workspace/skills/editor rechecks the writer after withdrawing public write', async ({
+	page,
+	browser
+}) => {
+	test.setTimeout(180_000);
+	const check = collectErrors(page);
+	await openAuthenticatedPage(page);
+	const api = await admin(page);
+	const id = runPrefix('withdraw');
+	const member = await addMember(api, id);
+	const skills: string[] = [];
+	const groups: string[] = [];
+	try {
+		await addSkill(api, { id, name: id });
+		skills.push(id);
+		const group = await addGroup(api, id);
+		groups.push(group);
+		await post(api, '/api/v1/groups/id/' + group + '/users/add', { user_ids: [member.id] });
+		const groupAccess = ['read', 'write'].map((permission) => ({
+			principal_type: 'group',
+			principal_id: group,
+			permission
+		}));
+		const named = { ...wildcard, principal_id: member.id };
+		const path = resource(id);
+		const context = await openMemberContext(browser, member);
+		try {
+			await context.addInitScript(() => localStorage.setItem('locale', 'zh-CN'));
+			const editor = await context.newPage();
+			editor.setDefaultTimeout(20_000);
+			const errors = collectErrors(editor);
+			for (const [retained, invalidReply] of [
+				[groupAccess, false],
+				[[named], false],
+				[[named], true],
+				[groupAccess, true]
+			] as const) {
+				await post(api, path + '/access/update', {
+					access_grants: [...retained, wildcard, { ...wildcard, permission: 'write' }]
+				});
+				await editor.goto('/workspace/skills/edit?id=' + id);
+				await expect(publish(editor)).toBeChecked();
+				await publish(editor).click();
+				if (invalidReply) {
+					if (retained === groupAccess) {
+						await text(editor).fill('重试读取时保留');
+						await editor.route(
+							'**' + path,
+							(route) => route.fulfill({ contentType: 'application/json', body: 'null' }),
+							{ times: 1 }
+						);
+					}
+					await editor.route(
+						'**' + path + '/update',
+						async (route) => {
+							const response = await route.fetch();
+							expect(response.status()).toBe(200);
+							await route.fulfill({ response, json: {} });
+						},
+						{ times: 1 }
+					);
+				}
+				const sent = await saveSkill(editor, id);
+				expect(sent.published).toBe(false);
+				expect(sent).not.toHaveProperty('access_grants');
+				await expect(
+					editor.getByText(invalidReply ? '发生错误' : '技能更新成功', { exact: true })
+				).toBeVisible();
+				expect((await storedSkill(api, id)).access_grants).toHaveLength(retained.length);
+				const save = editor.getByRole('button', { name: '保存', exact: true });
+				if (retained === groupAccess) {
+					if (invalidReply) {
+						await expect(save).toHaveCount(0);
+						await expect(publish(editor)).toHaveCount(0);
+						const writes: string[] = [];
+						editor.on('request', (request) => {
+							if (request.url().endsWith(path + '/update')) writes.push(request.method());
+						});
+						await editor.getByRole('button', { name: '重试', exact: true }).click();
+						await expect(text(editor)).toHaveValue('重试读取时保留');
+						await expect(publish(editor)).not.toBeChecked();
+						expect(writes).toEqual([]);
+					}
+					await expect(save).toBeEnabled();
+					await text(editor).fill('仍有组写权');
+					const followup = await saveSkill(editor, id);
+					if (invalidReply) expect(followup.published).toBe(false);
+					else expect(followup).not.toHaveProperty('published');
+					await expect(save).toBeEnabled();
+					expect((await storedSkill(api, id)).content).toBe('仍有组写权');
+				} else {
+					await expect(editor.getByText('只读', { exact: true })).toBeVisible();
+					await expect(save).toHaveCount(0);
+					await expect(publish(editor)).toHaveCount(0);
+					await expect(text(editor)).toHaveCount(0);
+				}
+			}
+			errors(0);
+			const noReader = await context.newPage();
+			noReader.setDefaultTimeout(20_000);
+			const failures: string[] = [];
+			noReader.on('pageerror', (error) => failures.push(String(error)));
+			noReader.on('console', (message) => {
+				if (message.type() === 'error') failures.push(message.text());
+			});
+			await post(api, path + '/access/update', {
+				access_grants: [wildcard, { ...wildcard, permission: 'write' }]
+			});
+			await noReader.goto('/workspace/skills/edit?id=' + id);
+			await expect(publish(noReader)).toBeChecked();
+			await publish(noReader).click();
+			const denied = noReader.waitForResponse('**' + path, { timeout: 20000 });
+			await saveSkill(noReader, id);
+			expect((await denied).status()).toBe(401);
+			await expect(noReader).toHaveURL(/\/workspace\/skills$/);
+			expect(failures).toHaveLength(2);
+			expect(failures).toEqual(
+				expect.arrayContaining([
+					expect.stringMatching(/Failed to load resource.*401/),
+					expect.stringMatching(/detail: You do not have permission to access this resource/)
+				])
+			);
+		} finally {
+			await context.close();
+		}
+	} finally {
+		await cleanUp(api, { skills, groups, userId: member.id });
+	}
+	check(0);
+});
+
+for (const initial of [false, true]) {
+	test(`route /workspace/skills/editor saves an explicit return to published=${initial} after an invalid reply`, async ({
+		page
+	}) => {
+		test.setTimeout(100_000);
+		page.setDefaultTimeout(20_000);
+		const check = collectErrors(page);
+		await openAuthenticatedPage(page);
+		await page.evaluate(() => localStorage.setItem('locale', 'zh-CN'));
+		const api = await admin(page);
+		const id = runPrefix('uncertain-save');
+		const path = resource(id);
+		const group = await addGroup(api, id);
+		const read = { principal_type: 'group', principal_id: group, permission: 'read' };
+		const skills: string[] = [];
+		const expected = (on: boolean) =>
+			[read, ...(on ? [wildcard] : [])].map((g) => expect.objectContaining(g));
+		try {
+			await addSkill(api, { id, name: id });
+			skills.push(id);
+			await post(api, path + '/access/update', {
+				access_grants: initial ? [wildcard, read] : [read]
+			});
+			await page.goto('/workspace/skills/edit?id=' + id);
+			await expect(publish(page)).toBeChecked({ checked: initial });
+			await text(page).fill('已提交但回执无效');
+			await publish(page).click();
+			await page.route(
+				'**' + path + '/update',
+				async (route) => {
+					const response = await route.fetch();
+					expect(response.status()).toBe(200);
+					await route.fulfill({
+						response,
+						json: { ...(await response.json()), id: 'another-skill' }
+					});
+				},
+				{ times: 1 }
+			);
+			expect((await saveSkill(page, id)).published).toBe(!initial);
+			await expect(page.getByText('发生错误', { exact: true })).toBeVisible();
+			await expect(text(page)).toHaveValue('已提交但回执无效');
+			await expect(publish(page)).toBeChecked({ checked: !initial });
+			const committed = await storedSkill(api, id);
+			expect(committed.access_grants).toEqual(expect.arrayContaining(expected(!initial)));
+			expect(committed.access_grants).toHaveLength(expected(!initial).length);
+			await expect(page.getByText('发生错误', { exact: true })).toBeHidden();
+			await text(page).fill('保留新输入');
+			if (initial) {
+				await access(page).click();
+				await page.getByRole('dialog').locator('select#models').selectOption('public');
+				await page.keyboard.press('Escape');
+				await expect(page.getByRole('dialog')).toBeHidden();
+			} else await publish(page).click();
+			const sent = await saveSkill(page, id);
+			expect(sent).toEqual({
+				id,
+				name: id,
+				description: '',
+				content: '保留新输入',
+				published: initial
+			});
+			await expect(page.getByText('技能更新成功')).toBeVisible();
+			const stored = await storedSkill(api, id);
+			expect(stored.access_grants).toEqual(expect.arrayContaining(expected(initial)));
+			expect(stored.access_grants).toHaveLength(expected(initial).length);
+			await page.reload();
+			await expect(text(page)).toHaveValue('保留新输入');
+			await expect(publish(page)).toBeChecked({ checked: initial });
+			check(0);
+		} finally {
+			await cleanUp(api, { skills, groups: [group] });
+		}
+	});
+}

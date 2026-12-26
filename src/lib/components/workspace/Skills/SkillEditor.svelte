@@ -29,6 +29,7 @@
 
 	export let skill: {
 		id: string;
+		user_id: string;
 		name: string;
 		description?: string;
 		content: string;
@@ -50,9 +51,14 @@
 	let draft = stored;
 	let conflict: AccessGrant[] | null = null;
 	let published = isPublished(stored);
+	let unconfirmed = false;
+	const viewer = $user?.id;
+	let writeAccess = skill ? skill.write_access : true;
+	let retryAccess = false;
 	let showAccessControlModal = false;
-	$: disabled = !mayManageNativeSkill($user, skill ?? { write_access: true });
+	$: disabled = viewer !== $user?.id || !mayManageNativeSkill($user, { write_access: writeAccess });
 	$: admin = $user?.role === 'admin';
+	$: collaborator = edit && !admin && skill?.user_id !== viewer;
 	$: accessGrants = isPublished(draft) === published ? draft : setPublished(draft, published);
 	const chooseAccess = (grants: AccessGrant[]) => {
 		draft = grants;
@@ -85,18 +91,42 @@
 		return conflict === null;
 	};
 
+	// The save receipt has no effective write_access. Withdrawing public access
+	// may leave a collaborator with group write, named read, or no access at all.
+	const refreshWriter = async (saved: boolean) => {
+		const token = localStorage.token;
+		const current = await getSkillById(token, id).catch(() => null);
+		if (!active) return false;
+		writeAccess = false;
+		if (viewer !== $user?.id || token !== localStorage.token) return false;
+		if (current?.id !== id || typeof current.write_access !== 'boolean') {
+			// Without a confirmed save, keep the local inputs and offer a read-only retry.
+			if (saved) await goto('/workspace/skills');
+			else retryAccess = true;
+			return false;
+		}
+		retryAccess = false;
+		if (saved) {
+			stored = confirmedSkillGrants(current, id, {});
+			chooseAccess(stored);
+		}
+		writeAccess = current.write_access;
+		return true;
+	};
+
 	const submitHandler = async () => {
 		if (loading || disabled || showAccessControlModal) return;
-		if (published && !isPublished(stored) && !mayPublish($user, 'skill')) {
+		if (published && (unconfirmed || !isPublished(stored)) && !mayPublish($user, 'skill')) {
 			toast.error($i18n.t('You do not have permission to make this public'));
 			return;
 		}
 		loading = true;
 		try {
 			if (!edit) id = slugify(id);
-			const intent = skillSaveIntent(stored, accessGrants, admin);
+			const intent = skillSaveIntent(stored, accessGrants, admin, unconfirmed);
 			if (edit && intent.access_grants && !(await checkReplacement())) return;
 			const form = { id, name, description, content, ...intent };
+			if (edit && published !== isPublished(stored)) unconfirmed = true;
 			const finish = skills.beginWrite();
 			const result = await (
 				edit
@@ -108,14 +138,18 @@
 			const expected =
 				!edit && !intent.published && !intent.access_grants ? { access_grants: [] } : intent;
 			stored = confirmedSkillGrants(result, id, expected);
+			unconfirmed = false;
 			conflict = null;
 			chooseAccess(stored);
+			if (collaborator && !(await refreshWriter(true))) return;
 			toast.success($i18n.t(edit ? 'Skill updated successfully' : 'Skill created successfully'));
 			const refresh = await skills.load();
 			if (!active || refresh === 'stale') return;
 			if (refresh === 'failed') toast.error($i18n.t('Something went wrong :/'));
 			if (!edit) await goto('/workspace/skills');
 		} catch (error) {
+			if (collaborator && unconfirmed) await refreshWriter(false);
+			if (!active || viewer !== $user?.id) return;
 			const message =
 				error && typeof error === 'object' && 'message' in error && !(error instanceof Error)
 					? error.message
@@ -214,6 +248,17 @@
 					{#if admin}
 						<AccessButton disabled={loading} on:click={() => (showAccessControlModal = true)} />
 					{/if}
+				{:else if retryAccess && viewer === $user?.id}
+					<button
+						type="button"
+						class="focus-ring rounded-lg px-2 py-1 text-xs"
+						disabled={loading}
+						on:click={async () => {
+							loading = true;
+							await refreshWriter(false);
+							loading = false;
+						}}>{$i18n.t('Retry')}</button
+					>
 				{:else}
 					<span class="rounded-lg bg-gray-100 px-2 py-1 text-xs text-gray-500 dark:bg-gray-850">
 						{$i18n.t('Read Only')}

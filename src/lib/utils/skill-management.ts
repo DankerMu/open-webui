@@ -32,12 +32,15 @@ export function sameSkillGrants(left: AccessGrant[], right: AccessGrant[]) {
 export function skillSaveIntent(
 	stored: AccessGrant[],
 	draft: AccessGrant[],
-	admin: boolean
+	admin: boolean,
+	unconfirmed = false
 ): Intent {
 	const published = isPublished(draft);
 	const changed = published !== isPublished(stored);
 	if (sameSkillGrants(changed ? setPublished(stored, published) : stored, draft)) {
-		return changed ? { published } : {};
+		// An earlier request may have committed even if its reply was lost. In that
+		// case a return to the original switch position is also an explicit choice.
+		return changed || unconfirmed ? { published } : {};
 	}
 	if (!admin) throw new Error('Invalid skill grant replacement');
 	return {
