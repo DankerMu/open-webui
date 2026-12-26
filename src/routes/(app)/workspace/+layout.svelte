@@ -11,7 +11,7 @@
 		workspaceActions,
 		workspaceCounts
 	} from '$lib/stores';
-	import { page } from '$app/stores';
+	import { navigating, page } from '$app/stores';
 	import { goto } from '$app/navigation';
 	import { getModelItems } from '$lib/apis/models';
 	import { searchKnowledgeBases } from '$lib/apis/knowledge';
@@ -22,7 +22,7 @@
 	import Sidebar from '$lib/components/icons/Sidebar.svelte';
 	import SplitCreateButton from '$lib/components/common/SplitCreateButton.svelte';
 	import { formatNumber } from '$lib/utils';
-	import { visibleWorkspaceTabs } from '$lib/utils/workspace-tabs';
+	import { canOpenWorkspaceRoute, visibleWorkspaceTabs } from '$lib/utils/workspace-tabs';
 
 	const i18n = getContext<Writable<i18nType>>('i18n');
 
@@ -36,7 +36,11 @@
 		workspaceActions.set([]);
 	}
 
-	$: if (loaded && $page.url.pathname.startsWith('/workspace')) {
+	$: allowed = canOpenWorkspaceRoute($user, $config, $page.route.id);
+	// A reused layout can receive the new slot before the page store notifies subscribers.
+	$: entering = canOpenWorkspaceRoute($user, $config, $navigating?.to?.route.id ?? null);
+	$: if (loaded && !allowed) goto('/', { replaceState: true });
+	$: if (loaded && allowed && $page.url.pathname.startsWith('/workspace')) {
 		loadWorkspaceCounts();
 	}
 
@@ -86,30 +90,7 @@
 		});
 	};
 
-	onMount(async () => {
-		if ($user?.role !== 'admin') {
-			if ($page.url.pathname.includes('/models') && !$user?.permissions?.workspace?.models) {
-				goto('/', { replaceState: true });
-			} else if (
-				$page.url.pathname.includes('/knowledge') &&
-				!$user?.permissions?.workspace?.knowledge
-			) {
-				goto('/', { replaceState: true });
-			} else if (
-				$page.url.pathname.includes('/prompts') &&
-				!$user?.permissions?.workspace?.prompts
-			) {
-				goto('/', { replaceState: true });
-			} else if (
-				$page.url.pathname.includes('/tools') &&
-				(!$config?.features?.enable_plugins || !$user?.permissions?.workspace?.tools)
-			) {
-				goto('/', { replaceState: true });
-			} else if ($page.url.pathname.includes('/skills') && !$user?.permissions?.workspace?.skills) {
-				goto('/', { replaceState: true });
-			}
-		}
-
+	onMount(() => {
 		loaded = true;
 	});
 </script>
@@ -123,7 +104,7 @@
 	</title>
 </svelte:head>
 
-{#if loaded}
+{#if loaded && allowed && entering}
 	<div
 		class="flex flex-col flex-1 min-w-0 w-full h-screen max-h-[100dvh] transition-width duration-200 ease-in-out {$showSidebar
 			? 'md:max-w-[calc(100%-var(--sidebar-width))]'

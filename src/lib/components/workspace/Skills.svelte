@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { toast } from 'svelte-sonner';
-	import { mayManageNativeSkill } from '$lib/utils/skill-management';
+	import { mayManageNativeSkill, mayManageSkills } from '$lib/utils/skill-management';
 
 	import { onMount, getContext, onDestroy } from 'svelte';
 	import type { Writable } from 'svelte/store';
@@ -59,7 +59,7 @@
 				id: 'skills-new',
 				label: $i18n.t('Create'),
 				href: '/workspace/skills/create',
-				visible: $user?.role === 'admin' || $user?.permissions?.workspace?.skills
+				visible: mayManageSkills($user)
 			}
 		]);
 	}
