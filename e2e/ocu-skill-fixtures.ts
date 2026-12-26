@@ -1,3 +1,4 @@
+import JSZip from 'jszip';
 import { readFileSync } from 'node:fs';
 import * as path from 'node:path';
 import { expect, type Locator, type Page } from '@playwright/test';
@@ -73,6 +74,12 @@ export async function overlapPackageAccess(
 	} finally {
 		reply.resolve();
 	}
+}
+
+export async function archive(name: string, description: string) {
+	return new JSZip()
+		.file('SKILL.md', `---\nname: ${name}\ndescription: ${description}\n---\n# Instructions`)
+		.generateAsync({ type: 'nodebuffer' });
 }
 
 /** Sign in, switch to Chinese on `/` and reload; a deep link must come after the reload. */

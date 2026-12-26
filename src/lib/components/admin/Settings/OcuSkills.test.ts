@@ -63,6 +63,7 @@ let component: ReturnType<typeof mount> | undefined;
 function stubPrincipalLookups() {
 	vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
 		const path = new URL(String(input), 'http://webui.test').pathname;
+		if (path === '/api/v1/ocu/skills/') return Response.json([]);
 		if (path === '/api/v1/groups/') return Response.json([]);
 		if (path === '/api/v1/groups/id/team-a/info') {
 			return Response.json({ id: 'team-a', name: 'Team A', member_count: 3 });
@@ -301,6 +302,27 @@ describe('admin workspace skills tab', () => {
 		expect(unnamed.value).toBe('');
 		expect(unnamed.placeholder).toBe('pdf-tools');
 		expect(byCy('ocu-skills-display-name-save-invoice-builder')?.textContent?.trim()).toBe('Save');
+	});
+
+	it('remounts during a label save without making the previous value editable', async () => {
+		const name = 'invoice-builder';
+		let stored = skill(name, [], '原始');
+		const commit = Promise.withResolvers<void>();
+		vi.mocked(getAdminSkills).mockImplementation(async () => [stored]);
+		vi.mocked(updateSkillDisplayName).mockImplementation(async () => {
+			await commit.promise;
+			stored = skill(name, [], '已更改');
+			return stored;
+		});
+		await render();
+		await typeDisplayName(name, '已更改');
+		byCy('ocu-skills-display-name-save-' + name)!.click();
+		await unmount(component!);
+		await render();
+		commit.resolve();
+		await vi.waitFor(() => expect(displayNameInput(name)?.value).toBe('已更改'));
+		expect(displayNameInput(name).disabled).toBe(false);
+		expect(updateSkillDisplayName).toHaveBeenCalledOnce();
 	});
 
 	it('saves the typed display name once and shows the stored one', async () => {

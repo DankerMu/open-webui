@@ -17,6 +17,23 @@ function fixture() {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('the unfiltered chat skill cache', () => {
+	it('tracks pending label writes without blocking management during other changes', () => {
+		const { cache, user } = fixture();
+		const retired = cache.beginWrite('label');
+		expect(get(cache.labelWrites)).toBe(1);
+		user.set({ id: 'other' });
+		expect(get(cache.labelWrites)).toBe(0);
+		const access = cache.beginWrite();
+		const save = cache.beginWrite('label');
+		retired();
+		expect(get(cache.labelWrites)).toBe(1);
+		save();
+		save();
+		expect(get(cache.labelWrites)).toBe(0);
+		expect(get(cache.writes)).toBe(1);
+		access();
+	});
+
 	it('binds an active center to the verified user throughout a same-session profile refresh', () => {
 		const { cache, user, storage } = fixture();
 		const active = cache.bindViewer();

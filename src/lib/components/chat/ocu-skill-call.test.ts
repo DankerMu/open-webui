@@ -169,6 +169,60 @@ describe('uploaded skill display-name store', () => {
 		expect(shown()).toBe('invoice-builder');
 	});
 
+	it('ignores an old tool read that arrives after a newer list', async () => {
+		const list = deferred();
+		getUserSkills.mockReturnValue(list.promise);
+		helper.loadOcuSkillDisplayNames(ON);
+		helper.rememberOcuSkills([skill('新名字')]);
+		list.resolveList([skill('旧名字')]);
+		await settled();
+		expect(shown()).toBe('新名字');
+	});
+
+	it('clears the previous viewer’s labels and ignores a late response on credential change', async () => {
+		const list = deferred();
+		getUserSkills.mockReturnValueOnce(list.promise).mockResolvedValueOnce([skill('当前')]);
+		helper.loadOcuSkillDisplayNames(ON);
+		localStorage.token = 'other-session';
+		helper.loadOcuSkillDisplayNames(ON);
+		list.resolveList([skill('旧名字')]);
+		await settled();
+		expect(shown()).toBe('当前');
+		expect(getUserSkills).toHaveBeenCalledWith('other-session');
+	});
+
+	it('forgets a cached name when the current user changes', async () => {
+		const { user } = await import('$lib/stores');
+		helper.rememberOcuSkills([skill('旧名字')]);
+		user.set({ id: 'other' } as never);
+		expect(shown()).toBe('invoice-builder');
+		user.set(undefined);
+	});
+
+	it('retires subscribed labels when a different login is selected in another tab', () => {
+		helper.rememberOcuSkills([skill('旧名字')]);
+		const render = vi.fn();
+		const stop = helper.ocuSkillDisplayNames.subscribe(render);
+		try {
+			localStorage.token = 'other';
+			window.dispatchEvent(new StorageEvent('storage', { key: 'token' }));
+			expect(render).toHaveBeenLastCalledWith(new Map());
+		} finally {
+			stop();
+		}
+	});
+
+	it('does not lose a slash-menu result when a row loads at the same time', async () => {
+		const menu = deferred();
+		getUserSkills.mockReturnValueOnce(menu.promise).mockResolvedValueOnce([skill('最新')]);
+		const loading = helper.readOcuSkills();
+		helper.loadOcuSkillDisplayNames(ON);
+		await settled();
+		menu.resolveList([skill('同一次会话')]);
+		await expect(loading).resolves.toEqual([skill('同一次会话')]);
+		expect(shown()).toBe('最新');
+	});
+
 	it('keeps a map written while the failed load was in flight', async () => {
 		vi.spyOn(console, 'warn').mockImplementation(() => {});
 		const list = deferred();

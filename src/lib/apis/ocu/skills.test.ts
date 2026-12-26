@@ -240,10 +240,23 @@ describe('ocu skills client', () => {
 	});
 
 	it('encodes the skill name in the display-name route', async () => {
-		const calls = stubFetch(() => json(adminListing[0]));
+		const calls = stubFetch(() =>
+			json({ ...adminListing[0], name: 'a b/c', display_name: '发票生成' })
+		);
 		await updateSkillDisplayName(TOKEN, 'a b/c', '发票生成');
 		expect(calls).toHaveLength(1);
 		expect(calls[0].url).toBe('/api/v1/ocu/skills/a%20b%2Fc/display-name');
+	});
+
+	it.each([
+		null,
+		{ ...userListing[0], name: 'other', display_name: '发票生成' },
+		{ ...userListing[0], display_name: 'stale' },
+		{ ...adminListing[0], display_name: 12 },
+		{ ...adminListing[0], display_name: null }
+	])('rejects an unconfirmed display name %#', async (reply) => {
+		stubFetch(() => json(reply));
+		await expect(updateSkillDisplayName(TOKEN, 'invoice-builder', '发票生成')).rejects.toThrow();
 	});
 
 	it('sends a cleared display name as null', async () => {

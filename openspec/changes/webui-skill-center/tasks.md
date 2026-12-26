@@ -912,7 +912,7 @@ Minimal mergeable slice: atomic: 首传和替换由同一 ZIP 名称决定，不
 
 ## 40. [webui] 在中心编辑脚本包显示名
 
-- [ ] 40.1 迁移原显示名控件及对应测试，旧入口复用该控件。管理者可保存与清空。刷新可读名称缓存并保留英文副标题。用 `make verify-ui-ocu` 验证。中文名、清空回退、非法值保留、未授权只读和工具行历史标签有验证。
+- [x] 40.1 迁移原显示名控件及对应测试，旧入口复用该控件。管理者可保存与清空。刷新可读名称缓存并保留英文副标题。用 `make verify-ui-ocu` 验证。中文名、清空回退、非法值保留、未授权只读和工具行历史标签有验证。
 
 归属：脚本包标签界面
 
@@ -925,6 +925,13 @@ Minimal mergeable slice: atomic: 首传和替换由同一 ZIP 名称决定，不
 Suggested fixture level: expanded - 跨会话状态、权限或文件交互
 
 Minimal mergeable slice: atomic: 同一显示名编辑流程包含保存、清空和拒绝恢复。
+
+**#1322 验证范围**（任务 40.1）
+
+- 选用 Auth、API、Schema。管理员和有管理权的所有者可为脚本包编辑显示名。员工无管理权或只有读取权时不能修改，OCU 关闭时不请求包接口。沿用 `POST /api/v1/ocu/skills/{name}/display-name`，核对英文键、管理员完整回执和员工精简回执。原名、字节、授权、个人选择和同键说明型不变。
+- 选用 Resource limits、Error handling。读出存储标签，中文保存、去首尾空白、32 字边界、清空回退英文名仅一次。33 字被拒时保留原输入、服务端原因和原存储值，可修正重试。网络或错误回执不误报成功。使用原有后端校验。
+- 选用 Shared state、Legacy compatibility。中心和旧设置复用控件与配对测试。成功后同步可读清单的名称缓存，不把仅管理可见的包混入。验证有显示名时卡片保留英文副标题，历史工具行展开及折叠使用当前可读标签，未添加或已关闭仍可显示。旧会话、重复操作和迟到读取不能覆盖新结果。保留斜杠和历史消息现有语义。
+- 选用 Documentation。用 `make verify-ui` 含 `make verify-ui-ocu` 隔离栈和单测核对，交付桌面截图，无意外控制台或页面错误。更新验证矩阵和决策记录。运行 `make test-frontend`、`make typecheck`、`make lint-scoped`、`make coverage-gate PART=frontend`、`make anti-drift`、`make doc-gate`、`make decisions-verify`。不选 File IO、Config、Release，不改 ZIP、依赖或部署配置。
 
 ## 41. [webui] 在中心确认删除技能
 

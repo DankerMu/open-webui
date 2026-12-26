@@ -3,15 +3,11 @@
 	import type { Writable } from 'svelte/store';
 	import type { i18n as i18nType } from 'i18next';
 	import { toast } from 'svelte-sonner';
-	import { skillTotal } from '$lib/stores';
+	import { skills as cache, skillTotal } from '$lib/stores';
 
-	import {
-		deleteSkill,
-		getAdminSkills,
-		updateSkillDisplayName,
-		type OcuAdminSkill
-	} from '$lib/apis/ocu/skills';
+	import { deleteSkill, getAdminSkills, type OcuAdminSkill } from '$lib/apis/ocu/skills';
 	import ConfirmDialog from '$lib/components/common/ConfirmDialog.svelte';
+	import SkillDisplayName from '$lib/components/workspace/Skills/SkillDisplayName.svelte';
 	import SkillUpload from '$lib/components/workspace/Skills/SkillUpload.svelte';
 	import SkillAccess from '$lib/components/workspace/Skills/SkillAccess.svelte';
 	import AdminSettingRow from './AdminSettingRow.svelte';
@@ -21,12 +17,8 @@
 
 	const actionButtonClass =
 		'text-xs text-gray-500 transition-colors hover:text-gray-900 dark:text-gray-500 dark:hover:text-white';
-	const inputClass =
-		'w-40 rounded-lg border border-gray-100/50 bg-gray-50/40 px-2 py-1.5 text-xs text-gray-700 outline-hidden transition-colors focus:border-blue-400 dark:border-white/[0.04] dark:bg-white/[0.03] dark:text-gray-300 dark:focus:border-blue-500';
 
 	let skills: OcuAdminSkill[] = [];
-	// Display-name field text per skill name; only a listing or a saved answer overwrites it.
-	let drafts: Record<string, string> = {};
 
 	let access: SkillAccess;
 	let savingAccess = false;
@@ -39,18 +31,6 @@
 	const loadSkills = async () => {
 		try {
 			skills = await getAdminSkills(localStorage.token);
-			drafts = Object.fromEntries(skills.map((skill) => [skill.name, skill.display_name ?? '']));
-		} catch (error) {
-			toast.error(reason(error));
-		}
-	};
-
-	// Sent as typed: the server trims it and stores '' as no display name.
-	const saveDisplayName = async (name: string) => {
-		try {
-			const updated = await updateSkillDisplayName(localStorage.token, name, drafts[name]);
-			skills = skills.map((skill) => (skill.name === name ? updated : skill));
-			drafts = { ...drafts, [name]: updated.display_name ?? '' };
 		} catch (error) {
 			toast.error(reason(error));
 		}
@@ -68,7 +48,16 @@
 		}
 	};
 
-	onMount(loadSkills);
+	// A previous settings overlay may still be saving a label when this one opens.
+	onMount(() => {
+		const currentViewer = cache.bindViewer();
+		let started = false;
+		return cache.labelWrites.subscribe((pending) => {
+			if (started || pending || !currentViewer()) return;
+			started = true;
+			loadSkills();
+		});
+	});
 </script>
 
 <SkillAccess bind:this={access} bind:busy={savingAccess} />
@@ -96,22 +85,11 @@
 				<div data-cy="ocu-skills-row-{skill.name}">
 					<AdminSettingRow label={skill.name} description={skill.description}>
 						<div class="flex items-center gap-3">
-							<input
-								data-cy="ocu-skills-display-name-input-{skill.name}"
-								class={inputClass}
-								type="text"
-								aria-label={$i18n.t('Display name')}
-								placeholder={skill.name}
-								bind:value={drafts[skill.name]}
+							<SkillDisplayName
+								name={skill.name}
+								bind:displayName={skill.display_name}
+								bind:busy={savingAccess}
 							/>
-							<button
-								data-cy="ocu-skills-display-name-save-{skill.name}"
-								class={actionButtonClass}
-								type="button"
-								on:click={() => saveDisplayName(skill.name)}
-							>
-								{$i18n.t('Save')}
-							</button>
 							<button
 								data-cy="ocu-skills-access-{skill.name}"
 								class={actionButtonClass}
@@ -123,6 +101,7 @@
 							</button>
 							<button
 								data-cy="ocu-skills-delete-{skill.name}"
+								disabled={savingAccess}
 								class={actionButtonClass}
 								type="button"
 								on:click={() => {

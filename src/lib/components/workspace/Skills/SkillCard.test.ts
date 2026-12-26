@@ -109,6 +109,7 @@ describe('skill card state', () => {
 			{ ...base, kind: 'uploaded', name: 'invoice', disabled: true, added: true },
 			'mine'
 		);
+		expect(row.textContent?.match(/invoice/g)).toHaveLength(1);
 		for (const label of ['invoice', 'Unavailable', 'Disabled', 'Added by me', 'Remove'])
 			expect(row.textContent).toContain(label);
 		expect(row.textContent).not.toContain('Created by me');
