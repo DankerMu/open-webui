@@ -1,34 +1,64 @@
 <script lang="ts">
-	import { onMount, tick, getContext } from 'svelte';
+	import { getContext, onDestroy } from 'svelte';
+	import type { Writable } from 'svelte/store';
+	import type { i18n as I18n } from 'i18next';
 
-	import Textarea from '$lib/components/common/Textarea.svelte';
+	import Switch from '$lib/components/common/Switch.svelte';
 	import { toast } from 'svelte-sonner';
 	import Tooltip from '$lib/components/common/Tooltip.svelte';
 	import AccessButton from '$lib/components/common/AccessButton.svelte';
 	import ChevronLeft from '$lib/components/icons/ChevronLeft.svelte';
 	import AccessControlModal from '../common/AccessControlModal.svelte';
-	import { user } from '$lib/stores';
+	import { user, skills } from '$lib/stores';
+	import {
+		mayManageNativeSkill,
+		sameSkillGrants,
+		skillSaveIntent,
+		confirmedSkillGrants
+	} from '$lib/utils/skill-management';
+	import {
+		mayPublish,
+		isPublished,
+		setPublished,
+		type AccessGrant
+	} from '$lib/utils/agent-publish';
 	import { slugify, parseFrontmatter, formatSkillName } from '$lib/utils';
 	import Spinner from '$lib/components/common/Spinner.svelte';
-	import { updateSkillAccessGrants } from '$lib/apis/skills';
+	import { createNewSkill, getSkillById, updateSkillById } from '$lib/apis/skills';
 	import { goto } from '$app/navigation';
 
-	export let onSubmit: Function;
-	export let edit = false;
-	export let skill = null;
-	export let disabled = false;
+	export let skill: {
+		id: string;
+		name: string;
+		description?: string;
+		content: string;
+		write_access?: boolean;
+		access_grants: AccessGrant[];
+	} | null = null;
 
-	const i18n = getContext('i18n');
-
+	const i18n = getContext<Writable<I18n>>('i18n');
+	const edit = skill !== null;
+	let active = true;
+	onDestroy(() => (active = false));
 	let loading = false;
+	let name = skill?.name ?? '';
+	let id = skill?.id ?? '';
+	let description = skill?.description ?? '';
+	let content = skill?.content ?? '';
 
-	let name = '';
-	let id = '';
-	let description = '';
-	let content = '';
-
-	let accessGrants = [];
+	let stored = skill?.access_grants ?? [];
+	let draft = stored;
+	let conflict: AccessGrant[] | null = null;
+	let published = isPublished(stored);
 	let showAccessControlModal = false;
+	$: disabled = !mayManageNativeSkill($user, skill ?? { write_access: true });
+	$: admin = $user?.role === 'admin';
+	$: accessGrants = isPublished(draft) === published ? draft : setPublished(draft, published);
+	const chooseAccess = (grants: AccessGrant[]) => {
+		draft = grants;
+		published = isPublished(grants);
+	};
+
 	$: if (!edit && name) {
 		id = slugify(name);
 	}
@@ -44,57 +74,67 @@
 		}
 	};
 
+	// Only an explicit administrator replacement needs this preflight. Ordinary saves and
+	// publication use the server's locked grant set without fetching or sending a snapshot.
+	const checkReplacement = async () => {
+		const owner = $user?.id;
+		const latest = await getSkillById(localStorage.token, id);
+		if (!active || !admin || owner !== $user?.id) return false;
+		const grants = confirmedSkillGrants(latest, id, {});
+		conflict = sameSkillGrants(grants, stored) ? null : grants;
+		return conflict === null;
+	};
+
 	const submitHandler = async () => {
-		if (disabled) {
-			toast.error($i18n.t('You do not have permission to edit this skill.'));
+		if (loading || disabled || showAccessControlModal) return;
+		if (published && !isPublished(stored) && !mayPublish($user, 'skill')) {
+			toast.error($i18n.t('You do not have permission to make this public'));
 			return;
 		}
 		loading = true;
-		if (!edit) id = slugify(id);
-
-		await onSubmit({
-			id,
-			name,
-			description,
-			content,
-			is_active: true,
-			meta: { tags: [] },
-			access_grants: accessGrants
-		});
-
-		loading = false;
-	};
-
-	onMount(async () => {
-		if (skill) {
-			name = skill.name || '';
-			await tick();
-			id = skill.id || '';
-			description = skill.description || '';
-			content = skill.content || '';
-			accessGrants = skill?.access_grants === undefined ? [] : skill?.access_grants;
+		try {
+			if (!edit) id = slugify(id);
+			const intent = skillSaveIntent(stored, accessGrants, admin);
+			if (edit && intent.access_grants && !(await checkReplacement())) return;
+			const form = { id, name, description, content, ...intent };
+			const finish = skills.beginWrite();
+			const result = await (
+				edit
+					? updateSkillById(localStorage.token, id, form)
+					: createNewSkill(localStorage.token, form)
+			).catch((error) => ({ error }));
+			if (finish() === null || !active) return;
+			if (result?.error) throw result.error;
+			const expected =
+				!edit && !intent.published && !intent.access_grants ? { access_grants: [] } : intent;
+			stored = confirmedSkillGrants(result, id, expected);
+			conflict = null;
+			chooseAccess(stored);
+			toast.success($i18n.t(edit ? 'Skill updated successfully' : 'Skill created successfully'));
+			const refresh = await skills.load();
+			if (!active || refresh === 'stale') return;
+			if (refresh === 'failed') toast.error($i18n.t('Something went wrong :/'));
+			if (!edit) await goto('/workspace/skills');
+		} catch (error) {
+			const message =
+				error && typeof error === 'object' && 'message' in error && !(error instanceof Error)
+					? error.message
+					: error;
+			toast.error(typeof message === 'string' ? message : $i18n.t('Something went wrong :/'));
+		} finally {
+			loading = false;
 		}
-	});
+	};
 </script>
 
-<AccessControlModal
-	bind:show={showAccessControlModal}
-	bind:accessGrants
-	accessRoles={['read', 'write']}
-	share={$user?.permissions?.sharing?.skills || $user?.role === 'admin'}
-	sharePublic={$user?.permissions?.sharing?.public_skills || $user?.role === 'admin'}
-	shareUsers={($user?.permissions?.access_grants?.allow_users ?? true) || $user?.role === 'admin'}
-	onChange={async () => {
-		if (edit && skill?.id) {
-			try {
-				await updateSkillAccessGrants(localStorage.token, skill.id, accessGrants);
-				toast.success($i18n.t('Saved'));
-			} catch (error) {
-				toast.error(`${error}`);
-			}
-		}
-	}}
-/>
+{#if admin && !disabled}
+	<AccessControlModal
+		bind:show={showAccessControlModal}
+		{accessGrants}
+		accessRoles={['read', 'write']}
+		onChange={chooseAccess}
+	/>
+{/if}
 
 <div class="flex h-full w-full min-w-0 flex-col overflow-hidden">
 	<form class="flex h-full min-h-0 min-w-0 flex-col" on:submit|preventDefault={submitHandler}>
@@ -119,7 +159,7 @@
 						aria-label={$i18n.t('Skill Name')}
 						bind:value={name}
 						required
-						{disabled}
+						disabled={disabled || loading}
 					/>
 				</Tooltip>
 
@@ -141,7 +181,7 @@
 								aria-label={$i18n.t('Skill ID')}
 								bind:value={id}
 								required
-								disabled={edit}
+								disabled={edit || loading}
 							/>
 						</Tooltip>
 					{/if}
@@ -157,7 +197,7 @@
 							placeholder={$i18n.t('Skill Description')}
 							aria-label={$i18n.t('Skill Description')}
 							bind:value={description}
-							{disabled}
+							disabled={disabled || loading}
 						/>
 					</Tooltip>
 				</div>
@@ -165,7 +205,15 @@
 
 			<div class="flex shrink-0 items-center gap-1 pr-0.5">
 				{#if !disabled}
-					<AccessButton on:click={() => (showAccessControlModal = true)} />
+					{#if published || mayPublish($user, 'skill')}
+						<fieldset class="flex items-center gap-1.5 text-xs" disabled={loading}>
+							<span>{$i18n.t('Publish')}</span>
+							<Switch ariaLabel={$i18n.t('Publish')} bind:state={published} />
+						</fieldset>
+					{/if}
+					{#if admin}
+						<AccessButton disabled={loading} on:click={() => (showAccessControlModal = true)} />
+					{/if}
 				{:else}
 					<span class="rounded-lg bg-gray-100 px-2 py-1 text-xs text-gray-500 dark:bg-gray-850">
 						{$i18n.t('Read Only')}
@@ -184,6 +232,7 @@
 				<textarea
 					class="h-full w-full resize-none bg-transparent px-3 py-2 font-mono text-[0.6875rem] leading-relaxed outline-hidden placeholder:text-gray-400 dark:placeholder:text-gray-600"
 					bind:value={content}
+					disabled={loading}
 					on:input={handleContentInput}
 					placeholder={$i18n.t('Enter skill instructions in markdown...')}
 					aria-label={$i18n.t('Skill Instructions')}
@@ -193,7 +242,24 @@
 		</div>
 
 		{#if !disabled}
-			<div class="flex shrink-0 justify-end py-2">
+			<div class="flex shrink-0 items-center justify-end gap-3 py-2">
+				{#if admin && conflict}
+					<div role="alert" class="flex items-center gap-2 text-xs">
+						{$i18n.t('Access updated')}
+						<button
+							type="button"
+							class="focus-ring underline"
+							disabled={loading}
+							on:click={() => {
+								if (!conflict) return;
+								stored = conflict;
+								chooseAccess(stored);
+								conflict = null;
+								showAccessControlModal = true;
+							}}>{$i18n.t('Access Control')} · {$i18n.t('Refresh')}</button
+						>
+					</div>
+				{/if}
 				<button
 					class="flex h-7 items-center gap-1.5 rounded-lg bg-gray-900 px-2.5 text-xs text-white transition hover:bg-black disabled:opacity-60 dark:bg-gray-100 dark:text-gray-900 dark:hover:bg-white"
 					type="submit"

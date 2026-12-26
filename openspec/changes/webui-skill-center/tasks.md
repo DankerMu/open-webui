@@ -682,7 +682,7 @@ Minimal mergeable slice: atomic: 筛选控件与实际发出的查询参数必�
 
 ## 30. [webui] 让原生编辑器保存与发布分离
 
-- [ ] 30.1 在原生创建和编辑中以明确的 `published` 布尔值提交变更，普通内容更新省略授权与公开意图。仅管理员可通过对话框主动调整定向授权。用 `make verify-ui` 验证。新建、协作编辑、撤回与重开均匹配存储结果，发布动作仅提交 `published`，普通保存不发整表。编辑期间管理员增撤具名授权不被覆盖；失去分享权限不能重新公开，普通保存不重开停用项，失败保留输入。
+- [x] 30.1 在原生创建和编辑中以明确的 `published` 布尔值提交变更，普通内容更新省略授权与公开意图。仅管理员可通过对话框主动调整定向授权。用 `make verify-ui` 验证。新建、协作编辑、撤回与重开均匹配存储结果，发布动作仅提交 `published`，普通保存不发整表。编辑期间管理员增撤具名授权不被覆盖；失去分享权限不能重新公开，普通保存不重开停用项，失败保留输入。
 
 归属：原生编辑器
 
@@ -695,6 +695,13 @@ Minimal mergeable slice: atomic: 筛选控件与实际发出的查询参数必�
 Suggested fixture level: expanded - 工作空间权限、状态或旧交互兼容
 
 Minimal mergeable slice: atomic: 编辑器的可见开关和提交值必须一同受控。
+
+**#1312 验证范围**（任务 30.1）
+
+- 选用 API、Schema。创建默认私有，显式发布以内容和严格布尔 `published` 同次保存，更新未变更发布时省略 `access_grants` 与 `published`，不重置元数据、所有者或启停状态。管理员主动调整定向授权时才可传授权列表，两类意图互斥。核对请求体与存储回读。
+- 选用 Auth、Shared state。用 `make verify-ui` 在桌面验证新建、协作者编辑、发布、撤回、重新打开与存储一致。保留管理员访问对话框并与开关同步，员工不可打开。管理员在编辑期间增撤的具名授权不能被内容保存或发布覆盖。管理者失去任一分享权限仍可撤回但不能重新公开。覆盖只读、停用内容编辑及会话内清单更新。
+- 选用 Error handling、Legacy compatibility。失败保留内容与可重试意图，不把无效回执当成功，明确区分管理员定向授权与待保存选择。保留 Markdown 解析、编辑器输入和智能体已有授权调用。配套单测、`make test-frontend`、`make typecheck`、`make lint-scoped`、`make coverage-gate PART=frontend`、`make anti-drift` 和上述浏览器验证，提交截图且无意外控制台或页面错误。
+- 选用 Documentation。核对验证矩阵并执行 `make doc-gate`。不选 Config、File IO、Resource limits、Release，不改后端、部署、文件读写、限额和依赖，不提前变更智能体发布流程。
 
 ## 31. [webui] 让技能页展示合并的全部与我的
 
