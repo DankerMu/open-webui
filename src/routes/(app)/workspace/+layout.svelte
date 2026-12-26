@@ -8,6 +8,7 @@
 		showSidebar,
 		user,
 		mobile,
+		skillTotal,
 		workspaceActions,
 		workspaceCounts
 	} from '$lib/stores';
@@ -16,7 +17,6 @@
 	import { getModelItems } from '$lib/apis/models';
 	import { searchKnowledgeBases } from '$lib/apis/knowledge';
 	import { getPromptItems } from '$lib/apis/prompts';
-	import { getSkillItems } from '$lib/apis/skills';
 	import { getToolList } from '$lib/apis/tools';
 	import Tooltip from '$lib/components/common/Tooltip.svelte';
 	import Sidebar from '$lib/components/icons/Sidebar.svelte';
@@ -64,10 +64,10 @@
 		const canViewModels = visible.has('models');
 		const canViewKnowledge = visible.has('knowledge');
 		const canViewPrompts = visible.has('prompts');
-		const canViewSkills = visible.has('skills');
 		const canViewTools = visible.has('tools');
 
-		const [modelRes, knowledgeRes, promptRes, skillRes, toolRes] = await Promise.all([
+		if (visible.has('skills')) skillTotal.firstPage();
+		const [modelRes, knowledgeRes, promptRes, toolRes] = await Promise.all([
 			canViewModels
 				? getModelItems(localStorage.token, null, null, null, null, null, 1).catch(() => null)
 				: null,
@@ -77,21 +77,21 @@
 			canViewPrompts
 				? getPromptItems(localStorage.token, null, null, null, null, null, 1).catch(() => null)
 				: null,
-			canViewSkills ? getSkillItems(localStorage.token, null, 1).catch(() => null) : null,
 			canViewTools ? getToolList(localStorage.token).catch(() => null) : null
 		]);
 
-		workspaceCounts.set({
+		workspaceCounts.update((counts) => ({
+			...counts,
 			models: getCount(modelRes),
 			knowledge: getCount(knowledgeRes),
 			prompts: getCount(promptRes),
-			skills: getCount(skillRes),
 			tools: getCount(toolRes)
-		});
+		}));
 	};
 
 	onMount(() => {
 		loaded = true;
+		return skillTotal.watch();
 	});
 </script>
 
@@ -151,7 +151,9 @@
 							>
 								<span>{tabLabels[tab.id]}</span>
 								<span class="text-sm opacity-60">
-									{formatCount($workspaceCounts[tab.id])}
+									{tab.id === 'skills' && $workspaceCounts.skills === null
+										? '—'
+										: formatCount($workspaceCounts[tab.id])}
 								</span>
 							</a>
 						{/each}

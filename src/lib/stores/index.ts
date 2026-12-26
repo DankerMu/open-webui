@@ -5,6 +5,7 @@ import type { Banner } from '$lib/types';
 import type { Socket } from 'socket.io-client';
 import type { AudioQueue } from '$lib/utils/audio';
 import { createSkillCache } from './skills';
+import { createSkillTotal } from './skill-total';
 
 import emojiShortCodes from '$lib/emoji-shortcodes.json';
 
@@ -88,6 +89,9 @@ export const workspaceCounts: Writable<Record<WorkspaceSection, number | null>> 
 	skills: null,
 	tools: null
 });
+export const skillTotal = createSkillTotal(user, (skills) =>
+	workspaceCounts.update((counts) => ({ ...counts, skills }))
+);
 export const workspaceActions: Writable<WorkspaceAction[]> = writable([]);
 export const adminUserCount: Writable<number | null> = writable(null);
 export const adminGroupCount: Writable<number | null> = writable(null);

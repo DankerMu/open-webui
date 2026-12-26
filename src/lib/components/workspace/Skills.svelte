@@ -7,13 +7,7 @@
 	import type { i18n as I18n } from 'i18next';
 	const i18n = getContext<Writable<I18n>>('i18n');
 
-	import {
-		WEBUI_NAME,
-		user,
-		skills as _skills,
-		workspaceActions,
-		workspaceCounts
-	} from '$lib/stores';
+	import { WEBUI_NAME, user, skills as _skills, workspaceActions, skillTotal } from '$lib/stores';
 	import { goto } from '$app/navigation';
 	import { deleteSkillById, toggleSkillById } from '$lib/apis/skills';
 	import {
@@ -70,7 +64,9 @@
 		const sequence = ++readSequence;
 		loading = true;
 		try {
-			const res = await getSkillCenter(localStorage.token, { view, query, page });
+			const res = await (view === 'all' && !query && page === 1
+				? skillTotal.firstPage()
+				: getSkillCenter(localStorage.token, { view, query, page }));
 			if (sequence !== readSequence) return;
 			// Even if the DELETE response never arrived, the new total identifies the last page.
 			const lastPage = Math.max(1, Math.ceil(res.total / perPage));
@@ -80,7 +76,6 @@
 			}
 			filteredItems = res.items;
 			total = res.total;
-			workspaceCounts.update((counts) => ({ ...counts, skills: total }));
 		} catch {
 			if (sequence !== readSequence) return;
 			// A failed read must never re-enable an old switch: the endpoint inverts stored state.
@@ -152,6 +147,7 @@
 		} finally {
 			const warm = finish();
 			if (warm !== null) {
+				skillTotal.refresh();
 				await loadSkillItems();
 				if (warm && loaded) {
 					const status = await _skills.load();

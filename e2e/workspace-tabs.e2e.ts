@@ -325,7 +325,21 @@ test('route /workspace/skills discards a search that read the state before the t
 		await snapshot.promise;
 		await addSkill(api, { id: second, name: second });
 		skills.push(second);
+		// Parallel specs add other rows. The current unfiltered response is the tab's oracle.
+		const unfiltered = page.waitForResponse(
+			(response) => {
+				const url = new URL(response.url());
+				return (
+					url.pathname === listPath &&
+					url.searchParams.get('view') === 'all' &&
+					!url.searchParams.has('query')
+				);
+			},
+			{ timeout: 15_000 }
+		);
 		commit.resolve();
+		const expectedTotal = (await (await unfiltered).json()).total;
+		expect(expectedTotal).toBeGreaterThanOrEqual(2);
 		await expect(skillRow(page, second)).toBeVisible();
 		await expect(toggle).toBeEnabled();
 		await expect(toggle).not.toBeChecked();
@@ -335,7 +349,7 @@ test('route /workspace/skills discards a search that read the state before the t
 		await afterPaint(page);
 		await expect(toggle).not.toBeChecked();
 		await expect(skillRow(page, second)).toBeVisible();
-		await expect(tab(page, 'skills').locator('span').nth(1)).toHaveText('2');
+		await expect(tab(page, 'skills').locator('span').nth(1)).toHaveText(formatCount(expectedTotal));
 		const stored = await api.request.get(`/api/v1/skills/id/${id}`, { headers: api.headers });
 		expect((await stored.json()).is_active).toBe(false);
 		check(0);

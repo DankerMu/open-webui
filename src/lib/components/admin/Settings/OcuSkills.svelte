@@ -3,6 +3,7 @@
 	import type { Writable } from 'svelte/store';
 	import type { i18n as i18nType } from 'i18next';
 	import { toast } from 'svelte-sonner';
+	import { skillTotal } from '$lib/stores';
 
 	import {
 		deleteSkill,
@@ -60,6 +61,7 @@
 		} catch (error) {
 			uploadError = reason(error);
 		} finally {
+			skillTotal.refresh();
 			// Choosing the same file again must fire another change event.
 			uploadInput.value = '';
 		}
@@ -85,6 +87,8 @@
 			if (accessName === name) {
 				accessGrants = skills.find((skill) => skill.name === name)?.access_grants ?? [];
 			}
+		} finally {
+			skillTotal.refresh();
 		}
 	};
 
@@ -106,6 +110,8 @@
 			skills = skills.filter((skill) => skill.name !== name);
 		} catch (error) {
 			toast.error(reason(error));
+		} finally {
+			skillTotal.refresh();
 		}
 	};
 

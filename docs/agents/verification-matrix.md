@@ -53,3 +53,7 @@ The isolated `ocu-skills.e2e.ts` case uses a real ZIP and a native skill with th
 ### Workspace tabs — employee access
 
 `make verify-ui` includes `e2e/workspace-entry.e2e.ts`. A signed-in employee sees a real native skill. The test projects either no workspace permissions or only agent access into that browser's session response. With no permissions it also switches off the browser's OCU flag. The sidebar and user menu lead to 技能 alone, while agent access keeps 智能体 first. Direct and in-app links to create and edit return home without a skill detail or write request. The prompts guard remains in force. The test captures `.run/ui-evidence/skill-consumer.png`. These projections test navigation only. Plugin gating and pending accounts have unit coverage in `workspace-tabs.test.ts`.
+
+### Workspace tabs — skill total
+
+`make verify-ui-ocu` uses a real ZIP and native skills in `ocu-skills.e2e.ts`. It compares the tab with the unfiltered center total through search, paging, Mine and removal of an addition. A native delete commits before the test replaces its reply with a failure. The count follows the stored result while the filter stays in place. Native creation and package upload and deletion from settings also refresh the count. The desktop screenshot is `.run/ui-evidence/skill-tab-total.png`. The count tests in `skill-total.test.ts` cover late replies, identity changes and recovery after a failed read.

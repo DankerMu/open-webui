@@ -94,8 +94,16 @@ test('admin tab: upload, reason, stored access, cancelled and confirmed delete',
 	await removeQuietly(api, `${SKILLS_PATH}/${SKILL}`);
 	let groupId: string | null = null;
 	try {
-		await page.goto(DEEP_LINK);
+		// Editing packs from an overlay must refresh the workspace underneath it.
+		const workspace = '/workspace/models' + new URL(DEEP_LINK, page.url()).search;
+		const total = page.locator('[data-workspace-tab="skills"] span').nth(1);
+		const all = await api.request.get('/api/v1/skill-center/?view=all&page=1', {
+			headers: api.headers
+		});
+		const beforeUpload = (await all.json()).total;
+		await page.goto(workspace);
 		await expect(adminTab(page)).toHaveAttribute('aria-selected', 'true');
+		await expect(total).toHaveText(String(beforeUpload));
 		await expect(personalTab(page)).toHaveAttribute('aria-selected', 'false');
 		await expect(byCy(page, 'ocu-skills-notice-revocation')).toBeVisible();
 		await expect(byCy(page, 'ocu-skills-notice-replacement')).toBeVisible();
@@ -114,6 +122,7 @@ test('admin tab: upload, reason, stored access, cancelled and confirmed delete',
 		const upload = byCy(page, 'ocu-skills-upload');
 		await upload.setInputFiles(FIXTURE);
 		await expect(byCy(page, `ocu-skills-row-${SKILL}`)).toBeVisible();
+		await expect(total).toHaveText(String(beforeUpload + 1));
 		await expect(byCy(page, `ocu-skills-row-${SKILL}`)).toContainText(
 			'Harness smoke skill, uploaded and deleted by make smoke.'
 		);
@@ -156,8 +165,9 @@ test('admin tab: upload, reason, stored access, cancelled and confirmed delete',
 		expect(narrowed.access_grants).toEqual([
 			{ principal_type: 'group', principal_id: groupId, permission: 'read' }
 		]);
-		await page.goto(DEEP_LINK);
+		await page.goto(workspace);
 		await expect(adminTab(page)).toHaveAttribute('aria-selected', 'true');
+		await expect(total).toHaveText(String(beforeUpload + 1));
 		await expect(personalTab(page)).toHaveAttribute('aria-selected', 'false');
 		const before = requests.length;
 		await byCy(page, `ocu-skills-access-${SKILL}`).click();
@@ -187,6 +197,7 @@ test('admin tab: upload, reason, stored access, cancelled and confirmed delete',
 		await byCy(page, `ocu-skills-delete-${SKILL}`).click();
 		await confirm.getByRole('button', { name: '删除', exact: true }).click();
 		await expect(byCy(page, `ocu-skills-row-${SKILL}`)).toHaveCount(0);
+		await expect(total).toHaveText(String(beforeUpload));
 		expect(deletes()).toEqual([`DELETE ${SKILLS_PATH}/${SKILL}`]);
 		await page.screenshot({ path: `${evidence}/ocu-skills-deleted.png`, fullPage: true });
 	} finally {
@@ -592,6 +603,13 @@ test('skill center keeps identical keys independent across All, Mine and mixed p
 			await center.reload();
 			const all = center.getByRole('tab', { name: '全部', exact: true });
 			const mine = center.getByRole('tab', { name: '我的', exact: true });
+			const total = center.locator('[data-workspace-tab="skills"] span').nth(1);
+			const otherTabs = center.locator('[data-workspace-tab]:not([data-workspace-tab="skills"])');
+			const expectTotal = async (expected: number) => {
+				const response = await center.request.get('/api/v1/skill-center/?view=all&page=1');
+				expect((await response.json()).total).toBe(expected);
+				await expect(total).toHaveText(String(expected), { timeout: 8000 });
+			};
 			const rows = center.locator('[id^="skill-item-"]');
 			const manual = center.locator('#skill-item-native-invoice-builder');
 			const zip = center.locator('#skill-item-uploaded-invoice-builder');
@@ -612,6 +630,9 @@ test('skill center keeps identical keys independent across All, Mine and mixed p
 			await expect(zip.locator('button, a, [role="switch"]')).toHaveCount(0);
 			await expect(expense.getByText('可用', { exact: true })).toBeVisible();
 			await expect(rows.getByText(/^(我创建的|我添加的)$/)).toHaveCount(0);
+			await expectTotal(4);
+			const otherCounts = await otherTabs.allTextContents();
+			expect(otherCounts.length).toBeGreaterThan(0);
 			await center.screenshot({ path: `${evidence}/skill-center-all.png`, animations: 'disabled' });
 			await mine.click();
 			await expect(expense).toHaveCount(0);
@@ -622,12 +643,14 @@ test('skill center keeps identical keys independent across All, Mine and mixed p
 			await expect(zip.getByText('我创建的')).toHaveCount(0);
 			await expect(meeting.getByText('我创建的')).toBeVisible();
 			await expect(meeting.getByText('我添加的')).toHaveCount(0);
+			await expectTotal(4);
 			await center.screenshot({
 				path: `${evidence}/skill-center-mine.png`,
 				animations: 'disabled'
 			});
 			for (let i = 0; i < 28; i++) await create(api, `invoice-${i}`, `发票复核 ${i}`, '复核');
 			await all.click();
+			await expectTotal(32);
 			const filtered = center.waitForResponse(
 				(res) => {
 					const url = new URL(res.url());
@@ -640,10 +663,12 @@ test('skill center keeps identical keys independent across All, Mine and mixed p
 			await center.getByRole('textbox', { name: '搜索技能' }).fill('发票');
 			expect((await (await filtered).json()).total).toBe(31);
 			await expect(rows).toHaveCount(30);
+			await expectTotal(32);
 			const identities = () => rows.evaluateAll((cards) => cards.map((card) => card.id));
 			const first = await identities();
 			await center.getByRole('button', { name: 'Page 2', exact: true }).click();
 			await expect(rows).toHaveCount(1);
+			await expectTotal(32);
 			const keys = new Set([...first, ...(await identities())]);
 			expect(keys.size).toBe(31);
 			expect(keys.has('skill-item-uploaded-invoice-builder')).toBe(true);
@@ -653,6 +678,47 @@ test('skill center keeps identical keys independent across All, Mine and mixed p
 			await expect(manual).toBeVisible();
 			await expect(zip).toBeVisible();
 			await expect(meeting).toHaveCount(0);
+			await expectTotal(32);
+			await expect(otherTabs).toHaveText(otherCounts);
+			await center.screenshot({ path: `${evidence}/skill-tab-total.png`, animations: 'disabled' });
+			const removed = await center.request.put(`/api/v1/skill-center/uploaded/${INVOICE}/install`, {
+				data: { added: false }
+			});
+			expect(await removed.json()).toMatchObject({ added: false });
+			await all.click();
+			await expect(rows).toHaveCount(30);
+			await mine.click();
+			await expect(rows).toHaveCount(1);
+			await expect(manual).toBeVisible();
+			await expectTotal(32);
+
+			// A filtered delete removes the native item only, even after a lost reply.
+			const deletion = `/api/v1/skills/id/${INVOICE}/delete`;
+			await center.route('**' + deletion, async (route) => {
+				const response = await route.fetch();
+				expect(await response.json()).toBe(true);
+				native.splice(native.indexOf(INVOICE), 1);
+				await route.fulfill({ response, json: false });
+			});
+			await manual.getByRole('button', { name: '删除' }).click();
+			await center.getByRole('dialog').getByRole('button', { name: '确认' }).click();
+			await expect(center.getByText('没有找到技能', { exact: true })).toBeVisible();
+			await expectTotal(31);
+			await expect(mine).toHaveAttribute('aria-selected', 'true');
+			await expect(center.getByRole('textbox', { name: '搜索技能' })).toHaveValue('发票');
+			await center.getByRole('button', { name: '清空搜索内容' }).click();
+			await expect(meeting).toBeVisible();
+			await expectTotal(31);
+			await expect(otherTabs).toHaveText(otherCounts);
+			await center.getByRole('button', { name: '创建', exact: true }).click();
+			const added = 'expense-summary';
+			await center.getByRole('textbox', { name: '技能名称' }).fill(added);
+			await center.getByRole('textbox', { name: '技能说明' }).fill('汇总部门费用。');
+			await center.getByRole('button', { name: '保存并创建' }).click();
+			await expect(center).toHaveURL(/\/workspace\/skills$/);
+			native.push(added);
+			await expectTotal(32);
+			await expect(otherTabs).toHaveText(otherCounts);
 			errors(0);
 		} finally {
 			await context.close();

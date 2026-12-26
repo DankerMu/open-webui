@@ -751,7 +751,7 @@ Minimal mergeable slice: atomic: 跨入口的同一页面守卫必须同时移�
 
 ## 33. [webui] 用合并总数更新技能页签
 
-- [ ] 33.1 技能页签使用未筛选的全部可读总数，并在改变条目数量后刷新。用 `make verify-ui-ocu`（含两类技能）验证。搜索、我的、分页不改变总数，新增或删除后与全部查询一致，其他页签计数保持。
+- [x] 33.1 技能页签使用未筛选的全部可读总数，并在改变条目数量后刷新。用 `make verify-ui-ocu`（含两类技能）验证。搜索、我的、分页不改变总数，新增或删除后与全部查询一致，其他页签计数保持。
 
 归属：页签计数
 
@@ -764,6 +764,13 @@ Minimal mergeable slice: atomic: 跨入口的同一页面守卫必须同时移�
 Suggested fixture level: expanded - 工作空间权限、状态或旧交互兼容
 
 Minimal mergeable slice: atomic: 仅一个计数来源与失效条件。
+
+**#1315 验证范围**（任务 33.1）
+
+- 选用 API、Auth、Resource limits。技能页签只使用当前会话下无筛选 `view=all` 合并查询的 `total`。用 `make verify-ui-ocu` 覆盖原生和脚本包混合且跨 30 项，数字与全部可读项一致，不按当前页长度或是否启用计数。OCU 关闭保留原生。
+- 选用 Shared state、Error handling。搜索、清空、“我的”、翻页和个人添加状态不改总数；同会话新增或删除后与最新全部查询一致，含在筛选中删除。验证旧响应不能盖过新结果，失败不能把局部条数伪装成总数，重读可恢复，身份变化不沿用上一用户的数字。
+- 选用 Legacy compatibility、Documentation。保留列表当前视图、页码、搜索、其他页签计数和权限守卫。核查布局初始加载与技能页写入端，一并更新相关浏览器断言和验证矩阵。执行配套单测、`make test-frontend`、`make typecheck`、`make lint-scoped`、`make coverage-gate PART=frontend`、`make anti-drift`、`make doc-gate`、`make decisions-verify` 和 `make verify-ui`，附桌面截图并核对无意外控制台与页面错误。
+- 不选 Config、Schema、File IO、Release。沿用现有接口、开关、部署和依赖，不改变文件或数据结构，也不增加后续卡片操作。
 
 ## 34. [webui] 在技能卡片上添加与移除
 

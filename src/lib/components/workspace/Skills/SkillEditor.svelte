@@ -9,7 +9,7 @@
 	import AccessButton from '$lib/components/common/AccessButton.svelte';
 	import ChevronLeft from '$lib/components/icons/ChevronLeft.svelte';
 	import AccessControlModal from '../common/AccessControlModal.svelte';
-	import { user, skills } from '$lib/stores';
+	import { user, skills, skillTotal } from '$lib/stores';
 	import {
 		mayManageNativeSkill,
 		sameSkillGrants,
@@ -148,7 +148,9 @@
 					? updateSkillById(localStorage.token, id, form)
 					: createNewSkill(localStorage.token, form)
 			).catch((error) => ({ error }));
-			if (finish() === null || !active) return;
+			if (finish() === null) return;
+			skillTotal.refresh();
+			if (!active) return;
 			if (result?.error) throw result.error;
 			const expected =
 				!edit && !intent.published && !intent.access_grants ? { access_grants: [] } : intent;
