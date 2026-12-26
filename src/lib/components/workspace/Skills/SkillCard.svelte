@@ -41,9 +41,11 @@
 		</div>
 		<div class="min-w-0 flex-1">
 			<div class="truncate font-medium text-gray-900 dark:text-gray-100" title={label}>{label}</div>
-			<div class="truncate text-xs text-gray-500 dark:text-gray-400" title={item.key}>
-				/{item.key}
-			</div>
+			{#if item.kind === 'native' || item.display_name}
+				<div class="truncate text-xs text-gray-500 dark:text-gray-400" title={item.key}>
+					/{item.key}
+				</div>
+			{/if}
 		</div>
 		<span
 			class="shrink-0 rounded-md bg-gray-100 px-1.5 py-0.5 text-xs text-gray-600 dark:bg-gray-800 dark:text-gray-300"

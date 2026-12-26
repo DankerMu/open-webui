@@ -16,7 +16,7 @@ An uploaded skill's `name` must be an English slug, because it is the primary ke
 
 ## Decision
 
-The [owner label decision](2026-12-25-owner-skill-labels.md) amends the write permissions and response below. The original validation and display rules still apply.
+The [owner label decision](2026-12-25-owner-skill-labels.md) amends the write permissions and response below. The [skill center label decision](../feature/2026-12-26-skill-center-display-name.md) updates the editing surfaces and the lifetime of the tool-call name cache. The original validation and display rules still apply.
 
 - **Storage.** One additive migration, `2a539b1fba23_add_ocu_skill_display_name` (down_revision `f7a8b9c0d1e2`), adds the nullable `ocu_skill.display_name` (Text) only when the column is absent; its downgrade drops only that column through `op.batch_alter_table`. Existing rows read `NULL`, which shows the English name. A hard delete removes the name with the row. A ZIP replace keeps it, because the replace UPDATE lists its columns explicitly and `display_name` is not among them. `name` stays the only identifier, and display names need not be unique.
 - **Write route.** `POST /api/v1/ocu/skills/{name}/display-name` is the only writer, for administrators only. The upload and access routes are unchanged. The body is a Pydantic model whose `display_name: StrictStr | None` field is required, so `{}`, numbers and booleans get 422 instead of clearing the name. Success returns the administrator item; an unknown name is 404, a rule violation 400 with the reason as its detail, a non-administrator or no session 401, and a disabled workspace 404 through the existing mount gate.

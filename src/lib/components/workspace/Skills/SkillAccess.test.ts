@@ -70,7 +70,8 @@ describe('administrator skill access', () => {
 		expect(dialog()?.textContent).toContain('Schedule');
 		expect(dialog()?.textContent).toContain('other');
 		expect(dialog()?.textContent).not.toMatch(/Download|Add|Remove/);
-		expect(dialog()?.querySelectorAll('button')).toHaveLength(3);
+		expect(dialog()?.querySelectorAll('button')).toHaveLength(5);
+		expect(dialog()?.querySelectorAll('input[aria-label="Display name"]')).toHaveLength(2);
 		expect(requests).toEqual([admin]);
 	});
 
@@ -125,7 +126,9 @@ describe('administrator skill access', () => {
 		const access = render(() => (requests.length === 1 ? [row] : pending.promise));
 		await access.open();
 		await tick();
-		dialog()!.querySelectorAll('button')[1].click();
+		[...dialog()!.querySelectorAll('button')]
+			.find((button) => button.textContent?.trim() === 'Access')!
+			.click();
 		await vi.waitFor(() => expect(requests).toEqual([admin, admin]));
 		dialog()!.querySelector('button')!.click();
 		await tick();

@@ -141,16 +141,32 @@ export const updateSkillAccess = (
 		data: JSON.stringify({ access_grants: skillGrantFields(accessGrants) })
 	});
 
+// Match str.strip() in the label receipt, including Unicode whitespace and ASCII separators.
+function storedLabel(text: string) {
+	const space = (c: string) => /\p{White_Space}/u.test(c) || ('\u001c' <= c && c <= '\u001f');
+	let start = 0;
+	let end = text.length;
+	while (start < end && space(text[start])) start++;
+	while (end > start && space(text[end - 1])) end--;
+	return text.slice(start, end) || null;
+}
+
 // The server trims the value; an empty string or null clears the display name.
-export const updateSkillDisplayName = (
+export async function updateSkillDisplayName(
 	token: string,
 	name: string,
 	displayName: string | null
-): Promise<OcuAdminSkill> =>
-	requestSkills(token, 'POST', `/${encodeURIComponent(name)}/display-name`, {
+): Promise<OcuAdminSkill | OcuUserSkill> {
+	const stored = await requestSkills(token, 'POST', `/${encodeURIComponent(name)}/display-name`, {
 		type: 'application/json',
 		data: JSON.stringify({ display_name: displayName })
 	});
+	// The admin and employee responses have different shapes but share the key and label.
+	const expected = storedLabel(displayName ?? '');
+	if (stored?.name !== name || stored.display_name !== expected)
+		throw new Error('Invalid display name receipt');
+	return stored;
+}
 
 export const deleteSkill = (token: string, name: string): Promise<boolean> =>
 	requestSkills(token, 'DELETE', `/${encodeURIComponent(name)}`);

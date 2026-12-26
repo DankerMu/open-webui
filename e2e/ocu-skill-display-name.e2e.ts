@@ -1,8 +1,10 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 import { admin, openAuthenticatedPage, post, test } from './ocu-auth';
-import { collectErrors } from './agent-fixtures';
+import { addMember, cleanUp, collectErrors, openMemberContext, runPrefix } from './agent-fixtures';
 import { evidence } from './ocu-fixtures';
 import {
+	archive,
+	UPLOAD_PATH,
 	DEEP_LINK,
 	INVOICE,
 	INVOICE_FIXTURE,
@@ -30,6 +32,102 @@ const displayNameSaved = (page: Page) =>
 			new URL(response.url()).pathname === DISPLAY_NAME_PATH &&
 			response.request().method() === 'POST'
 	);
+
+const labelButton = (page: Page, key: string) =>
+	page.locator('#skill-item-uploaded-' + key).getByRole('button', { name: '显示名', exact: true });
+
+test('center: an owner saves, corrects and clears a package label without changing the key', async ({
+	page,
+	browser
+}) => {
+	test.setTimeout(120_000);
+	const checks = collectErrors(page);
+	await openInChinese(page);
+	const api = await admin(page);
+	const key = runPrefix('label');
+	const member = await addMember(api, key, '技能作者');
+	const path = SKILLS_PATH + '/' + key;
+	try {
+		const context = await openMemberContext(browser, member);
+		try {
+			await context.addInitScript(() => localStorage.setItem('locale', 'zh-CN'));
+			const editor = await context.newPage();
+			const check = collectErrors(editor, path + '/display-name');
+			const zip = await archive(key, '每周报销');
+			const created = await context.request.post(UPLOAD_PATH, {
+				data: zip,
+				headers: { 'Content-Type': 'application/zip' }
+			});
+			expect(created.status()).toBe(200);
+			const stored = async () => {
+				const response = await api.request.get(SKILLS_PATH + '/admin', { headers: api.headers });
+				return (await response.json()).find((s: { name: string }) => s.name === key);
+			};
+			const before = await stored();
+			await editor.goto('/workspace/skills');
+			const card = editor.locator('#skill-item-uploaded-' + key);
+			const edit = labelButton(editor, key);
+			const field = editor.getByRole('textbox', { name: '显示名', exact: true });
+			const setLabel = async (label: string, status: number) => {
+				await field.fill(label);
+				const reply = editor.waitForResponse('**' + path + '/display-name');
+				await editor.getByRole('button', { name: '保存', exact: true }).click();
+				const result = await reply;
+				expect(result.status()).toBe(status);
+				if (status === 200) {
+					expect(await result.json()).not.toHaveProperty('access_grants');
+					await expect(field).toHaveCount(0);
+				}
+			};
+			await expect(edit).toBeEnabled();
+			await edit.click();
+			await expect(field).toHaveValue('');
+			await setLabel('  ' + DISPLAY_NAME + ' ', 200);
+			await expect(card.getByText(DISPLAY_NAME, { exact: true })).toBeVisible();
+			await expect(card.getByText('/' + key, { exact: true })).toBeVisible();
+			await editor.reload();
+			await edit.click();
+			await expect(field).toHaveValue(DISPLAY_NAME);
+			await editor.screenshot({
+				path: evidence + '/skill-display-name.png',
+				animations: 'disabled'
+			});
+			await setLabel(TOO_LONG, 400);
+			await expect(editor.getByText(TOO_LONG_REASON, { exact: true })).toBeVisible();
+			await expect(field).toHaveValue(TOO_LONG);
+			expect((await stored()).display_name).toBe(DISPLAY_NAME);
+			await setLabel('', 200);
+			await expect(card.getByText(key, { exact: true })).toBeVisible();
+			await expect(card.getByText('/' + key, { exact: true })).toHaveCount(0);
+			expect(await stored()).toMatchObject({
+				name: key,
+				display_name: null,
+				zip_sha256: before.zip_sha256,
+				created_by: member.id,
+				access_grants: before.access_grants
+			});
+			await editor.route('**/api/v1/auths/', async (route) => {
+				const response = await route.fetch();
+				const session = await response.json();
+				session.permissions.workspace.skills = false;
+				await route.fulfill({ response, json: session });
+			});
+			await editor.reload();
+			await expect(card).toBeVisible();
+			await expect(edit).toHaveCount(0);
+			check(1);
+		} finally {
+			await context.close();
+		}
+	} finally {
+		try {
+			await removeQuietly(api, path);
+		} finally {
+			await cleanUp(api, { userId: member.id });
+		}
+	}
+	checks(0);
+});
 
 test('admin tab: a saved display name survives a reload; a rejected one keeps the typed text', async ({
 	page
@@ -251,6 +349,7 @@ test('tool calls: a skill read is labelled with the display name, collapsed and 
 		await uploadRaw(api, INVOICE_FIXTURE);
 		await post(api, DISPLAY_NAME_PATH, { display_name: DISPLAY_NAME });
 
+		await post(api, SKILLS_PATH + '/' + INVOICE + '/toggle', { enabled: false });
 		const now = Math.floor(Date.now() / 1000);
 		const skillMessage = {
 			id: 'skill-read-a',
@@ -327,6 +426,29 @@ test('tool calls: a skill read is labelled with the display name, collapsed and 
 			fullPage: true,
 			animations: 'disabled'
 		});
+
+		// Stay on the same page: the previous tool read has already warmed the name cache.
+		const origin = await page.evaluate(() => performance.timeOrigin);
+		await page.locator('a[href="/workspace"]:visible').first().click();
+		await expect(page).toHaveURL(/\/workspace\/models$/);
+		await page.locator('[data-workspace-tab="skills"]').click();
+		await labelButton(page, INVOICE).click();
+		const field = page.getByRole('textbox', { name: '显示名', exact: true });
+		await expect(field).toHaveValue(DISPLAY_NAME);
+		await field.fill('最新发票');
+		const saved = displayNameSaved(page);
+		await page.getByRole('button', { name: '保存', exact: true }).click();
+		expect((await saved).status()).toBe(200);
+		await expect(page.getByText('最新发票', { exact: true })).toBeVisible();
+		const open = page.getByRole('button', { name: '展开侧边栏', exact: true });
+		if (await open.isVisible()) await open.click();
+		await page.locator(`a[href="/c/${chatId}"]`).first().click();
+		await expect(toggle).toContainText('使用技能：最新发票, bash_tool');
+		if ((await toggle.getAttribute('aria-expanded')) === 'false') await toggle.click();
+		await expect(visibleLabel(skillTurn.locator('[id$="-0-tool-call"]'))).toHaveText(
+			'使用技能：最新发票'
+		);
+		expect(await page.evaluate(() => performance.timeOrigin)).toBe(origin);
 	} finally {
 		const left = await Promise.allSettled([leaveChat(page)]);
 		cleanup = [

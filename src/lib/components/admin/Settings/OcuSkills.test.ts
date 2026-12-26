@@ -63,6 +63,7 @@ let component: ReturnType<typeof mount> | undefined;
 function stubPrincipalLookups() {
 	vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
 		const path = new URL(String(input), 'http://webui.test').pathname;
+		if (path === '/api/v1/ocu/skills/') return Response.json([]);
 		if (path === '/api/v1/groups/') return Response.json([]);
 		if (path === '/api/v1/groups/id/team-a/info') {
 			return Response.json({ id: 'team-a', name: 'Team A', member_count: 3 });

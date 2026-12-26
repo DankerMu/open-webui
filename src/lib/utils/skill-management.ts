@@ -19,12 +19,17 @@ export function mayManageNativeSkill(
 	return mayManageSkills(user) && (user?.role === 'admin' || skill.write_access === true);
 }
 
+export function mayManagePackage(user: Viewer | null | undefined, owned: boolean) {
+	return mayManageSkills(user) && (user?.role === 'admin' || owned);
+}
+
 export function mayChangeSkillPublication(
 	user: (Viewer & Parameters<typeof mayPublish>[0]) | null | undefined,
 	item: Pick<SkillItem, 'kind' | 'write_access' | 'owned' | 'published'>
 ): boolean {
-	if (!user || !item.write_access || !mayManageSkills(user)) return false;
-	if (item.kind === 'uploaded' && !item.owned && user.role !== 'admin') return false;
+	if (!user || !item.write_access) return false;
+	if (!(item.kind === 'uploaded' ? mayManagePackage(user, item.owned) : mayManageSkills(user)))
+		return false;
 	// Losing either sharing permission still allows a manager to withdraw.
 	return item.published || mayPublish(user, 'skill');
 }

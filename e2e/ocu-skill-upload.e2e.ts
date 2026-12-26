@@ -1,10 +1,10 @@
 import { expect, type Page } from '@playwright/test';
-import JSZip from 'jszip';
 import { createHash } from 'node:crypto';
 import { addMember, cleanUp, collectErrors, openMemberContext, runPrefix } from './agent-fixtures';
 import { admin, post, test, type Admin } from './ocu-auth';
 import { evidence } from './ocu-fixtures';
 import {
+	archive,
 	byCy,
 	INVOICE,
 	INVOICE_FIXTURE,
@@ -19,12 +19,6 @@ const start = (page: Page) => page.getByRole('button', { name: '上传脚本包'
 const input = (page: Page) => byCy(page, 'ocu-skills-upload');
 const center = '/api/v1/skill-center/';
 const digest = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
-
-async function archive(name: string, description: string) {
-	return new JSZip()
-		.file('SKILL.md', `---\nname: ${name}\ndescription: ${description}\n---\n# Instructions`)
-		.generateAsync({ type: 'nodebuffer' });
-}
 
 async function managedPackage(api: Admin, name: string) {
 	const list = await api.request.get(SKILLS_PATH + '/admin', { headers: api.headers });

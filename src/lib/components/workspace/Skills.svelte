@@ -4,6 +4,7 @@
 	import {
 		mayChangeSkillPublication,
 		mayManageNativeSkill,
+		mayManagePackage,
 		mayManageSkills
 	} from '$lib/utils/skill-management';
 
@@ -41,6 +42,8 @@
 	import Search from '../icons/Search.svelte';
 	import XMark from '../icons/XMark.svelte';
 	import Spinner from '../common/Spinner.svelte';
+	import SkillDisplayName from './Skills/SkillDisplayName.svelte';
+	import Modal from '../common/Modal.svelte';
 	import SkillCard from './Skills/SkillCard.svelte';
 	import SkillUpload from './Skills/SkillUpload.svelte';
 	import SkillAccess from './Skills/SkillAccess.svelte';
@@ -48,6 +51,8 @@
 	import Switch from '../common/Switch.svelte';
 	import Pagination from '../common/Pagination.svelte';
 
+	let editingLabel = false;
+	let labelTarget: SkillItem;
 	let saving = false;
 	let access: SkillAccess;
 	$: admin = $user?.role === 'admin';
@@ -289,6 +294,26 @@
 </svelte:head>
 
 {#if loaded}
+	{#if editingLabel && workspaceFilesEnabled($config) && mayManagePackage($user, labelTarget.owned)}
+		<Modal size="sm" bind:show={editingLabel}>
+			<div class="p-5">
+				<div class="mb-4 flex items-center justify-between gap-2 text-sm font-medium">
+					<span class="break-all">{$i18n.t('Display name')} · /{labelTarget.key}</span>
+					<button
+						type="button"
+						aria-label={$i18n.t('Close')}
+						on:click={() => (editingLabel = false)}><XMark className="size-4" /></button
+					>
+				</div>
+				<SkillDisplayName
+					name={labelTarget.key}
+					displayName={labelTarget.display_name}
+					owned={labelTarget.owned}
+					saved={() => (editingLabel = false)}
+				/>
+			</div>
+		</Modal>
+	{/if}
 	<SkillAccess bind:this={access} bind:busy={saving} refresh={loadSkillItems} />
 	<div class="space-y-3 pb-4">
 		<div class="flex h-8 w-full items-center gap-2">
@@ -399,6 +424,23 @@
 								<Download />
 							</button>
 						</Tooltip>
+						{#if skill.kind === 'uploaded' && skill.write_access && workspaceFilesEnabled($config) && mayManagePackage($user, skill.owned)}
+							<Tooltip content={$i18n.t('Display name')}>
+								<button
+									type="button"
+									aria-label={$i18n.t('Display name')}
+									disabled={saving}
+									class="focus-ring flex size-6 items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 disabled:opacity-50 dark:hover:bg-gray-800"
+									on:click={() => {
+										if (!verifyViewer() || loading || !filteredItems?.includes(skill)) return;
+										labelTarget = skill;
+										editingLabel = true;
+									}}
+								>
+									<Pencil className="size-4" />
+								</button>
+							</Tooltip>
+						{/if}
 						{#if skill.kind === 'native' && skill.write_access && mayManageNativeSkill($user, skill)}
 							<fieldset
 								disabled={saving}

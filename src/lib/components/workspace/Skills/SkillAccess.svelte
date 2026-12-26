@@ -20,6 +20,7 @@
 		skillGrantFields
 	} from '$lib/utils/skill-management';
 	import AccessControlModal from '../common/AccessControlModal.svelte';
+	import SkillDisplayName from './SkillDisplayName.svelte';
 	import AccessButton from '$lib/components/common/AccessButton.svelte';
 	import Modal from '$lib/components/common/Modal.svelte';
 	import XMark from '$lib/components/icons/XMark.svelte';
@@ -173,6 +174,7 @@
 							{row.display_name || row.name}
 							{#if row.display_name}<div class="text-xs text-gray-500">/{row.name}</div>{/if}
 						</div>
+						<SkillDisplayName name={row.name} bind:displayName={row.display_name} bind:busy />
 						<AccessButton
 							disabled={busy}
 							on:click={() => open({ kind: 'uploaded', key: row.name }, () => managing)}
