@@ -6,7 +6,7 @@
 
 	dayjs.extend(relativeTime);
 
-	import { onMount, getContext, tick, onDestroy } from 'svelte';
+	import { onMount, getContext, onDestroy } from 'svelte';
 	import type { Writable } from 'svelte/store';
 	import type { i18n as I18n } from 'i18next';
 	const i18n = getContext<Writable<I18n>>('i18n');
@@ -21,7 +21,6 @@
 	import { goto } from '$app/navigation';
 	import { getSkillItems, deleteSkillById, toggleSkillById } from '$lib/apis/skills';
 	import { capitalizeFirstLetter } from '$lib/utils';
-	import TagInput from '$lib/components/common/Tags/TagInput.svelte';
 
 	import Tooltip from '../common/Tooltip.svelte';
 	import DeleteConfirmDialog from '$lib/components/common/ConfirmDialog.svelte';
@@ -30,12 +29,9 @@
 	import Search from '../icons/Search.svelte';
 	import XMark from '../icons/XMark.svelte';
 	import Spinner from '../common/Spinner.svelte';
-	import ViewSelector from './common/ViewSelector.svelte';
 	import Badge from '$lib/components/common/Badge.svelte';
 	import Switch from '../common/Switch.svelte';
 	import Pagination from '../common/Pagination.svelte';
-	import ChevronDown from '../icons/ChevronDown.svelte';
-	import ChevronUp from '../icons/ChevronUp.svelte';
 
 	let saving = false;
 	let loaded = false;
@@ -61,10 +57,6 @@
 	let total = 0;
 	let loading = true;
 
-	let tagsContainerElement: HTMLDivElement;
-	let viewOption = '';
-	let sortKey = 'updated_at';
-	let sortDirection = 'desc';
 	const perPage = 30;
 	let page = 1;
 
@@ -85,14 +77,7 @@
 		const sequence = ++readSequence;
 		loading = true;
 		try {
-			const res = await getSkillItems(
-				localStorage.token,
-				query,
-				viewOption,
-				page,
-				sortKey,
-				sortDirection
-			);
+			const res = await getSkillItems(localStorage.token, query, page);
 			if (sequence !== readSequence) return;
 			if (!Array.isArray(res?.items) || !Number.isSafeInteger(res.total) || res.total < 0) {
 				throw new Error('Invalid skill list');
@@ -129,25 +114,9 @@
 		}, 300);
 	};
 
-	// Immediate response to page/filter changes
-	$: if (
-		loaded &&
-		page &&
-		viewOption !== undefined &&
-		sortKey !== undefined &&
-		sortDirection !== undefined
-	) {
+	$: if (loaded && page) {
 		loadSkillItems();
 	}
-
-	const setSortKey = (key: string) => {
-		if (sortKey === key) {
-			sortDirection = sortDirection === 'asc' ? 'desc' : 'asc';
-		} else {
-			sortKey = key;
-			sortDirection = key === 'updated_at' ? 'desc' : 'asc';
-		}
-	};
 
 	const reportFailure = (error: unknown) => {
 		const message =
@@ -194,7 +163,6 @@
 	};
 
 	onMount(() => {
-		viewOption = localStorage?.workspaceViewOption || '';
 		loaded = true;
 	});
 
@@ -243,31 +211,6 @@
 					</div>
 				{/if}
 			</div>
-
-			<div
-				class="flex max-w-[55%] shrink-0 overflow-x-auto scrollbar-none"
-				bind:this={tagsContainerElement}
-				on:wheel={(e) => {
-					if (e.deltaY !== 0) {
-						e.preventDefault();
-						e.currentTarget.scrollLeft += e.deltaY;
-					}
-				}}
-			>
-				<div
-					class="flex w-fit gap-0.5 text-center text-sm rounded-full bg-transparent whitespace-nowrap"
-				>
-					<ViewSelector
-						bind:value={viewOption}
-						align="end"
-						onChange={async (value) => {
-							localStorage.workspaceViewOption = value;
-							page = 1;
-							await tick();
-						}}
-					/>
-				</div>
-			</div>
 		</div>
 
 		{#if loading}
@@ -287,42 +230,6 @@
 			</div>
 		{:else if filteredItems.length !== 0}
 			<div class="my-1">
-				<div
-					class="flex w-full items-center gap-2 px-1.5 pb-0.5 text-xs text-gray-400 dark:text-gray-600"
-				>
-					<button
-						class="flex min-w-0 flex-1 items-center gap-1 py-0.5 text-left"
-						type="button"
-						on:click={() => setSortKey('name')}
-					>
-						{$i18n.t('Title')}
-						{#if sortKey === 'name'}
-							{#if sortDirection === 'asc'}
-								<ChevronUp className="size-2" />
-							{:else}
-								<ChevronDown className="size-2" />
-							{/if}
-						{/if}
-					</button>
-
-					<div class="hidden w-44 shrink-0 md:block"></div>
-
-					<button
-						class="flex w-36 shrink-0 items-center justify-end gap-1 py-0.5 text-right"
-						type="button"
-						on:click={() => setSortKey('updated_at')}
-					>
-						{$i18n.t('Updated at')}
-						{#if sortKey === 'updated_at'}
-							{#if sortDirection === 'asc'}
-								<ChevronUp className="size-2" />
-							{:else}
-								<ChevronDown className="size-2" />
-							{/if}
-						{/if}
-					</button>
-				</div>
-
 				<div class="grid gap-y-0.5">
 					{#each filteredItems as skill (skill.id)}
 						{@const writable = mayManageNativeSkill($user, skill)}
@@ -451,9 +358,6 @@
 			<div class="flex w-full flex-col items-center justify-center py-16 pb-24">
 				<div class="max-w-sm text-center text-gray-900 dark:text-gray-100">
 					<div class="mb-1.5 text-sm">{$i18n.t('No skills found')}</div>
-					<div class="text-center text-xs leading-5 text-gray-500">
-						{$i18n.t('Try adjusting your search or filter to find what you are looking for.')}
-					</div>
 				</div>
 			</div>
 		{/if}

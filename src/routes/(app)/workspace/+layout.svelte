@@ -73,7 +73,7 @@
 			canViewPrompts
 				? getPromptItems(localStorage.token, null, null, null, null, null, 1).catch(() => null)
 				: null,
-			canViewSkills ? getSkillItems(localStorage.token, null, null, 1).catch(() => null) : null,
+			canViewSkills ? getSkillItems(localStorage.token, null, 1).catch(() => null) : null,
 			canViewTools ? getToolList(localStorage.token).catch(() => null) : null
 		]);
 

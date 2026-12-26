@@ -396,16 +396,29 @@ test('route /workspace/skills retries only the read after a committed toggle and
 	}
 });
 
-test('route /workspace/skills recovers the last page from the stored total after one delete per confirmation', async ({
+test('route /workspace/skills sends only search and page, and recovers the last page after one delete per confirmation', async ({
 	page
 }) => {
 	test.setTimeout(120_000);
 	const refused: { path: string; status: number; times: number }[] = [];
 	const check = collectErrors(page, refused);
 	await openAuthenticatedPage(page);
-	await page.evaluate(() => localStorage.setItem('locale', 'zh-CN'));
+	await page.evaluate(() => {
+		localStorage.setItem('locale', 'zh-CN');
+		localStorage.setItem('workspaceViewOption', 'created');
+	});
 	const api = await admin(page);
 	const prefix = runPrefix('pages');
+	const queries: URLSearchParams[] = [];
+	page.on('request', (request) => {
+		const url = new URL(request.url());
+		if (url.pathname === listPath) queries.push(url.searchParams);
+	});
+	const expectQuery = (number: number, query?: string) => {
+		const params = queries.at(-1)!;
+		expect(params.getAll('page')).toEqual([String(number)]);
+		expect(params.getAll('query')).toEqual(query ? [query] : []);
+	};
 	const skills = new Set<string>();
 	const add = async (index: number) => {
 		const id = `${prefix}-${index}`;
@@ -421,14 +434,15 @@ test('route /workspace/skills recovers the last page from the stored total after
 			},
 			{ timeout: 20_000 }
 		); // Leave time for the 30 owned rows to be cleaned up on failure.
-	const openLast = async () => {
-		await page.goto('/workspace/skills');
+	const searchLast = async () => {
 		const filtered = filteredList();
 		await skillSearch(page).fill(prefix);
 		expect((await (await filtered).json()).total).toBe(31);
 		await expect(rows).toHaveCount(30);
+		expectQuery(1, prefix);
 		await page.getByRole('button', { name: 'Page 2', exact: true }).click();
 		await expect(rows).toHaveCount(1);
+		expectQuery(2, prefix);
 	};
 	const deletes: string[] = [];
 	page.on('request', (request) => {
@@ -449,11 +463,30 @@ test('route /workspace/skills recovers the last page from the stored total after
 	});
 	try {
 		for (let i = 0; i < 31; i++) await add(i);
-		await openLast();
+		await page.goto('/workspace/skills');
+		const list = page.locator('#workspace-container');
+		await expect(list.locator('[id^="skill-item-"]')).toHaveCount(30);
+		expectQuery(1);
+		expect.soft(await list.getByText(/^(全部|由您创建|已共享给您)$/).count()).toBe(0);
+		expect.soft(await list.getByRole('button', { name: /^(标题|更新于)$/ }).count()).toBe(0);
+		await searchLast();
+		await page.screenshot({ path: `${evidence}/skill-search.png` });
+		await skillSearch(page).fill(`${prefix}-absent`);
+		await expect(page.getByText('没有找到技能', { exact: true })).toBeVisible();
+		await expect(list.getByText(/过滤器/)).toHaveCount(0);
+		expectQuery(1, `${prefix}-absent`);
+		await searchLast();
+		await page.getByRole('button', { name: '清空搜索内容' }).click();
+		await expect(skillSearch(page)).toHaveValue('');
+		await expect(page.locator('[id^="skill-item-"]')).toHaveCount(30);
+		expectQuery(1);
+		expect(await page.evaluate(() => localStorage.getItem('workspaceViewOption'))).toBe('created');
+		await searchLast();
 		for (const outcome of ['refused', 'success', 'lost']) {
 			if (outcome === 'lost') {
 				await add(31);
-				await openLast();
+				await page.goto('/workspace/skills');
+				await searchLast();
 			}
 			const id = (await rows.getAttribute('id'))!.slice('skill-item-'.length);
 			expect(skills.has(id)).toBe(true);
@@ -471,6 +504,9 @@ test('route /workspace/skills recovers the last page from the stored total after
 			await expect(rows).toHaveCount(outcome === 'refused' ? 1 : 30);
 			await expect(skillRow(page, id)).toHaveCount(outcome === 'refused' ? 1 : 0);
 			expect(deletes.splice(0)).toEqual([path]);
+		}
+		for (const params of queries) {
+			expect([...params.keys()].sort()).toEqual(params.has('query') ? ['page', 'query'] : ['page']);
 		}
 		check();
 	} finally {
