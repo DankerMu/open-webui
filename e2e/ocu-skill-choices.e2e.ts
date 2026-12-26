@@ -1,4 +1,6 @@
-import { expect, type Locator } from '@playwright/test';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { expect, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import { addMember, cleanUp, collectErrors, openMemberContext, runPrefix } from './agent-fixtures';
 import { admin, post, test } from './ocu-auth';
 import { evidence } from './ocu-fixtures';
@@ -15,6 +17,19 @@ const center = '/api/v1/skill-center/';
 const install = (kind: string) => `${center}${kind}/${INVOICE}/install`;
 const choice = (card: Locator, name: '添加' | '移除') =>
 	card.getByRole('button', { name, exact: true });
+
+async function openReader(context: BrowserContext) {
+	await context.addInitScript(() => localStorage.setItem('locale', 'zh-CN'));
+	const reader = await context.newPage();
+	reader.setDefaultTimeout(15_000);
+	await reader.route('**/api/v1/auths/', async (route) => {
+		const response = await route.fetch();
+		const session = await response.json();
+		session.permissions.workspace = {};
+		await route.fulfill({ response, json: session });
+	});
+	return reader;
+}
 
 test('a consumer adds and removes each kind without changing default or disabled access', async ({
 	page,
@@ -47,19 +62,11 @@ test('a consumer adds and removes each kind without changing default or disabled
 		const release = Promise.withResolvers<void>();
 		const remove = Promise.withResolvers<void>();
 		try {
-			await context.addInitScript(() => localStorage.setItem('locale', 'zh-CN'));
-			const reader = await context.newPage();
-			reader.setDefaultTimeout(15_000);
+			const reader = await openReader(context);
 			const errors = collectErrors(reader, [
 				{ path: install('native'), status: 400, times: 1, clientLog: false },
 				{ path: install('uploaded'), status: 404, times: 1, clientLog: false }
 			]);
-			await reader.route('**/api/v1/auths/', async (route) => {
-				const response = await route.fetch();
-				const session = await response.json();
-				session.permissions.workspace = {};
-				await route.fulfill({ response, json: session });
-			});
 			await reader.goto('/workspace/skills');
 			const employee = await admin(reader);
 			const all = reader.getByRole('tab', { name: '全部' });
@@ -69,12 +76,8 @@ test('a consumer adds and removes each kind without changing default or disabled
 			const error = reader.getByText('发生错误', { exact: true });
 			for (const card of [manual, pack]) {
 				await expect(card).toBeVisible();
-				await expect(card.locator('button, a, [role="switch"]')).toHaveCount(
-					card === manual ? 2 : 1
-				);
-				await expect(card.getByRole('button', { name: '下载' })).toHaveCount(
-					card === manual ? 1 : 0
-				);
+				await expect(card.locator('button, a, [role="switch"]')).toHaveCount(2);
+				await expect(card.getByRole('button', { name: '下载', exact: true })).toBeEnabled();
 				await expect(choice(card, '添加')).toBeEnabled();
 			}
 			await reader.route(
@@ -197,6 +200,174 @@ test('a consumer adds and removes each kind without changing default or disabled
 			if (uploaded) await removeQuietly(api, file);
 		} finally {
 			await cleanUp(api, { skills: native, userId: member.id });
+		}
+	}
+	check(0);
+});
+
+async function expectOriginalZip(reader: Page, button: Locator) {
+	const [file] = await Promise.all([reader.waitForEvent('download'), button.click()]);
+	expect(file.suggestedFilename()).toBe(INVOICE + '.zip');
+	const chunks: Buffer[] = [];
+	for await (const chunk of await file.createReadStream()) chunks.push(Buffer.from(chunk));
+	const bytes = Buffer.concat(chunks);
+	expect(bytes).toEqual(readFileSync(INVOICE_FIXTURE));
+	expect(createHash('sha256').update(bytes).digest('hex')).toBe(
+		'd421e2f8c090b3cf6b43784077603066e39462964a6ef193b92fec7a2333080c'
+	);
+}
+
+async function retireDownload(reader: Page, button: Locator, path: string) {
+	const ready = Promise.withResolvers<void>();
+	const release = Promise.withResolvers<void>();
+	await reader.route(
+		'**' + path,
+		async (route) => {
+			const response = await route.fetch();
+			expect(response.status()).toBe(200);
+			ready.resolve();
+			await release.promise;
+			await route.fulfill({ response });
+		},
+		{ times: 1 }
+	);
+	try {
+		await button.dblclick();
+		await ready.promise;
+		await expect(button).toBeDisabled();
+		// A changed credential retires the page. The member fixture signs back in on reload.
+		await reader.evaluate(() => localStorage.removeItem('token'));
+		const reloaded = reader.waitForEvent('load');
+		release.resolve();
+		await reloaded;
+		await expect(button).toBeEnabled();
+	} finally {
+		release.resolve();
+	}
+}
+
+async function exercisePackageDownload(reader: Page, path: string, revoke: () => Promise<void>) {
+	const card = reader.locator('#skill-item-uploaded-' + INVOICE);
+	const button = card.getByRole('button', { name: '下载', exact: true });
+	const failure = reader.getByText('下载失败', { exact: true });
+	const requests: string[] = [];
+	const files: string[] = [];
+	reader.on('download', (file) => files.push(file.suggestedFilename()));
+	reader.on('request', (request) => {
+		const { pathname, search } = new URL(request.url());
+		if (pathname.startsWith(SKILLS_PATH) || pathname.endsWith('/install'))
+			requests.push(request.method() + ' ' + pathname + search);
+	});
+	await reader.goto('/workspace/skills');
+	await expect(card.getByText('发票助手', { exact: true })).toBeVisible();
+	await expect(choice(card, '添加')).toBeEnabled();
+	await expect(button).toBeEnabled();
+	const urls = await reader.evaluateHandle(() => {
+		const live = new Set<string>();
+		const create = URL.createObjectURL;
+		const revoke = URL.revokeObjectURL;
+		let created = 0;
+		URL.createObjectURL = (file) => {
+			const url = create(file);
+			if (file instanceof Blob && file.type === 'application/zip') {
+				live.add(url);
+				created++;
+			}
+			return url;
+		};
+		URL.revokeObjectURL = (url) => {
+			live.delete(url);
+			revoke(url);
+		};
+		return () => [created, live.size];
+	});
+	await button.hover();
+	await expect(reader.getByRole('tooltip').filter({ hasText: '下载' })).toHaveCSS('opacity', '1');
+	await reader.screenshot({
+		path: `${evidence}/skill-package-download.png`,
+		animations: 'disabled'
+	});
+	await expectOriginalZip(reader, button);
+	expect(await urls.evaluate((counts) => counts())).toEqual([1, 0]);
+	const employee = await admin(reader);
+	const state = async () => {
+		const list = await reader.request.get(center, { headers: employee.headers });
+		expect(list.status()).toBe(200);
+		return (await list.json()).items.find(
+			(item: { kind: string; key: string }) => item.kind === 'uploaded' && item.key === INVOICE
+		);
+	};
+	expect(await state()).toMatchObject({ added: false, disabled: false, published: false });
+	const added = await reader.request.put(install('uploaded'), { data: { added: true } });
+	expect(added.status()).toBe(200);
+	await post(employee, `${SKILLS_PATH}/${INVOICE}/toggle`, { enabled: false });
+	await reader.reload();
+	await expect(card.getByText('已禁用', { exact: true })).toBeVisible();
+	await reader.route('**' + path, (route) => route.abort(), { times: 1 });
+	await button.click();
+	await expect(failure).toBeVisible();
+	await expect(button).toBeEnabled();
+	await expectOriginalZip(reader, button);
+	expect(await state()).toMatchObject({ added: true, disabled: true, published: false });
+	await expect(failure).toBeHidden();
+	await retireDownload(reader, button, path);
+	await revoke();
+	const denied = reader.waitForResponse('**' + path);
+	await button.click();
+	expect((await denied).status()).toBe(404);
+	await expect(failure).toBeVisible();
+	await expect(button).toBeEnabled();
+	expect(requests).toEqual(Array(5).fill('GET ' + path));
+	expect(files).toEqual([INVOICE + '.zip', INVOICE + '.zip']);
+}
+
+test('a reader downloads the original package before adding and while disabled', async ({
+	page,
+	browser
+}) => {
+	test.setTimeout(120_000);
+	const check = collectErrors(page);
+	await openInChinese(page);
+	const api = await admin(page);
+	const file = `${SKILLS_PATH}/${INVOICE}`;
+	const path = file + '/download';
+	const member = await addMember(api, runPrefix('download'));
+	let uploaded = false;
+	try {
+		await uploadRaw(api, INVOICE_FIXTURE);
+		uploaded = true;
+		await post(api, file + '/display-name', { display_name: '发票助手' });
+		await post(api, file + '/access', {
+			access_grants: [{ principal_type: 'user', principal_id: member.id, permission: 'read' }]
+		});
+		const context = await openMemberContext(browser, member);
+		try {
+			const reader = await openReader(context);
+			const errors: string[] = [];
+			reader.on('pageerror', (error) => errors.push(String(error)));
+			reader.on('console', (message) => {
+				if (message.type() === 'error')
+					errors.push(
+						new URL(message.location().url || 'about:blank').pathname + ' ' + message.text()
+					);
+			});
+			await exercisePackageDownload(reader, path, async () => {
+				await post(api, file + '/access', { access_grants: [] });
+			});
+			expect(errors).toEqual([
+				path + ' Failed to load resource: net::ERR_FAILED',
+				expect.stringContaining(
+					path + ' Failed to load resource: the server responded with a status of 404'
+				)
+			]);
+		} finally {
+			await context.close();
+		}
+	} finally {
+		try {
+			if (uploaded) await removeQuietly(api, file);
+		} finally {
+			await cleanUp(api, { userId: member.id });
 		}
 	}
 	check(0);

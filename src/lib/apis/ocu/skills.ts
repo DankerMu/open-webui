@@ -27,7 +27,7 @@ export type OcuUserSkill = Pick<OcuAdminSkill, 'name' | 'description' | 'display
 
 type OcuUploadedSkill = Pick<OcuAdminSkill, 'name' | 'description' | 'zip_sha256' | 'size'>;
 
-const requestSkills = async (
+const fetchSkills = async (
 	token: string,
 	method: 'GET' | 'POST' | 'DELETE',
 	path: string,
@@ -51,8 +51,27 @@ const requestSkills = async (
 		// A string detail is the server's reason (400, 409, 413); a validation list (422) is not.
 		throw new Error(typeof detail === 'string' ? detail : `HTTP ${response.status}`);
 	}
-	return response.json();
+	return response;
 };
+
+const requestSkills = async (...args: Parameters<typeof fetchSkills>) =>
+	(await fetchSkills(...args)).json();
+
+export async function downloadSkill(token: string, name: string): Promise<File> {
+	// The upload key is both a single route segment and the attachment basename.
+	if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(name)) throw new Error('Invalid package name');
+	const response = await fetchSkills(token, 'GET', `/${name}/download`);
+	const filename = `${name}.zip`;
+	if (
+		response.status !== 200 ||
+		response.headers.get('Content-Type') !== 'application/zip' ||
+		response.headers.get('Content-Disposition') !== `attachment; filename="${filename}"`
+	)
+		throw new Error('Invalid package attachment');
+	const zip = await response.blob();
+	if (!zip.size) throw new Error('Empty package attachment');
+	return new File([zip], filename, { type: zip.type });
+}
 
 export const getAdminSkills = (token: string): Promise<OcuAdminSkill[]> =>
 	requestSkills(token, 'GET', '/admin');

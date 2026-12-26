@@ -11,6 +11,7 @@
 	import { WEBUI_NAME, user, skills as _skills, workspaceActions, skillTotal } from '$lib/stores';
 	import { goto } from '$app/navigation';
 	import { deleteSkillById, toggleSkillById } from '$lib/apis/skills';
+	import { downloadSkill } from '$lib/apis/ocu/skills';
 	import {
 		getSkillCenter,
 		setSkillAddition,
@@ -145,23 +146,18 @@
 	};
 
 	const download = async (skill: SkillItem) => {
-		if (
-			skill.kind !== 'native' ||
-			!verifyViewer() ||
-			downloading ||
-			loading ||
-			saving ||
-			!filteredItems?.includes(skill)
-		)
+		if (!verifyViewer() || downloading || loading || saving || !filteredItems?.includes(skill))
 			return;
 		downloading = true;
 		try {
-			const file = await readNativeSkillFile(token, skill.key);
+			const file = await (skill.kind === 'uploaded'
+				? downloadSkill(token, skill.key)
+				: readNativeSkillFile(token, skill.key));
 			if (!verifyViewer()) return;
 			const link = document.createElement('a');
 			link.href = URL.createObjectURL(file);
 			try {
-				link.download = 'SKILL.md';
+				link.download = file instanceof File ? file.name : 'SKILL.md';
 				link.click();
 			} finally {
 				URL.revokeObjectURL(link.href);
@@ -316,19 +312,17 @@
 			<div class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,22rem),1fr))] gap-3">
 				{#each filteredItems as skill (skill.kind + ':' + skill.key)}
 					<SkillCard item={skill} {view} {saving} on:choice={() => manage(skill, 'choice')}>
-						{#if skill.kind === 'native'}
-							<Tooltip content={$i18n.t('Download')}>
-								<button
-									type="button"
-									class="focus-ring flex size-6 items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 disabled:opacity-50 dark:hover:bg-gray-800"
-									aria-label={$i18n.t('Download')}
-									disabled={saving || downloading}
-									on:click={() => download(skill)}
-								>
-									<Download />
-								</button>
-							</Tooltip>
-						{/if}
+						<Tooltip content={$i18n.t('Download')}>
+							<button
+								type="button"
+								class="focus-ring flex size-6 items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 disabled:opacity-50 dark:hover:bg-gray-800"
+								aria-label={$i18n.t('Download')}
+								disabled={saving || downloading}
+								on:click={() => download(skill)}
+							>
+								<Download />
+							</button>
+						</Tooltip>
 						{#if skill.kind === 'native' && skill.write_access && mayManageNativeSkill($user, skill)}
 							<fieldset
 								disabled={saving}

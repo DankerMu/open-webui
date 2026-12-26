@@ -69,3 +69,7 @@ The delete waits while the same employee updates their status through the sideba
 ### Workspace tabs — native skill download
 
 `make verify-ui` includes `skill-download.e2e.ts`. A read-only employee with management and export permissions disabled in the browser downloads an inactive, unadded skill. The test changes stored content after the card loads and reads the UTF-8 bytes of each `SKILL.md` to check stored names and descriptions, nested fields, malformed headers and exact body line endings. A real 401 after access removal creates no file. Restoring the grant allows retry. A late detail response after leaving the center produces no download. Screenshot in `.run/ui-evidence/skill-download.png`, no unexpected console or page errors.
+
+### Workspace tabs — uploaded package download
+
+`make verify-ui-ocu` runs `ocu-skill-choices.e2e.ts` with a real ZIP and a read grant. The browser hides workspace management permissions, downloads before adding and while personally disabled, and checks the English filename, exact bytes and SHA-256 against the upload fixture. It checks the stored choices, object URL release and session endpoint requests. A network abort allows retry, a late success after session expiry produces no file and a revoked grant returns 404. Only the induced network and 404 console errors are expected. Screenshot in `.run/ui-evidence/skill-package-download.png`.
