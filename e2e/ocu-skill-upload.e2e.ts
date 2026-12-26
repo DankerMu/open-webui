@@ -2,7 +2,7 @@ import { expect, type Page } from '@playwright/test';
 import JSZip from 'jszip';
 import { createHash } from 'node:crypto';
 import { addMember, cleanUp, collectErrors, openMemberContext, runPrefix } from './agent-fixtures';
-import { admin, post, test } from './ocu-auth';
+import { admin, post, test, type Admin } from './ocu-auth';
 import { evidence } from './ocu-fixtures';
 import {
 	byCy,
@@ -26,7 +26,19 @@ async function archive(name: string, description: string) {
 		.generateAsync({ type: 'nodebuffer' });
 }
 
-async function send(editor: Page, data: Buffer | string, status: number, expected: string) {
+async function managedPackage(api: Admin, name: string) {
+	const list = await api.request.get(SKILLS_PATH + '/admin', { headers: api.headers });
+	expect(list.status()).toBe(200);
+	return (await list.json()).find((row: { name: string }) => row.name === name);
+}
+
+async function send(
+	editor: Page,
+	data: Buffer | string,
+	status: number,
+	expected: string,
+	owner = editor.request
+) {
 	const response = editor.waitForResponse('**' + UPLOAD_PATH);
 	const picker = input(editor);
 	if (status === 413) {
@@ -53,7 +65,7 @@ async function send(editor: Page, data: Buffer | string, status: number, expecte
 	expect(reply.request().headers()['content-type']).toBe('application/zip');
 	if (status === 200) {
 		// Chromium omits file-backed POST data from the trace. Verify the stored bytes instead.
-		const original = await editor.request.get(SKILLS_PATH + '/' + expected + '/download');
+		const original = await owner.get(SKILLS_PATH + '/' + expected + '/download');
 		expect(original.status()).toBe(200);
 		expect(await original.body()).toEqual(data);
 		await expect(picker).toHaveCount(0);
@@ -75,11 +87,7 @@ test('an employee uploads and replaces a private ZIP without losing grants or pr
 	const name = runPrefix('plan');
 	const member = await addMember(api, name);
 	const path = SKILLS_PATH + '/' + name;
-	const managed = async () => {
-		const list = await api.request.get(SKILLS_PATH + '/admin', { headers: api.headers });
-		expect(list.status()).toBe(200);
-		return (await list.json()).find((row: { name: string }) => row.name === name);
-	};
+	const managed = () => managedPackage(api, name);
 	try {
 		await uploadRaw(api, INVOICE_FIXTURE);
 		const context = await openMemberContext(browser, member);
@@ -174,6 +182,68 @@ test('an employee uploads and replaces a private ZIP without losing grants or pr
 		try {
 			await removeQuietly(api, path);
 			await removeQuietly(api, SKILLS_PATH + '/' + INVOICE);
+		} finally {
+			await cleanUp(api, { userId: member.id });
+		}
+	}
+	check(0);
+});
+
+test('an administrator sees the replacement receipt outside the personal list', async ({
+	page,
+	browser
+}) => {
+	const check = collectErrors(page);
+	await openInChinese(page);
+	const api = await admin(page);
+	const name = runPrefix('private');
+	const member = await addMember(api, name);
+	try {
+		const owner = await openMemberContext(browser, member);
+		try {
+			const first = await owner.request.post(UPLOAD_PATH, {
+				data: await archive(name, '员工私有包'),
+				headers: { 'Content-Type': 'application/zip' }
+			});
+			expect(first.status()).toBe(200);
+			// Only project the personal listing. The owner, management API and ZIP are real.
+			await page.route(
+				(url) => url.pathname === center,
+				(route) => route.fulfill({ json: { items: [], total: 0 } })
+			);
+			await page.goto('/workspace/skills');
+			const origin = await page.evaluate(() => performance.timeOrigin);
+			const total = page.locator('[data-workspace-tab="skills"] span').nth(1);
+			const empty = page.getByText('没有找到技能');
+			await expect(empty).toBeVisible();
+			await expect(total).toHaveText('0');
+			await start(page).click();
+			const replacement = await archive(name, '管理员更新');
+			const refreshed = page.waitForResponse(
+				(response) => new URL(response.url()).pathname === center
+			);
+			await send(page, replacement, 200, name, owner.request);
+			const confirmation = page.locator('[data-sonner-toast]').filter({ hasText: '文件上传成功' });
+			await expect(confirmation).toContainText(name + '.zip');
+			await expect(confirmation).toContainText(digest(replacement).slice(0, 12));
+			expect((await refreshed).status()).toBe(200);
+			await expect(empty).toBeVisible();
+			await expect(total).toHaveText('0');
+			await expect(page.locator('#skill-item-uploaded-' + name)).toHaveCount(0);
+			await expect(page.getByRole('button', { name: /^(下载|添加)$/ })).toHaveCount(0);
+			expect(await page.evaluate(() => performance.timeOrigin)).toBe(origin);
+			expect(await managedPackage(api, name)).toMatchObject({
+				created_by: member.id,
+				access_grants: [],
+				description: '管理员更新',
+				zip_sha256: digest(replacement)
+			});
+		} finally {
+			await owner.close();
+		}
+	} finally {
+		try {
+			await removeQuietly(api, SKILLS_PATH + '/' + name);
 		} finally {
 			await cleanUp(api, { userId: member.id });
 		}

@@ -2,13 +2,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushSync, mount, tick, unmount } from 'svelte';
 import { get } from 'svelte/store';
+import { toast } from 'svelte-sonner';
 import { config, skills, user, type SessionUser } from '$lib/stores';
 import { i18n } from '../../../../../test/ocu-workspace-fixtures';
 import SkillUpload from './SkillUpload.svelte';
 
 vi.mock('focus-trap', () => import('../../../../../test/focus-trap-double'));
+vi.mock('svelte-sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
-const zip = new File(['file'], 'invoice.zip');
+const zip = new File(['file'], 'local.zip');
 const receipt = { name: 'invoice', description: 'work', size: 4, zip_sha256: '1'.repeat(64) };
 const button = () => document.querySelector('button');
 const input = () => document.querySelector<HTMLInputElement>('input[type=file]');
@@ -91,9 +93,14 @@ describe('uploading skill packages', () => {
 		expect(request).toHaveBeenCalledOnce();
 		expect(request.mock.calls[0][1].body).toBe(zip);
 		expect(uploaded).not.toHaveBeenCalled();
+		expect(toast.success).not.toHaveBeenCalled();
 		expect(get(skills.writes)).toBe(1);
 		pending.resolve(Response.json(receipt));
 		await vi.waitFor(() => expect(uploaded).toHaveBeenCalledOnce());
+		expect(toast.success).toHaveBeenCalledOnce();
+		expect(toast.success).toHaveBeenCalledWith('File uploaded successfully', {
+			description: 'invoice.zip · SHA-256 111111111111…'
+		});
 		expect(input()).toBeNull();
 		expect(get(skills.writes)).toBe(0);
 	});
@@ -103,12 +110,14 @@ describe('uploading skill packages', () => {
 		request
 			.mockRejectedValueOnce(new TypeError('Offline'))
 			.mockResolvedValueOnce(Response.json({ detail: 'Already reserved' }, { status: 409 }))
+			.mockResolvedValueOnce(Response.json({ ...receipt, zip_sha256: null }))
 			.mockResolvedValueOnce(Response.json(receipt));
 		const picker = await open();
-		for (const reason of ['Offline', 'Already reserved']) {
+		for (const reason of ['Offline', 'Already reserved', 'Invalid package upload receipt']) {
 			await choose(picker);
 			await vi.waitFor(() => expect(error()?.textContent?.trim()).toBe(reason));
 			expect(uploaded).not.toHaveBeenCalled();
+			expect(toast.success).not.toHaveBeenCalled();
 			expect(picker.value).toBe('');
 		}
 		await choose(picker);
@@ -134,6 +143,7 @@ describe('uploading skill packages', () => {
 		pending.resolve(Response.json(receipt));
 		await vi.waitFor(() => expect(get(skills.writes)).toBe(0));
 		expect(uploaded).not.toHaveBeenCalled();
+		expect(toast.success).not.toHaveBeenCalled();
 		expect(error()).toBeNull();
 	});
 });

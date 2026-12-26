@@ -39,9 +39,15 @@
 		error = '';
 		const finish = skills.beginWrite();
 		try {
-			await uploadSkill(token, file);
+			const stored = await uploadSkill(token, file);
 			if (current()) {
 				show = false;
+				// The personal list can omit a private package replaced by an administrator.
+				if (!inline) {
+					toast.success($i18n.t('File uploaded successfully'), {
+						description: `${stored.name}.zip · SHA-256 ${stored.zip_sha256.slice(0, 12)}…`
+					});
+				}
 				await uploaded();
 			}
 		} catch (reason) {
