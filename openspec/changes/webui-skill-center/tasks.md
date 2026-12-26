@@ -889,7 +889,7 @@ Minimal mergeable slice: atomic: 管理员管理视图与访问编辑必须能�
 
 ## 39. [webui] 在中心上传和替换脚本包
 
-- [ ] 39.1 把 ZIP 上传控件与配对测试迁到中心，旧入口复用该控件，说明新包私有、未审核代码、撤权需重建以及同代替换时效。用 `make verify-ui-ocu` 验证。无管理权者看不到入口；首传私有、同名替换保留设置、非本人冲突、无效和超限错误、无需刷新和列表计数均有验证。
+- [x] 39.1 把 ZIP 上传控件与配对测试迁到中心，旧入口复用该控件，说明新包私有、未审核代码、撤权需重建以及同代替换时效。用 `make verify-ui-ocu` 验证。无管理权者看不到入口；首传私有、同名替换保留设置、非本人冲突、无效和超限错误、无需刷新和列表计数均有验证。
 
 归属：上传交互
 
@@ -902,6 +902,13 @@ Minimal mergeable slice: atomic: 管理员管理视图与访问编辑必须能�
 Suggested fixture level: expanded - 跨会话状态、权限或文件交互
 
 Minimal mergeable slice: atomic: 首传和替换由同一 ZIP 名称决定，不能拆成不同权限入口。
+
+**#1321 验证范围**（任务 39.1）
+
+- 选用 API、Auth、File IO、Schema。OCU 开启且为管理员或有管理权限的员工才可从中心上传，关闭或无权限时无入口。用实际 ZIP 原始字节 POST `/api/v1/ocu/skills/upload`。首传私有，按包内英文名同名替换，不改变所有者、显示名、发布和具名授权、个人选择。保留现有服务器校验和创建标识契约。
+- 选用 Shared state、Resource limits、Error handling。上传成功后无需重载即可看到存储结果，核对首传计数增加、替换不重复计数。失败不误报成功，显示服务端拒绝原因，非本人冲突 409、无效包 400、超过 50 MiB 的 413 后数据不变且可重试。检查重复提交、会话切换和网络失败。
+- 选用 Legacy compatibility、Documentation。旧管理员设置复用同一控件与提示，保留授权和其他操作。说明新包私有、脚本未经审核、个人新增需新沙箱、撤权或删除需重建、同代替换约 60–420 秒可到已挂载沙箱，删除重建与旧挂载隔离。用 `make verify-ui` 含 `make verify-ui-ocu` 隔离栈和单测验证，交付桌面截图，无意外控制台或页面错误；不声称真实挂载时效已测。
+- 同步验证矩阵及决策记录。执行 `make test-frontend`、`make typecheck`、`make lint-scoped`、`make coverage-gate PART=frontend`、`make anti-drift`、`make doc-gate`、`make decisions-verify`。不选 Config、Release，部署和依赖不变。
 
 ## 40. [webui] 在中心编辑脚本包显示名
 

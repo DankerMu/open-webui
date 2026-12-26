@@ -36,8 +36,8 @@ const userListing: OcuUserSkill[] = [
 const uploaded = {
 	name: 'invoice-builder',
 	description: 'Builds invoices.',
-	zip_sha256: 'abc',
-	size: 12
+	zip_sha256: '1'.repeat(64),
+	size: 4
 };
 
 type Call = { url: string; init: RequestInit };
@@ -129,6 +129,17 @@ describe('ocu skills client', () => {
 		expect(headers.get('Authorization')).toBe(`Bearer ${TOKEN}`);
 		expect(headers.get('Content-Type')).toBe('application/zip');
 		expect(calls[0].init.body).toBe(zip);
+	});
+
+	it.each([
+		null,
+		{ ...uploaded, name: '../bad' },
+		{ ...uploaded, size: 5 },
+		{ ...uploaded, description: null },
+		{ ...uploaded, zip_sha256: 'not-a-digest' }
+	])('rejects an invalid ZIP receipt %#', async (reply) => {
+		stubFetch(() => json(reply));
+		await expect(uploadSkill(TOKEN, new Blob(['data']))).rejects.toThrow();
 	});
 
 	describe('downloading a readable package', () => {

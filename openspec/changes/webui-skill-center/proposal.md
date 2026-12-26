@@ -340,3 +340,11 @@ WebUI 的技能表、授权、接口、聊天与工作空间界面、测试和�
 - Blast radius: 把管理清单并入可读列表会扩大个人访问；错用同名条目、旧会话或失败回执会覆盖授权或显示错误发布状态。
 - Selected risk packs: API, Auth, Schema, Shared state, Resource limits, Error handling, Legacy compatibility, Documentation
 - Evidence floor: [任务 38.1](tasks.md) 及对应门禁。
+
+### #1321 · 在中心上传和替换脚本包
+
+- Issue type: feature
+- Fixture level: expanded（与上游建议一致）
+- Blast radius: 名称由包内元数据决定，上传失败时误报成功或复用旧会话会造成覆盖风险。列表与页签总数必须对应当前用户的可读结果。
+- Selected risk packs: API, Auth, Schema, File IO, Resource limits, Shared state, Error handling, Legacy compatibility, Documentation
+- Evidence floor: [任务 39.1](tasks.md) 及对应门禁。

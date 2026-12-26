@@ -149,21 +149,6 @@ describe('admin workspace skills tab', () => {
 		);
 	});
 
-	it('states both effect timings', async () => {
-		vi.mocked(getAdminSkills).mockResolvedValue([]);
-		await render();
-		expect(byCy('ocu-skills-notice-revocation')?.textContent).toContain('rebuilt');
-		expect(byCy('ocu-skills-notice-replacement')?.textContent).toContain('60–420 s');
-	});
-
-	it('accepts only ZIP files in the upload picker', async () => {
-		vi.mocked(getAdminSkills).mockResolvedValue([]);
-		await render();
-		const input = byCy('ocu-skills-upload') as HTMLInputElement;
-		expect(input.type).toBe('file');
-		expect(input.accept).toBe('.zip,application/zip');
-	});
-
 	it('shows the rejection reason verbatim and keeps the list', async () => {
 		vi.mocked(getAdminSkills).mockResolvedValue([skill('invoice-builder')]);
 		vi.mocked(uploadSkill).mockRejectedValue(new Error('SKILL.md frontmatter has no name'));

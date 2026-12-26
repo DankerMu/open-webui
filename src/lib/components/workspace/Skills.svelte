@@ -42,6 +42,7 @@
 	import XMark from '../icons/XMark.svelte';
 	import Spinner from '../common/Spinner.svelte';
 	import SkillCard from './Skills/SkillCard.svelte';
+	import SkillUpload from './Skills/SkillUpload.svelte';
 	import SkillAccess from './Skills/SkillAccess.svelte';
 	import AccessButton from '../common/AccessButton.svelte';
 	import Switch from '../common/Switch.svelte';
@@ -156,6 +157,16 @@
 	$: if (loaded && viewer && page && view) {
 		loadSkillItems();
 	}
+
+	// A successful upload must not be hidden by the previous search or page.
+	const showUploaded = () => {
+		if (!verifyViewer()) return;
+		clearTimeout(searchDebounceTimer);
+		searchDebounceTimer = undefined;
+		query = '';
+		view = 'all';
+		page = 1;
+	};
 
 	const reportFailure = (error: unknown) => {
 		const message =
@@ -307,6 +318,7 @@
 					</div>
 				{/if}
 			</div>
+			<SkillUpload bind:busy={saving} uploaded={showUploaded} />
 			{#if packageAccess}
 				<button
 					type="button"

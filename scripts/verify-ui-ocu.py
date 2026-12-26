@@ -95,6 +95,7 @@ REQUIRED_SPECS = (
     'ocu-image-placeholder.e2e.ts',
     'ocu-skills.e2e.ts',
     'ocu-skill-choices.e2e.ts',
+    'ocu-skill-upload.e2e.ts',
     'ocu-skill-display-name.e2e.ts',
     'ocu-selector-kinds.e2e.ts',
     'ocu-agent-editor-bindings.e2e.ts',
