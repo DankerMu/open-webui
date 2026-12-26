@@ -19,7 +19,7 @@
 		workspaceCounts
 	} from '$lib/stores';
 	import { goto } from '$app/navigation';
-	import { getSkills, getSkillItems, deleteSkillById, toggleSkillById } from '$lib/apis/skills';
+	import { getSkillItems, deleteSkillById, toggleSkillById } from '$lib/apis/skills';
 	import { capitalizeFirstLetter } from '$lib/utils';
 	import TagInput from '$lib/components/common/Tags/TagInput.svelte';
 
@@ -155,19 +155,6 @@
 		toast.error(typeof message === 'string' ? message : $i18n.t('Something went wrong :/'));
 	};
 
-	const refreshAfterWrite = async () => {
-		// Even a lost reply can mean a commit. Invalidate before the page read so chat
-		// can recover independently if either read fails or the user navigates away.
-		const warm = $_skills !== null;
-		_skills.set(null);
-		await loadSkillItems();
-		if (!warm || !loaded || $_skills !== null) return;
-		const current = await getSkills(localStorage.token);
-		if (!loaded || $_skills !== null) return;
-		if (current) _skills.set(current);
-		else toast.error($i18n.t('Something went wrong :/'));
-	};
-
 	const manage = async (skill: Skill | null, action: 'toggle' | 'delete') => {
 		if (
 			!skill ||
@@ -178,6 +165,7 @@
 		)
 			return;
 		saving = true;
+		const finish = _skills.beginWrite();
 		try {
 			if (action === 'toggle') {
 				const updated = await toggleSkillById(localStorage.token, skill.id);
@@ -193,13 +181,15 @@
 		} catch (error) {
 			reportFailure(error);
 		} finally {
-			try {
-				await refreshAfterWrite();
-			} catch (error) {
-				if (loaded && $_skills === null) reportFailure(error);
-			} finally {
-				saving = false;
+			const warm = finish();
+			if (warm !== null) {
+				await loadSkillItems();
+				if (warm && loaded) {
+					const status = await _skills.load();
+					if (status === 'failed' && loaded) toast.error($i18n.t('Something went wrong :/'));
+				}
 			}
+			saving = false;
 		}
 	};
 
