@@ -1,0 +1,77 @@
+import { WEBUI_API_BASE_URL } from '$lib/constants';
+
+export type SkillView = 'all' | 'mine';
+export const SKILLS_PER_PAGE = 30;
+
+type Metadata = {
+	key: string;
+	name: string;
+	display_name: string | null;
+	description: string | null;
+	owner: { id: string; name: string } | null;
+	owned: boolean;
+	added: boolean;
+	published: boolean;
+	default_enabled: boolean;
+	enabled: boolean;
+	write_access: boolean;
+	updated_at: number;
+};
+
+export type SkillItem = Metadata &
+	({ kind: 'native'; is_active: boolean } | { kind: 'uploaded'; disabled: boolean });
+
+type SkillPage = { items: SkillItem[]; total: number };
+
+function validItem(item: SkillItem) {
+	if (!item || typeof item.key !== 'string' || !item.key || typeof item.name !== 'string')
+		return false;
+	if (
+		item.owner !== null &&
+		(typeof item.owner?.id !== 'string' || typeof item.owner?.name !== 'string')
+	)
+		return false;
+	if (
+		![item.display_name, item.description].every(
+			(value) => value === null || typeof value === 'string'
+		)
+	)
+		return false;
+	const state = [
+		item.owned,
+		item.added,
+		item.published,
+		item.default_enabled,
+		item.enabled,
+		item.write_access
+	];
+	if (!Number.isSafeInteger(item.updated_at) || !state.every((flag) => typeof flag === 'boolean'))
+		return false;
+	return item.kind === 'native'
+		? typeof item.is_active === 'boolean'
+		: item.kind === 'uploaded' && typeof item.disabled === 'boolean';
+}
+
+export async function getSkillCenter(
+	token: string,
+	{ view = 'all', page = 1, query = '' }: { view?: SkillView; page?: number; query?: string } = {}
+): Promise<SkillPage> {
+	const params = new URLSearchParams({ view, page: String(page) });
+	if (query) params.set('query', query);
+	const response = await fetch(`${WEBUI_API_BASE_URL}/skill-center/?${params}`, {
+		method: 'GET',
+		headers: { Authorization: `Bearer ${token}` }
+	});
+	if (!response.ok) throw new Error(`HTTP ${response.status}`);
+	const result: SkillPage = await response.json();
+	if (
+		!Array.isArray(result?.items) ||
+		!Number.isSafeInteger(result.total) ||
+		result.items.length > Math.min(result.total, SKILLS_PER_PAGE) ||
+		!result.items.every(validItem) ||
+		new Set(result.items.map((item) => `${item.kind}:${item.key}`)).size !== result.items.length
+	) {
+		throw new Error('Invalid skill center response');
+	}
+	return result;
+}

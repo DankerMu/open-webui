@@ -1,10 +1,6 @@
 <script lang="ts">
-	import dayjs from 'dayjs';
-	import relativeTime from 'dayjs/plugin/relativeTime';
 	import { toast } from 'svelte-sonner';
 	import { mayManageNativeSkill } from '$lib/utils/skill-management';
-
-	dayjs.extend(relativeTime);
 
 	import { onMount, getContext, onDestroy } from 'svelte';
 	import type { Writable } from 'svelte/store';
@@ -19,8 +15,13 @@
 		workspaceCounts
 	} from '$lib/stores';
 	import { goto } from '$app/navigation';
-	import { getSkillItems, deleteSkillById, toggleSkillById } from '$lib/apis/skills';
-	import { capitalizeFirstLetter } from '$lib/utils';
+	import { deleteSkillById, toggleSkillById } from '$lib/apis/skills';
+	import {
+		getSkillCenter,
+		SKILLS_PER_PAGE,
+		type SkillItem,
+		type SkillView
+	} from '$lib/apis/skill-center';
 
 	import Tooltip from '../common/Tooltip.svelte';
 	import DeleteConfirmDialog from '$lib/components/common/ConfirmDialog.svelte';
@@ -29,7 +30,7 @@
 	import Search from '../icons/Search.svelte';
 	import XMark from '../icons/XMark.svelte';
 	import Spinner from '../common/Spinner.svelte';
-	import Badge from '$lib/components/common/Badge.svelte';
+	import SkillCard from './Skills/SkillCard.svelte';
 	import Switch from '../common/Switch.svelte';
 	import Pagination from '../common/Pagination.svelte';
 
@@ -40,24 +41,16 @@
 	let searchDebounceTimer: ReturnType<typeof setTimeout> | undefined;
 	let readSequence = 0;
 
-	type Skill = {
-		id: string;
-		name: string;
-		description?: string;
-		user?: { name: string; email: string };
-		is_active: boolean;
-		write_access?: boolean;
-		updated_at: number;
-		created_at: number;
-	};
-	let selectedSkill: Skill | null = null;
+	const views: SkillView[] = ['all', 'mine'];
+	let view: SkillView = 'all';
+	let selectedSkill: SkillItem | null = null;
 	let showDeleteConfirm = false;
 
-	let filteredItems: Skill[] | null = null;
+	let filteredItems: SkillItem[] | null = null;
 	let total = 0;
 	let loading = true;
 
-	const perPage = 30;
+	const perPage = SKILLS_PER_PAGE;
 	let page = 1;
 
 	$: if (loaded) {
@@ -77,11 +70,8 @@
 		const sequence = ++readSequence;
 		loading = true;
 		try {
-			const res = await getSkillItems(localStorage.token, query, page);
+			const res = await getSkillCenter(localStorage.token, { view, query, page });
 			if (sequence !== readSequence) return;
-			if (!Array.isArray(res?.items) || !Number.isSafeInteger(res.total) || res.total < 0) {
-				throw new Error('Invalid skill list');
-			}
 			// Even if the DELETE response never arrived, the new total identifies the last page.
 			const lastPage = Math.max(1, Math.ceil(res.total / perPage));
 			if (page > lastPage) {
@@ -114,7 +104,16 @@
 		}, 300);
 	};
 
-	$: if (loaded && page) {
+	const selectView = (next: SkillView) => {
+		if (view === next) return;
+		readSequence++;
+		clearTimeout(searchDebounceTimer);
+		searchDebounceTimer = undefined;
+		view = next;
+		page = 1;
+	};
+
+	$: if (loaded && page && view) {
 		loadSkillItems();
 	}
 
@@ -124,9 +123,10 @@
 		toast.error(typeof message === 'string' ? message : $i18n.t('Something went wrong :/'));
 	};
 
-	const manage = async (skill: Skill | null, action: 'toggle' | 'delete') => {
+	const manage = async (skill: SkillItem | null, action: 'toggle' | 'delete') => {
 		if (
-			!skill ||
+			skill?.kind !== 'native' ||
+			!skill.write_access ||
 			saving ||
 			loading ||
 			!filteredItems?.includes(skill) ||
@@ -137,12 +137,12 @@
 		const finish = _skills.beginWrite();
 		try {
 			if (action === 'toggle') {
-				const updated = await toggleSkillById(localStorage.token, skill.id);
-				if (updated?.id !== skill.id || typeof updated.is_active !== 'boolean') {
+				const updated = await toggleSkillById(localStorage.token, skill.key);
+				if (updated?.id !== skill.key || typeof updated.is_active !== 'boolean') {
 					throw new Error($i18n.t('Something went wrong :/'));
 				}
 			} else {
-				if ((await deleteSkillById(localStorage.token, skill.id)) !== true) {
+				if ((await deleteSkillById(localStorage.token, skill.key)) !== true) {
 					throw new Error($i18n.t('Something went wrong :/'));
 				}
 				toast.success($i18n.t('Skill deleted successfully'));
@@ -178,12 +178,12 @@
 	Do not alter, remove, obscure, or replace it except as LICENSE permits:
 	https://docs.openwebui.com/license. -->
 	<title>
-		{$i18n.t('Skills')} / {$WEBUI_NAME}
+		{$i18n.t('Skill Center')} / {$WEBUI_NAME}
 	</title>
 </svelte:head>
 
 {#if loaded}
-	<div class="space-y-1">
+	<div class="space-y-3 pb-4">
 		<div class="flex h-8 w-full items-center gap-2">
 			<div class="flex min-w-0 flex-1">
 				<div class=" self-center ml-1 mr-3">
@@ -211,6 +211,24 @@
 					</div>
 				{/if}
 			</div>
+			<div
+				role="tablist"
+				aria-label={$i18n.t('Skill Center')}
+				class="flex shrink-0 gap-0.5 rounded-full bg-gray-100 p-0.5 text-sm dark:bg-gray-850"
+			>
+				{#each views as value}
+					<button
+						type="button"
+						role="tab"
+						aria-selected={view === value}
+						class="focus-ring rounded-full px-3 py-1 transition {view === value
+							? 'bg-white text-gray-900 shadow-sm dark:bg-gray-700 dark:text-gray-100'
+							: 'text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100'}"
+						on:click={() => selectView(value)}
+						>{value === 'all' ? $i18n.t('All') : $i18n.t('Mine')}</button
+					>
+				{/each}
+			</div>
 		</div>
 
 		{#if loading}
@@ -229,124 +247,48 @@
 				</button>
 			</div>
 		{:else if filteredItems.length !== 0}
-			<div class="my-1">
-				<div class="grid gap-y-0.5">
-					{#each filteredItems as skill (skill.id)}
-						{@const writable = mayManageNativeSkill($user, skill)}
-						<div
-							id="skill-item-{skill.id}"
-							class="flex min-h-8 w-full items-center gap-2 overflow-hidden rounded-xl px-2 py-1 text-left"
-							role="group"
-							aria-label={skill.name}
-						>
-							<div class="flex min-w-0 flex-1 items-center gap-1 overflow-hidden">
-								<div class="flex min-w-0 flex-1 flex-col overflow-hidden">
-									<div class="flex min-w-0 items-center gap-2 overflow-hidden">
-										<div class="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
-											<Tooltip content={skill.id} className="min-w-0" placement="top-start">
-												<div
-													class="truncate text-[0.8125rem] leading-5 text-gray-800 dark:text-gray-200"
-												>
-													{skill.name}
-												</div>
-											</Tooltip>
-
-											<div
-												class="min-w-0 max-w-[40%] shrink-0 truncate text-[0.6875rem] leading-5 text-gray-500"
-											>
-												/{skill.id}
-											</div>
-
-											<Tooltip
-												content={dayjs((skill.updated_at ?? skill.created_at) * 1000).format(
-													'LLLL'
-												)}
-											>
-												<div
-													class="shrink-0 truncate text-[0.6875rem] leading-5 text-gray-400 dark:text-gray-600"
-												>
-													{dayjs((skill.updated_at ?? skill.created_at) * 1000).fromNow()}
-												</div>
-											</Tooltip>
-
-											{#if !skill.is_active}
-												<Badge type="muted" content={$i18n.t('Inactive')} />
-											{/if}
-
-											{#if !writable}
-												<Badge type="muted" content={$i18n.t('Read Only')} />
-											{/if}
-										</div>
-									</div>
-
-									{#if skill.description}
-										<Tooltip content={skill.description} className="min-w-0" placement="top-start">
-											<div
-												class="mt-0.5 truncate text-[0.6875rem] leading-4 text-gray-400 dark:text-gray-600"
-											>
-												{skill.description}
-											</div>
-										</Tooltip>
-									{/if}
-								</div>
-							</div>
-
-							<div
-								class="hidden max-w-44 shrink-0 self-center truncate text-right text-[0.6875rem] leading-5 text-gray-500 dark:text-gray-500 md:block"
+			<div class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,22rem),1fr))] gap-3">
+				{#each filteredItems as skill (skill.kind + ':' + skill.key)}
+					<SkillCard item={skill} {view}>
+						{#if skill.kind === 'native' && skill.write_access && mayManageNativeSkill($user, skill)}
+							<fieldset
+								disabled={saving}
+								class="ml-2 flex shrink-0 items-center gap-1.5 disabled:opacity-60"
 							>
-								<Tooltip
-									content={skill?.user?.email ?? $i18n.t('Deleted User')}
-									className="min-w-0"
-									placement="top-start"
-								>
-									<div class="truncate">
-										{capitalizeFirstLetter(
-											skill?.user?.name ?? skill?.user?.email ?? $i18n.t('Deleted User')
-										)}
-									</div>
+								<Tooltip content={$i18n.t('Edit')}>
+									<button
+										class="focus-ring flex size-6 items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800"
+										type="button"
+										aria-label={$i18n.t('Edit')}
+										on:click={() =>
+											goto(`/workspace/skills/edit?id=${encodeURIComponent(skill.key)}`)}
+									>
+										<Pencil className="size-4" />
+									</button>
 								</Tooltip>
-							</div>
-
-							{#if writable}
-								<fieldset
-									disabled={saving}
-									class="ml-2 flex shrink-0 items-center gap-1.5 disabled:opacity-60"
-								>
-									<Tooltip content={$i18n.t('Edit')}>
-										<button
-											class="focus-ring flex size-6 items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800"
-											type="button"
-											aria-label={$i18n.t('Edit')}
-											on:click={() =>
-												goto(`/workspace/skills/edit?id=${encodeURIComponent(skill.id)}`)}
-										>
-											<Pencil className="size-4" />
-										</button>
-									</Tooltip>
-									<Tooltip content={$i18n.t('Delete')}>
-										<button
-											class="focus-ring flex size-6 items-center justify-center rounded-lg text-gray-500 hover:bg-red-50 hover:text-red-600 dark:hover:bg-gray-800"
-											type="button"
-											aria-label={$i18n.t('Delete')}
-											on:click={() => {
-												selectedSkill = skill;
-												showDeleteConfirm = true;
-											}}
-										>
-											<GarbageBin className="size-4" />
-										</button>
-									</Tooltip>
-									<Switch
-										state={skill.is_active}
-										ariaLabel={$i18n.t('Enabled')}
-										tooltip
-										on:change={() => manage(skill, 'toggle')}
-									/>
-								</fieldset>
-							{/if}
-						</div>
-					{/each}
-				</div>
+								<Tooltip content={$i18n.t('Delete')}>
+									<button
+										class="focus-ring flex size-6 items-center justify-center rounded-lg text-gray-500 hover:bg-red-50 hover:text-red-600 dark:hover:bg-gray-800"
+										type="button"
+										aria-label={$i18n.t('Delete')}
+										on:click={() => {
+											selectedSkill = skill;
+											showDeleteConfirm = true;
+										}}
+									>
+										<GarbageBin className="size-4" />
+									</button>
+								</Tooltip>
+								<Switch
+									state={skill.is_active}
+									ariaLabel={$i18n.t('Enabled')}
+									tooltip
+									on:change={() => manage(skill, 'toggle')}
+								/>
+							</fieldset>
+						{/if}
+					</SkillCard>
+				{/each}
 			</div>
 
 			{#if total > perPage}

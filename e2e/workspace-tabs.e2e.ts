@@ -4,6 +4,7 @@ import { admin, openAuthenticatedPage, post, test, type Admin } from './ocu-auth
 import {
 	addMember,
 	addSkill,
+	afterPaint,
 	cleanUp,
 	collectErrors,
 	createAgent,
@@ -46,7 +47,7 @@ const formatCount = (count: number) =>
 		.format(count)
 		.toLowerCase();
 
-const skillRow = (page: Page, id: string) => page.locator(`[id="skill-item-${id}"]`);
+const skillRow = (page: Page, id: string) => page.locator(`[id="skill-item-native-${id}"]`);
 
 test('route /workspace/skills keeps online editing without list file actions', async ({ page }) => {
 	// The list and both editor routes can all be cold on a fresh CI worker.
@@ -275,17 +276,8 @@ test('route /workspace/skills gates management and confirms deletion even with S
 	check(0);
 });
 
-const listPath = '/api/v1/skills/list';
+const listPath = '/api/v1/skill-center/';
 const skillSearch = (page: Page) => page.getByRole('textbox', { name: '搜索技能' });
-
-// Let the client apply the completed response and paint before inspecting or using it.
-const afterPaint = (page: Page) =>
-	page.evaluate(
-		() =>
-			new Promise<void>((resolve) =>
-				requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
-			)
-	);
 
 test('route /workspace/skills discards a search that read the state before the toggle', async ({
 	page
@@ -316,7 +308,10 @@ test('route /workspace/skills discards a search that read the state before the t
 			matches,
 			async (route) => {
 				const response = await route.fetch();
-				expect(await response.json()).toMatchObject({ items: [{ id, is_active: true }], total: 1 });
+				expect(await response.json()).toMatchObject({
+					items: [{ kind: 'native', key: id, is_active: true }],
+					total: 1
+				});
 				snapshot.resolve();
 				await release.promise;
 				await route.fulfill({ response });
@@ -357,10 +352,10 @@ test('route /workspace/skills retries only the read after a committed toggle and
 	test.setTimeout(90_000);
 	const id = runPrefix('uncertain');
 	const path = `/api/v1/skills/id/${id}/toggle`;
-	const check = collectErrors(
-		page,
-		[path, listPath].map((path) => ({ path, status: 400, times: 1 }))
-	);
+	const check = collectErrors(page, [
+		{ path, status: 400, times: 1 },
+		{ path: listPath, status: 400, times: 1, clientLog: false }
+	]);
 	await openAuthenticatedPage(page);
 	await page.evaluate(() => localStorage.setItem('locale', 'zh-CN'));
 	const api = await admin(page);
@@ -396,7 +391,7 @@ test('route /workspace/skills retries only the read after a committed toggle and
 	}
 });
 
-test('route /workspace/skills sends only search and page, and recovers the last page after one delete per confirmation', async ({
+test('route /workspace/skills sends only view, search and page, and recovers the last page after one delete per confirmation', async ({
 	page
 }) => {
 	test.setTimeout(120_000);
@@ -416,6 +411,7 @@ test('route /workspace/skills sends only search and page, and recovers the last 
 	});
 	const expectQuery = (number: number, query?: string) => {
 		const params = queries.at(-1)!;
+		expect(params.getAll('view')).toEqual(['all']);
 		expect(params.getAll('page')).toEqual([String(number)]);
 		expect(params.getAll('query')).toEqual(query ? [query] : []);
 	};
@@ -425,7 +421,7 @@ test('route /workspace/skills sends only search and page, and recovers the last 
 		await addSkill(api, { id, name: id });
 		skills.add(id);
 	};
-	const rows = page.locator(`[id^="skill-item-${prefix}"]`);
+	const rows = page.locator(`[id^="skill-item-native-${prefix}"]`);
 	const filteredList = () =>
 		page.waitForResponse(
 			(response) => {
@@ -467,7 +463,12 @@ test('route /workspace/skills sends only search and page, and recovers the last 
 		const list = page.locator('#workspace-container');
 		await expect(list.locator('[id^="skill-item-"]')).toHaveCount(30);
 		expectQuery(1);
-		expect.soft(await list.getByText(/^(全部|由您创建|已共享给您)$/).count()).toBe(0);
+		await expect(list.getByRole('tab', { name: '全部', exact: true })).toHaveAttribute(
+			'aria-selected',
+			'true'
+		);
+		await expect(list.getByText(/^(由您创建|已共享给您)$/)).toHaveCount(0);
+		await expect(list.getByRole('button', { name: '全部', exact: true })).toHaveCount(0);
 		expect.soft(await list.getByRole('button', { name: /^(标题|更新于)$/ }).count()).toBe(0);
 		await searchLast();
 		await page.screenshot({ path: `${evidence}/skill-search.png` });
@@ -488,7 +489,7 @@ test('route /workspace/skills sends only search and page, and recovers the last 
 				await page.goto('/workspace/skills');
 				await searchLast();
 			}
-			const id = (await rows.getAttribute('id'))!.slice('skill-item-'.length);
+			const id = (await rows.getAttribute('id'))!.slice('skill-item-native-'.length);
 			expect(skills.has(id)).toBe(true);
 			const path = `/api/v1/skills/id/${id}/delete`;
 			if (outcome !== 'success') {
@@ -506,7 +507,9 @@ test('route /workspace/skills sends only search and page, and recovers the last 
 			expect(deletes.splice(0)).toEqual([path]);
 		}
 		for (const params of queries) {
-			expect([...params.keys()].sort()).toEqual(params.has('query') ? ['page', 'query'] : ['page']);
+			expect([...params.keys()].sort()).toEqual(
+				params.has('query') ? ['page', 'query', 'view'] : ['page', 'view']
+			);
 		}
 		check();
 	} finally {
