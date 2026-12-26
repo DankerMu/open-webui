@@ -8,6 +8,7 @@ import {
 	collectErrors,
 	createAgent,
 	expectListed,
+	offerLlms,
 	openMemberContext,
 	runPrefix
 } from './agent-fixtures';
@@ -277,6 +278,15 @@ test('route /workspace/skills gates management and confirms deletion even with S
 const listPath = '/api/v1/skills/list';
 const skillSearch = (page: Page) => page.getByRole('textbox', { name: '搜索技能' });
 
+// Let the client apply the completed response and paint before inspecting or using it.
+const afterPaint = (page: Page) =>
+	page.evaluate(
+		() =>
+			new Promise<void>((resolve) =>
+				requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+			)
+	);
+
 test('route /workspace/skills discards a search that read the state before the toggle', async ({
 	page
 }) => {
@@ -327,12 +337,7 @@ test('route /workspace/skills discards a search that read the state before the t
 		const late = page.waitForResponse((response) => matches(new URL(response.url())));
 		release.resolve();
 		await (await late).finished();
-		await page.evaluate(
-			() =>
-				new Promise<void>((resolve) =>
-					requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
-				)
-		);
+		await afterPaint(page);
 		await expect(toggle).not.toBeChecked();
 		await expect(skillRow(page, second)).toBeVisible();
 		await expect(tab(page, 'skills').locator('span').nth(1)).toHaveText('2');
@@ -408,12 +413,17 @@ test('route /workspace/skills recovers the last page from the stored total after
 		skills.add(id);
 	};
 	const rows = page.locator(`[id^="skill-item-${prefix}"]`);
+	const filteredList = () =>
+		page.waitForResponse(
+			(response) => {
+				const url = new URL(response.url());
+				return url.pathname === listPath && url.searchParams.get('query') === prefix;
+			},
+			{ timeout: 20_000 }
+		); // Leave time for the 30 owned rows to be cleaned up on failure.
 	const openLast = async () => {
 		await page.goto('/workspace/skills');
-		const filtered = page.waitForResponse((response) => {
-			const url = new URL(response.url());
-			return url.pathname === listPath && url.searchParams.get('query') === prefix;
-		});
+		const filtered = filteredList();
 		await skillSearch(page).fill(prefix);
 		expect((await (await filtered).json()).total).toBe(31);
 		await expect(rows).toHaveCount(30);
@@ -423,6 +433,19 @@ test('route /workspace/skills recovers the last page from the stored total after
 	const deletes: string[] = [];
 	page.on('request', (request) => {
 		if (request.method() === 'DELETE') deletes.push(new URL(request.url()).pathname);
+	});
+	// Keep interception stable while each DELETE immediately triggers the list GET.
+	let confirmation: { id: string; outcome: string };
+	await page.route(`**/api/v1/skills/id/${prefix}-*/delete`, async (route) => {
+		const { id, outcome } = confirmation;
+		expect(new URL(route.request().url()).pathname).toBe(`/api/v1/skills/id/${id}/delete`);
+		if (outcome !== 'refused') {
+			const response = await route.fetch();
+			expect(await response.json()).toBe(true);
+			skills.delete(id);
+			if (outcome === 'success') return route.fulfill({ response });
+		}
+		await route.fulfill({ status: 400, json: { detail: { message: outcome } } });
 	});
 	try {
 		for (let i = 0; i < 31; i++) await add(i);
@@ -440,24 +463,9 @@ test('route /workspace/skills recovers the last page from the stored total after
 				if (declared) declared.times++;
 				else refused.push({ path, status: 400, times: 1 });
 			}
-			await page.route(
-				`**${path}`,
-				async (route) => {
-					if (outcome !== 'refused') {
-						const response = await route.fetch();
-						expect(await response.json()).toBe(true);
-						skills.delete(id);
-						if (outcome === 'success') return route.fulfill({ response });
-					}
-					await route.fulfill({ status: 400, json: { detail: { message: outcome } } });
-				},
-				{ times: 1 }
-			);
+			confirmation = { id, outcome };
 			await rows.getByRole('button', { name: '删除' }).click();
-			const refreshed = page.waitForResponse((response) => {
-				const url = new URL(response.url());
-				return url.pathname === listPath && url.searchParams.get('query') === prefix;
-			});
+			const refreshed = filteredList();
 			await page.getByRole('dialog').getByRole('button', { name: '确认' }).click();
 			expect((await (await refreshed).json()).total).toBe(skills.size);
 			await expect(rows).toHaveCount(outcome === 'refused' ? 1 : 30);
@@ -469,6 +477,111 @@ test('route /workspace/skills recovers the last page from the stored total after
 		await cleanUp(api, { skills: [...skills] });
 	}
 });
+
+for (const action of ['delete', 'disable', 'refused']) {
+	test(`route /workspace/skills refreshes chat after ${action} and a failed shared read`, async ({
+		page
+	}) => {
+		test.setTimeout(90_000);
+		const id = runPrefix('cache');
+		const witness = `${id}-kept`;
+		const shared = '/api/v1/skills/';
+		const path = `${shared}id/${id}/${action === 'delete' ? 'delete' : 'toggle'}`;
+		const check = collectErrors(page, [
+			...(action === 'disable' ? [] : [{ path: shared, status: 400, times: 1 }]),
+			...(action === 'refused' ? [{ path, status: 400, times: 1 }] : [])
+		]);
+		await openAuthenticatedPage(page);
+		const api = await admin(page);
+		const skills: string[] = [];
+		try {
+			for (const key of [witness, id]) {
+				await addSkill(api, { id: key, name: key });
+				skills.push(key);
+			}
+			// A selected model runs Chat.setDefaults even on the baseline stack with no provider.
+			await offerLlms(page, [`${id}-model`]);
+			await page.evaluate(() => localStorage.setItem('locale', 'zh-CN'));
+			// Opening the menu while Chat.setDefaults is still reading would independently
+			// fetch the same uninitialized cache. Wait for the entire automatic read first.
+			const enterChat = async (navigate: () => Promise<unknown>) => {
+				const [response] = await Promise.all([
+					page.waitForResponse(
+						(res) => res.request().method() === 'GET' && new URL(res.url()).pathname === shared,
+						{ timeout: 20_000 }
+					),
+					navigate()
+				]);
+				expect(response.status()).toBe(200);
+				expect(await response.json()).toContainEqual(expect.objectContaining({ id: witness }));
+				await expect(page.locator('#chat-input')).toBeVisible();
+				await afterPaint(page);
+			};
+			const reads: number[] = [];
+			page.on('response', (response) => {
+				if (new URL(response.url()).pathname === shared) reads.push(response.status());
+			});
+			await enterChat(() => page.goto(`/?models=${id}-model`));
+			const documentStart = await page.evaluate(() => performance.timeOrigin);
+			const option = (name: string) =>
+				page.locator('button[aria-pressed]').getByText(name, { exact: true });
+			const openSkills = async () => {
+				await page.locator('#integration-menu-button').click();
+				await page.getByRole('button', { name: /^技能\s*\d+/ }).click();
+				await expect(option(witness)).toBeVisible();
+			};
+			await openSkills();
+			await expect(option(id)).toBeVisible();
+			expect(reads.splice(0)).toEqual([200]);
+			await page.keyboard.press('Escape');
+			await page.locator('a[href="/workspace"]:visible').first().click();
+			await expect(page).toHaveURL(`${BASE_URL}/workspace/models`);
+			await tab(page, 'skills').click();
+			const row = skillRow(page, id);
+			await expect(row).toBeVisible();
+			await page.route(
+				(url) => url.pathname === shared,
+				(route) =>
+					action === 'disable'
+						? route.fulfill({ contentType: 'application/json', body: 'null' })
+						: route.fulfill({ status: 400, json: { detail: { message: '共享列表读取失败' } } }),
+				{ times: 1 }
+			);
+			if (action === 'refused') {
+				await page.route(`**${path}`, (route) =>
+					route.fulfill({ status: 400, json: { detail: { message: '无法停用' } } })
+				);
+			}
+			const write = page.waitForResponse(`**${path}`, { timeout: 20_000 });
+			const refreshed = page.waitForResponse(
+				(response) => new URL(response.url()).pathname === listPath,
+				{ timeout: 20_000 }
+			);
+			if (action === 'delete') {
+				await row.getByRole('button', { name: '删除' }).click();
+				await page.getByRole('dialog').getByRole('button', { name: '确认' }).click();
+				expect(await (await write).json()).toBe(true);
+				skills.pop();
+			} else {
+				await row.getByRole('switch').click();
+				expect((await write).status()).toBe(action === 'refused' ? 400 : 200);
+			}
+			expect((await refreshed).status()).toBe(200);
+			await expect(skillRow(page, witness).getByRole('switch')).toBeEnabled();
+			expect(reads).toEqual([action === 'disable' ? 200 : 400]);
+			await enterChat(() =>
+				page.locator('a[href="/"][aria-label="新对话"]:visible').first().click()
+			);
+			await openSkills();
+			expect(await page.evaluate(() => performance.timeOrigin)).toBe(documentStart);
+			expect(reads).toEqual([action === 'disable' ? 200 : 400, 200]);
+			await expect(option(id)).toHaveCount(action === 'refused' ? 1 : 0);
+			check();
+		} finally {
+			await cleanUp(api, { skills });
+		}
+	});
+}
 
 test('workspace tabs: zh-CN labels in order, the agents count, addresses, landing and the guard', async ({
 	page,

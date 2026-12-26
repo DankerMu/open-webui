@@ -149,6 +149,25 @@
 		}
 	};
 
+	const reportFailure = (error: unknown) => {
+		const message =
+			error && typeof error === 'object' && 'message' in error ? error.message : error;
+		toast.error(typeof message === 'string' ? message : $i18n.t('Something went wrong :/'));
+	};
+
+	const refreshAfterWrite = async () => {
+		// Even a lost reply can mean a commit. Invalidate before the page read so chat
+		// can recover independently if either read fails or the user navigates away.
+		const warm = $_skills !== null;
+		_skills.set(null);
+		await loadSkillItems();
+		if (!warm || !loaded || $_skills !== null) return;
+		const current = await getSkills(localStorage.token);
+		if (!loaded || $_skills !== null) return;
+		if (current) _skills.set(current);
+		else toast.error($i18n.t('Something went wrong :/'));
+	};
+
 	const manage = async (skill: Skill | null, action: 'toggle' | 'delete') => {
 		if (
 			!skill ||
@@ -172,18 +191,12 @@
 				toast.success($i18n.t('Skill deleted successfully'));
 			}
 		} catch (error) {
-			const message =
-				error && typeof error === 'object' && 'message' in error ? error.message : error;
-			toast.error(typeof message === 'string' ? message : $i18n.t('Something went wrong :/'));
+			reportFailure(error);
 		} finally {
-			// A lost response can still mean the change committed. Re-read before enabling retry.
-			await loadSkillItems();
 			try {
-				const current = await getSkills(localStorage.token);
-				if (current) _skills.set(current);
-				else toast.error($i18n.t('Something went wrong :/'));
+				await refreshAfterWrite();
 			} catch (error) {
-				toast.error(String(error));
+				if (loaded && $_skills === null) reportFailure(error);
 			} finally {
 				saving = false;
 			}
