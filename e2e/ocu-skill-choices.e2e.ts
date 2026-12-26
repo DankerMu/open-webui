@@ -69,7 +69,12 @@ test('a consumer adds and removes each kind without changing default or disabled
 			const error = reader.getByText('发生错误', { exact: true });
 			for (const card of [manual, pack]) {
 				await expect(card).toBeVisible();
-				await expect(card.locator('button, a, [role="switch"]')).toHaveCount(1);
+				await expect(card.locator('button, a, [role="switch"]')).toHaveCount(
+					card === manual ? 2 : 1
+				);
+				await expect(card.getByRole('button', { name: '下载' })).toHaveCount(
+					card === manual ? 1 : 0
+				);
 				await expect(choice(card, '添加')).toBeEnabled();
 			}
 			await reader.route(
@@ -166,7 +171,8 @@ test('a consumer adds and removes each kind without changing default or disabled
 			await choice(manual, '移除').click();
 			await expect(manual.getByText('默认', { exact: true })).toBeVisible();
 			await expect(manual.getByText('可用', { exact: true })).toBeVisible();
-			await expect(manual.getByRole('button')).toHaveCount(0);
+			await expect(manual.getByRole('button')).toHaveCount(1);
+			await expect(manual.getByRole('button', { name: '下载' })).toBeVisible();
 			await mine.click();
 			await expect(manual).toHaveCount(0);
 			await expect(pack).toBeVisible();

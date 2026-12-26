@@ -308,3 +308,11 @@ WebUI 的技能表、授权、接口、聊天与工作空间界面、测试和�
 - Blast radius: 把已添加、默认资格或开关混为一谈会改变本人的有效选择，也可能在同名卡片上写错对象。
 - Selected risk packs: API, Auth, Schema, Shared state, Error handling, Legacy compatibility, Documentation
 - Evidence floor: [任务 34.1](tasks.md) 及对应门禁。
+
+### #1317 · 下载说明型技能
+
+- Issue type: feature
+- Fixture level: expanded（与上游建议一致）
+- Blast radius: 下载若复用列表摘要、覆盖正文或重复写文件头，得到的文件不能复用；失权后仍下载可能暴露旧内容。
+- Selected risk packs: API, Auth, Schema, File IO, Shared state, Resource limits, Error handling, Legacy compatibility, Documentation
+- Evidence floor: [任务 35.1](tasks.md) 及对应门禁。

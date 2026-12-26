@@ -797,7 +797,7 @@ Minimal mergeable slice: atomic: 同一用户选择必须能添加也能撤回�
 
 ## 35. [webui] 下载说明型技能
 
-- [ ] 35.1 在可读卡片提供单项 SKILL.md 下载，使用详情原文和单一 YAML 头，保留正文与额外字段。用 `make verify-ui`（桌面浏览器）验证。无导出权限和停用项均可按读权限下载。前置头、引号、换行、无头和非法头均能核对文件内容；读取失败无空文件。
+- [x] 35.1 在可读卡片提供单项 SKILL.md 下载，使用详情原文和单一 YAML 头，保留正文与额外字段。用 `make verify-ui`（桌面浏览器）验证。无导出权限和停用项均可按读权限下载。前置头、引号、换行、无头和非法头均能核对文件内容；读取失败无空文件。
 
 归属：原生下载
 
@@ -810,6 +810,13 @@ Minimal mergeable slice: atomic: 同一用户选择必须能添加也能撤回�
 Suggested fixture level: expanded - 工作空间权限、状态或旧交互兼容
 
 Minimal mergeable slice: atomic: 以一个下载文件同时证明数据读取与序列化正确。
+
+**#1317 验证范围**（任务 35.1）
+
+- 选用 API、Auth、Shared state。仅说明型卡片使用当前会话按键读取 `GET /api/v1/skills/id/{id}`。无导出权限、只读、未添加、全局停用仍可按读权限下载。失权、读失败、回执不符或旧会话不得落盘，当前失败有提示。保持发布、授权、添加、启停不变，同名脚本包不触发原生详情。
+- 选用 Schema、File IO、Resource limits。产出 UTF-8 `SKILL.md`。仅合并起始处有效的 YAML 映射头，以存储名称、描述覆盖同名字段，保留其他字段和原始正文；无头、无效头或未闭合内容整体作为正文保留。核对引号、换行、Unicode、空描述、嵌套字段、分隔线与行尾，不执行元数据或无界展开别名。
+- 选用 Error handling、Legacy compatibility。用 `make verify-ui` 桌面实取下载文件并核对内容、拒绝时无下载。保留编辑器解析、个人添加与管理、后端接口与脚本包边界，不恢复批量操作。执行配套单测、`make test-frontend`、`make typecheck`、`make lint-scoped`、`make coverage-gate PART=frontend`、`make anti-drift`。
+- 选用 Documentation。同步验证矩阵，`make doc-gate`、`make decisions-verify`，交付桌面截图，无意外控制台或页面错误。不选 Config、Release，沿用现有依赖和部署配置。
 
 ## 36. [webui] 下载脚本包原件
 

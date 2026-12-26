@@ -63,7 +63,8 @@ for (const models of [false, true]) {
 					await expect(skillsTab).toHaveAttribute('aria-current', 'page');
 					const row = reader.locator('#skill-item-native-' + id);
 					await expect(row.getByText('工作周报', { exact: true })).toBeVisible();
-					await expect(row.locator('button, a, [role="switch"]')).toHaveCount(1);
+					await expect(row.locator('button, a, [role="switch"]')).toHaveCount(2);
+					await expect(row.getByRole('button', { name: '下载', exact: true })).toBeVisible();
 					await expect(row.getByRole('button', { name: '添加', exact: true })).toBeVisible();
 					await expect(reader.getByRole('button', { name: '创建', exact: true })).toHaveCount(0);
 				};
