@@ -51,7 +51,8 @@
 	let draft = stored;
 	let conflict: AccessGrant[] | null = null;
 	let published = isPublished(stored);
-	let unconfirmed = false;
+	let unconfirmedPublication = false;
+	let unconfirmedReplacement = false;
 	const viewer = $user?.id;
 	let writeAccess = skill ? skill.write_access : true;
 	let retryAccess = false;
@@ -65,11 +66,12 @@
 		published = isPublished(grants);
 	};
 	// Only a verified baseline retires a pending choice. A dialog edit or an
-	// authority-only retry must leave the previous publication outcome unresolved.
+	// authority-only retry does not establish what the server committed.
 	const acceptStoredGrants = (grants: AccessGrant[]) => {
 		stored = grants;
 		chooseAccess(grants);
-		unconfirmed = false;
+		unconfirmedPublication = false;
+		unconfirmedReplacement = false;
 		conflict = null;
 	};
 
@@ -88,12 +90,14 @@
 		}
 	};
 
-	// Only an explicit administrator replacement needs this preflight. Ordinary saves and
-	// publication use the server's locked grant set without fetching or sending a snapshot.
+	// An earlier replacement may have committed even if the draft now matches the
+	// old baseline. Check for a conflict before sending any further write.
 	const checkReplacement = async () => {
-		const owner = $user?.id;
-		const latest = await getSkillById(localStorage.token, id);
-		if (!active || !admin || owner !== $user?.id) return false;
+		conflict = null;
+		if (!admin) throw new Error('Invalid skill grant replacement');
+		const token = localStorage.token;
+		const latest = await getSkillById(token, id);
+		if (!active || !admin || viewer !== $user?.id || token !== localStorage.token) return false;
 		const grants = confirmedSkillGrants(latest, id, {});
 		conflict = sameSkillGrants(grants, stored) ? null : grants;
 		return conflict === null;
@@ -121,17 +125,23 @@
 
 	const submitHandler = async () => {
 		if (loading || disabled || showAccessControlModal) return;
-		if (published && (unconfirmed || !isPublished(stored)) && !mayPublish($user, 'skill')) {
+		if (
+			published &&
+			(unconfirmedPublication || !isPublished(stored)) &&
+			!mayPublish($user, 'skill')
+		) {
 			toast.error($i18n.t('You do not have permission to make this public'));
 			return;
 		}
 		loading = true;
 		try {
 			if (!edit) id = slugify(id);
-			const intent = skillSaveIntent(stored, accessGrants, admin, unconfirmed);
-			if (edit && intent.access_grants && !(await checkReplacement())) return;
+			const intent = skillSaveIntent(stored, accessGrants, admin, unconfirmedPublication);
+			if (edit && (intent.access_grants || unconfirmedReplacement) && !(await checkReplacement()))
+				return;
 			const form = { id, name, description, content, ...intent };
-			if (edit && published !== isPublished(stored)) unconfirmed = true;
+			if (edit && intent.access_grants) unconfirmedReplacement = true;
+			if (edit && published !== isPublished(stored)) unconfirmedPublication = true;
 			const finish = skills.beginWrite();
 			const result = await (
 				edit
@@ -150,7 +160,7 @@
 			if (refresh === 'failed') toast.error($i18n.t('Something went wrong :/'));
 			if (!edit) await goto('/workspace/skills');
 		} catch (error) {
-			if (collaborator && unconfirmed) await refreshWriter(false);
+			if (collaborator && unconfirmedPublication) await refreshWriter(false);
 			if (!active || viewer !== $user?.id) return;
 			const message =
 				error && typeof error === 'object' && 'message' in error && !(error instanceof Error)

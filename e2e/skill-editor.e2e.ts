@@ -486,3 +486,124 @@ for (const [initial, refresh] of [
 		}
 	});
 }
+
+for (const target of ['group', 'user with publication', 'public'] as const) {
+	test(`route /workspace/skills/editor reviews an unconfirmed ${target} write before reverting`, async ({
+		page
+	}) => {
+		test.setTimeout(100_000);
+		page.setDefaultTimeout(20_000);
+		const check = collectErrors(page);
+		await openAuthenticatedPage(page);
+		await page.evaluate(() => localStorage.setItem('locale', 'zh-CN'));
+		const api = await admin(page);
+		const id = runPrefix('grant-retry');
+		const path = resource(id);
+		const member = await addMember(api, id);
+		const groups: string[] = [];
+		const skills: string[] = [];
+		try {
+			const group = await addGroup(api, id);
+			groups.push(group);
+			const groupRead = { principal_type: 'group', principal_id: group, permission: 'read' };
+			const named = { ...wildcard, principal_id: member.id };
+			const principal = target === 'group' ? groupRead : target === 'public' ? wildcard : named;
+			const initial = [groupRead, named, ...(target === 'public' ? [wildcard] : [])];
+			const reviewed = [groupRead, named, ...(target === 'group' ? [] : [wildcard])];
+			const elevated = [...reviewed, { ...principal, permission: 'write' }];
+			const verify = async (grants: typeof initial) => {
+				const row = await storedSkill(api, id);
+				expect(row.access_grants).toHaveLength(grants.length);
+				expect(row.access_grants).toEqual(
+					expect.arrayContaining(grants.map((g) => expect.objectContaining(g)))
+				);
+			};
+			await addSkill(api, { id, name: id });
+			skills.push(id);
+			await post(api, path + '/access/update', { access_grants: initial });
+			await page.goto('/workspace/skills/edit?id=' + id);
+			const dialog = page.getByRole('dialog');
+			const changeWrite = async (before: boolean, after: boolean) => {
+				const levels = dialog.getByRole('combobox', { name: '访问级别' });
+				await expect(levels).toHaveCount(2);
+				if (target === 'public') {
+					const toggle = dialog.getByRole('switch');
+					await expect(toggle).toBeChecked({ checked: before });
+					if (before !== after) await toggle.click();
+					await expect(toggle).toBeChecked({ checked: after });
+				} else {
+					// AccessControl lists the single group before the single user.
+					const level = levels.nth(target === 'group' ? 0 : 1);
+					await expect(level).toHaveValue(before ? 'write' : 'read');
+					if (before !== after) await level.selectOption(after ? 'write' : 'read');
+					await expect(level).toHaveValue(after ? 'write' : 'read');
+				}
+				await page.keyboard.press('Escape');
+				await expect(dialog).toBeHidden();
+			};
+			if (target === 'user with publication') await publish(page).click();
+			await access(page).click();
+			await changeWrite(false, true);
+			await page.route(
+				'**' + path + '/update',
+				async (route) => {
+					const response = await route.fetch();
+					expect(response.status()).toBe(200);
+					await route.fulfill({ response, json: {} });
+				},
+				{ times: 1 }
+			);
+			const attempted = await saveSkill(page, id);
+			expect(attempted).not.toHaveProperty('published');
+			expect(attempted.access_grants).toEqual(expect.arrayContaining(elevated));
+			const error = page.getByText('发生错误', { exact: true });
+			await expect(error).toBeVisible();
+			await verify(elevated);
+			await expect(error).toBeHidden();
+			await access(page).click();
+			await changeWrite(true, false);
+			await text(page).fill('保留降权后的正文');
+			const requests: string[] = [];
+			page.on('request', (request) => {
+				const url = new URL(request.url()).pathname;
+				if (url === path || url === path + '/update') requests.push(request.method());
+			});
+			const save = page.getByRole('button', { name: '保存', exact: true });
+			// A failed preflight must not clear the unresolved replacement.
+			await page.route(
+				'**' + path,
+				(route) => route.fulfill({ contentType: 'application/json', body: 'null' }),
+				{ times: 1 }
+			);
+			await save.click();
+			await expect.poll(() => requests.length).toBeGreaterThan(0);
+			expect(requests).toEqual(['GET']);
+			await expect(error).toBeVisible();
+			await expect(error).toBeHidden();
+			await save.click();
+			const refresh = page.getByRole('button', { name: '访问控制 · 刷新' });
+			await expect(refresh).toBeVisible();
+			expect(requests).toEqual(['GET', 'GET']);
+			await expect(page.getByText('技能更新成功')).toHaveCount(0);
+			await expect(text(page)).toHaveValue('保留降权后的正文');
+			await verify(elevated);
+			await access(page).click();
+			await changeWrite(false, false);
+			await refresh.click();
+			await changeWrite(true, false);
+			const corrected = await saveSkill(page, id);
+			expect(corrected.access_grants).toHaveLength(reviewed.length);
+			expect(corrected.access_grants).toEqual(expect.arrayContaining(reviewed));
+			expect(corrected).not.toHaveProperty('published');
+			await expect(page.getByText('技能更新成功')).toBeVisible();
+			await verify(reviewed);
+			await page.reload();
+			await expect(text(page)).toHaveValue('保留降权后的正文');
+			await access(page).click();
+			await changeWrite(false, false);
+			check(0);
+		} finally {
+			await cleanUp(api, { skills, groups, userId: member.id });
+		}
+	});
+}
