@@ -260,3 +260,11 @@ WebUI 的技能表、授权、接口、聊天与工作空间界面、测试和�
 - Blast radius: 错误展示管理操作会误导只读员工，Shift 绕过确认会误删技能，乐观切换失败可能使界面状态失真。
 - Selected risk packs: API, Auth, File IO, Shared state, Legacy compatibility, Error handling, Documentation
 - Evidence floor: [任务 28.1](tasks.md) 及对应门禁。
+
+### #1311 · 技能列表只保留搜索与分页
+
+- Issue type: refactor
+- Fixture level: expanded（上游建议 compact，实际涉及共享列表客户端与其他工作区共用的持久化偏好）
+- Blast radius: 旧的工作空间偏好可能悄悄过滤技能，删错参数位置则会破坏翻页、页签计数和聊天命令查询。
+- Selected risk packs: API, Shared state, Legacy compatibility, Error handling, Documentation
+- Evidence floor: [任务 29.1](tasks.md) 及对应门禁。

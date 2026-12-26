@@ -660,7 +660,7 @@ Minimal mergeable slice: atomic: 移除旧菜单时必须同时接住写者的�
 
 ## 29. [webui] 收敛技能列表的查询控制
 
-- [ ] 29.1 移除旧列表的附加筛选、排序和对应本地状态，保留搜索、翻页和创建。用 `make verify-ui` 验证。搜索、清空查询和切页可达，不再提交未显示的额外筛选或排序选项。
+- [x] 29.1 移除旧列表的附加筛选、排序和对应本地状态，保留搜索、翻页和创建。用 `make verify-ui` 验证。搜索、清空查询和切页可达，不再提交未显示的额外筛选或排序选项。
 
 归属：列表检索
 
@@ -673,6 +673,12 @@ Minimal mergeable slice: atomic: 移除旧菜单时必须同时接住写者的�
 Suggested fixture level: compact - 只改变列表本地检索交互
 
 Minimal mergeable slice: atomic: 筛选控件与实际发出的查询参数必须一致。
+
+**#1311 验证范围**（任务 29.1）
+
+- 选用 API、Shared state。用 `make verify-ui` 在本地预置其他工作区的 `workspaceViewOption`，技能页不展示额外筛选排序，不读写此偏好。核对实际旧列表请求只含页码和可选搜索词，翻页保留搜索词，改词或清空回到第 1 页，保留最新读取生效和每页 30 项。
+- 选用 Legacy compatibility、Error handling。保留创建、管理、空结果和读取失败重试，沿用原生数据源。核查 `getSkillItems` 的工作区计数、聊天斜杠命令与技能选择调用方不受影响。运行 `make test-frontend`、`make typecheck`、`make lint-scoped` 和 `make anti-drift`。
+- 选用 Documentation。核对验证矩阵，`make doc-gate`，桌面截图，浏览器无意外页面或控制台错误。不选 Auth、Schema、Config、File IO、Resource limits、Release，沿用权限、返回结构、部署、容量和依赖，无文件操作。
 
 ## 30. [webui] 让原生编辑器保存与发布分离
 
