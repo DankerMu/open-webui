@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { getSkillCenter, setSkillAddition } from './index';
+import { getSkillCenter, setSkillAddition, setSkillPublication } from './index';
+import { updateSkillAccessGrants } from '$lib/apis/skills';
 
 const native = {
 	kind: 'native' as const,
@@ -36,6 +37,59 @@ function serve(body: unknown) {
 
 afterEach(() => {
 	vi.unstubAllGlobals();
+});
+
+describe('skill publication', () => {
+	const nativePath = '/api/v1/skills/id/invoice/access/update';
+	const packagePath = '/api/v1/ocu/skills/invoice/publish';
+	const named = { principal_type: 'group', principal_id: 'new', permission: 'read' };
+	const open = { principal_type: 'user', principal_id: '*', permission: 'read' };
+
+	it.each([
+		[native, true, nativePath, { id: 'invoice', access_grants: [named, open] }],
+		[native, false, nativePath, { id: 'invoice', access_grants: [named] }],
+		[uploaded, true, packagePath, { name: 'invoice', published: true }],
+		[uploaded, false, packagePath, { name: 'invoice', published: false }]
+	] as const)(
+		'sends only the requested boolean to the matching endpoint %#',
+		async (item, published, path, body) => {
+			const fetch = serve(body);
+			await setSkillPublication('session', item, published);
+			expect(fetch).toHaveBeenCalledOnce();
+			const [url, init] = fetch.mock.calls[0];
+			expect(url).toBe(path);
+			expect(init.method).toBe('POST');
+			expect(JSON.parse(String(init.body))).toEqual({ published });
+			const headers = new Headers(init.headers);
+			expect(headers.get('authorization')).toBe('Bearer session');
+			expect(headers.get('content-type')).toBe('application/json');
+		}
+	);
+
+	it.each([
+		[native, { id: 'other', access_grants: [open] }],
+		[native, { id: 'invoice', access_grants: [named] }],
+		[uploaded, { name: 'other', published: true }],
+		[uploaded, { name: 'invoice', published: false }],
+		[uploaded, { name: 'invoice', published: 1 }],
+		[uploaded, null]
+	] as const)('rejects an unrelated or unconfirmed publication %#', async (item, body) => {
+		serve(body);
+		await expect(setSkillPublication('session', item, true)).rejects.toThrow();
+	});
+
+	it('still sends the explicit native grant list for a directed replacement', async () => {
+		const fetch = serve({ id: 'invoice', access_grants: [named] });
+		await updateSkillAccessGrants('session', 'invoice', [named]);
+		expect(JSON.parse(String(fetch.mock.calls[0][1].body))).toEqual({ access_grants: [named] });
+	});
+
+	it.each([native, uploaded])('does not confirm a lost reply for $kind', async (item) => {
+		const fetch = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'));
+		vi.stubGlobal('fetch', fetch);
+		await expect(setSkillPublication('session', item, false)).rejects.toThrow();
+		expect(fetch).toHaveBeenCalledOnce();
+	});
 });
 
 describe('personal skill choices', () => {

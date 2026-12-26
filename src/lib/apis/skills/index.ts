@@ -197,19 +197,23 @@ export const updateSkillById = async (token: string, id: string, skill: object) 
 	return res;
 };
 
-export const updateSkillAccessGrants = async (token: string, id: string, accessGrants: any[]) => {
+export const updateSkillAccessGrants = async (
+	token: string,
+	id: string,
+	intent: unknown[] | boolean
+) => {
 	let error = null;
-
-	const res = await fetch(`${WEBUI_API_BASE_URL}/skills/id/${id}/access/update`, {
+	const key = encodeURIComponent(id);
+	const res = await fetch(`${WEBUI_API_BASE_URL}/skills/id/${key}/access/update`, {
 		method: 'POST',
 		headers: {
 			Accept: 'application/json',
 			'Content-Type': 'application/json',
 			authorization: `Bearer ${token}`
 		},
-		body: JSON.stringify({
-			access_grants: accessGrants
-		})
+		body: JSON.stringify(
+			typeof intent === 'boolean' ? { published: intent } : { access_grants: intent }
+		)
 	})
 		.then(async (res) => {
 			if (!res.ok) throw await res.json();

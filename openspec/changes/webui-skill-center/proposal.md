@@ -324,3 +324,11 @@ WebUI 的技能表、授权、接口、聊天与工作空间界面、测试和�
 - Blast radius: 错用内部接口、显示名或旧会话会越权或下载错误文件。失败响应不能保存为 ZIP。
 - Selected risk packs: API, Auth, Schema, File IO, Shared state, Resource limits, Error handling, Legacy compatibility, Documentation
 - Evidence floor: [任务 36.1](tasks.md) 及对应门禁。
+
+### #1319 · 在中心发布或撤回技能
+
+- Issue type: feature
+- Fixture level: expanded（与上游建议一致）
+- Blast radius: 同名两类技能若串写会公开错误对象，回送旧授权会恢复已撤销的访问，误判响应会让开关显示错误状态。
+- Selected risk packs: API, Auth, Schema, Shared state, Error handling, Legacy compatibility, Documentation
+- Evidence floor: [任务 37.1](tasks.md) 及对应门禁。

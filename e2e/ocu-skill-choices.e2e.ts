@@ -1,13 +1,22 @@
+import JSZip from 'jszip';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { expect, type BrowserContext, type Locator, type Page } from '@playwright/test';
-import { addMember, cleanUp, collectErrors, openMemberContext, runPrefix } from './agent-fixtures';
+import {
+	addGroup,
+	addMember,
+	cleanUp,
+	collectErrors,
+	openMemberContext,
+	runPrefix
+} from './agent-fixtures';
 import { admin, post, test } from './ocu-auth';
 import { evidence } from './ocu-fixtures';
 import {
 	INVOICE,
 	INVOICE_FIXTURE,
 	SKILLS_PATH,
+	UPLOAD_PATH,
 	openInChinese,
 	removeQuietly,
 	uploadRaw
@@ -368,6 +377,215 @@ test('a reader downloads the original package before adding and while disabled',
 			if (uploaded) await removeQuietly(api, file);
 		} finally {
 			await cleanUp(api, { userId: member.id });
+		}
+	}
+	check(0);
+});
+
+async function publishBoth(editor: Page, key: string, changeGrants: () => Promise<void>) {
+	const native = '/api/v1/skills/id/' + key + '/access/update';
+	const pack = SKILLS_PATH + '/' + key + '/publish';
+	const card = (kind: string) => editor.locator('#skill-item-' + kind + '-' + key);
+	const publish = (kind: string) => card(kind).getByRole('switch', { name: '发布', exact: true });
+	const manual = publish('native');
+	const zip = publish('uploaded');
+	const errors = collectErrors(editor, [
+		{ path: pack, status: 403, times: 1, clientLog: false },
+		{ path: center, status: 400, times: 1, clientLog: false }
+	]);
+	const writes: unknown[] = [];
+	editor.on('request', (request) => {
+		const path = new URL(request.url()).pathname;
+		if (request.method() === 'POST' && [pack, native].includes(path))
+			writes.push([path, request.postDataJSON()]);
+	});
+	await editor.reload();
+	await expect(manual).toBeEnabled();
+	await expect(zip).toBeEnabled();
+	await expect(editor.getByRole('button', { name: '访问', exact: true })).toHaveCount(0);
+	const error = editor.getByText('发生错误', { exact: true });
+	await editor.route('**' + pack, (route) => route.fulfill({ status: 403, json: {} }), {
+		times: 1
+	});
+	await zip.click();
+	await expect(error).toBeVisible();
+	await expect(zip).toBeEnabled();
+	await expect(zip).not.toBeChecked();
+	await expect(error).toBeHidden();
+
+	// Admin changes both lists after the employee's click. Only the native POST commits;
+	// its reply falsely says private, then the first recovery read fails.
+	const release = Promise.withResolvers<void>();
+	await editor.route(
+		'**' + native,
+		async (route) => {
+			await release.promise;
+			const response = await route.fetch();
+			expect(response.status()).toBe(200);
+			await route.fulfill({ response, json: { id: key, access_grants: [] } });
+		},
+		{ times: 1 }
+	);
+	const pending = editor.waitForRequest('**' + native);
+	try {
+		await manual.dblclick();
+		await pending;
+		await expect(manual).toBeDisabled();
+		await expect(zip).toBeDisabled();
+		await changeGrants();
+		await editor.route(
+			(url) => url.pathname === center,
+			(route) => route.fulfill({ status: 400, json: {} }),
+			{ times: 1 }
+		);
+	} finally {
+		release.resolve();
+	}
+	await expect(
+		editor.locator('[data-sonner-toast]').getByText('发生错误', { exact: true })
+	).toBeVisible();
+	await expect(editor.getByRole('alert').getByRole('button', { name: '重试' })).toBeVisible();
+	await expect(manual).toHaveCount(0);
+	await editor.getByRole('button', { name: '重试', exact: true }).click();
+	await expect(manual).toBeChecked();
+	await expect(zip).not.toBeChecked();
+	await expect(error).toBeHidden();
+	await editor.route(
+		'**' + pack,
+		async (route) => {
+			const response = await route.fetch();
+			expect(await response.json()).toEqual({ name: key, published: true });
+			await route.fulfill({ response, json: { name: key, published: false } });
+		},
+		{ times: 1 }
+	);
+	await zip.click();
+	await expect(error).toBeVisible();
+	await expect(zip).toBeEnabled();
+	await expect(zip).toBeChecked();
+	await expect(error).toBeHidden();
+	await editor.screenshot({ path: evidence + '/skill-publication.png', animations: 'disabled' });
+	expect(writes).toEqual([
+		[pack, { published: true }],
+		[native, { published: true }],
+		[pack, { published: true }]
+	]);
+	const current = async (published: boolean) => {
+		const response = await editor.request.get(center);
+		const items = (await response.json()).items.filter((item: { key: string }) => item.key === key);
+		expect(items).toHaveLength(2);
+		expect(items).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({ kind: 'native', published, is_active: false, added: false }),
+				expect.objectContaining({ kind: 'uploaded', published, disabled: true, added: false })
+			])
+		);
+	};
+	await current(true);
+	// A manager without the public sharing permission can still remove existing wildcards.
+	await editor.route('**/api/v1/auths/', async (route) => {
+		const response = await route.fetch();
+		const session = await response.json();
+		session.permissions.sharing.public_skills = false;
+		await route.fulfill({ response, json: session });
+	});
+	await editor.reload();
+	for (const control of [manual, zip]) {
+		await expect(control).toBeChecked();
+		await control.click();
+		await expect(control).toHaveCount(0);
+	}
+	await expect(card('native').getByText('未发布', { exact: true })).toBeVisible();
+	await expect(card('uploaded').getByText('未发布', { exact: true })).toBeVisible();
+	await expect(manual).toHaveCount(0);
+	await expect(zip).toHaveCount(0);
+	await expect(error).toBeHidden();
+	await current(false);
+	expect(writes.slice(3)).toEqual([
+		[native, { published: false }],
+		[pack, { published: false }]
+	]);
+	errors();
+}
+
+test('a writer publishes and withdraws the two same-key skills without replaying named grants', async ({
+	page,
+	browser
+}) => {
+	test.setTimeout(120_000);
+	const check = collectErrors(page);
+	await openInChinese(page);
+	const api = await admin(page);
+	const key = runPrefix('publish');
+	const member = await addMember(api, key, '技能作者');
+	const groups: string[] = [];
+	const skills: string[] = [];
+	const path = SKILLS_PATH + '/' + key;
+	const native = '/api/v1/skills/id/' + key;
+	let uploaded = false;
+	try {
+		const context = await openMemberContext(browser, member);
+		try {
+			await context.addInitScript(() => localStorage.setItem('locale', 'zh-CN'));
+			const editor = await context.newPage();
+			await editor.goto('/workspace/skills');
+			const employee = await admin(editor);
+			// A unique English key avoids reusing package names reserved by earlier owners.
+			const archive = new JSZip().file(
+				'SKILL.md',
+				'---\nname: ' + key + '\ndescription: 汇总本周的工作安排。\n---\nWeekly plan'
+			);
+			const result = await editor.request.post(UPLOAD_PATH, {
+				data: await archive.generateAsync({ type: 'nodebuffer' }),
+				headers: { ...employee.headers, 'Content-Type': 'application/zip' }
+			});
+			expect(result.status()).toBe(200);
+			uploaded = true;
+			await post(api, path + '/display-name', { display_name: '每周计划' });
+			await post(employee, path + '/toggle', { enabled: false });
+			await post(api, '/api/v1/skills/create', {
+				id: key,
+				name: '每周计划',
+				description: '汇总本周的工作安排。',
+				content: 'Weekly plan'
+			});
+			skills.push(key);
+			await post(api, native + '/toggle');
+			const writer = ['read', 'write'].map((permission) => ({
+				principal_type: 'user',
+				principal_id: member.id,
+				permission
+			}));
+			const group = (id: string) => ({
+				principal_type: 'group',
+				principal_id: id,
+				permission: 'read'
+			});
+			const replace = async (index: number) => {
+				groups.push(await addGroup(api, key + '-' + index));
+				const grant = group(groups[index]);
+				await post(api, native + '/access/update', { access_grants: [...writer, grant] });
+				await post(api, path + '/access', { access_grants: [grant] });
+			};
+			await replace(0);
+			await publishBoth(editor, key, () => replace(1));
+			const detail = await api.request.get(native, { headers: api.headers });
+			const listing = await api.request.get(SKILLS_PATH + '/admin', { headers: api.headers });
+			const stored = (await detail.json()).access_grants;
+			expect(stored).toHaveLength(3);
+			expect(stored).toEqual(
+				expect.arrayContaining([...writer, group(groups[1])].map((g) => expect.objectContaining(g)))
+			);
+			const pack = (await listing.json()).find((row: { name: string }) => row.name === key);
+			expect(pack.access_grants).toEqual([group(groups[1])]);
+		} finally {
+			await context.close();
+		}
+	} finally {
+		try {
+			if (uploaded) await removeQuietly(api, path);
+		} finally {
+			await cleanUp(api, { skills, groups, userId: member.id });
 		}
 	}
 	check(0);

@@ -843,7 +843,7 @@ Minimal mergeable slice: atomic: 只涉及一种二进制附件的完整下载�
 
 ## 37. [webui] 在中心发布或撤回技能
 
-- [ ] 37.1 卡片按类别提交发布意图。原生 `access/update` 只传 `{published}`，不回送旧的整表授权；脚本包调用专属发布接口。用 `make verify-ui-ocu` 验证。同键两类不串，发布期间管理员增撤具名授权保持，原生请求只含发布意图，缺分享权限可撤不可重开；拒绝、错误或返回状态不符均按存储结果回退。
+- [x] 37.1 卡片按类别提交发布意图。原生 `access/update` 只传 `{published}`，不回送旧的整表授权；脚本包调用专属发布接口。用 `make verify-ui-ocu` 验证。同键两类不串，发布期间管理员增撤具名授权保持，原生请求只含发布意图，缺分享权限可撤不可重开；拒绝、错误或返回状态不符均按存储结果回退。
 
 归属：中心发布开关
 
@@ -856,6 +856,13 @@ Minimal mergeable slice: atomic: 只涉及一种二进制附件的完整下载�
 Suggested fixture level: expanded - 跨会话状态、权限或文件交互
 
 Minimal mergeable slice: atomic: 同一发布控件必须区分同键条目的授权类型，否则会改错资源。
+
+**#1319 验证范围**（任务 37.1）
+
+- 选用 API、Schema、Shared state。说明型按键 POST 到 `/api/v1/skills/id/{id}/access/update`，脚本包按英文键 POST 到 `/api/v1/ocu/skills/{name}/publish`。两者仅传布尔 `published`。在同键卡片分别发布、撤回，核对请求、存储及管理员在此间增撤的具名授权，互不串写。不改变添加、个人开关和全局启用。
+- 选用 Auth、Legacy compatibility。仅管理员和有管理权的员工可操作，原生兼容写协作、包限本人或管理员。员工新公开要求两项分享权限，任缺一项仍可撤回且不得再开。保留只读消费、编辑器和旧授权替换接口。定向授权入口由 #1320 处理，不改变服务器或智能体对话框。
+- 选用 Error handling。原生按标识和返回授权、脚本包按名称和布尔状态确认结果。拒绝、网络或回执错误有提示，重读显示实际结果，包括已提交但回执异常的情况。复查进行中重复操作、旧会话和读取失败。用 `make verify-ui` 内含的 `make verify-ui-ocu` 隔离栈实测并交付桌面截图，无意外控制台或页面错误。
+- 选用 Documentation。更新验证矩阵和决策记录。执行 `make test-frontend`、`make typecheck`、`make lint-scoped`、`make coverage-gate PART=frontend`、`make anti-drift`、`make doc-gate`、`make decisions-verify`。不选 File IO、Resource limits、Config、Release，不改变文件读写、资源上限、依赖或部署配置。
 
 ## 38. [webui] 从中心管理定向授权
 

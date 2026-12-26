@@ -1,4 +1,5 @@
-import { isPublished, setPublished, type AccessGrant } from './agent-publish';
+import type { SkillItem } from '$lib/apis/skill-center';
+import { isPublished, mayPublish, setPublished, type AccessGrant } from './agent-publish';
 
 type Viewer = { role?: string; permissions?: { workspace?: { skills?: unknown } } };
 
@@ -16,6 +17,16 @@ export function mayManageNativeSkill(
 	skill: { write_access?: boolean | null }
 ): boolean {
 	return mayManageSkills(user) && (user?.role === 'admin' || skill.write_access === true);
+}
+
+export function mayChangeSkillPublication(
+	user: (Viewer & Parameters<typeof mayPublish>[0]) | null | undefined,
+	item: Pick<SkillItem, 'kind' | 'write_access' | 'owned' | 'published'>
+): boolean {
+	if (!user || !item.write_access || !mayManageSkills(user)) return false;
+	if (item.kind === 'uploaded' && !item.owned && user.role !== 'admin') return false;
+	// Losing either sharing permission still allows a manager to withdraw.
+	return item.published || mayPublish(user, 'skill');
 }
 
 type Intent =

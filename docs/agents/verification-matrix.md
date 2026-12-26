@@ -73,3 +73,7 @@ The delete waits while the same employee updates their status through the sideba
 ### Workspace tabs — uploaded package download
 
 `make verify-ui-ocu` runs `ocu-skill-choices.e2e.ts` with a real ZIP and a read grant. The browser hides workspace management permissions, downloads before adding and while personally disabled, and checks the English filename, exact bytes and SHA-256 against the upload fixture. It checks the stored choices, object URL release and session endpoint requests. A network abort allows retry, a late success after session expiry produces no file and a revoked grant returns 404. Only the induced network and 404 console errors are expected. Screenshot in `.run/ui-evidence/skill-package-download.png`.
+
+### Workspace tabs — skill publication
+
+`make verify-ui-ocu` runs `ocu-skill-choices.e2e.ts` with an employee who owns a package and can write a native skill with the same key. The test holds a double click while an administrator changes both group grants. It checks the two boolean-only requests, retained grants and actual state after withdrawal. It projects the loss of a sharing permission in the browser. A simulated 403, mismatched replies after commit and a failed refresh exercise error reporting and read-only retry. Only the induced 403 and 400 console errors are expected. Screenshot in `.run/ui-evidence/skill-publication.png`.
