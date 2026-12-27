@@ -101,10 +101,17 @@ IMAGES_RE = re.compile(r'^/v1/images/generations$')
 STATIC_RE = re.compile('^' + re.escape(PREFIX) + r'/static/(.+)$') if PREFIX else re.compile(r'^/static/(.+)$')
 
 
-def _scenario(chat_id: str) -> str | None:
+def _scenarios() -> dict:
     if not FIXTURE_PATH:
-        return None
-    return json.loads(Path(FIXTURE_PATH).read_text(encoding='utf-8')).get(chat_id)
+        return {}
+    scenarios = json.loads(Path(FIXTURE_PATH).read_text(encoding='utf-8'))
+    if not isinstance(scenarios, dict):
+        raise ValueError('Invalid stub fixtures')
+    return scenarios
+
+
+def _scenario(chat_id: str) -> str | None:
+    return _scenarios().get(chat_id)
 
 
 def _backend_error(name: str) -> tuple[int, bytes, str, dict] | None:
@@ -348,12 +355,14 @@ def _preview_html(chat_id: str, embed: str = '') -> tuple[bytes, dict[str, str]]
     ).encode(), {'Content-Security-Policy': WEAK_CSP}
 
 
+def _token_ok(handler: BaseHTTPRequestHandler) -> bool:
+    return bool(EXPECTED_TOKEN) and handler.headers.get_all('Authorization') == [f'Bearer {EXPECTED_TOKEN}']
+
+
 def _observe(handler: BaseHTTPRequestHandler, extra: dict | None = None) -> None:
     if not RECORD_PATH:
         return
     global _SEQ
-    auth = handler.headers.get('Authorization', '')
-    expected = f'Bearer {EXPECTED_TOKEN}' if EXPECTED_TOKEN else ''
     entry = {
         'id': None,
         'record_type': 'arrival',
@@ -364,7 +373,7 @@ def _observe(handler: BaseHTTPRequestHandler, extra: dict | None = None) -> None
             'x-user-email': handler.headers.get('X-User-Email', ''),
             'x-chat-id': handler.headers.get('X-Chat-Id', ''),
         },
-        'token_ok': bool(expected) and auth == expected,
+        'token_ok': _token_ok(handler),
         'upgrade': handler.headers.get('Upgrade', ''),
         # None means the header was absent, which is what the video switch's off state must produce.
         'x_ocu_features': handler.headers.get('X-OCU-Features'),
@@ -414,6 +423,9 @@ class StubHandler(BaseHTTPRequestHandler):
         self._not_found()
 
     def log_message(self, fmt: str, *args) -> None:
+        # Keep user_email and chat_id in the private observation file only.
+        if SYSTEM_PROMPT_RE.fullmatch(getattr(self, 'path', '').partition('?')[0]):
+            return
         log.info('%s - %s', self.address_string(), fmt % args)
 
     def _internal(self) -> bool:
@@ -573,8 +585,11 @@ class StubHandler(BaseHTTPRequestHandler):
             return
         self._json(200, _store_upload(match.group(1), name, parts[0].get_payload(decode=True)))
 
-    def _system_prompt(self, _match: re.Match[str], _query: dict) -> None:
-        self._write(*system_prompt(self.headers.get('X-OCU-Features'), PREFIX))
+    def _system_prompt(self, _match: re.Match[str], query: dict) -> None:
+        # Only the authenticated filter can select a private test scenario.
+        self._write(
+            *system_prompt(self.headers.get('X-OCU-Features'), PREFIX, query if _token_ok(self) else {}, _scenarios)
+        )
 
     def _models(self, _match: re.Match[str], _query: dict) -> None:
         self._json(200, model_list())
@@ -663,7 +678,7 @@ class StubHandler(BaseHTTPRequestHandler):
 
     def _serve_http(self, method: str) -> None:
         parsed = urlparse(self.path)
-        query = parse_qs(parsed.query)
+        query = parse_qs(parsed.query, keep_blank_values=bool(SYSTEM_PROMPT_RE.fullmatch(parsed.path)))
         if method == 'HEAD' and FILES_RE.match(parsed.path) and not ARCHIVE_RE.match(parsed.path):
             self._serve_file(FILES_RE.match(parsed.path), query)
             return
@@ -699,7 +714,7 @@ class StubHandler(BaseHTTPRequestHandler):
                 return
             self._serve_http(method)
         except Exception:
-            log.exception('stub handler failed for %s %s', method, self.path)
+            log.exception('stub handler failed for %s %s', method, self.path.partition('?')[0])
             if not self.wfile.closed:
                 try:
                     self._write(500, b'stub error', 'text/plain; charset=utf-8')

@@ -7,19 +7,62 @@ import json
 import re
 import struct
 import zlib
+from collections.abc import Callable
 
 STUB_MODEL = 'ocu-stub-model'
 PROMPT_RE = re.compile(r'OCU stub system prompt \(features: [a-z,]+\)\.')
 # A full-content skill block (middleware.py), not the manifest form `<skill>\n<id>…</id>…`.
 SKILL_RE = re.compile(r'<skill name="([^"]*)">')
+PACKAGE_NAME = re.compile(r'[a-z0-9][a-z0-9-]{0,63}')
 
 
-def system_prompt(header: str | None, prefix: str) -> tuple[int, bytes, str, dict[str, str]]:
+def _manifest(scenario: str) -> str:
+    if scenario == 'none':
+        return ''
+    if not isinstance(scenario, str):
+        raise ValueError('Invalid manifest scenario')
+    mode, _, values = scenario.partition(':')
+    names = [] if scenario == 'empty' else values.split(',')
+    if scenario != 'empty' and mode not in ('marked', 'unmarked', 'wrong-path'):
+        raise ValueError('Unknown manifest scenario')
+    # Only fixture slugs reach XML. Never interpolate query values or free-form prompt fragments.
+    if len(set(names)) != len(names) or not all(PACKAGE_NAME.fullmatch(name) for name in names):
+        raise ValueError('Invalid manifest names')
+    lines = ['<available_skills>']
+    if mode != 'unmarked':
+        lines.append('<!-- ocu-skill-list: escaped -->')
+    category = 'public' if mode == 'wrong-path' else 'user'
+    for name in names:
+        lines.append(
+            f'<skill>\n<name>\n{name}\n</name>\n<description>\nTest package\n</description>\n'
+            f'<location>\n/mnt/skills/{category}/{name}/SKILL.md\n</location>\n</skill>\n'
+        )
+    lines.append('</available_skills>')
+    return '\n' + '\n'.join(lines)
+
+
+def _prompt_scenario(query: dict[str, list[str]], scenarios: Callable[[], dict]) -> str:
+    chat = query.get('chat_id', [])
+    user = query.get('user_email', [])
+    if len(chat) != 1 or len(user) != 1 or not chat[0] or not user[0]:
+        return 'none'
+    # Match JSON.stringify in the browser fixtures, with no fallback across chats or users.
+    key = json.dumps(['system-prompt', chat[0], user[0]], ensure_ascii=False, separators=(',', ':'))
+    return scenarios().get(key, 'none')
+
+
+def system_prompt(
+    header: str | None, prefix: str, query: dict[str, list[str]], scenarios: Callable[[], dict]
+) -> tuple[int, bytes, str, dict[str, str]]:
     """Mirror OCU's parse_prompt_features: only video is known, anything else fails loud."""
     names = [name.strip() for name in header.split(',')] if header and header.strip() else []
     if any(name != 'video' for name in names):
         return 400, b'{"detail": "unknown prompt feature"}', 'application/json; charset=utf-8', {}
     prompt = f'OCU stub system prompt (features: {",".join(names) or "none"}).'
+    try:
+        prompt += _manifest(_prompt_scenario(query, scenarios))
+    except (ValueError, OSError, RecursionError):
+        return 500, b'Invalid skill prompt fixture', 'text/plain; charset=utf-8', {}
     return 200, prompt.encode(), 'text/plain; charset=utf-8', {'X-Public-Base-URL': prefix}
 
 
