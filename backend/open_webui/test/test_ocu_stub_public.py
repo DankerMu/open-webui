@@ -350,6 +350,12 @@ def test_relative_resource_fixtures_have_ordinary_content(stub_server, name, mim
     assert body.startswith(signature)
 
 
+PROMPT_USER = '["system-prompt","shared-chat","writer+one@example.test"]'
+PROMPT_TARGET = '/system-prompt?chat_id=shared-chat&user_email=writer%2Bone%40example.test'
+PROMPT_HEADERS = {'Authorization': 'Bearer synthetic-stub-token'}
+PLAIN_PROMPT = b'OCU stub system prompt (features: none).'
+
+
 @pytest.mark.parametrize(
     'features,status,body',
     [
@@ -361,7 +367,7 @@ def test_relative_resource_fixtures_have_ordinary_content(stub_server, name, mim
 )
 def test_system_prompt_mirrors_ocu_features_and_records_the_header(stub_server, features, status, body):
     base, record = stub_server
-    headers = {'Authorization': 'Bearer synthetic-stub-token'}
+    headers = PROMPT_HEADERS.copy()
     if features is not None:
         headers['X-OCU-Features'] = features
     got_status, got_headers, got_body = _get(f'{base}/system-prompt?chat_id=c&user_email=u%40x', headers)
@@ -372,6 +378,131 @@ def test_system_prompt_mirrors_ocu_features_and_records_the_header(stub_server, 
     assert row['target'] == '/system-prompt?chat_id=c&user_email=u%40x'
     assert row['x_ocu_features'] == features
     assert row['token_ok'] is True
+
+
+def _prompt_scenarios(record: Path, scenarios: dict) -> None:
+    # Same private map and atomic replacement as setScenario in e2e/ocu-fixtures.ts.
+    staged = record.with_name('fixtures.next')
+    staged.write_text(json.dumps(scenarios), encoding='utf-8')
+    staged.replace(record.with_name('fixtures.json'))
+
+
+def test_skill_prompt_is_scoped_to_one_user_and_chat_and_not_retained(stub_server, capfd):
+    base, record = stub_server
+    _prompt_scenarios(
+        record,
+        {
+            'shared-chat': 'normal',
+            PROMPT_USER: 'marked:invoice-builder,report',
+            '["system-prompt","shared-chat","other@example.test"]': 'marked:summary',
+        },
+    )
+    first = base + PROMPT_TARGET
+    other = first.replace('writer%2Bone', 'other')
+    for url, expected in [
+        (first, ['invoice-builder', 'report']),
+        (other, ['summary']),
+        (first, ['invoice-builder', 'report']),
+    ]:
+        status, headers, body = _get(url, {**PROMPT_HEADERS, 'Cookie': 'private-cookie'})
+        assert status == 200
+        assert headers['content-type'] == 'text/plain; charset=utf-8'
+        assert headers['x-public-base-url'] == '/ocu'
+        assert body.startswith(PLAIN_PROMPT + b'\n<available_skills>\n<!-- ocu-skill-list: escaped -->\n')
+        root = ET.fromstring(body.split(b'\n', 1)[1])
+        assert root.tag == 'available_skills'
+        assert [entry.tag for entry in root] == ['skill'] * len(expected)
+        for entry, name in zip(root, expected, strict=True):
+            assert [field.tag for field in entry] == ['name', 'description', 'location']
+            assert entry[0].text == f'\n{name}\n'
+            assert entry[1].text == '\nTest package\n'
+            assert entry[2].text == f'\n/mnt/skills/user/{name}/SKILL.md\n'
+        exposed = body.decode() + str(headers) + capfd.readouterr().err
+        for private in ('writer', 'shared-chat', 'example.test', 'private-cookie', 'synthetic-stub-token', base):
+            assert private not in exposed
+
+    for suffix in ('&user_email=', '&chat_id=', '&user_email=other%40example.test', '&chat_id=other'):
+        assert _get(first + suffix, PROMPT_HEADERS)[2] == PLAIN_PROMPT
+    assert _get(first.replace('shared-chat', 'different-chat'), PROMPT_HEADERS)[2] == PLAIN_PROMPT
+    assert _get(first.replace('writer%2Bone', 'missing'), PROMPT_HEADERS)[2] == PLAIN_PROMPT
+    assert _get(first, {})[2] == PLAIN_PROMPT
+    assert _get(first, {'Authorization': 'Bearer invalid'})[2] == PLAIN_PROMPT
+    assert _get(first + '&scenario=marked:other', PROMPT_HEADERS)[2] == _get(first, PROMPT_HEADERS)[2]
+    assert _get(base + '/system-prompt?chat_id=shared-chat', PROMPT_HEADERS)[2] == PLAIN_PROMPT
+    assert _get(base + '/system-prompt?user_email=writer%2Bone%40example.test', PROMPT_HEADERS)[2] == PLAIN_PROMPT
+    _prompt_scenarios(record, {PROMPT_USER: 'marked:' + 'a' * 64})
+    assert b'/mnt/skills/user/' + b'a' * 64 + b'/SKILL.md' in _get(first, PROMPT_HEADERS)[2]
+    _prompt_scenarios(record, {PROMPT_USER: 'none'})
+    assert _get(first, PROMPT_HEADERS)[2] == PLAIN_PROMPT
+    _prompt_scenarios(record, {})
+    assert _get(first, PROMPT_HEADERS)[2] == PLAIN_PROMPT
+
+
+@pytest.mark.parametrize(
+    'scenario,marker,location',
+    [
+        ('marked:invoice-builder', True, '/mnt/skills/user/invoice-builder/SKILL.md'),
+        ('unmarked:invoice-builder', False, '/mnt/skills/user/invoice-builder/SKILL.md'),
+        ('wrong-path:invoice-builder', True, '/mnt/skills/public/invoice-builder/SKILL.md'),
+        ('empty', True, None),
+    ],
+)
+def test_prompt_controls_the_manifest_independently_of_video(stub_server, scenario, marker, location):
+    base, record = stub_server
+    _prompt_scenarios(record, {PROMPT_USER: scenario})
+    url = base + PROMPT_TARGET
+    status, headers, content = _get(url, {**PROMPT_HEADERS, 'X-OCU-Features': 'video'})
+    assert status == 200
+    assert headers['x-public-base-url'] == '/ocu'
+    lines = ['OCU stub system prompt (features: video).', '<available_skills>']
+    if marker:
+        lines.append('<!-- ocu-skill-list: escaped -->')
+    if location:
+        lines.extend(
+            [
+                '<skill>',
+                '<name>',
+                'invoice-builder',
+                '</name>',
+                '<description>',
+                'Test package',
+                '</description>',
+                '<location>',
+                location,
+                '</location>',
+                '</skill>',
+                '',
+            ]
+        )
+    assert content.decode() == '\n'.join([*lines, '</available_skills>'])
+    status, _, content = _get(url, {**PROMPT_HEADERS, 'X-OCU-Features': 'video,other'})
+    assert (status, content) == (400, b'{"detail": "unknown prompt feature"}')
+
+
+@pytest.mark.parametrize(
+    'invalid', ['unknown', 'marked:', 'marked:dup,dup', 'marked:a,</skill>', 'marked:' + 'a' * 65, {}]
+)
+def test_invalid_prompt_scenario_never_emits_a_partial_list(stub_server, invalid):
+    base, record = stub_server
+    _prompt_scenarios(record, {PROMPT_USER: invalid})
+    status, _, content = _get(base + PROMPT_TARGET, PROMPT_HEADERS)
+    assert (status, content) == (500, b'Invalid skill prompt fixture')
+
+
+def test_prompt_does_not_reuse_data_after_a_fixture_read_failure(stub_server):
+    base, record = stub_server
+    url = base + PROMPT_TARGET
+    _prompt_scenarios(record, {PROMPT_USER: 'marked:report'})
+    assert b'/mnt/skills/user/report/SKILL.md' in _get(url, PROMPT_HEADERS)[2]
+    fixtures = record.with_name('fixtures.json')
+    for raw in ('[]', '{"unfinished":', None):
+        if raw is None:
+            fixtures.unlink()
+        else:
+            fixtures.write_text(raw, encoding='utf-8')
+        status, _, content = _get(url, PROMPT_HEADERS)
+        assert (status, content) == (500, b'Invalid skill prompt fixture')
+        assert _get(url, {**PROMPT_HEADERS, 'X-OCU-Features': 'unknown'})[0] == 400
 
 
 @pytest.mark.parametrize('stream', [True, False])

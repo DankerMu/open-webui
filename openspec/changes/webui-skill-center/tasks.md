@@ -1050,7 +1050,7 @@ Minimal mergeable slice: atomic: 共享键盘索引和选择回调必须与可�
 
 ## 46. [webui] 给受控 OCU 提示提供按用户区分的技能清单
 
-- [ ] 46.1 在已有 `/system-prompt` 桩中按隔离测试用户和场景提供有标记、无标记、错路径、空等清单，提供本轮 fixture 配置方式。用 `make test-ocu-stub-public` 验证。两个用户同聊天取件仍隔离，真实清单格式可用；默认响应、视频特性、未知功能和无清单行为不变，不外泄身份、凭据或内部地址。
+- [x] 46.1 在已有 `/system-prompt` 桩中按隔离测试用户和场景提供有标记、无标记、错路径、空等清单，提供本轮 fixture 配置方式。用 `make test-ocu-stub-public` 验证。两个用户同聊天取件仍隔离，真实清单格式可用；默认响应、视频特性、未知功能和无清单行为不变，不外泄身份、凭据或内部地址。
 
 归属：浏览器测试提示桩
 
@@ -1063,6 +1063,13 @@ Minimal mergeable slice: atomic: 共享键盘索引和选择回调必须与可�
 Suggested fixture level: expanded - 跨用户测试输入与旧桩协议兼容
 
 Minimal mergeable slice: atomic: 提示入口和同次请求的清单构造必须共同生效，否则测试无法指定用户。
+
+**#1328 验证范围**（任务 46.1）
+
+- 选用 API、Config、File IO、Shared state。只扩展已有测试桩和本轮隔离测试配置，说明如何选择用户及场景。按请求中的测试用户与聊天区分，同一聊天两名用户请求不得串用。缺省或未命中仍无清单。配置在隔离栈内生效，不进入生产、不复用旧轮次。
+- 选用 Auth、Schema、Resource limits。仅受控样本，匹配固定 OCU 的 XML 根、紧随的转义标记、合法名称与 `/mnt/skills/user/{name}/SKILL.md`。验证带标记、无标记、错误路径、空及无清单。公开响应和新证据不泄露身份、凭据或内部地址，不增加公开配置入口，保留原私有观测契约。
+- 选用 Error handling、Legacy compatibility。异常配置不得误命中；保留默认、空特性、video、未知功能 400、纯文本与公开前缀。用 `make test-ocu-stub-public` 验证实际请求和用户隔离，不改生产 filter 或模型回显，不宣称沙箱实际挂载。
+- 选用 Documentation。说明测试场景与验证边界，执行 `make doc-gate`、`make decisions-verify`、`make lint-scoped` 及修改文件的格式检查。测试设施无产品发布与依赖变化，不选 Release。
 
 ## 47. [webui] 让测试模型区分实际收到的技能来源和次数
 

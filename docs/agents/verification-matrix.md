@@ -123,3 +123,19 @@ The browser holds a save or clear request while the user closes the editor and t
 The same browser spec moves down from the native row to the package and back up before selecting. A second case holds 30 matching native results while the reader chooses the second package. When the native page arrives, the selected package must remain fully visible in the menu and Enter must insert its package marker.
 
 `make test-frontend` exercises out-of-order results, the first-row keyboard boundary, changes of login and availability, and empty or failed groups. A disabled package stays available for a tool-call label even when the menu omits it.
+
+### Video switch and skill prompts — isolated OCU input
+
+`make test-ocu-stub-public` checks the HTTP response of `/system-prompt` for two test users sharing a chat ID. It compares the marked, unmarked, wrong-path, empty and absent manifests, including the video feature and unknown-feature rejection. It also checks invalid fixtures, duplicate query parameters and missing credentials. The private request journal retains the original target for the video tests. Public responses and the stub access log must not disclose the query identity or credentials.
+
+Use the existing [scenario writer](../../e2e/ocu-fixtures.ts) in the Playwright process before the first send in a saved chat. The isolated stack owns the file for that run. Use the exact test email supplied to the filter and a fresh chat for a different scenario because the filter caches prompts.
+
+```ts
+setScenario(
+	JSON.stringify(['system-prompt', chatId, reader.email]),
+	'marked:invoice-builder,report'
+);
+setScenario(JSON.stringify(['system-prompt', chatId, colleague.email]), 'empty');
+```
+
+The [scenario contract](../decisions/implemented/testing/2026-12-27-skill-prompt-fixtures.md) controls only what the filter receives. It cannot prove registry eligibility, production manifest generation or an existing sandbox's mounts.

@@ -396,3 +396,11 @@ WebUI 的技能表、授权、接口、聊天与工作空间界面、测试和�
 - Blast radius: 异步加载或过滤若让键盘索引与屏幕不一致，可能插入另一类同名技能。手选范围不能用于清除历史标签。
 - Selected risk packs: API, Auth, Schema, Shared state, Resource limits, Error handling, Legacy compatibility, Documentation
 - Evidence floor: [任务 45.1](tasks.md) 及对应门禁。
+
+### #1328 · 按测试用户提供可控技能清单
+
+- Issue type: test
+- Fixture level: expanded（与上游建议一致）
+- Blast radius: 共用聊天标识或复用上轮测试数据会串用户，格式与真实清单不符会让绑定用例失真。
+- Selected risk packs: API, Config, Schema, Auth, File IO, Resource limits, Shared state, Error handling, Legacy compatibility, Documentation
+- Evidence floor: [任务 46.1](tasks.md) 及对应门禁。
