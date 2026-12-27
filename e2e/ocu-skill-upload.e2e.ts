@@ -240,6 +240,9 @@ test('an administrator sees the replacement receipt outside the personal list', 
 				description: '管理员更新',
 				zip_sha256: digest(replacement)
 			});
+			// The receipt covers Manage, and hovering over it pauses its dismissal.
+			await empty.hover();
+			await expect(confirmation).toBeHidden();
 			await page.getByRole('button', { name: '管理 · 脚本包' }).click();
 			const remove = byCy(page, 'ocu-skills-delete-' + name);
 			await expect(remove).toBeVisible();
