@@ -1004,7 +1004,7 @@ Minimal mergeable slice: atomic: 搜索和默认列表属于同一个手选入�
 
 ## 44. [webui] 按可用集合筛选美元符号提及
 
-- [ ] 44.1 原生 $ 入口只检索可用项，复用中心查询，保持选择后标记与键盘行为。用 `make verify-ui`（桌面浏览器）验证。未添加和停用不可选，添加后可选，移除后消失，后续页可查，已有标记与显示名不变。
+- [x] 44.1 原生 $ 入口只检索可用项，复用中心查询，保持选择后标记与键盘行为。用 `make verify-ui`（桌面浏览器）验证。未添加和停用不可选，添加后可选，移除后消失，后续页可查，已有标记与显示名不变。
 
 归属：原生提及
 
@@ -1017,6 +1017,13 @@ Minimal mergeable slice: atomic: 搜索和默认列表属于同一个手选入�
 Suggested fixture level: expanded - 工作空间权限、状态或旧交互兼容
 
 Minimal mergeable slice: atomic: 仅覆盖一个提及入口及其搜索结果。
+
+**#1326 验证范围**（任务 44.1）
+
+- 选用 API、Auth、Schema、Resource limits。美元符号入口及搜索复用中心 `kind=native&usable=true` 完整分页查询。未添加且无默认资格、停用、失权和脚本包均不可选。添加后可选，移除后再次搜索消失。验证第二页可查、空查询、无结果和分页读取失败。
+- 选用 Shared state、Error handling。输入新词、关闭、切换会话及个人选择写入期间不得选中旧结果，迟到响应无效。失败不沿用旧列表，恢复后可再查。核对键盘上下、确认、鼠标选择和清空后的选中位置。
+- 选用 Legacy compatibility。保留 `CommandSuggestionList` 的 `type=skill`、原生标识及名称、提示转义与既有提及标记。核对历史显示名不被改写。斜杠入口留给 #1327，不改后端。运行配对单测和 `make verify-ui` 桌面浏览器，交付截图，无意外控制台和页面错误。
+- 选用 Documentation。更新验证矩阵和决策记录。执行 `make test-frontend`、`make typecheck`、`make lint-scoped`、`make coverage-gate PART=frontend`、`make anti-drift`、`make doc-gate`、`make decisions-verify`。不选 File IO、Config、Release，不改变文件读写、资源上限、依赖或部署配置。
 
 ## 45. [webui] 让斜杠菜单区分两类可用项
 
