@@ -101,3 +101,9 @@ The browser holds a save or clear request while the user closes the editor and t
 `make verify-ui-ocu` runs `ocu-skill-upload.e2e.ts` with a private package and 30 native skills. The owner cancels a Shift-click, sees a simulated 403 without losing the package, then confirms one real deletion. The last page disappears, the tab total drops by one and a native skill with the same key survives. The administrator case projects an empty personal list and deletes through the independent management list. Screenshot in `.run/ui-evidence/skill-package-delete.png`, no unexpected console or page errors. The warning describes existing mounts without testing live sandbox retention.
 
 `ocu-skills.e2e.ts` keeps the settings confirmation and the reverse case, a committed native delete with a lost acknowledgement. `make verify-ui` also checks native confirmation, rollback and pagination in `workspace-tabs.e2e.ts`.
+
+### Workspace tabs — personal package switches
+
+`make verify-ui-ocu` runs `ocu-skill-preference.e2e.ts` with an employee whose browser session projects no management permissions. A simulated 404 restores the switch. A delayed request exercises duplicate input. Clearing the personal disable before adding leaves the package unavailable. A fresh sign-in preserves the disable after adding, the owner's preference stays unchanged and reopening the slash menu in the same page reflects a later change. Screenshot in `.run/ui-evidence/skill-personal-switch.png`. The 404 is the only expected console error.
+
+`ocu-skill-choices.e2e.ts` disables a package on its card, removes and adds it again, and checks that the same-key native card has no personal switch. `ocu-skills.e2e.ts` checks the old personal settings entry and `ocu-skill-display-name.e2e.ts` covers readable names in historical tool calls.

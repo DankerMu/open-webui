@@ -87,10 +87,16 @@ export async function setSkillAddition(
 
 export async function getSkillCenter(
 	token: string,
-	{ view = 'all', page = 1, query = '' }: { view?: SkillView; page?: number; query?: string } = {}
+	{
+		view = 'all',
+		page = 1,
+		query = '',
+		kind
+	}: { view?: SkillView; page?: number; query?: string; kind?: SkillItem['kind'] } = {}
 ): Promise<SkillPage> {
 	const params = new URLSearchParams({ view, page: String(page) });
 	if (query) params.set('query', query);
+	if (kind) params.set('kind', kind);
 	const response = await fetch(`${WEBUI_API_BASE_URL}/skill-center/?${params}`, {
 		method: 'GET',
 		headers: { Authorization: `Bearer ${token}` }
@@ -107,4 +113,26 @@ export async function getSkillCenter(
 		throw new Error('Invalid skill center response');
 	}
 	return result;
+}
+
+// The preferences tab shows all readable packages. The lightweight OCU list
+// only has effective availability, which cannot distinguish two kinds of off.
+export async function getPackagePreferences(token: string) {
+	const rows = new Map<string, Extract<SkillItem, { kind: 'uploaded' }>>();
+	let total: number | undefined;
+	for (let page = 1; ; page++) {
+		const result = await getSkillCenter(token, { kind: 'uploaded', page });
+		total ??= result.total;
+		if (
+			result.total !== total ||
+			result.items.length !== Math.min(SKILLS_PER_PAGE, total - rows.size)
+		)
+			throw new Error('Incomplete package listing');
+		for (const item of result.items) {
+			if (item.kind !== 'uploaded' || rows.has(item.key))
+				throw new Error('Invalid package listing');
+			rows.set(item.key, item);
+		}
+		if (rows.size === total) return Array.from(rows.values());
+	}
 }

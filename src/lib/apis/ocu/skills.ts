@@ -175,8 +175,18 @@ export const deleteSkill = (token: string, name: string): Promise<boolean> =>
 export const getUserSkills = (token: string): Promise<OcuUserSkill[]> =>
 	requestSkills(token, 'GET', '/');
 
-export const toggleSkill = (token: string, name: string, enabled: boolean): Promise<OcuUserSkill> =>
-	requestSkills(token, 'POST', `/${encodeURIComponent(name)}/toggle`, {
+export async function toggleSkill(
+	token: string,
+	name: string,
+	enabled: boolean
+): Promise<OcuUserSkill> {
+	const stored = await requestSkills(token, 'POST', `/${encodeURIComponent(name)}/toggle`, {
 		type: 'application/json',
 		data: JSON.stringify({ enabled })
 	});
+	// A reader who still needs to add the package can turn the switch on and
+	// receive enabled=false. Turning it off always makes the package unavailable.
+	if (stored?.name !== name || typeof stored.enabled !== 'boolean' || (!enabled && stored.enabled))
+		throw new Error('Invalid package preference receipt');
+	return stored;
+}

@@ -1,7 +1,7 @@
 import JSZip from 'jszip';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { expect, type BrowserContext, type Locator, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import {
 	addGroup,
 	addMember,
@@ -21,6 +21,7 @@ import {
 	SKILLS_PATH,
 	UPLOAD_PATH,
 	openInChinese,
+	openReader,
 	overlapPackageAccess,
 	removeQuietly,
 	uploadRaw
@@ -30,19 +31,6 @@ const center = '/api/v1/skill-center/';
 const install = (kind: string) => `${center}${kind}/${INVOICE}/install`;
 const choice = (card: Locator, name: '添加' | '移除') =>
 	card.getByRole('button', { name, exact: true });
-
-async function openReader(context: BrowserContext) {
-	await context.addInitScript(() => localStorage.setItem('locale', 'zh-CN'));
-	const reader = await context.newPage();
-	reader.setDefaultTimeout(15_000);
-	await reader.route('**/api/v1/auths/', async (route) => {
-		const response = await route.fetch();
-		const session = await response.json();
-		session.permissions.workspace = {};
-		await route.fulfill({ response, json: session });
-	});
-	return reader;
-}
 
 test('a consumer adds and removes each kind without changing default or disabled access', async ({
 	page,
@@ -81,7 +69,6 @@ test('a consumer adds and removes each kind without changing default or disabled
 				{ path: install('uploaded'), status: 404, times: 1, clientLog: false }
 			]);
 			await reader.goto('/workspace/skills');
-			const employee = await admin(reader);
 			const all = reader.getByRole('tab', { name: '全部' });
 			const mine = reader.getByRole('tab', { name: '我的' });
 			const manual = reader.locator('#skill-item-native-' + INVOICE);
@@ -89,7 +76,8 @@ test('a consumer adds and removes each kind without changing default or disabled
 			const error = reader.getByText('发生错误', { exact: true });
 			for (const card of [manual, pack]) {
 				await expect(card).toBeVisible();
-				await expect(card.locator('button, a, [role="switch"]')).toHaveCount(2);
+				await expect(card.locator('button, a, [role="switch"]')).toHaveCount(card === pack ? 3 : 2);
+				await expect(card.getByRole('switch')).toHaveCount(card === pack ? 1 : 0);
 				await expect(card.getByRole('button', { name: '下载', exact: true })).toBeEnabled();
 				await expect(choice(card, '添加')).toBeEnabled();
 			}
@@ -140,8 +128,7 @@ test('a consumer adds and removes each kind without changing default or disabled
 			await choice(pack, '添加').click();
 			await expect(error).toBeVisible();
 			await expect(choice(pack, '移除')).toBeEnabled();
-			await post(employee, file + '/toggle', { enabled: false });
-			await reader.reload();
+			await pack.getByRole('switch', { name: INVOICE, exact: true }).click();
 			await expect(pack.getByText('已禁用', { exact: true })).toBeVisible();
 			await expect(manual.getByText('可用', { exact: true })).toBeVisible();
 			// Leave and return while removal is uncommitted. The remounted page
