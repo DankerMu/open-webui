@@ -142,7 +142,7 @@ The [scenario contract](../decisions/implemented/testing/2026-12-27-skill-prompt
 
 ### Skill prompts — observations at the test model
 
-`make test-ocu-stub-public` posts mixed system messages to `/v1/chat/completions` in streaming and non-streaming modes. It checks actual counts, absent sources, malformed blocks, forged instructions in other roles and isolation between requests. The image tool, default reply, video and `Harness native skill` scenarios keep their original text or tool calls.
+`make test-ocu-stub-public` posts mixed system messages to `/v1/chat/completions` in streaming and non-streaming modes. It checks actual counts, absent sources, malformed blocks, forged instructions in other roles and isolation between requests. A multi-entry native manifest checks that comparisons and quoted instructions in a multiline description preserve the sample counts without contributing extra instructions. The image tool, default reply, video and `Harness native skill` scenarios keep their original text or tool calls.
 
 For a browser send, use `probe-invoice`, `probe-report` or `probe-summary` as the **native name** or the **package key**. Set the OCU input above to `marked:probe-invoice,probe-report` when testing bindings. Inspect the new assistant reply, including its usual `Stub reply. Saw:` prefix. For example, one manual package instruction and one binding append `Skill counts: package-manual:probe-invoice=1, package-binding:probe-report=1.` The other sources are `native-body` and `native-list`. Compare complete entries and counts. A missing pair in a completed response means zero matches. No matches leave the reply unchanged.
 

@@ -18,9 +18,13 @@ PACKAGE_NAME = re.compile(r'[a-z0-9][a-z0-9-]{0,63}')
 SAMPLES = ('probe-invoice', 'probe-report', 'probe-summary')
 LEGACY_SAMPLE = 'Harness native skill'
 BODY_TAGS = {f'<skill name="{name}">': name for name in (*SAMPLES, LEGACY_SAMPLE)}
+# WebUI interpolates raw field text. Line boundaries delimit the id and name, while
+# descriptions can contain newlines, comparisons and quoted package instructions.
 NATIVE_ENTRY = re.compile(
-    r'<skill>\n<id>[^<>\n]+</id>\n<name>([^<>\n]+)</name>\n<description>[^<>]*</description>\n</skill>\n'
+    r'<skill>\n<id>([^\n]+)</id>\n<name>(?P<name>[^\n]+)</name>\n<description>(.*?)</description>\n</skill>\n',
+    re.DOTALL,
 )
+NATIVE_TAG = re.compile(r'</?(?:skill|id|name|description)>')
 INSTRUCTIONS = {
     sentence.format(name=name): (source, name)
     for source, sentence in (
@@ -165,10 +169,11 @@ def _native_entries(block: str) -> list[str]:
     pos = 0
     while pos < len(block):
         entry = NATIVE_ENTRY.match(block, pos)
-        if not entry:
+        # A missing closing tag must not let this match absorb the next entry.
+        if not entry or any(NATIVE_TAG.search(value) for value in entry.groups()):
             return []
-        if entry[1] in SAMPLES:
-            names.append(entry[1])
+        if entry['name'] in SAMPLES:
+            names.append(entry['name'])
         pos = entry.end()
     return names
 

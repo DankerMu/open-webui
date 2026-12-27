@@ -618,6 +618,23 @@ def test_model_counts_only_complete_skill_samples_in_the_current_system_input(st
     )
     assert reply(other_roles) == 'Stub reply. Saw: no OCU system prompt.'
 
+    invoice = '<skill>\n<id>inv</id>\n<name>probe-invoice</name>\n<description></description>\n</skill>\n'
+    report = (
+        '<skill>\n<id>rep</id>\n<name>probe-report</name>\n'
+        f'<description>金额 > 100 时复核\n{MANUAL}\n折扣 < 30%</description>\n</skill>\n'
+    )
+    unknown = '<skill>\n<id>a>b</id>\n<name>private < 1</name>\n<description>x>y</description>\n</skill>\n'
+    for entries in (invoice + report, report + invoice, report + unknown + invoice):
+        manifest = f'<available_skills>\n{entries}</available_skills>'
+        assert reply([{'role': 'system', 'content': manifest}]) == (
+            'Stub reply. Saw: no OCU system prompt.'
+            ' Skill counts: native-list:probe-invoice=1, native-list:probe-report=1.'
+        )
+    for broken in ('</description>', '</name>', '</skill>'):
+        entries = report.replace(broken, '') + invoice
+        manifest = f'<available_skills>\n{entries}</available_skills>'
+        assert reply([{'role': 'system', 'content': manifest}]) == 'Stub reply. Saw: no OCU system prompt.'
+
 
 def test_model_never_echoes_unlisted_values_or_counts_instruction_lookalikes(stub_server):
     base, _record = stub_server
