@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
 	getPackagePreferences,
 	getSkillCenter,
+	getUsableNativeSkills,
 	setSkillAddition,
 	setSkillPublication
 } from './index';
@@ -175,6 +176,55 @@ describe('the merged skill center', () => {
 	])('refuses an invalid or ambiguous page %#', async (body) => {
 		serve(body);
 		await expect(getSkillCenter('session')).rejects.toThrow();
+	});
+});
+
+describe('personally usable native skills', () => {
+	const own = { ...native, enabled: true, owned: true, default_enabled: true };
+
+	it.each(['', '月报 + A&B'])('reads every usable page for query "%s"', async (query) => {
+		const first = Array.from({ length: 30 }, (_, i) => ({ ...own, key: 'mine-' + i }));
+		const last = [
+			{ ...native, added: true, enabled: true },
+			{ ...own, owned: false, key: 'default' }
+		];
+		const fetch = serve({ items: last, total: 32 });
+		fetch.mockResolvedValueOnce(Response.json({ items: first, total: 32 }));
+		expect(await getUsableNativeSkills('reader', query)).toEqual([...first, ...last]);
+		expect(fetch).toHaveBeenCalledTimes(2);
+		for (const [index, [path, options]] of fetch.mock.calls.entries()) {
+			const url = new URL(path, 'http://localhost');
+			expect(url.pathname).toBe('/api/v1/skill-center/');
+			expect(Object.fromEntries(url.searchParams)).toEqual({
+				kind: 'native',
+				usable: 'true',
+				view: 'all',
+				page: String(index + 1),
+				...(query ? { query } : {})
+			});
+			expect(new Headers(options.headers).get('authorization')).toBe('Bearer reader');
+		}
+	});
+
+	it('accepts a complete empty list', async () => {
+		serve({ items: [], total: 0 });
+		expect(await getUsableNativeSkills('reader')).toEqual([]);
+	});
+
+	it.each([uploaded, native, { ...own, is_active: false }, { ...native, enabled: true }])(
+		'rejects a package, unavailable or contradictory native row %#',
+		async (item) => {
+			serve({ items: [item], total: 1 });
+			await expect(getUsableNativeSkills('reader')).rejects.toThrow();
+		}
+	);
+
+	it('never offers a partial first page when the next read fails', async () => {
+		const items = Array.from({ length: 30 }, (_, i) => ({ ...own, key: String(i) }));
+		const fetch = serve({});
+		fetch.mockResolvedValueOnce(Response.json({ items, total: 31 }));
+		fetch.mockResolvedValueOnce(new Response(null, { status: 403 }));
+		await expect(getUsableNativeSkills('reader')).rejects.toThrow('HTTP 403');
 	});
 });
 
