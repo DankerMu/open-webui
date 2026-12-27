@@ -70,7 +70,8 @@ describe('administrator skill access', () => {
 		expect(dialog()?.textContent).toContain('Schedule');
 		expect(dialog()?.textContent).toContain('other');
 		expect(dialog()?.textContent).not.toMatch(/Download|Add|Remove/);
-		expect(dialog()?.querySelectorAll('button')).toHaveLength(5);
+		expect(dialog()?.querySelectorAll('button')).toHaveLength(7);
+		expect(dialog()?.querySelectorAll('button[aria-label="Delete"]')).toHaveLength(2);
 		expect(dialog()?.querySelectorAll('input[aria-label="Display name"]')).toHaveLength(2);
 		expect(requests).toEqual([admin]);
 	});

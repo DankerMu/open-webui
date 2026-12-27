@@ -1,6 +1,13 @@
 import { expect, type Page } from '@playwright/test';
 import { createHash } from 'node:crypto';
-import { addMember, cleanUp, collectErrors, openMemberContext, runPrefix } from './agent-fixtures';
+import {
+	addMember,
+	addSkill,
+	cleanUp,
+	collectErrors,
+	openMemberContext,
+	runPrefix
+} from './agent-fixtures';
 import { admin, post, test, type Admin } from './ocu-auth';
 import { evidence } from './ocu-fixtures';
 import {
@@ -168,6 +175,7 @@ test('an employee uploads and replaces a private ZIP without losing grants or pr
 			await expect(card).toBeVisible();
 			await expect(start(editor)).toHaveCount(0);
 			await expect(input(editor)).toHaveCount(0);
+			await expect(card.getByRole('button', { name: '删除' })).toHaveCount(0);
 			errors();
 		} finally {
 			await context.close();
@@ -232,6 +240,16 @@ test('an administrator sees the replacement receipt outside the personal list', 
 				description: '管理员更新',
 				zip_sha256: digest(replacement)
 			});
+			await page.getByRole('button', { name: '管理 · 脚本包' }).click();
+			const remove = byCy(page, 'ocu-skills-delete-' + name);
+			await expect(remove).toBeVisible();
+			await remove.click();
+			const dialog = page.getByRole('dialog', { name: '要删除此技能吗？' });
+			await expect(dialog).toContainText(name);
+			await dialog.getByRole('button', { name: '确认', exact: true }).click();
+			await expect(remove).toHaveCount(0);
+			await expect(total).toHaveText('0');
+			expect(await managedPackage(api, name)).toBeUndefined();
 		} finally {
 			await owner.close();
 		}
@@ -240,6 +258,100 @@ test('an administrator sees the replacement receipt outside the personal list', 
 			await removeQuietly(api, SKILLS_PATH + '/' + name);
 		} finally {
 			await cleanUp(api, { userId: member.id });
+		}
+	}
+	check(0);
+});
+
+test('an owner confirms package deletion on the last page without touching the same native key', async ({
+	page,
+	browser
+}) => {
+	test.setTimeout(120_000);
+	const check = collectErrors(page);
+	await openInChinese(page);
+	const api = await admin(page);
+	const name = runPrefix('delete');
+	const path = SKILLS_PATH + '/' + name;
+	const member = await addMember(api, name);
+	const skills: string[] = [];
+	try {
+		const context = await openMemberContext(browser, member);
+		try {
+			await context.addInitScript(() => localStorage.setItem('locale', 'zh-CN'));
+			const editor = await context.newPage();
+			const errors = collectErrors(editor, [{ path, status: 403, times: 1, clientLog: false }]);
+			await editor.goto('/workspace/skills');
+			const employee = await admin(editor);
+			const before = (await (await editor.request.get(center)).json()).total;
+			const response = await editor.request.post(UPLOAD_PATH, {
+				data: await archive(name, '每周报告'),
+				headers: { 'Content-Type': 'application/zip' }
+			});
+			expect(response.status()).toBe(200);
+			await post(employee, path + '/display-name', { display_name: '每周总结' });
+			// All newly created native rows precede the package, even on tied timestamps.
+			for (let i = 0; i < 30; i++) {
+				const id = i ? name + '-' + i : name;
+				await addSkill(employee, { id, name: '报告 ' + id });
+				skills.push(id);
+			}
+			await editor.reload();
+			const total = editor.locator('[data-workspace-tab="skills"] span').nth(1);
+			const rows = editor.locator('[id^="skill-item-"]');
+			const native = editor.locator('#skill-item-native-' + name);
+			const pack = editor.locator('#skill-item-uploaded-' + name);
+			const remove = pack.getByRole('button', { name: '删除', exact: true });
+			await editor.getByRole('textbox', { name: '搜索技能' }).fill(name);
+			await expect(total).toHaveText(String(before + 31));
+			await expect(native).toBeVisible();
+			await editor.getByRole('button', { name: 'Page 2', exact: true }).click();
+			await expect(rows).toHaveCount(1);
+			await expect(remove).toBeEnabled();
+			const deletes: string[] = [];
+			editor.on('request', (request) => {
+				if (request.method() === 'DELETE') deletes.push(new URL(request.url()).pathname);
+			});
+			const dialog = editor.getByRole('dialog', { name: '要删除此技能吗？' });
+			await remove.click({ modifiers: ['Shift'] });
+			for (const text of ['脚本包', name, '每周总结', '保留', '重建'])
+				await expect(dialog).toContainText(text);
+			await editor.screenshot({
+				path: evidence + '/skill-package-delete.png',
+				animations: 'disabled'
+			});
+			await dialog.getByRole('button', { name: '取消', exact: true }).click();
+			await expect(dialog).toHaveCount(0);
+			expect(deletes).toEqual([]);
+			await editor.route('**' + path, (route) =>
+				deletes.length === 1
+					? route.fulfill({ status: 403, json: { detail: '删除被拒绝' } })
+					: route.continue()
+			);
+			await remove.click();
+			await dialog.getByRole('button', { name: '确认', exact: true }).click();
+			await expect(editor.getByText('删除被拒绝', { exact: true })).toBeVisible();
+			await expect(remove).toBeEnabled();
+			await expect(total).toHaveText(String(before + 31));
+			expect(await managedPackage(api, name)).toMatchObject({ created_by: member.id });
+			await remove.click();
+			await dialog.getByRole('button', { name: '确认', exact: true }).click();
+			await expect(native).toBeVisible();
+			await expect(rows).toHaveCount(30);
+			await expect(total).toHaveText(String(before + 30));
+			await expect(pack).toHaveCount(0);
+			expect(deletes).toEqual([path, path]);
+			expect(await managedPackage(api, name)).toBeUndefined();
+			expect((await editor.request.get('/api/v1/skills/id/' + name)).status()).toBe(200);
+			errors();
+		} finally {
+			await context.close();
+		}
+	} finally {
+		try {
+			await removeQuietly(api, path);
+		} finally {
+			await cleanUp(api, { skills, userId: member.id });
 		}
 	}
 	check(0);
