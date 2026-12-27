@@ -35,8 +35,11 @@ async function checkDollarPicker(chat: Page, id: string) {
 	const shared = row('工时核对');
 	const origin = await chat.evaluate(() => performance.timeOrigin);
 	const search = async (query: string) => {
-		await input.fill('');
 		await input.click();
+		// Let the editor update its own selection before removing the previous mention.
+		await input.press('ControlOrMeta+a');
+		await input.press('Backspace');
+		await expect(input).toHaveText('');
 		await chat.keyboard.type('$');
 		await chat.keyboard.insertText(query);
 	};
