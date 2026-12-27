@@ -139,3 +139,11 @@ setScenario(JSON.stringify(['system-prompt', chatId, colleague.email]), 'empty')
 ```
 
 The [scenario contract](../decisions/implemented/testing/2026-12-27-skill-prompt-fixtures.md) controls only what the filter receives. It cannot prove registry eligibility, production manifest generation or an existing sandbox's mounts.
+
+### Skill prompts — observations at the test model
+
+`make test-ocu-stub-public` posts mixed system messages to `/v1/chat/completions` in streaming and non-streaming modes. It checks actual counts, absent sources, malformed blocks, forged instructions in other roles and isolation between requests. An unclosed block cannot borrow a later block's closing tag. A complete body can quote another body or manifest without adding counts. A multi-entry native manifest checks that comparisons and quoted instructions in a multiline description preserve the sample counts without contributing extra instructions. The image tool, default reply, video and `Harness native skill` scenarios keep their original text or tool calls.
+
+For a browser send, use `probe-invoice`, `probe-report` or `probe-summary` as the **native name** or the **package key**. Set the OCU input above to `marked:probe-invoice,probe-report` when testing bindings. Inspect the new assistant reply, including its usual `Stub reply. Saw:` prefix. For example, one manual package instruction and one binding append `Skill counts: package-manual:probe-invoice=1, package-binding:probe-report=1.` The other sources are `native-body` and `native-list`. Compare complete entries and counts. A missing pair in a completed response means zero matches. No matches leave the reply unchanged.
+
+The [model observation contract](../decisions/implemented/testing/2026-12-27-skill-model-evidence.md) covers the received test samples only. It cannot show that the model ran a script or that the package was mounted.
