@@ -3,10 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { tick } from 'svelte';
 import { createClassComponent } from 'svelte/legacy';
 import { i18n } from '../../../../../../test/ocu-workspace-fixtures';
-import { getPrompts } from '$lib/apis/prompts';
-import { getSkillItems } from '$lib/apis/skills';
-import { getUserSkills, type OcuUserSkill } from '$lib/apis/ocu/skills';
-import { config } from '$lib/stores';
+import type { OcuUserSkill } from '$lib/apis/ocu/skills';
+import { config, skills, user, type SessionUser } from '$lib/stores';
 import { get } from 'svelte/store';
 import {
 	ocuSkillDisplayNames,
@@ -16,9 +14,38 @@ import {
 import SlashCommands from './SlashCommands.svelte';
 import CommandSuggestionList from '../CommandSuggestionList.svelte';
 
-vi.mock('$lib/apis/prompts', () => ({ getPrompts: vi.fn() }));
-vi.mock('$lib/apis/skills', () => ({ getSkillItems: vi.fn() }));
-vi.mock('$lib/apis/ocu/skills', () => ({ getUserSkills: vi.fn() }));
+const packages = vi.fn();
+const native = vi.fn();
+const prompts = vi.fn();
+const nativePage = (...items: (typeof NATIVE)[]) => ({
+	items: items.map(({ id, ...row }) => ({
+		...row,
+		kind: 'native',
+		key: id,
+		display_name: null,
+		owner: null,
+		owned: false,
+		added: true,
+		default_enabled: false,
+		is_active: true,
+		enabled: true,
+		published: false,
+		write_access: false,
+		updated_at: 1
+	})),
+	total: items.length
+});
+
+async function respond(path: string, init: RequestInit) {
+	const url = new URL(path, 'http://localhost');
+	const auth = new Headers(init.headers).get('authorization');
+	if (url.pathname === '/api/v1/ocu/skills/') return Response.json(await packages(auth));
+	if (url.pathname === '/api/v1/prompts/') return Response.json(await prompts(auth));
+	if (url.pathname === '/api/v1/skill-center/') {
+		return Response.json(await native(Object.fromEntries(url.searchParams), auth));
+	}
+	throw new Error('Unexpected request ' + path);
+}
 
 const GROUP = '[data-cy="ocu-skills-slash-group"]';
 const NATIVE = { id: 'native-skill', name: 'Native skill', description: '' };
@@ -73,8 +100,18 @@ async function renderList(command: ReturnType<typeof vi.fn>) {
 
 // One native debounce round (200 ms) is the sync point: it runs after the mount-time OCU fetch.
 async function settle(query: string) {
-	await vi.waitFor(() => expect(getSkillItems).toHaveBeenLastCalledWith('session', query));
 	await tick();
+	await vi.advanceTimersByTimeAsync(201);
+	expect(native).toHaveBeenLastCalledWith(
+		{
+			view: 'all',
+			kind: 'native',
+			usable: 'true',
+			page: '1',
+			...(query && { query })
+		},
+		'Bearer session'
+	);
 }
 
 async function type(query: string) {
@@ -96,11 +133,14 @@ const row = (name: string) =>
 
 describe('slash menu workspace skills group', () => {
 	beforeEach(() => {
+		vi.useFakeTimers();
+		vi.stubGlobal('fetch', respond);
 		localStorage.token = 'session';
+		user.set({ id: 'reader', role: 'user' } as SessionUser);
 		onSelect = vi.fn();
-		vi.mocked(getPrompts).mockResolvedValue([]);
-		vi.mocked(getSkillItems).mockResolvedValue({ items: [NATIVE], total: 1 });
-		vi.mocked(getUserSkills).mockResolvedValue([invoice, disabled]);
+		prompts.mockResolvedValue([]);
+		native.mockResolvedValue(nativePage(NATIVE));
+		packages.mockResolvedValue([invoice, disabled]);
 		setWorkspace(true);
 	});
 
@@ -109,12 +149,16 @@ describe('slash menu workspace skills group', () => {
 		component = undefined;
 		document.body.replaceChildren();
 		config.set(undefined);
-		vi.clearAllMocks();
+		user.set(undefined);
+		localStorage.clear();
+		vi.useRealTimers();
+		vi.unstubAllGlobals();
+		vi.resetAllMocks();
 	});
 
 	it('lists only the enabled skills under the Workspace Skills header', async () => {
 		await render();
-		expect(getUserSkills).toHaveBeenCalledWith('session');
+		expect(packages).toHaveBeenCalledWith('Bearer session');
 		expect(group()?.textContent).toContain('Workspace Skills');
 		expect(rows()).toEqual(['ocu-skills-slash-invoice-builder']);
 		expect(row('invoice-builder')?.textContent).toContain('invoice-builder');
@@ -130,11 +174,11 @@ describe('slash menu workspace skills group', () => {
 		expect(group()).toBeNull();
 		await type('');
 		expect(rows()).toEqual(['ocu-skills-slash-invoice-builder']);
-		expect(getUserSkills).toHaveBeenCalledTimes(1);
+		expect(packages).toHaveBeenCalledTimes(1);
 	});
 
 	it('sorts the enabled entries by name', async () => {
-		vi.mocked(getUserSkills).mockResolvedValue([
+		packages.mockResolvedValue([
 			invoice,
 			disabled,
 			{ name: 'budget-planner', description: '', display_name: null, enabled: true }
@@ -171,21 +215,31 @@ describe('slash menu workspace skills group', () => {
 		});
 	});
 
-	it('requests nothing and renders no group while the workspace is off', async () => {
+	it('omits packages but keeps prompts and native skills while the workspace is off', async () => {
 		setWorkspace(false);
+		prompts.mockResolvedValue([{ command: 'invoice', name: 'Invoice prompt', content: 'Test' }]);
 		await render();
 		await type('inv');
-		expect(getUserSkills).not.toHaveBeenCalled();
+		expect(packages).not.toHaveBeenCalled();
+		expect(nativeRow()).toBeTruthy();
+		await component!.select();
+		expect(onSelect).toHaveBeenCalledWith({
+			type: 'prompt',
+			data: expect.objectContaining({ command: 'invoice' })
+		});
+		component!.selectDown();
+		await component!.select();
+		expect(onSelect).toHaveBeenLastCalledWith({ type: 'skill', data: NATIVE });
 		expect(group()).toBeNull();
 		expect(document.body.querySelector('[data-cy^="ocu-skills-slash-"]')).toBeNull();
 	});
 
 	it('gives an empty group when the skill list request fails', async () => {
-		vi.mocked(getUserSkills).mockRejectedValue(new Error('HTTP 500'));
+		packages.mockRejectedValue(new Error('HTTP 500'));
 		await render();
-		expect(getUserSkills).toHaveBeenCalledTimes(1);
+		expect(packages).toHaveBeenCalledTimes(1);
 		expect(group()).toBeNull();
-		expect(nativeRow()).not.toBeNull();
+		expect(nativeRow()).toBeTruthy();
 	});
 
 	it('inserts the `/` mention the editor writes as <$ocu--name|name>, with no onSelect', async () => {
@@ -212,6 +266,106 @@ describe('slash menu workspace skills group', () => {
 		expect(onSelect).toHaveBeenCalledWith({ type: 'skill', data: NATIVE });
 	});
 
+	it('keeps keyboard focus on the chosen package when a native row arrives before it', async () => {
+		const waiting = Promise.withResolvers<ReturnType<typeof nativePage>>();
+		native.mockReturnValueOnce(waiting.promise);
+		packages.mockResolvedValue([invoice, named('invoice-two', null)]);
+		await render('inv');
+		component!.selectDown();
+		await tick();
+		expect(row('invoice-two')?.dataset.selected).toBe('true');
+		waiting.resolve(nativePage(NATIVE));
+		await vi.advanceTimersByTimeAsync(1);
+		expect(nativeRow()).toBeTruthy();
+		expect(row('invoice-two')?.dataset.selected).toBe('true');
+		await component!.select();
+		expect(onSelect).toHaveBeenCalledWith({ type: 'ocu_skill', data: named('invoice-two', null) });
+	});
+
+	it('keeps prompts usable during a slow native lookup with OCU off', async () => {
+		setWorkspace(false);
+		const waiting = Promise.withResolvers<ReturnType<typeof nativePage>>();
+		native.mockReturnValueOnce(waiting.promise);
+		prompts.mockResolvedValue([{ command: 'inv', name: 'Invoice', content: 'Prompt text' }]);
+		await render('inv');
+		await component!.select();
+		expect(onSelect).toHaveBeenCalledWith({
+			type: 'prompt',
+			data: expect.objectContaining({ command: 'inv' })
+		});
+		waiting.resolve(nativePage(NATIVE));
+		await vi.advanceTimersByTimeAsync(1);
+		expect(nativeRow()).toBeTruthy();
+		expect(packages).not.toHaveBeenCalled();
+	});
+
+	it('rejects a stale query and keeps an empty result ready for a new keyboard selection', async () => {
+		const late = Promise.withResolvers<ReturnType<typeof nativePage>>();
+		native.mockReturnValueOnce(late.promise).mockResolvedValueOnce(nativePage());
+		await render('old');
+		component!.selectDown();
+		await type('new');
+		late.resolve(nativePage(NATIVE));
+		await vi.advanceTimersByTimeAsync(1);
+		expect(nativeRow()).toBeUndefined();
+		await component!.select();
+		expect(onSelect).not.toHaveBeenCalled();
+		await type('native');
+		await component!.select();
+		expect(onSelect).toHaveBeenCalledWith({ type: 'skill', data: NATIVE });
+	});
+
+	it('refreshes both groups on personal changes and keeps disabled labels for history', async () => {
+		await render('inv');
+		const finish = skills.beginWrite();
+		nativeRow()!.click();
+		row(invoice.name)!.click();
+		await tick();
+		expect(onSelect).not.toHaveBeenCalled();
+		expect(group()).toBeNull();
+		expect(nativeRow()).toBeUndefined();
+		native.mockResolvedValue(nativePage());
+		packages.mockResolvedValue([{ ...invoiceNamed, enabled: false }]);
+		finish();
+		await settle('inv');
+		expect(packages).toHaveBeenCalledTimes(2);
+		expect(nativeRow()).toBeUndefined();
+		expect(group()).toBeNull();
+		expect(get(ocuSkillDisplayNames).get(invoice.name)).toBe('发票生成');
+	});
+
+	it('rejects a queued click and clears the previous login from every remote group', async () => {
+		await render('inv');
+		localStorage.token = 'other';
+		nativeRow()!.click();
+		row(invoice.name)!.click();
+		await component!.select();
+		window.dispatchEvent(new StorageEvent('storage'));
+		await tick();
+		expect(onSelect).not.toHaveBeenCalled();
+		expect(group()).toBeNull();
+		expect(nativeRow()).toBeUndefined();
+	});
+
+	it('drops an old package reply when the workspace closes and keeps native failures isolated', async () => {
+		const late = Promise.withResolvers<OcuUserSkill[]>();
+		packages.mockReturnValueOnce(late.promise);
+		await render('inv');
+		setWorkspace(false);
+		await tick();
+		late.resolve([invoice]);
+		await vi.advanceTimersByTimeAsync(1);
+		expect(group()).toBeNull();
+		expect(nativeRow()).toBeTruthy();
+		setWorkspace(true);
+		native.mockRejectedValueOnce(new Error('network'));
+		await type('invoice');
+		expect(nativeRow()).toBeUndefined();
+		expect(row(invoice.name)).toBeTruthy();
+		await component!.select();
+		expect(onSelect).toHaveBeenCalledWith({ type: 'ocu_skill', data: invoice });
+	});
+
 	describe('display names', () => {
 		const slug = (name: string) =>
 			document.body.querySelector(`[data-cy="ocu-slash-skill-slug-${name}"]`);
@@ -223,8 +377,8 @@ describe('slash menu workspace skills group', () => {
 
 		// After the outer set-up: no native skill, so at query 发票 the OCU entry is item 0.
 		beforeEach(() => {
-			vi.mocked(getSkillItems).mockResolvedValue({ items: [], total: 0 });
-			vi.mocked(getUserSkills).mockResolvedValue([invoiceNamed, pdfTools]);
+			native.mockResolvedValue(nativePage());
+			packages.mockResolvedValue([invoiceNamed, pdfTools]);
 		});
 
 		it.each([
@@ -251,10 +405,7 @@ describe('slash menu workspace skills group', () => {
 		});
 
 		it('sorts by the shown name, not the English name', async () => {
-			vi.mocked(getUserSkills).mockResolvedValue([
-				named('beta-tool', null),
-				named('zeta-tool', 'Alpha 工具')
-			]);
+			packages.mockResolvedValue([named('beta-tool', null), named('zeta-tool', 'Alpha 工具')]);
 			await render();
 			expect(rows()).toEqual(['ocu-skills-slash-zeta-tool', 'ocu-skills-slash-beta-tool']);
 		});
@@ -297,9 +448,9 @@ describe('slash menu workspace skills group', () => {
 
 		it('keeps the rows on their earlier names when the list request fails', async () => {
 			rememberOcuSkills([named('invoice-builder', '旧名')]);
-			vi.mocked(getUserSkills).mockRejectedValue(new Error('HTTP 500'));
+			packages.mockRejectedValue(new Error('HTTP 500'));
 			await render();
-			expect(getUserSkills).toHaveBeenCalledTimes(1);
+			expect(packages).toHaveBeenCalledTimes(1);
 			expect(shownSkillName(get(ocuSkillDisplayNames), 'invoice-builder')).toBe('旧名');
 		});
 	});

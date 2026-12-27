@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { ComponentProps } from 'svelte';
 	import SlashCommands from './Commands/SlashCommands.svelte';
 	import AtCommands from './Commands/AtCommands.svelte';
 	import Knowledge from './Commands/Knowledge.svelte';
@@ -52,13 +53,7 @@
 	// An uploaded workspace skill only inserts its mention: no onSelect, so no `skill_ids` (#751).
 	// The chat input's `/` command inserts these attrs as given; without the trigger char the mention
 	// would serialize as `<@…>` instead of `<$…>`. Kept out of the slash handler (complexity limit).
-	const selectOcuSkill = ({
-		type,
-		data
-	}: {
-		type: string;
-		data: { name: string; display_name: string | null };
-	}) => {
+	const selectOcuSkill: ComponentProps<typeof SlashCommands>['onSelect'] = ({ type, data }) => {
 		if (type !== 'ocu_skill') return;
 		const shown = data.display_name ?? data.name;
 		command({ id: `ocu--${data.name}|${shown}`, label: shown, mentionSuggestionChar: '/' });

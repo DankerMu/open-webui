@@ -336,6 +336,91 @@ test('slash menu: the display name is offered, inserted, sent in the marker and 
 	});
 });
 
+test('slash menu: identical keys and labels stay distinct in the sent message', async ({
+	page,
+	browser
+}) => {
+	test.setTimeout(120_000);
+	await withNamedSkill(page, async (send) => {
+		const api = await admin(page);
+		const member = await addMember(api, runPrefix('slash'));
+		const skills: string[] = [];
+		try {
+			const owner = await openMemberContext(browser, member);
+			try {
+				const result = await owner.request.post('/api/v1/skills/create', {
+					data: { id: INVOICE, name: DISPLAY_NAME, content: '核对票面信息', published: true }
+				});
+				expect(result.status()).toBe(200);
+				skills.push(INVOICE);
+			} finally {
+				await owner.close();
+			}
+
+			const input = page.locator('#chat-input');
+			const chips = input.locator('[data-type="mention"]');
+			const rows = page.locator('#suggestions-container button').filter({ hasText: DISPLAY_NAME });
+			const pack = byCy(page, 'ocu-skills-slash-' + INVOICE);
+			const search = async () => {
+				const loaded = page.waitForResponse(
+					(response) => {
+						const url = new URL(response.url());
+						return (
+							url.pathname === '/api/v1/skill-center/' &&
+							url.searchParams.get('kind') === 'native' &&
+							url.searchParams.get('query') === '发票'
+						);
+					},
+					{ timeout: 15000 }
+				);
+				await page.keyboard.type('/发票');
+				expect((await loaded).status()).toBe(200);
+				await expect(pack).toBeVisible();
+			};
+			await input.click();
+			await search();
+			// Public employee-owned skills need adding, even for an administrator.
+			await expect(rows).toHaveCount(1);
+			// Let the rich editor clear its own suggestion range before beginning the next query.
+			await input.press('ControlOrMeta+a');
+			await input.press('Backspace');
+			await expect(input).toHaveText('');
+			await expect(pack).toHaveCount(0);
+			const added = await page.request.put('/api/v1/skill-center/native/' + INVOICE + '/install', {
+				data: { added: true }
+			});
+			expect(await added.json()).toMatchObject({ key: INVOICE, added: true, enabled: true });
+			await input.click();
+			await search();
+			await expect(rows).toHaveCount(2);
+			await expect(rows.first()).toHaveAttribute('data-selected', 'true');
+			await page.keyboard.press('ArrowDown');
+			await expect(pack).toHaveAttribute('data-selected', 'true');
+			await page.screenshot({ path: evidence + '/skill-slash.png', animations: 'disabled' });
+			await page.keyboard.press('Enter');
+			await expect(chips.first()).toHaveAttribute(
+				'data-id',
+				'ocu--' + INVOICE + '|' + DISPLAY_NAME
+			);
+			await page.keyboard.type(' ');
+			await search();
+			await expect(rows).toHaveCount(2);
+			await rows.first().click();
+			await expect(chips.nth(1)).toHaveAttribute('data-id', INVOICE + '|' + DISPLAY_NAME);
+			await page.keyboard.type(' 请核对');
+			const sent = await send();
+			expect(sent).toContain(MARKER);
+			expect(sent).toContain('<$' + INVOICE + '|' + DISPLAY_NAME + '>');
+			await expect(page.locator('#messages-container .mention')).toHaveText([
+				'$' + DISPLAY_NAME,
+				'$' + DISPLAY_NAME
+			]);
+		} finally {
+			await cleanUp(api, { skills, userId: member.id });
+		}
+	});
+});
+
 test('draft restore: a reloaded draft still sends the skill marker with its display name', async ({
 	page
 }) => {

@@ -1027,7 +1027,7 @@ Minimal mergeable slice: atomic: 仅覆盖一个提及入口及其搜索结果�
 
 ## 45. [webui] 让斜杠菜单区分两类可用项
 
-- [ ] 45.1 同步 / 中的原生、工作区脚本包两组及键盘索引。个人状态变化后更新，工具行仍查全量可读元数据。用 `make verify-ui-ocu`（隔离浏览器栈）验证。同名跨类选择序列化正确，关闭或未添加不可选，历史标签保留。关闭 OCU 无脚本包请求，原生和提示词分组照常工作。
+- [x] 45.1 同步 / 中的原生、工作区脚本包两组及键盘索引。个人状态变化后更新，工具行仍查全量可读元数据。用 `make verify-ui-ocu`（隔离浏览器栈）验证。同名跨类选择序列化正确，关闭或未添加不可选，历史标签保留。关闭 OCU 无脚本包请求，原生和提示词分组照常工作。
 
 归属：斜杠菜单
 
@@ -1040,6 +1040,13 @@ Minimal mergeable slice: atomic: 仅覆盖一个提及入口及其搜索结果�
 Suggested fixture level: expanded - 跨会话状态、权限或文件交互
 
 Minimal mergeable slice: atomic: 共享键盘索引和选择回调必须与可见的各组严格一致。
+
+**#1327 验证范围**（任务 45.1）
+
+- 选用 API、Auth、Schema、Resource limits。原生组复用 `kind=native&usable=true` 完整分页与搜索。包组读个人轻量可读清单，只提供 `enabled` 项。无默认资格且未添加、已停用、个人关闭或失权时不提供手选。OCU 关闭后无包请求和分组，原生、提示词和普通命令仍可用。
+- 选用 Shared state、Error handling。最新查询和会话决定可见项，个人改动在同页刷新。检查空列表、迟到结果、请求失败、过滤和跨组键盘上下选择，索引与实际显示顺序一致，不能选中失效项或混淆同名种类。
+- 选用 Legacy compatibility。按显示名排序，保留中英文查询、已有命令与提示词，核对点击及键盘插入。原生使用原有标识、名称与手选回调，脚本包发出 `<$ocu--{name}|{shown name}>`，不产生原生手选。全量可读名称仍供历史工具行使用，关闭或未添加不丢标签。不改后端绑定与工具执行。用单测及 `make verify-ui` 内含 `make verify-ui-ocu` 隔离栈验证，交付桌面截图，无意外控制台或页面错误。
+- 选用 Documentation。更新验证矩阵和决策记录。执行 `make test-frontend`、`make typecheck`、`make lint-scoped`、`make coverage-gate PART=frontend`、`make anti-drift`、`make doc-gate`、`make decisions-verify`。不选 File IO、Config、Release，不改变文件读写、资源上限、依赖或部署配置。
 
 ## 46. [webui] 给受控 OCU 提示提供按用户区分的技能清单
 

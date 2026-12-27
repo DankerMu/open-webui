@@ -156,3 +156,9 @@ export async function getUsableNativeSkills(token: string, query = '') {
 		throw new Error('Invalid usable native skill listing');
 	return items;
 }
+
+// Both suggestion triggers hand the editor the same native mention payload.
+export async function getNativeSkillMentions(token: string, query: string) {
+	const rows = await getUsableNativeSkills(token, query.trim());
+	return rows.map(({ key, name, description }) => ({ id: key, name, description }));
+}

@@ -1,10 +1,10 @@
 <script lang="ts">
-	import { getContext, onDestroy, onMount } from 'svelte';
+	import { getContext, onDestroy } from 'svelte';
 	import type { Writable } from 'svelte/store';
 	import type { i18n as i18nType } from 'i18next';
-	import { config } from '$lib/stores';
+	import { config, user, skills as cache } from '$lib/stores';
 	import { getPrompts } from '$lib/apis/prompts';
-	import { getSkillItems } from '$lib/apis/skills';
+	import { getNativeSkillMentions } from '$lib/apis/skill-center';
 	import { workspaceFilesEnabled } from '$lib/apis/ocu';
 	import type { OcuUserSkill } from '$lib/apis/ocu/skills';
 	import { readOcuSkills } from '$lib/components/chat/ocu-skill-call';
@@ -18,7 +18,14 @@
 	const i18n: Writable<i18nType> = getContext('i18n');
 
 	export let query = '';
-	export let onSelect = (e) => {};
+	type Prompt = { command: string; name: string; content: string };
+	type Native = Awaited<ReturnType<typeof getNativeSkillMentions>>[number];
+	type Entry =
+		| { type: 'command'; data: { id: string } }
+		| { type: 'prompt'; data: Prompt }
+		| { type: 'skill'; data: Native }
+		| { type: 'ocu_skill'; data: OcuUserSkill };
+	export let onSelect: (entry: Entry) => void;
 	export let canCompact = false;
 	export let compactDisabled = false;
 	export let canStatus = false;
@@ -29,11 +36,14 @@
 	export let contextPercent = 0;
 	export let contextHasThreshold = false;
 
-	let selectedIdx = 0;
-	export let filteredItems = [];
-
-	let prompts = [];
-	let skills = [];
+	export let filteredItems: Entry[] = [];
+	const currentViewer = cache.bindViewer();
+	const writes = cache.writes;
+	let searchId = 0;
+	let packageId = 0;
+	let selected: Entry['data'] | undefined;
+	let prompts: Prompt[] = [];
+	let skills: Native[] = [];
 	let userSkills: OcuUserSkill[] = [];
 	let searchDebounceTimer: ReturnType<typeof setTimeout>;
 
@@ -44,22 +54,22 @@
 
 	$: commandItems = [
 		...(canTemporary && 'temporary'.startsWith(query.toLowerCase())
-			? [{ type: 'command', data: { id: 'temporary' } }]
+			? [{ type: 'command' as const, data: { id: 'temporary' } }]
 			: []),
 		...(canCompact && 'compact'.startsWith(query.toLowerCase())
-			? [{ type: 'command', data: { id: 'compact' } }]
+			? [{ type: 'command' as const, data: { id: 'compact' } }]
 			: []),
 		...(canFork && 'fork'.startsWith(query.toLowerCase())
-			? [{ type: 'command', data: { id: 'fork' } }]
+			? [{ type: 'command' as const, data: { id: 'fork' } }]
 			: []),
 		...(canStatus && 'status'.startsWith(query.toLowerCase())
-			? [{ type: 'command', data: { id: 'status' } }]
+			? [{ type: 'command' as const, data: { id: 'status' } }]
 			: []),
 		...('model'.startsWith(query.toLowerCase())
-			? [{ type: 'command', data: { id: 'model' } }]
+			? [{ type: 'command' as const, data: { id: 'model' } }]
 			: []),
 		...('settings'.startsWith(query.toLowerCase())
-			? [{ type: 'command', data: { id: 'settings' } }]
+			? [{ type: 'command' as const, data: { id: 'settings' } }]
 			: [])
 	];
 
@@ -71,75 +81,81 @@
 	$: ocuSkills = userSkills
 		.filter(
 			(s) =>
-				s.enabled && [s.name, shown(s)].some((n) => n.toLowerCase().includes(query.toLowerCase()))
+				s.enabled === true &&
+				[s.name, shown(s)].some((n) => n.toLowerCase().includes(query.toLowerCase()))
 		)
 		.sort((a, b) => shown(a).localeCompare(shown(b)));
 
 	$: filteredItems = [
 		...commandItems,
-		...filteredPrompts.map((data) => ({ type: 'prompt', data })),
-		...skills.map((data) => ({ type: 'skill', data })),
-		...ocuSkills.map((data) => ({ type: 'ocu_skill', data }))
+		...filteredPrompts.map((data) => ({ type: 'prompt' as const, data })),
+		...skills.map((data) => ({ type: 'skill' as const, data })),
+		...ocuSkills.map((data) => ({ type: 'ocu_skill' as const, data }))
 	];
 
-	$: if (query) {
-		selectedIdx = 0;
-	}
+	// Track the chosen row, not its offset. A native response can insert rows above a package.
+	const position = (rows: Entry[], data: Entry['data'] | undefined) =>
+		Math.max(
+			0,
+			rows.findIndex((row) => row.data === data)
+		);
+	$: selectedIdx = position(filteredItems, selected);
+	$: search(query, !!$user && !$writes);
+	$: loadPackages(!!$user && !$writes && workspaceFilesEnabled($config));
 
-	$: selectedIdx = Math.min(selectedIdx, Math.max(filteredItems.length - 1, 0));
-
-	$: if (query !== undefined) {
+	function search(text: string, enabled: boolean) {
+		const id = ++searchId;
 		clearTimeout(searchDebounceTimer);
-		searchDebounceTimer = setTimeout(() => {
-			getItems();
+		selected = undefined;
+		skills = [];
+		prompts = [];
+		if (!enabled || !currentViewer()) return;
+		const current = () => id === searchId && currentViewer();
+		searchDebounceTimer = setTimeout(async () => {
+			if (!current()) return;
+			// A slow or failed page must not block the other groups.
+			getPrompts(localStorage.token)
+				.catch(() => null)
+				.then((templates) => {
+					if (current() && Array.isArray(templates)) prompts = templates;
+				});
+			const native = await getNativeSkillMentions(localStorage.token, text).catch(() => []);
+			if (current()) skills = native;
 		}, 200);
 	}
 
-	// The suggestion renderer mounts this list once per `/` and then only updates `query`.
-	onMount(async () => {
-		if (workspaceFilesEnabled($config)) {
-			// The tool-call rows read display names from this list too; a failed load writes nothing.
-			userSkills = await readOcuSkills().catch(() => []);
-		}
-	});
+	// Filter the one readable listing locally across query changes. Tool rows need disabled names too.
+	async function loadPackages(enabled: boolean) {
+		const id = ++packageId;
+		userSkills = [];
+		if (!enabled || !currentViewer()) return;
+		const rows = await readOcuSkills().catch(() => []);
+		if (id === packageId && currentViewer()) userSkills = rows;
+	}
 
-	onDestroy(() => {
-		clearTimeout(searchDebounceTimer);
-	});
+	function retire() {
+		search('', false);
+		loadPackages(false);
+	}
 
-	const getItems = async () => {
-		const [promptRes, skillRes] = await Promise.all([
-			getPrompts(localStorage.token).catch(() => null),
-			getSkillItems(localStorage.token, query).catch(() => null)
-		]);
+	onDestroy(retire);
 
-		if (promptRes) {
-			prompts = promptRes;
-		}
+	function move(step: number) {
+		const index = position(filteredItems, selected);
+		selected = filteredItems[index + step]?.data ?? filteredItems[index]?.data;
+	}
+	export const selectUp = () => move(-1);
+	export const selectDown = () => move(1);
 
-		skills = skillRes?.items ?? [];
-	};
-
-	export const selectUp = () => {
-		selectedIdx = Math.max(0, selectedIdx - 1);
-	};
-
-	export const selectDown = () => {
-		selectedIdx = Math.min(selectedIdx + 1, filteredItems.length - 1);
-	};
-
-	export const select = async () => {
-		const item = filteredItems[selectedIdx];
-		if (item?.type === 'command' && item.data?.id === 'compact' && compactDisabled) {
-			return;
-		}
-		if (item?.type === 'command' && item.data?.id === 'fork' && forkDisabled) {
-			return;
-		}
-		if (item) {
-			onSelect(item);
-		}
-	};
+	export function select(item = filteredItems[position(filteredItems, selected)]) {
+		if (!item || !filteredItems.some((row) => row.data === item.data)) return;
+		if (item.type === 'command') {
+			if (item.data.id === 'compact' && compactDisabled) return;
+			if (item.data.id === 'fork' && forkDisabled) return;
+		} else if (!currentViewer() || $writes) return;
+		if (item.type === 'ocu_skill' && !workspaceFilesEnabled($config)) return;
+		onSelect(item);
+	}
 
 	const escapeTooltipText = (value = '') =>
 		String(value)
@@ -149,15 +165,17 @@
 			.replaceAll('"', '&quot;')
 			.replaceAll("'", '&#39;');
 
-	const getSkillTooltipContent = (skill) => {
+	const getSkillTooltipContent = (skill: Native | OcuUserSkill) => {
 		const name = escapeTooltipText(skill.name);
-		const description = escapeTooltipText(skill.description);
+		const description = escapeTooltipText(skill.description ?? '');
 
 		return `<div class="max-w-80 whitespace-normal text-left leading-snug">
 			<span class="break-words font-normal">${name}</span>${description ? `: <span class="break-words opacity-80">${description}</span>` : ''}
 		</div>`;
 	};
 </script>
+
+<svelte:window on:storage={() => !currentViewer() && retire()} />
 
 {#if commandItems.length > 0}
 	<div class="app-muted mb-0.5 px-2 pt-1 pb-0.5 text-[0.625rem] leading-none">
@@ -177,7 +195,7 @@
 						onSelect(item);
 					}}
 					on:mouseenter={() => {
-						selectedIdx = commandIdx;
+						selected = item.data;
 					}}
 					on:focus={() => {}}
 					data-selected={commandIdx === selectedIdx}
@@ -212,7 +230,7 @@
 						}
 					}}
 					on:mouseenter={() => {
-						selectedIdx = commandIdx;
+						selected = item.data;
 					}}
 					on:focus={() => {}}
 					data-selected={commandIdx === selectedIdx}
@@ -268,7 +286,7 @@
 						}
 					}}
 					on:mouseenter={() => {
-						selectedIdx = commandIdx;
+						selected = item.data;
 					}}
 					on:focus={() => {}}
 					data-selected={commandIdx === selectedIdx}
@@ -309,7 +327,7 @@
 						onSelect(item);
 					}}
 					on:mouseenter={() => {
-						selectedIdx = commandIdx;
+						selected = item.data;
 					}}
 					on:focus={() => {}}
 					data-selected={commandIdx === selectedIdx}
@@ -349,7 +367,7 @@
 						onSelect(item);
 					}}
 					on:mouseenter={() => {
-						selectedIdx = commandIdx;
+						selected = item.data;
 					}}
 					on:focus={() => {}}
 					data-selected={commandIdx === selectedIdx}
@@ -375,7 +393,7 @@
 						onSelect(item);
 					}}
 					on:mouseenter={() => {
-						selectedIdx = commandIdx;
+						selected = item.data;
 					}}
 					on:focus={() => {}}
 					data-selected={commandIdx === selectedIdx}
@@ -408,10 +426,10 @@
 					: ''}"
 				type="button"
 				on:click={() => {
-					onSelect({ type: 'prompt', data: promptItem });
+					select({ type: 'prompt', data: promptItem });
 				}}
 				on:mousemove={() => {
-					selectedIdx = itemIdx;
+					selected = promptItem;
 				}}
 				on:focus={() => {}}
 				data-selected={itemIdx === selectedIdx}
@@ -433,7 +451,7 @@
 		{$i18n.t('Skills')}
 	</div>
 
-	{#each skills as skill, skillIdx}
+	{#each skills as skill, skillIdx (skill.id)}
 		{@const itemIdx = commandItems.length + filteredPrompts.length + skillIdx}
 		<Tooltip
 			content={getSkillTooltipContent(skill)}
@@ -447,10 +465,10 @@
 					: ''}"
 				type="button"
 				on:click={() => {
-					onSelect({ type: 'skill', data: skill });
+					select({ type: 'skill', data: skill });
 				}}
 				on:mousemove={() => {
-					selectedIdx = itemIdx;
+					selected = skill;
 				}}
 				on:focus={() => {}}
 				data-selected={itemIdx === selectedIdx}
@@ -477,7 +495,7 @@
 			{$i18n.t('Workspace Skills')}
 		</div>
 
-		{#each ocuSkills as skill, ocuIdx}
+		{#each ocuSkills as skill, ocuIdx (skill.name)}
 			{@const itemIdx = commandItems.length + filteredPrompts.length + skills.length + ocuIdx}
 			<Tooltip
 				content={getSkillTooltipContent(skill)}
@@ -491,8 +509,8 @@
 						? 'bg-gray-50/40 dark:bg-gray-800/40 selected-command-option-button'
 						: ''}"
 					type="button"
-					on:click={() => onSelect({ type: 'ocu_skill', data: skill })}
-					on:mousemove={() => (selectedIdx = itemIdx)}
+					on:click={() => select({ type: 'ocu_skill', data: skill })}
+					on:mousemove={() => (selected = skill)}
 					data-selected={itemIdx === selectedIdx}
 				>
 					<Cube className="size-3.5 shrink-0" />

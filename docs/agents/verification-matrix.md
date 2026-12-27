@@ -115,3 +115,9 @@ The browser holds a save or clear request while the user closes the editor and t
 ### Web page / UI — native dollar mentions
 
 `make verify-ui` runs the `/workspace/skills/dollar` case in `skill-center.e2e.ts`. An employee opens a saved chat, selects a second-page skill with the mouse, adds a shared skill, selects it with Enter and removes it. The same document then excludes it and an inactive item. The test checks the inserted ID and label, arrow keys, Tab and the existing message label. It projects the model list and checks no unexpected console or page errors. Screenshot in `.run/ui-evidence/skill-dollar.png`. `Commands/Skills.test.ts` covers delayed and incomplete reads, write invalidation and account changes. Message encoding is covered separately by the rich text round-trip tests.
+
+### Workspace tabs — slash skill selection
+
+`make verify-ui-ocu` runs `ocu-skill-display-name.e2e.ts`. A private package and an employee's published native skill have the same key and Chinese name. Before the reader adds the native skill, only the package appears. After adding, the reader selects the package with the keyboard and the native skill by click. The test checks the two different markers in the same outgoing message and the labels in the saved chat. Screenshot in `.run/ui-evidence/skill-slash.png`. With the browser workspace flag off, `ocu-skills.e2e.ts` checks that commands, a real prompt and a native skill remain available without a package request. No unexpected console or page errors.
+
+`make test-frontend` exercises out-of-order results, changes of login and availability, and empty or failed groups. A disabled package stays available for a tool-call label even when the menu omits it.
