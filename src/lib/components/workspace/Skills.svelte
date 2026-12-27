@@ -23,7 +23,7 @@
 	} from '$lib/stores';
 	import { workspaceFilesEnabled } from '$lib/apis/ocu';
 	import { goto } from '$app/navigation';
-	import { deleteSkillById, toggleSkillById } from '$lib/apis/skills';
+	import { toggleSkillById } from '$lib/apis/skills';
 	import { downloadSkill } from '$lib/apis/ocu/skills';
 	import {
 		getSkillCenter,
@@ -35,10 +35,9 @@
 	} from '$lib/apis/skill-center';
 
 	import Tooltip from '../common/Tooltip.svelte';
-	import DeleteConfirmDialog from '$lib/components/common/ConfirmDialog.svelte';
+	import SkillDelete from './Skills/SkillDelete.svelte';
 	import Pencil from '../icons/Pencil.svelte';
 	import Download from '../icons/Download.svelte';
-	import GarbageBin from '../icons/GarbageBin.svelte';
 	import Search from '../icons/Search.svelte';
 	import XMark from '../icons/XMark.svelte';
 	import Spinner from '../common/Spinner.svelte';
@@ -53,8 +52,9 @@
 
 	let editingLabel = false;
 	let labelTarget: SkillItem;
-	const labelWrites = _skills.labelWrites;
-	let saving = false;
+	const itemWrites = _skills.itemWrites;
+	let busy = false;
+	$: saving = busy || !!$itemWrites;
 	let access: SkillAccess;
 	$: admin = $user?.role === 'admin';
 	$: packageAccess = admin && workspaceFilesEnabled($config);
@@ -71,8 +71,6 @@
 
 	const views: SkillView[] = ['all', 'mine'];
 	let view: SkillView = 'all';
-	let selectedSkill: SkillItem | null = null;
-	let showDeleteConfirm = false;
 
 	let filteredItems: SkillItem[] | null = null;
 	let total = 0;
@@ -90,8 +88,7 @@
 		loaded = false;
 		readSequence++;
 		clearTimeout(searchDebounceTimer);
-		filteredItems = selectedSkill = null;
-		showDeleteConfirm = false;
+		filteredItems = null;
 		workspaceActions.set([]);
 		window.location.reload();
 		return false;
@@ -204,15 +201,12 @@
 		}
 	};
 
-	const manage = async (
-		skill: SkillItem | null,
-		action: 'toggle' | 'delete' | 'choice' | 'publish'
-	) => {
+	const manage = async (skill: SkillItem, action: 'toggle' | 'choice' | 'publish') => {
 		if (
-			!skill ||
 			!loaded ||
 			!verifyViewer() ||
-			saving ||
+			busy ||
+			$itemWrites ||
 			loading ||
 			!filteredItems?.includes(skill)
 		)
@@ -224,23 +218,18 @@
 			(skill.kind !== 'native' || !skill.write_access || !mayManageNativeSkill($user, skill))
 		)
 			return;
-		saving = true;
+		busy = true;
 		const finish = _skills.beginWrite();
 		try {
 			if (action === 'publish') {
 				await setSkillPublication(token, skill, !skill.published);
 			} else if (action === 'choice') {
 				await setSkillAddition(token, skill, !skill.added);
-			} else if (action === 'toggle') {
+			} else {
 				const updated = await toggleSkillById(token, skill.key);
 				if (updated?.id !== skill.key || typeof updated.is_active !== 'boolean') {
 					throw new Error($i18n.t('Something went wrong :/'));
 				}
-			} else {
-				if ((await deleteSkillById(token, skill.key)) !== true) {
-					throw new Error($i18n.t('Something went wrong :/'));
-				}
-				if (verifyViewer()) toast.success($i18n.t('Skill deleted successfully'));
 			}
 		} catch (error) {
 			if (verifyViewer()) reportFailure(action === 'choice' || action === 'publish' ? null : error);
@@ -255,7 +244,7 @@
 						toast.error($i18n.t('Something went wrong :/'));
 				}
 			}
-			saving = false;
+			busy = false;
 		}
 	};
 
@@ -317,7 +306,7 @@
 			</div>
 		</Modal>
 	{/if}
-	<SkillAccess bind:this={access} bind:busy={saving} refresh={loadSkillItems} />
+	<SkillAccess bind:this={access} bind:busy refresh={loadSkillItems} />
 	<div class="space-y-3 pb-4">
 		<div class="flex h-8 w-full items-center gap-2">
 			<div class="flex min-w-0 flex-1">
@@ -346,12 +335,12 @@
 					</div>
 				{/if}
 			</div>
-			<SkillUpload bind:busy={saving} uploaded={showUploaded} />
+			<SkillUpload bind:busy uploaded={showUploaded} />
 			{#if packageAccess}
 				<button
 					type="button"
 					class="focus-ring mr-3 shrink-0 rounded-lg px-2 py-1 text-sm hover:bg-gray-100 dark:hover:bg-gray-800"
-					disabled={saving || !!$labelWrites}
+					disabled={saving}
 					on:click={() => access.open()}
 				>
 					{$i18n.t('Manage')} · {$i18n.t('Script package')}
@@ -432,16 +421,10 @@
 								<button
 									type="button"
 									aria-label={$i18n.t('Display name')}
-									disabled={saving || !!$labelWrites}
+									disabled={saving}
 									class="focus-ring flex size-6 items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 disabled:opacity-50 dark:hover:bg-gray-800"
 									on:click={() => {
-										if (
-											!verifyViewer() ||
-											saving ||
-											$labelWrites ||
-											loading ||
-											!filteredItems?.includes(skill)
-										)
+										if (!verifyViewer() || saving || loading || !filteredItems?.includes(skill))
 											return;
 										labelTarget = skill;
 										editingLabel = true;
@@ -469,20 +452,6 @@
 										<Pencil className="size-4" />
 									</button>
 								</Tooltip>
-								<Tooltip content={$i18n.t('Delete')}>
-									<button
-										class="focus-ring flex size-6 items-center justify-center rounded-lg text-gray-500 hover:bg-red-50 hover:text-red-600 dark:hover:bg-gray-800"
-										type="button"
-										aria-label={$i18n.t('Delete')}
-										on:click={() => {
-											if (!verifyViewer()) return;
-											selectedSkill = skill;
-											showDeleteConfirm = true;
-										}}
-									>
-										<GarbageBin className="size-4" />
-									</button>
-								</Tooltip>
 								<Switch
 									state={skill.is_active}
 									ariaLabel={$i18n.t('Enabled')}
@@ -491,6 +460,7 @@
 								/>
 							</fieldset>
 						{/if}
+						<SkillDelete item={skill} busy={saving} report={reportFailure} />
 					</SkillCard>
 				{/each}
 			</div>
@@ -508,16 +478,6 @@
 			</div>
 		{/if}
 	</div>
-
-	<DeleteConfirmDialog
-		bind:show={showDeleteConfirm}
-		title={$i18n.t('Delete skill?')}
-		on:confirm={() => manage(selectedSkill, 'delete')}
-	>
-		<div class=" text-sm text-gray-500 truncate">
-			{$i18n.t('This will delete')} <span class="font-normal">{selectedSkill?.name}</span>.
-		</div>
-	</DeleteConfirmDialog>
 {:else}
 	<div class="w-full h-full flex justify-center items-center">
 		<Spinner className="size-5" />

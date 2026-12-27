@@ -3,10 +3,10 @@
 	import type { Writable } from 'svelte/store';
 	import type { i18n as i18nType } from 'i18next';
 	import { toast } from 'svelte-sonner';
-	import { skills as cache, skillTotal } from '$lib/stores';
+	import { skills as cache } from '$lib/stores';
 
-	import { deleteSkill, getAdminSkills, type OcuAdminSkill } from '$lib/apis/ocu/skills';
-	import ConfirmDialog from '$lib/components/common/ConfirmDialog.svelte';
+	import { getAdminSkills, type OcuAdminSkill } from '$lib/apis/ocu/skills';
+	import SkillDelete from '$lib/components/workspace/Skills/SkillDelete.svelte';
 	import SkillDisplayName from '$lib/components/workspace/Skills/SkillDisplayName.svelte';
 	import SkillUpload from '$lib/components/workspace/Skills/SkillUpload.svelte';
 	import SkillAccess from '$lib/components/workspace/Skills/SkillAccess.svelte';
@@ -23,8 +23,7 @@
 	let access: SkillAccess;
 	let savingAccess = false;
 
-	let showDelete = false;
-	let deleteName = '';
+	const itemWrites = cache.itemWrites;
 
 	const reason = (error: unknown) => (error instanceof Error ? error.message : `${error}`);
 
@@ -36,23 +35,11 @@
 		}
 	};
 
-	const removeSkill = async () => {
-		const name = deleteName;
-		try {
-			await deleteSkill(localStorage.token, name);
-			skills = skills.filter((skill) => skill.name !== name);
-		} catch (error) {
-			toast.error(reason(error));
-		} finally {
-			skillTotal.refresh();
-		}
-	};
-
-	// A previous settings overlay may still be saving a label when this one opens.
+	// Wait for edits or deletions started in the previous settings overlay.
 	onMount(() => {
 		const currentViewer = cache.bindViewer();
 		let started = false;
-		return cache.labelWrites.subscribe((pending) => {
+		return itemWrites.subscribe((pending) => {
 			if (started || pending || !currentViewer()) return;
 			started = true;
 			loadSkills();
@@ -61,14 +48,6 @@
 </script>
 
 <SkillAccess bind:this={access} bind:busy={savingAccess} />
-
-<ConfirmDialog
-	bind:show={showDelete}
-	title={$i18n.t('Delete skill')}
-	message={$i18n.t('Delete the skill {{name}}? This cannot be undone.', { name: deleteName })}
-	confirmLabel={$i18n.t('Delete')}
-	on:confirm={removeSkill}
-/>
 
 <div class="flex flex-col h-full justify-between text-sm">
 	<h2 class="text-sm font-medium text-gray-900 dark:text-white mb-4">
@@ -94,23 +73,12 @@
 								data-cy="ocu-skills-access-{skill.name}"
 								class={actionButtonClass}
 								type="button"
-								disabled={savingAccess}
+								disabled={savingAccess || !!$itemWrites}
 								on:click={() => access.open({ kind: 'uploaded', key: skill.name })}
 							>
 								{$i18n.t('Access')}
 							</button>
-							<button
-								data-cy="ocu-skills-delete-{skill.name}"
-								disabled={savingAccess}
-								class={actionButtonClass}
-								type="button"
-								on:click={() => {
-									deleteName = skill.name;
-									showDelete = true;
-								}}
-							>
-								{$i18n.t('Delete')}
-							</button>
+							<SkillDelete item={skill} bind:management={skills} busy={savingAccess} settings />
 						</div>
 					</AdminSettingRow>
 				</div>

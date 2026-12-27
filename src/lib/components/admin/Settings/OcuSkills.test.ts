@@ -134,7 +134,7 @@ describe('admin workspace skills tab', () => {
 		component = undefined;
 		user.set(undefined);
 		config.set(undefined);
-		vi.clearAllMocks();
+		vi.resetAllMocks();
 		vi.unstubAllGlobals();
 		document.body.replaceChildren();
 	});
@@ -207,13 +207,17 @@ describe('admin workspace skills tab', () => {
 
 	it('deletes once after confirmation and removes the row', async () => {
 		vi.mocked(getAdminSkills).mockResolvedValue([skill('invoice-builder'), skill('pdf-tools')]);
-		vi.mocked(deleteSkill).mockResolvedValue(true);
+		vi.mocked(deleteSkill).mockImplementation(async () => {
+			vi.mocked(getAdminSkills).mockResolvedValue([skill('pdf-tools')]);
+			return true;
+		});
 		await render();
 		byCy('ocu-skills-delete-invoice-builder')!.click();
 		await tick();
 		dialogButton('Delete')!.click();
 		await vi.waitFor(() => expect(rowNames()).toEqual(['ocu-skills-row-pdf-tools']));
 		expect(deleteSkill).toHaveBeenCalledTimes(1);
+		expect(getAdminSkills).toHaveBeenCalledTimes(2);
 		expect(deleteSkill).toHaveBeenCalledWith(TOKEN, 'invoice-builder');
 	});
 
@@ -226,6 +230,39 @@ describe('admin workspace skills tab', () => {
 		dialogButton('Delete')!.click();
 		await vi.waitFor(() => expect(toast.error).toHaveBeenCalledWith('Not found'));
 		expect(rowNames()).toEqual(['ocu-skills-row-invoice-builder']);
+	});
+
+	it.each([true, false])(
+		'distinguishes a confirmed delete (%s) when the next listing fails',
+		async (confirmed) => {
+			vi.mocked(getAdminSkills)
+				.mockResolvedValueOnce([skill('invoice-builder')])
+				.mockRejectedValueOnce(new Error('Listing failed'));
+			vi.mocked(deleteSkill).mockResolvedValueOnce(confirmed);
+			await render();
+			byCy('ocu-skills-delete-invoice-builder')!.click();
+			await tick();
+			dialogButton('Delete')!.click();
+			await vi.waitFor(() => expect(toast.error).toHaveBeenCalledWith('Listing failed'));
+			expect(rowNames()).toEqual(confirmed ? [] : ['ocu-skills-row-invoice-builder']);
+			expect(toast.success).toHaveBeenCalledTimes(confirmed ? 1 : 0);
+			expect(deleteSkill).toHaveBeenCalledOnce();
+		}
+	);
+
+	it('reconciles a lost delete response without announcing success or resending it', async () => {
+		vi.mocked(getAdminSkills)
+			.mockResolvedValueOnce([skill('invoice-builder')])
+			.mockResolvedValueOnce([]);
+		vi.mocked(deleteSkill).mockRejectedValueOnce(new Error('Offline'));
+		await render();
+		byCy('ocu-skills-delete-invoice-builder')!.click();
+		await tick();
+		dialogButton('Delete')!.click();
+		await vi.waitFor(() => expect(rowNames()).toEqual([]));
+		expect(deleteSkill).toHaveBeenCalledOnce();
+		expect(toast.error).toHaveBeenCalledWith('Offline');
+		expect(toast.success).not.toHaveBeenCalled();
 	});
 
 	it('opens the access editor with the stored grants and saves a change as three-key grants', async () => {

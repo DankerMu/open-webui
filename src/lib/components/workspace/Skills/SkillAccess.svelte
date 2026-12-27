@@ -21,6 +21,7 @@
 	} from '$lib/utils/skill-management';
 	import AccessControlModal from '../common/AccessControlModal.svelte';
 	import SkillDisplayName from './SkillDisplayName.svelte';
+	import SkillDelete from './SkillDelete.svelte';
 	import AccessButton from '$lib/components/common/AccessButton.svelte';
 	import Modal from '$lib/components/common/Modal.svelte';
 	import XMark from '$lib/components/icons/XMark.svelte';
@@ -31,7 +32,7 @@
 	export let refresh: (() => Promise<void>) | undefined = undefined;
 	const token = localStorage.token;
 	const currentViewer = skills.bindViewer();
-	const labelWrites = skills.labelWrites;
+	const itemWrites = skills.itemWrites;
 	let active = true;
 	onDestroy(() => (active = false));
 
@@ -73,7 +74,7 @@
 
 	// The full management listing never enters the personal card or count stores.
 	export async function open(item?: Target, visible?: () => boolean) {
-		if (busy || editing || !authorized(item) || (!item && get(labelWrites))) return;
+		if (busy || editing || !authorized(item) || (!item && get(itemWrites))) return;
 		busy = true;
 		try {
 			if (item) {
@@ -177,9 +178,10 @@
 						</div>
 						<SkillDisplayName name={row.name} bind:displayName={row.display_name} {busy} />
 						<AccessButton
-							disabled={busy || !!$labelWrites}
+							disabled={busy || !!$itemWrites}
 							on:click={() => open({ kind: 'uploaded', key: row.name }, () => managing)}
 						/>
+						<SkillDelete item={row} bind:management={packages} {busy} />
 					</div>
 				{:else}
 					<p class="py-4 text-center text-sm text-gray-500">{$i18n.t('No skills uploaded yet.')}</p>

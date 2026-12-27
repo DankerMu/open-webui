@@ -935,7 +935,7 @@ Minimal mergeable slice: atomic: 同一显示名编辑流程包含保存、清�
 
 ## 41. [webui] 在中心确认删除技能
 
-- [ ] 41.1 复用技能卡片确认流程，迁移旧包删除控件及对应测试，旧入口复用该控件。警示名称保留和旧挂载时效，正确区分种类、键与管理权。用 `make verify-ui-ocu` 验证。取消不发请求，成功更新计数与分页，失败保留条目，删除不影响同键另一类技能。
+- [x] 41.1 复用技能卡片确认流程，迁移旧包删除控件及对应测试，旧入口复用该控件。警示名称保留和旧挂载时效，正确区分种类、键与管理权。用 `make verify-ui-ocu` 验证。取消不发请求，成功更新计数与分页，失败保留条目，删除不影响同键另一类技能。
 
 归属：卡片删除
 
@@ -948,6 +948,13 @@ Minimal mergeable slice: atomic: 同一显示名编辑流程包含保存、清�
 Suggested fixture level: expanded - 跨会话状态、权限或文件交互
 
 Minimal mergeable slice: atomic: 确认与删除必须绑定同一卡片身份，不能只替换提示。
+
+**#1323 验证范围**（任务 41.1）
+
+- 选用 API、Schema、Auth、File IO。说明型按原生键和既有写权限，脚本包按英文名和所有者管理权或管理员身份，各自使用现有删除接口。仅管理可见包不授个人读取，OCU 关闭时无包操作。确认明确类别和对象，包提示英文名称保留、运行中旧挂载需重建才失效。保留后端事务和名称保留规则。
+- 选用 Shared state、Error handling。取消、未授权、失效会话不发删除，Shift 不绕过确认，确认仅一次。成功重读正确清单并同步个人总数、名称缓存和末页回退。同键另一类不变。拒绝提示且保留条目，网络失败或异常回执不误报成功，按实际存储刷新，不盲目重发删除。
+- 选用 Legacy compatibility。中心和旧管理员设置复用确认控件，保留管理清单和原生行为。用前端单测与 `make verify-ui` 内含的 `make verify-ui-ocu` 隔离栈核对取消、确认、失败、同键保护及分页计数，交付桌面截图，无意外控制台或页面错误。
+- 选用 Documentation。更新验证矩阵和决策记录。执行 `make test-frontend`、`make typecheck`、`make lint-scoped`、`make coverage-gate PART=frontend`、`make anti-drift`、`make doc-gate`、`make decisions-verify`。不选 Resource limits、Config、Release，不改变资源上限、依赖或部署配置。
 
 ## 42. [webui] 在卡片管理脚本包个人开关
 
