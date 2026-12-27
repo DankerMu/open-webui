@@ -6,9 +6,12 @@ type SkillEntry = { key: string; is_active: boolean; enabled: boolean };
  * names nothing, and only its distinct non-empty strings count, in first-seen order. Of those,
  * only active, personally enabled entries survive. This never edits the agent's stored bindings.
  */
-export function defaultSkillIds(value: unknown, skills: SkillEntry[] | null): string[] {
+export function skillCandidates(value: unknown): string[] {
 	if (!Array.isArray(value)) return [];
-	const named = new Set(value.filter((id): id is string => typeof id === 'string' && id !== ''));
+	return [...new Set(value.filter((id): id is string => typeof id === 'string' && id !== ''))];
+}
+
+export function defaultSkillIds(value: unknown, skills: SkillEntry[] | null): string[] {
 	const usable = new Set(skills?.filter((s) => s.enabled && s.is_active).map((s) => s.key));
-	return [...named].filter((id) => usable.has(id));
+	return skillCandidates(value).filter((id) => usable.has(id));
 }

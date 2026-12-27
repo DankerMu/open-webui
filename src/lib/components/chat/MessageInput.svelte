@@ -795,10 +795,10 @@
 		.map((id) => ($models.find((model) => model.id === id) || {})?.filters ?? [])
 		.reduce((acc, filters) => acc.filter((f1) => filters.some((f2) => f2.id === f1.id)));
 
-	let showToolsButton = false;
+	const skillReadFailed = skills.failed;
 	$: showToolsButton = ($tools ?? []).length > 0 || ($toolServers ?? []).length > 0;
 
-	$: showSkillsButton = !!$skills?.length;
+	$: showSkillsButton = !!$skills?.length || $skillReadFailed;
 	$: selectedSkills = ($skills ?? []).filter((row) => selectedSkillIds.includes(row.key));
 
 	let showWebSearchButton = false;

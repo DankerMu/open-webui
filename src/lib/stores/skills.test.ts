@@ -63,6 +63,64 @@ describe('the complete manual skill cache', () => {
 		expect(get(cache)).toBeNull();
 		expect(await cache.forSend(['kept'])).toEqual(['kept']);
 	});
+	it('hides a warm listing until restored candidates have been checked and distinguishes empty from failed', async () => {
+		const { cache, fetch } = fixture();
+		fetch
+			.mockResolvedValueOnce(replyFor(old))
+			.mockResolvedValueOnce(replyFor(current))
+			.mockRejectedValueOnce(new Error('offline'))
+			.mockResolvedValueOnce(replyFor([]));
+		await cache.load();
+		expect(cache.restore(['removed', 3, 'kept', 'kept'])).toEqual(['removed', 'kept']);
+		expect(get(cache)).toBeNull();
+		expect(await cache.load()).toBe('ready');
+		expect(get(cache)).toEqual(current);
+		expect(cache.restore('invalid')).toEqual([]);
+		expect(fetch).toHaveBeenCalledTimes(2);
+		expect(cache.restore(['kept'])).toEqual(['kept']);
+		expect(await cache.load()).toBe('failed');
+		expect(get(cache.failed)).toBe(true);
+		expect(await cache.load()).toBe('ready');
+		expect(get(cache)).toEqual([]);
+		expect(get(cache.failed)).toBe(false);
+	});
+
+	it.each(['menu first', 'send first'] as const)(
+		'uses the latest successful full read for a concurrent send (%s)',
+		async (order) => {
+			const { cache, fetch } = fixture();
+			const send = Promise.withResolvers<Response>();
+			const menu = Promise.withResolvers<Response>();
+			fetch.mockReturnValueOnce(send.promise).mockReturnValueOnce(menu.promise);
+			const sending = cache.forSend(['removed', 'kept']);
+			const refreshing = cache.load(true);
+			if (order === 'send first') {
+				send.resolve(replyFor([...old, ...current]));
+				expect(fetch).toHaveBeenCalledTimes(2);
+				await new Promise((resolve) => setTimeout(resolve, 0));
+				expect(get(cache)).toBeNull();
+			}
+			menu.resolve(replyFor(current));
+			expect(await refreshing).toBe('ready');
+			if (order === 'menu first') send.resolve(replyFor([...old, ...current]));
+			expect(await sending).toEqual(['kept']);
+			expect(get(cache)).toEqual(current);
+		}
+	);
+
+	it('keeps both simultaneous sends on the latest read and reports a failed confirmation', async () => {
+		const { cache, fetch } = fixture();
+		for (const [result, expected] of [
+			[replyFor(current), ['kept']],
+			[Response.json(null), null]
+		] as const) {
+			fetch.mockResolvedValueOnce(replyFor(old)).mockResolvedValueOnce(result);
+			const first = cache.forSend(['kept']);
+			const second = cache.forSend(['kept']);
+			expect(await Promise.all([first, second])).toEqual([expected, expected]);
+		}
+	});
+
 	it.each(['login', 'write', 'later request'])(
 		'discards a late selection after a %s',
 		async (change) => {

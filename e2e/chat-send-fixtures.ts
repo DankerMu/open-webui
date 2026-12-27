@@ -132,6 +132,23 @@ export async function routeSocket(page: Page) {
 
 export const MODEL = 'fixture-generic';
 
+export const usableSkill = {
+	kind: 'native',
+	key: 'fixture-skill',
+	name: 'Fixture skill',
+	is_active: true,
+	enabled: true,
+	added: true,
+	default_enabled: false,
+	owned: false,
+	published: false,
+	write_access: false,
+	display_name: null,
+	description: null,
+	updated_at: 1,
+	owner: null
+};
+
 export type Body = { chat_id?: string; parent_id?: string | null; model: string };
 type StopEntry = { kind: 'stop-chat' | 'stop-task'; id: string; status?: number };
 // One ordered log of what crossed the network: completion requests and answers, and stop requests.
@@ -214,7 +231,7 @@ export async function stubSend(
 				data: models.map((model) => ({
 					...model,
 					owned_by: 'openai',
-					info: { meta: { capabilities: {} } }
+					info: model.info ?? { meta: { capabilities: {} } }
 				}))
 			}
 		})

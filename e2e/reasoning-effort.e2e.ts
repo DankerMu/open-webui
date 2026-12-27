@@ -1,7 +1,7 @@
 import { expect, type Page } from '@playwright/test';
 import * as fs from 'node:fs';
 import { NEW_CHAT_SETUP_WAIT_MS } from '../src/lib/components/chat/new-chat-setup';
-import { createChat, hold, token } from './chat-send-fixtures';
+import { createChat, hold, token, usableSkill } from './chat-send-fixtures';
 import { finishOnboarding, openAuthenticatedPage, test } from './ocu-auth';
 
 // Composer thinking-strength selector (openspec chat-reasoning-effort, evidence d). Models and the completion
@@ -359,24 +359,7 @@ async function stubDefaults(page: Page) {
 			route.fulfill({
 				json: {
 					total: 1,
-					items: [
-						{
-							kind: 'native',
-							key: 'fixture-skill',
-							name: 'Fixture skill',
-							is_active: true,
-							enabled: true,
-							added: true,
-							default_enabled: false,
-							owned: false,
-							published: false,
-							write_access: false,
-							display_name: null,
-							description: null,
-							updated_at: 1,
-							owner: null
-						}
-					]
+					items: [usableSkill]
 				}
 			})
 	);
