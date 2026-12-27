@@ -385,12 +385,16 @@ test('slash menu: a native skill is sent as a $ mention and injected', async ({ 
 
 		const searched = page.waitForRequest((request) => {
 			const url = new URL(request.url());
-			return url.pathname === '/api/v1/skills/list' && url.searchParams.get('query') === 'harness';
+			return (
+				url.pathname === '/api/v1/skill-center/' &&
+				url.searchParams.get('kind') === 'native' &&
+				url.searchParams.get('usable') === 'true' &&
+				url.searchParams.get('query') === 'harness'
+			);
 		});
 		await input.click();
 		await page.keyboard.type('/harness');
 		await searched;
-		// `harness` also matches admin@harness.local, so other admin skills may list; the new one sorts first.
 		const row = page.locator('#suggestions-container').locator('button', { hasText: NATIVE_NAME });
 		await expect(row).toBeVisible();
 		await expect(row).toHaveAttribute('data-selected', 'true');
@@ -520,20 +524,41 @@ test('workspace off: no skills tab and no skill request, even on the deep links'
 	await expect(page.locator('[data-cy^="ocu-skills-"]')).toHaveCount(0);
 	await expect(page.getByRole('tab', { name: TAB })).toHaveCount(0);
 
-	// The slash menu: the native list opens (positive control) and its debounced request has run.
-	await page.goto('/');
-	const input = page.locator('#chat-input');
-	await expect(input).toBeVisible();
-	const nativeSkills = page.waitForRequest(
-		(request) => new URL(request.url()).pathname === '/api/v1/skills/list'
-	);
-	await input.click();
-	await page.keyboard.type('/');
-	await expect(
-		page.locator('#suggestions-container').getByText('命令', { exact: true })
-	).toBeVisible();
-	await nativeSkills;
-	await expect(page.locator('[data-cy^="ocu-skills-slash-"]')).toHaveCount(0);
+	// Positive controls: commands, prompts and usable native skills still load.
+	const api = await admin(page);
+	const id = runPrefix('off');
+	const prompt = await post(api, '/api/v1/prompts/create', {
+		command: id,
+		name: '提示词对照',
+		content: '请整理回复'
+	});
+	try {
+		await addSkill(api, { id, name: '原生技能对照' });
+		await page.goto('/');
+		const input = page.locator('#chat-input');
+		await expect(input).toBeVisible();
+		const nativeSkills = page.waitForRequest((request) => {
+			const url = new URL(request.url());
+			return (
+				url.pathname === '/api/v1/skill-center/' &&
+				url.searchParams.get('kind') === 'native' &&
+				url.searchParams.get('usable') === 'true'
+			);
+		});
+		await input.click();
+		await page.keyboard.type('/');
+		const menu = page.locator('#suggestions-container');
+		await expect(menu.getByText('命令', { exact: true })).toBeVisible();
+		await nativeSkills;
+		await expect(menu.getByText('提示词对照', { exact: true })).toBeVisible();
+		await expect(menu.getByText('原生技能对照', { exact: true })).toBeVisible();
+		await expect(page.locator('[data-cy^="ocu-skills-slash-"]')).toHaveCount(0);
+	} finally {
+		await Promise.all([
+			removeQuietly(api, '/api/v1/prompts/id/' + prompt.id + '/delete'),
+			removeQuietly(api, '/api/v1/skills/id/' + id + '/delete')
+		]);
+	}
 
 	expect(requests).toEqual([]);
 	checkErrors(0);

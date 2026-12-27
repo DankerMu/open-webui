@@ -283,6 +283,17 @@ describe('ocu skills client', () => {
 		expect(calls[0].init.body).toBeUndefined();
 	});
 
+	it.each([
+		{ rows: null },
+		{ rows: [userListing[0], userListing[0]] },
+		{ rows: [{ ...userListing[0], name: 'other|id' }] },
+		{ rows: [{ ...userListing[0], display_name: 0 }] },
+		{ rows: [{ ...userListing[0], enabled: 'false' }] }
+	])('rejects malformed or ambiguous package metadata before rendering %#', async ({ rows }) => {
+		stubFetch(() => json(rows));
+		await expect(getUserSkills(TOKEN)).rejects.toThrow(/package/);
+	});
+
 	it('lists the readable skills with their enabled state from the trailing-slash route', async () => {
 		const calls = stubFetch(() => json(userListing));
 		await expect(getUserSkills(TOKEN)).resolves.toEqual(userListing);

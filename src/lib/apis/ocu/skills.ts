@@ -21,7 +21,7 @@ export type OcuAdminSkill = {
 	access_grants: OcuSkillGrant[];
 };
 
-// The shape GET / and POST /{name}/toggle return: a readable skill and the caller's switch.
+// GET / and POST /{name}/toggle return the caller's effective availability.
 export type OcuUserSkill = Pick<OcuAdminSkill, 'name' | 'description' | 'display_name'> & {
 	enabled: boolean;
 };
@@ -93,14 +93,18 @@ export function packageGrants(grants: unknown): OcuSkillGrant[] {
 	return grants;
 }
 
-export async function getAdminSkills(token: string): Promise<OcuAdminSkill[]> {
-	const rows = await requestSkills(token, 'GET', '/admin');
+function checkPackageNames(rows: unknown) {
 	if (
 		!Array.isArray(rows) ||
 		!rows.every((row) => validName(row?.name)) ||
 		new Set(rows.map((row) => row.name)).size !== rows.length
 	)
 		throw new Error('Invalid package listing');
+}
+
+export async function getAdminSkills(token: string): Promise<OcuAdminSkill[]> {
+	const rows = await requestSkills(token, 'GET', '/admin');
+	checkPackageNames(rows);
 	for (const row of rows) packageGrants(row.access_grants);
 	return rows;
 }
@@ -172,8 +176,20 @@ export const deleteSkill = (token: string, name: string): Promise<boolean> =>
 	requestSkills(token, 'DELETE', `/${encodeURIComponent(name)}`);
 
 // The listing route is `/` itself, so the URL keeps its trailing slash.
-export const getUserSkills = (token: string): Promise<OcuUserSkill[]> =>
-	requestSkills(token, 'GET', '/');
+export async function getUserSkills(token: string): Promise<OcuUserSkill[]> {
+	const rows: OcuUserSkill[] = await requestSkills(token, 'GET', '/');
+	checkPackageNames(rows);
+	if (
+		!rows.every(
+			(row) =>
+				typeof row.enabled === 'boolean' &&
+				typeof row.description === 'string' &&
+				(row.display_name === null || typeof row.display_name === 'string')
+		)
+	)
+		throw new Error('Invalid package metadata');
+	return rows;
+}
 
 export async function toggleSkill(
 	token: string,

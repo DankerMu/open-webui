@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { getContext, onDestroy } from 'svelte';
 	import { toast } from 'svelte-sonner';
-	import { getUsableNativeSkills } from '$lib/apis/skill-center';
+	import { getNativeSkillMentions } from '$lib/apis/skill-center';
 	import { skills, user } from '$lib/stores';
 	import type { Writable } from 'svelte/store';
 	import type { i18n as I18n } from 'i18next';
@@ -40,13 +40,8 @@
 		searchDebounceTimer = setTimeout(async () => {
 			if (!current()) return;
 			try {
-				const rows = await getUsableNativeSkills(localStorage.token, text.trim());
-				if (current())
-					filteredItems = rows.map(({ key, name, description }) => ({
-						id: key,
-						name,
-						description
-					}));
+				const rows = await getNativeSkillMentions(localStorage.token, text);
+				if (current()) filteredItems = rows;
 			} catch {
 				if (current()) toast.error($i18n.t('Something went wrong :/'));
 			}
