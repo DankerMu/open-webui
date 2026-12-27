@@ -55,7 +55,10 @@ def stub_server(tmp_path):
             'OCU_STUB_FIXTURES': str(fixtures),
         }
     )
-    proc = subprocess.Popen([os.environ.get('PYTHON', 'python3'), str(STUB)], env=env, start_new_session=True)
+    with (tmp_path / 'stub.log').open('wb') as log:
+        proc = subprocess.Popen(
+            [os.environ.get('PYTHON', 'python3'), str(STUB)], env=env, start_new_session=True, stderr=log
+        )
     deadline = time.time() + 5
     while time.time() < deadline:
         try:
@@ -387,7 +390,31 @@ def _prompt_scenarios(record: Path, scenarios: dict) -> None:
     staged.replace(record.with_name('fixtures.json'))
 
 
-def test_skill_prompt_is_scoped_to_one_user_and_chat_and_not_retained(stub_server, capfd):
+def _assert_prompt_private(base: str, exposed: str) -> None:
+    private = ('writer', 'shared-chat', 'example.test', 'private-cookie', 'synthetic-stub-token', base)
+    if any(value in exposed for value in (*private, 'chat_id=', 'user_email=')):
+        pytest.fail('Prompt response or access log disclosed private request data')
+
+
+@pytest.mark.parametrize(
+    'scenario,authenticated,status',
+    [('marked:report', True, 200), ('marked:report', False, 200), ('invalid', True, 500)],
+)
+def test_prompt_access_log_omits_request_context(stub_server, tmp_path, scenario, authenticated, status):
+    base, record = stub_server
+    _prompt_scenarios(record, {PROMPT_USER: scenario})
+    headers = PROMPT_HEADERS.copy() if authenticated else {}
+    headers['Cookie'] = 'private-cookie'
+    with (tmp_path / 'stub.log').open(encoding='utf-8') as log:
+        log.seek(0, os.SEEK_END)  # Exclude the startup banner containing the listening address.
+        assert _get(base + '/v1/models', {})[0] == 200
+        assert 'GET /v1/models ' in log.read()  # Prove we are reading the live child process.
+        got, reply_headers, body = _get(base + PROMPT_TARGET, headers)
+        assert got == status
+        _assert_prompt_private(base, log.read() + str(reply_headers) + body.decode())
+
+
+def test_skill_prompt_is_scoped_to_one_user_and_chat_and_not_retained(stub_server):
     base, record = stub_server
     _prompt_scenarios(
         record,
@@ -417,9 +444,7 @@ def test_skill_prompt_is_scoped_to_one_user_and_chat_and_not_retained(stub_serve
             assert entry[0].text == f'\n{name}\n'
             assert entry[1].text == '\nTest package\n'
             assert entry[2].text == f'\n/mnt/skills/user/{name}/SKILL.md\n'
-        exposed = body.decode() + str(headers) + capfd.readouterr().err
-        for private in ('writer', 'shared-chat', 'example.test', 'private-cookie', 'synthetic-stub-token', base):
-            assert private not in exposed
+        _assert_prompt_private(base, body.decode() + str(headers))
 
     for suffix in ('&user_email=', '&chat_id=', '&user_email=other%40example.test', '&chat_id=other'):
         assert _get(first + suffix, PROMPT_HEADERS)[2] == PLAIN_PROMPT
