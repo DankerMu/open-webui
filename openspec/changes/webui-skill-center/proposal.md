@@ -372,3 +372,11 @@ WebUI 的技能表、授权、接口、聊天与工作空间界面、测试和�
 - Blast radius: 最终不可用可能是未添加，也可能是个人关闭。用可用性反推开关会展示错误偏好，重复写入或旧会话还可能覆盖新选择。
 - Selected risk packs: API, Auth, Schema, Shared state, Resource limits, Error handling, Legacy compatibility, Documentation
 - Evidence floor: [任务 42.1](tasks.md) 及对应门禁。
+
+### #1325 · 按可用集合展示原生功能菜单
+
+- Issue type: feature
+- Fixture level: expanded（与上游建议一致）
+- Blast radius: 误用可读清单会把尚未添加或已停用的技能交给手选。以不完整搜索结果清理选择可能误删手选或干扰绑定。
+- Selected risk packs: API, Auth, Schema, Shared state, Resource limits, Error handling, Legacy compatibility, Documentation
+- Evidence floor: [任务 43.1](tasks.md) 及对应门禁。

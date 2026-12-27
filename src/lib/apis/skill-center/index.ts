@@ -25,6 +25,13 @@ export type SkillItem = Metadata &
 	({ kind: 'native'; is_active: boolean } | { kind: 'uploaded'; disabled: boolean });
 
 type SkillPage = { items: SkillItem[]; total: number };
+type SkillFilters = {
+	view?: SkillView;
+	page?: number;
+	query?: string;
+	kind?: SkillItem['kind'];
+	usable?: boolean;
+};
 
 function validItem(item: SkillItem) {
 	if (!item || typeof item.key !== 'string' || !item.key || typeof item.name !== 'string')
@@ -87,16 +94,12 @@ export async function setSkillAddition(
 
 export async function getSkillCenter(
 	token: string,
-	{
-		view = 'all',
-		page = 1,
-		query = '',
-		kind
-	}: { view?: SkillView; page?: number; query?: string; kind?: SkillItem['kind'] } = {}
+	{ view = 'all', page = 1, query = '', kind, usable }: SkillFilters = {}
 ): Promise<SkillPage> {
 	const params = new URLSearchParams({ view, page: String(page) });
 	if (query) params.set('query', query);
 	if (kind) params.set('kind', kind);
+	if (usable !== undefined) params.set('usable', String(usable));
 	const response = await fetch(`${WEBUI_API_BASE_URL}/skill-center/?${params}`, {
 		method: 'GET',
 		headers: { Authorization: `Bearer ${token}` }
@@ -115,24 +118,41 @@ export async function getSkillCenter(
 	return result;
 }
 
-// The preferences tab shows all readable packages. The lightweight OCU list
-// only has effective availability, which cannot distinguish two kinds of off.
-export async function getPackagePreferences(token: string) {
-	const rows = new Map<string, Extract<SkillItem, { kind: 'uploaded' }>>();
+// Publish a list only once every page has arrived with the same scope and total.
+async function readPages<K extends SkillItem['kind']>(
+	token: string,
+	kind: K,
+	filters: Pick<SkillFilters, 'query' | 'usable'>
+) {
+	type Row = Extract<SkillItem, { kind: K }>;
+	const matches = (item: SkillItem): item is Row => item.kind === kind;
+	const rows = new Map<string, Row>();
+	const subject = kind === 'uploaded' ? 'package' : 'native skill';
 	let total: number | undefined;
 	for (let page = 1; ; page++) {
-		const result = await getSkillCenter(token, { kind: 'uploaded', page });
+		const result = await getSkillCenter(token, { kind, page, ...filters });
 		total ??= result.total;
 		if (
 			result.total !== total ||
 			result.items.length !== Math.min(SKILLS_PER_PAGE, total - rows.size)
 		)
-			throw new Error('Incomplete package listing');
+			throw new Error(`Incomplete ${subject} listing`);
 		for (const item of result.items) {
-			if (item.kind !== 'uploaded' || rows.has(item.key))
-				throw new Error('Invalid package listing');
+			if (!matches(item) || rows.has(item.key)) throw new Error(`Invalid ${subject} listing`);
 			rows.set(item.key, item);
 		}
 		if (rows.size === total) return Array.from(rows.values());
 	}
+}
+
+// The preferences tab needs all readable packages, including disabled ones.
+export const getPackagePreferences = (token: string) => readPages(token, 'uploaded', {});
+
+export async function getUsableNativeSkills(token: string, query = '') {
+	const items = await readPages(token, 'native', { usable: true, query });
+	if (
+		!items.every((item) => item.enabled && item.is_active && (item.default_enabled || item.added))
+	)
+		throw new Error('Invalid usable native skill listing');
+	return items;
 }

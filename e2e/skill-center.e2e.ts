@@ -1,16 +1,181 @@
-import { expect } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import { admin, openAuthenticatedPage, post, test } from './ocu-auth';
 import { submitSignIn } from './owner-sign-in';
 import {
 	addMember,
+	addSkill,
 	afterPaint,
 	cleanUp,
 	collectErrors,
+	createAgent,
 	openMemberContext,
 	runPrefix
 } from './agent-fixtures';
 
 const listPath = '/api/v1/skill-center/';
+
+const menuRow = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+
+async function exerciseMenuSearch(page: Page) {
+	const search = page.getByRole('textbox', { name: '搜索技能' });
+	const last = menuRow(page, '月度汇总 31');
+	const results = (query: string) => (url: URL) =>
+		url.pathname === listPath && url.searchParams.get('query') === query;
+	const release = Promise.withResolvers<void>();
+	const delayed = results('月度汇总 01');
+	await page.route(delayed, async (route) => {
+		const response = await route.fetch();
+		await release.promise;
+		await route.fulfill({ response });
+	});
+	try {
+		const started = page.waitForRequest((request) => delayed(new URL(request.url())));
+		await search.fill('月度汇总 01');
+		await started;
+		const second = page.waitForResponse((response) => {
+			const url = new URL(response.url());
+			return results('月度汇总')(url) && url.searchParams.get('page') === '2';
+		});
+		await search.fill('月度汇总');
+		expect((await second).status()).toBe(200);
+		await expect(last).toBeVisible();
+		const late = page.waitForResponse((response) => delayed(new URL(response.url())));
+		release.resolve();
+		await (await late).finished();
+		await afterPaint(page);
+		await last.click();
+		await expect(last).toHaveAttribute('aria-pressed', 'true');
+		await search.fill('月度汇总 31');
+		await expect(menuRow(page, '月度汇总 01')).toHaveCount(0);
+		await expect(last).toHaveAttribute('aria-pressed', 'true');
+		await page.screenshot({ path: '.run/ui-evidence/skill-menu.png', animations: 'disabled' });
+	} finally {
+		release.resolve();
+	}
+}
+
+test('route /workspace/skills/menu selects usable native skills independently of bindings', async ({
+	page,
+	browser
+}) => {
+	test.setTimeout(120_000);
+	const check = collectErrors(page);
+	await openAuthenticatedPage(page);
+	const api = await admin(page);
+	const id = runPrefix('menu');
+	const member = await addMember(api, id);
+	const skills: string[] = [];
+	const agents: string[] = [];
+	try {
+		const grants = [{ principal_type: 'user', principal_id: member.id, permission: 'read' }];
+		const name = '采购审批';
+		await post(api, '/api/v1/skills/create', { id, name, content: '审批', access_grants: grants });
+		skills.push(id);
+		await createAgent(api, {
+			id,
+			name: '助理',
+			baseModelId: id + '-base',
+			meta: { skillIds: [id] },
+			grants
+		});
+		agents.push(id);
+		const stored = async () => {
+			const response = await api.request.get('/api/v1/models/model?id=' + id, {
+				headers: api.headers
+			});
+			expect(response.status()).toBe(200);
+			return response.json();
+		};
+		const context = await openMemberContext(browser, member);
+		try {
+			await context.addInitScript(() => localStorage.setItem('locale', 'zh-CN'));
+			const chat = await context.newPage();
+			chat.setDefaultTimeout(15_000);
+			const errors = collectErrors(chat, [
+				{ path: listPath, status: 400, times: 1, clientLog: false }
+			]);
+			await chat.goto('/workspace/skills');
+			const employee = await admin(chat);
+			// Oldest and lexically last within a tied second, so 31 is always on a later page.
+			for (let n = 31; n >= 0; n--) {
+				const number = String(n).padStart(2, '0');
+				const key = id + '-' + number;
+				await addSkill(employee, { id: key, name: '月度汇总 ' + number });
+				skills.push(key);
+			}
+			await post(employee, '/api/v1/skills/id/' + id + '-00/toggle');
+			// The baseline has no model provider. Offer the saved agent in its model list.
+			const info = await stored();
+			await chat.route(
+				(url) => url.pathname === '/api/models',
+				(route) => route.fulfill({ json: { data: [{ id, name: info.name, info }] } })
+			);
+			const requests: string[] = [];
+			chat.on('request', (request) => {
+				const url = new URL(request.url());
+				if (url.pathname === listPath && url.searchParams.get('kind') === 'native')
+					requests.push(url.searchParams.get('usable') ?? '');
+			});
+			await chat.goto('/?models=' + id);
+			const origin = await chat.evaluate(() => performance.timeOrigin);
+			const open = async () => {
+				await chat.locator('#integration-menu-button').click();
+				await chat.getByRole('button', { name: /^技能\s*\d+/ }).click();
+				await expect(menuRow(chat, '月度汇总 01')).toBeVisible();
+			};
+			const shared = menuRow(chat, name);
+			await open();
+			await expect(shared).toHaveCount(0);
+			await expect(menuRow(chat, '月度汇总 00')).toHaveCount(0);
+			await exerciseMenuSearch(chat);
+			const search = chat.getByRole('textbox', { name: '搜索技能' });
+			await search.fill(name);
+			await expect(chat.getByText('没有找到技能', { exact: true })).toBeVisible();
+			const choose = async (added: boolean) => {
+				const response = await chat.request.put(listPath + 'native/' + id + '/install', {
+					data: { added }
+				});
+				expect(await response.json()).toMatchObject({ key: id, added, enabled: added });
+			};
+			await choose(true);
+			await search.fill('');
+			await expect(shared).toBeVisible();
+			await expect(menuRow(chat, '月度汇总 31')).toHaveAttribute('aria-pressed', 'true');
+			await shared.click();
+			await expect(shared).toHaveAttribute('aria-pressed', 'true');
+			await chat.keyboard.press('Escape');
+			await choose(false);
+			await open();
+			await expect(shared).toHaveCount(0);
+			await choose(true);
+			await search.fill(name);
+			await expect(shared).toHaveAttribute('aria-pressed', 'false');
+			await post(api, '/api/v1/skills/id/' + id + '/access/update', { access_grants: [] });
+			await search.fill('');
+			await expect(menuRow(chat, '月度汇总 01')).toBeVisible();
+			await expect(shared).toHaveCount(0);
+			await chat.route(
+				(url) => url.pathname === listPath && url.searchParams.get('query') === '失败',
+				(route) => route.fulfill({ status: 400, json: {} })
+			);
+			await search.fill('失败');
+			await expect(chat.getByText('发生错误', { exact: true })).toBeVisible();
+			await expect(menuRow(chat, '月度汇总 31')).toHaveCount(0);
+			await search.fill('');
+			await expect(menuRow(chat, '月度汇总 31')).toHaveAttribute('aria-pressed', 'true');
+			expect(requests.length).toBeGreaterThan(5);
+			expect(requests.every((usable) => usable === 'true')).toBe(true);
+			expect(await chat.evaluate(() => performance.timeOrigin)).toBe(origin);
+			expect((await stored()).meta.skillIds).toEqual([id]);
+			errors();
+		} finally {
+			await context.close();
+		}
+	} finally {
+		await cleanUp(api, { agents, skills, userId: member.id });
+	}
+	check(0);
+});
 
 test('route /workspace/skills retires a card when another tab signs in', async ({
 	page,

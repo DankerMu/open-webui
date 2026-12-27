@@ -981,7 +981,7 @@ Minimal mergeable slice: atomic: 关闭偏好和最终可用状态须在同一�
 
 ## 43. [webui] 按可用集合展示原生功能菜单
 
-- [ ] 43.1 分离个人可用列表和可读缓存，功能菜单与搜索从完整可用集合读取。保留已绑定技能的独立后端注入。用 `make verify-ui`（桌面浏览器）验证。仅当前可用项可手选，第二页可查，失权或移除后同会话刷新，搜索迟到不能覆盖新结果，绑定不被改写。
+- [x] 43.1 分离个人可用列表和可读缓存，功能菜单与搜索从完整可用集合读取。保留已绑定技能的独立后端注入。用 `make verify-ui`（桌面浏览器）验证。仅当前可用项可手选，第二页可查，失权或移除后同会话刷新，搜索迟到不能覆盖新结果，绑定不被改写。
 
 归属：聊天功能菜单
 
@@ -994,6 +994,13 @@ Minimal mergeable slice: atomic: 关闭偏好和最终可用状态须在同一�
 Suggested fixture level: expanded - 工作空间权限、状态或旧交互兼容
 
 Minimal mergeable slice: atomic: 搜索和默认列表属于同一个手选入口。
+
+**#1325 验证范围**（任务 43.1）
+
+- 选用 API、Auth、Schema、Resource limits。功能菜单和搜索只从 `GET /api/v1/skill-center/` 的 `kind=native&usable=true` 完整集合取值。验证本人、默认可用及已添加项能选，未添加、停用、失权、同键包不混入。超过 30 条时能找到并选择第二页技能。核对空结果、标识与分页完整性，不能展示残缺清单。
+- 选用 Shared state、Error handling。个人可用列表与可读缓存分开。同页添加、移除和失权后再打开或搜索只见当前可用项。迟到查询和旧会话不能覆盖最新结果，读取失败不沿用过期可选项，恢复后可重试。过滤或未完成的读取不能丢掉其他有效选择。
+- 选用 Legacy compatibility。保留工具菜单、原生技能管理及可读缓存调用方，菜单操作不改存储的智能体绑定和后端独立注入。只改功能菜单手选路径，美元符号、斜杠入口和输入按钮、草稿、默认预选由 #1326、#1327、#1330 验证。用前端单测和 `make verify-ui` 桌面验证请求、选择和同页刷新，交付截图，无意外控制台或页面错误。
+- 选用 Documentation。更新验证矩阵和决策记录。执行 `make test-frontend`、`make typecheck`、`make lint-scoped`、`make coverage-gate PART=frontend`、`make anti-drift`、`make doc-gate`、`make decisions-verify`。不选 File IO、Config、Release，不改变文件读写、资源上限、依赖或部署配置。
 
 ## 44. [webui] 按可用集合筛选美元符号提及
 

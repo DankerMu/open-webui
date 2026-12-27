@@ -6,7 +6,7 @@
 
 	import { deleteOAuthSession } from '$lib/apis/auths';
 	import { getTools } from '$lib/apis/tools';
-	import { getSkills } from '$lib/apis/skills';
+	import { getUsableNativeSkills } from '$lib/apis/skill-center';
 
 	import { toast } from 'svelte-sonner';
 
@@ -34,7 +34,6 @@
 		name: string;
 		description?: string;
 		meta?: { description?: string };
-		is_active?: boolean;
 		authenticated?: boolean;
 		has_user_valves?: boolean;
 		[key: string]: any;
@@ -72,39 +71,35 @@
 	let tab = '';
 
 	let tools: Record<string, IntegrationItem> | null = null;
-	let skills: Record<string, IntegrationItem> | null = null;
+	type MenuSkill = Awaited<ReturnType<typeof getUsableNativeSkills>>[number];
+	const currentViewer = _skills.bindViewer();
+	const writes = _skills.writes;
+	let skills: MenuSkill[] | null = null;
+	let skillFailed = false;
 	let toolQuery = '';
 	let skillQuery = '';
 	let searchedToolQuery = '';
-	let searchedSkillQuery = '';
 	let toolSearchDebounceTimer: ReturnType<typeof setTimeout>;
 	let skillSearchDebounceTimer: ReturnType<typeof setTimeout>;
 	let toolRequestId = 0;
 	let skillRequestId = 0;
 
 	$: toolIds = Object.keys(tools ?? {});
-	$: skillIds = Object.keys(skills ?? {});
 
 	$: if (show && toolQuery !== searchedToolQuery) {
 		scheduleToolSearch();
 	}
 
-	$: if (show && skillQuery !== searchedSkillQuery) {
-		scheduleSkillSearch();
-	}
+	$: scheduleSkillSearch(show && !!$user && !$writes, skillQuery);
 
 	$: if (show) {
-		init();
+		loadTools();
 	}
 
 	let fileUploadEnabled = true;
 	$: fileUploadEnabled =
 		fileUploadCapableModels.length === selectedModels.length &&
 		($user?.role === 'admin' || $user?.permissions?.chat?.file_upload);
-
-	const init = async () => {
-		await Promise.all([loadTools(), loadSkills()]);
-	};
 
 	const setTools = (toolItems: IntegrationItem[] | null, query = '') => {
 		const q = query.trim().toLowerCase();
@@ -140,23 +135,6 @@
 		}
 	};
 
-	const setSkills = (skillItems: IntegrationItem[] | null, query = '') => {
-		skills = (skillItems ?? [])
-			.filter((skill) => skill.is_active)
-			.reduce<Record<string, IntegrationItem>>((a, skill) => {
-				a[skill.id] = {
-					...skill,
-					name: skill.name,
-					description: skill.description
-				};
-				return a;
-			}, {});
-
-		if (!query.trim()) {
-			selectedSkillIds = selectedSkillIds.filter((id) => Object.keys(skills ?? {}).includes(id));
-		}
-	};
-
 	const loadTools = async (query = toolQuery) => {
 		const requestId = ++toolRequestId;
 		const q = query.trim();
@@ -176,38 +154,40 @@
 		setTools($_tools, q);
 	};
 
-	const loadSkills = async (query = skillQuery) => {
+	// Each open and search reads the current user's usable set, never the editor's readable cache.
+	function scheduleSkillSearch(enabled: boolean, query: string) {
+		clearTimeout(skillSearchDebounceTimer);
 		const requestId = ++skillRequestId;
-		const q = query.trim();
-		searchedSkillQuery = query;
+		skills = null;
+		skillFailed = false;
+		if (!enabled || !currentViewer()) return;
+		if (query.trim()) {
+			skillSearchDebounceTimer = setTimeout(() => loadSkills(requestId, query.trim()), 200);
+		} else loadSkills(requestId, '');
+	}
 
-		if (q) {
-			const skillItems = await getSkills(localStorage.token, q).catch(() => []);
-			if (requestId !== skillRequestId) return;
-			setSkills(skillItems, q);
-			return;
+	async function loadSkills(requestId: number, query: string) {
+		const current = () => requestId === skillRequestId && currentViewer();
+		if (!current()) return;
+		try {
+			const rows = await getUsableNativeSkills(localStorage.token, query);
+			if (!current()) return;
+			skills = rows;
+			if (!query) {
+				const keys = new Set(rows.map((row) => row.key));
+				selectedSkillIds = selectedSkillIds.filter((id) => keys.has(id));
+			}
+		} catch {
+			if (!current()) return;
+			skillFailed = true;
+			toast.error($i18n.t('Something went wrong :/'));
 		}
-
-		const result = await _skills.load();
-		if (requestId !== skillRequestId) return;
-		if (result !== 'ready') {
-			skills = null;
-			return;
-		}
-		setSkills($_skills, q);
-	};
+	}
 
 	const scheduleToolSearch = () => {
 		clearTimeout(toolSearchDebounceTimer);
 		toolSearchDebounceTimer = setTimeout(() => {
 			loadTools();
-		}, 200);
-	};
-
-	const scheduleSkillSearch = () => {
-		clearTimeout(skillSearchDebounceTimer);
-		skillSearchDebounceTimer = setTimeout(() => {
-			loadSkills();
 		}, 200);
 	};
 
@@ -237,25 +217,21 @@
 		}
 	};
 
-	const toggleSkill = async (skillId: string) => {
-		const skill = skills?.[skillId];
-		if (!skill) return;
-
-		const state = !selectedSkillIds.includes(skillId);
-		await tick();
-
-		if (state) {
-			selectedSkillIds = [...selectedSkillIds, skillId];
-		} else {
-			selectedSkillIds = selectedSkillIds.filter((id) => id !== skillId);
-		}
+	const toggleSkill = (skill: MenuSkill) => {
+		if (!show || $writes || !currentViewer() || !skills?.includes(skill)) return;
+		selectedSkillIds = selectedSkillIds.includes(skill.key)
+			? selectedSkillIds.filter((id) => id !== skill.key)
+			: [...selectedSkillIds, skill.key];
 	};
 
 	onDestroy(() => {
+		skillRequestId++;
 		clearTimeout(toolSearchDebounceTimer);
 		clearTimeout(skillSearchDebounceTimer);
 	});
 </script>
+
+<svelte:window on:storage={() => !currentViewer() && scheduleSkillSearch(false, '')} />
 
 <Dropdown
 	bind:show
@@ -264,6 +240,7 @@
 		if (state === false) {
 			toolQuery = '';
 			skillQuery = '';
+			if (tab === 'skills') tab = '';
 			onClose();
 		}
 	}}
@@ -301,11 +278,12 @@
 							</button>
 						{/if}
 
-						{#if skills && Object.keys(skills).length > 0}
+						{#if skillFailed || skills?.length}
 							<button
 								class="flex w-full justify-between gap-2 items-center h-[1.6875rem] px-2 text-[0.8125rem] font-normal cursor-pointer rounded-xl hover:bg-gray-50/40 dark:hover:bg-gray-800/40"
 								on:click={() => {
 									tab = 'skills';
+									if (skillFailed) scheduleSkillSearch(show && !$writes, skillQuery);
 								}}
 							>
 								<Cube className="size-3.5" strokeWidth="1.75" />
@@ -313,7 +291,9 @@
 								<div class="flex items-center w-full justify-between">
 									<div class=" line-clamp-1">
 										{$i18n.t('Skills')}
-										<span class="ml-0.5 text-gray-500">{Object.keys(skills).length}</span>
+										<span class="ml-0.5 text-gray-500"
+											>{skillFailed ? $i18n.t('Retry') : skills?.length}</span
+										>
 									</div>
 
 									<div class="text-gray-500">
@@ -547,7 +527,7 @@
 																// Refresh tools to update authenticated state
 																_tools.set(await getTools(localStorage.token));
 																selectedToolIds = selectedToolIds.filter((id) => id !== toolId);
-																await init();
+																await loadTools();
 															} catch (err) {
 																toast.error(err ?? $i18n.t('Failed to disconnect'));
 															}
@@ -589,7 +569,7 @@
 						{/if}
 					</div>
 				</div>
-			{:else if tab === 'skills' && skills}
+			{:else if tab === 'skills'}
 				<div class="flex max-h-72 min-h-0 flex-col gap-0.5" in:fly={{ x: 20, duration: 150 }}>
 					<button
 						class="flex w-full justify-between gap-2 items-center h-[1.6875rem] px-2 text-[0.8125rem] font-normal cursor-pointer rounded-xl hover:bg-gray-50/40 dark:hover:bg-gray-800/40"
@@ -603,7 +583,7 @@
 						<div class="flex items-center w-full justify-between">
 							<div>
 								{$i18n.t('Skills')}
-								<span class="ml-0.5 text-gray-500">{skillIds.length}</span>
+								<span class="ml-0.5 text-gray-500">{skills?.length ?? 0}</span>
 							</div>
 						</div>
 					</button>
@@ -611,36 +591,41 @@
 					<SearchInput bind:value={skillQuery} placeholder={$i18n.t('Search skills')} />
 
 					<div class="min-h-0 flex-1 overflow-y-auto overflow-x-hidden scrollbar-thin">
-						{#if skillIds.length === 0}
+						{#if skillFailed}
+							<button
+								type="button"
+								class="w-full rounded-xl px-2 py-2 text-sm hover:bg-gray-100 dark:hover:bg-gray-800"
+								on:click={() => scheduleSkillSearch(show && !$writes, skillQuery)}
+							>
+								{$i18n.t('Retry')}
+							</button>
+						{:else if !skills}
+							<Spinner />
+						{:else if skills.length === 0}
 							<div class="text-center text-xs text-gray-500 py-3">{$i18n.t('No skills found')}</div>
 						{:else}
 							<div class="flex flex-col gap-0.5">
-								{#each skillIds as skillId}
+								{#each skills as skill (skill.key)}
 									<button
 										class="relative flex w-full justify-between gap-2 items-center h-[1.6875rem] px-2 text-[0.8125rem] font-normal cursor-pointer rounded-xl hover:bg-gray-50/40 dark:hover:bg-gray-800/40"
-										aria-pressed={selectedSkillIds.includes(skillId)}
-										on:click={async () => {
-											await toggleSkill(skillId);
-										}}
+										aria-pressed={selectedSkillIds.includes(skill.key)}
+										on:click={() => toggleSkill(skill)}
 									>
 										<div class="flex-1 truncate">
 											<div class="flex flex-1 gap-2 items-center">
-												<Tooltip content={skills?.[skillId]?.name ?? ''} placement="top">
+												<Tooltip content={skill.name} placement="top">
 													<div class="shrink-0">
 														<Cube className="size-3.5" strokeWidth="1.75" />
 													</div>
 												</Tooltip>
-												<Tooltip
-													content={skills?.[skillId]?.description ?? ''}
-													placement="top-start"
-												>
-													<div class=" truncate">{skills?.[skillId]?.name}</div>
+												<Tooltip content={skill.description ?? ''} placement="top-start">
+													<div class=" truncate">{skill.name}</div>
 												</Tooltip>
 											</div>
 										</div>
 
 										<div class=" shrink-0" inert>
-											<Switch state={selectedSkillIds.includes(skillId)} />
+											<Switch state={selectedSkillIds.includes(skill.key)} />
 										</div>
 									</button>
 								{/each}
