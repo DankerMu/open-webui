@@ -1,5 +1,6 @@
 import { get, writable } from 'svelte/store';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createAuthBootstrapOwner } from '$lib/utils/auth-bootstrap';
 import { createSkillCache } from './skills';
 
 const entry = (key: string) => ({
@@ -25,15 +26,110 @@ const replyFor = (items: typeof current) => Response.json({ items, total: items.
 function fixture() {
 	const user = writable<{ id: string } | null>({ id: 'owner' });
 	const storage = { token: crypto.randomUUID() };
-	const fetch = vi.fn<typeof globalThis.fetch>();
+	const fetch = vi.fn<Parameters<typeof globalThis.fetch>, Promise<Response>>();
 	vi.stubGlobal('localStorage', storage);
 	vi.stubGlobal('fetch', fetch);
 	return { user, storage, fetch, cache: createSkillCache(user) };
 }
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+	vi.unstubAllGlobals();
+});
 
 describe('the complete manual skill cache', () => {
+	it('rechecks a live selection on same-login profile changes, including removal and retry', async () => {
+		const { cache, user, fetch } = fixture();
+		cache.bindViewer();
+		user.set({ id: 'owner' });
+		expect(fetch).not.toHaveBeenCalled();
+		fetch
+			.mockResolvedValueOnce(replyFor(old))
+			.mockResolvedValueOnce(replyFor(current))
+			.mockRejectedValueOnce(new Error('offline'))
+			.mockResolvedValueOnce(replyFor(current));
+		await cache.load();
+		user.set({ id: 'owner' });
+		expect(get(cache)).toBeNull();
+		await vi.waitFor(() => expect(get(cache)).toEqual(current));
+		user.set({ id: 'owner' });
+		await vi.waitFor(() => expect(get(cache.failed)).toBe(true));
+		expect(get(cache)).toBeNull();
+		user.set({ id: 'owner' });
+		await vi.waitFor(() => expect(get(cache)).toEqual(current));
+		expect(get(cache.failed)).toBe(false);
+		expect(fetch).toHaveBeenCalledTimes(4);
+	});
+
+	it('uses the refreshed profile for an overlapping send and lets a write retire both reads', async () => {
+		const { cache, user, fetch } = fixture();
+		const late = Promise.withResolvers<Response>();
+		fetch.mockReturnValueOnce(late.promise).mockResolvedValueOnce(replyFor(current));
+		const send = cache.forSend(['kept', 'removed']);
+		user.set({ id: 'owner' });
+		expect(await send).toEqual(['kept']);
+		late.resolve(replyFor(old));
+		const finish = cache.beginWrite();
+		user.set({ id: 'owner' });
+		expect(fetch).toHaveBeenCalledTimes(2);
+		expect(finish()).toBe(true);
+		fetch.mockResolvedValueOnce(replyFor([]));
+		expect(await cache.load()).toBe('ready');
+		expect(get(cache)).toEqual([]);
+	});
+
+	it('still refreshes a failed visible menu after a write overlaps the profile refresh', async () => {
+		const { cache, fetch, user } = fixture();
+		fetch.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(replyFor(current));
+		expect(await cache.load()).toBe('failed');
+		const finish = cache.beginWrite();
+		user.set({ id: 'owner' });
+		expect(fetch).toHaveBeenCalledTimes(1);
+		expect(finish()).toBe(true);
+		expect(await cache.load()).toBe('ready');
+		expect(get(cache)).toEqual(current);
+	});
+
+	it('bounds a shared check even when a 401 confirmation outlives the fetch deadline', async () => {
+		const { cache, user, fetch, storage } = fixture();
+		const probe = Promise.withResolvers<Response>();
+		const abort = new AbortController();
+		const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(abort.signal);
+		const unauthorized = vi.fn();
+		const auth = createAuthBootstrapOwner({
+			target: globalThis,
+			origin: 'https://chat.example',
+			backendBaseUrl: '',
+			sessionUrl: '/api/v1/auths/',
+			getToken: () => storage.token,
+			getUser: () => get(user),
+			onUnauthorized: unauthorized
+		});
+		try {
+			fetch
+				.mockResolvedValueOnce(Response.json({}, { status: 401 }))
+				.mockReturnValueOnce(probe.promise)
+				.mockResolvedValueOnce(replyFor(current));
+			const sending = cache.forSend(['kept']);
+			const menu = cache.load();
+			await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+			expect(fetch.mock.calls[1][0]).toBe('/api/v1/auths/');
+			expect(timeout).toHaveBeenCalledWith(10_000);
+			abort.abort();
+			const settled = vi.fn();
+			void Promise.all([sending, menu]).then(settled);
+			await vi.waitFor(() => expect(settled).toHaveBeenCalledWith([null, 'failed']));
+			expect(get(cache.failed)).toBe(true);
+			expect(await cache.load()).toBe('ready');
+			probe.resolve(Response.json({}, { status: 401 }));
+			await vi.waitFor(() => expect(unauthorized).toHaveBeenCalledOnce());
+			expect(get(cache)).toEqual(current);
+			expect(get(cache.failed)).toBe(false);
+		} finally {
+			auth.dispose();
+			timeout.mockRestore();
+		}
+	});
+
 	it('rechecks previously selected ids at send, retaining only usable ids even beyond page one', async () => {
 		const { cache, fetch } = fixture();
 		fetch.mockResolvedValueOnce(replyFor([...old, ...current]));

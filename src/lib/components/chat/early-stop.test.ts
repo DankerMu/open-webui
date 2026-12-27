@@ -341,6 +341,36 @@ describe('early stop held by chat id', () => {
 		b1: { id: 'b1', role: 'assistant', parentId: 'u2', childrenIds: [], done: false }
 	});
 
+	it('keeps continuations of the same reply ID in different saved chats independent', () => {
+		const onRelease = vi.fn();
+		const early = instance(onRelease);
+		const messages = history();
+		const a = early.mark(['a1'], 'A');
+		const b = early.mark(['a1'], 'B');
+		expect(early.stop(messages, messages.a1, 'A')).toBe(true);
+		expect(early.held(messages, 'B')).toBe(false);
+		expect(early.stopped('a1', 'B')).toBe(false);
+		expect(early.stop(messages, messages.a1, 'B')).toBe(true);
+		expect(early.stopped('a1', 'B')).toBe(true);
+		early.consume(a, {});
+		expect(onRelease.mock.calls).toEqual([['A']]);
+		expect(early.held(messages, 'B')).toBe(true);
+		early.consume(b, {});
+		expect(onRelease.mock.calls).toEqual([['A'], ['B']]);
+	});
+
+	it('a retired continuation cannot clear a later attempt on the same reply', () => {
+		const early = instance();
+		const messages = history();
+		const first = early.mark(['a1'], 'C');
+		const next = early.mark(['a1'], 'C');
+		early.drop(first);
+		expect(early.stop(messages, messages.a1, 'C')).toBe(true);
+		expect(early.consume(first, messages)).toBe(false);
+		expect(early.held(messages, 'C')).toBe(true);
+		expect(early.consume(next, messages)).toBe(true);
+	});
+
 	it('(U1) holds the stopped chat whatever its history shows, and no other chat', () => {
 		const early = instance();
 		const messages = stopIn(early, 'C', history());

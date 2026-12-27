@@ -45,8 +45,10 @@ export function endInterruptedReplies(
 		if (message?.role === 'assistant' && !message.done && !waits(message)) message.done = true;
 }
 
-/** Reply id → chat id, for stops recorded in a chat that has an id; shared by every `Chat`. */
-const chatStops = new Map<string, string>();
+// A continuation reuses a reply id. The array returned by mark identifies one
+// attempt even after a reload or when imported histories share reply ids.
+type Send = { ids: string[]; chat: string; stoppedIn?: string };
+const chatStops = new Set<Send>();
 /** The release callback of every live `Chat` instance. */
 const releases = new Set<(chatId: string) => unknown>();
 
@@ -55,8 +57,7 @@ const releases = new Set<(chatId: string) => unknown>();
  * response ids pending before the setup wait; `stopResponse` records a stop for a pending send.
  * Until the answer names the chat, the stopped send holds its chat's queue: a new message queues
  * instead of going out as a second first send. The answer requests the stop for the answered chat;
- * every exit of the send consumes its ids. Response ids are fresh uuids, so an entry cannot match a
- * later send, and a retired send keeps its stop until its own answer.
+ * every exit consumes its own attempt. A retired send keeps its stop until its own answer.
  *
  * In a chat that has an id, the stop is also recorded for that chat id at module level (#1245): the
  * chat stays held in every instance, whatever its history shows, after a delete, a history reload
@@ -65,23 +66,25 @@ const releases = new Set<(chatId: string) => unknown>();
  * moves its queue on unless its page shows a `failed` reply as current.
  */
 export function createEarlyStop(onRelease?: (chatId: string) => unknown) {
-	const pending = new Set<string>();
-	const stops = new Set<string>();
+	const pending = new Set<Send>();
 	if (onRelease) releases.add(onRelease);
+	const heldByChat = (chatId: string) =>
+		!!chatId && [...chatStops].some((send) => send.stoppedIn === chatId);
 	const held = (messages: Messages, chatId = '') =>
-		[...stops].some((id) => id in messages) ||
-		(!!chatId && [...chatStops.values()].includes(chatId));
+		heldByChat(chatId) ||
+		[...pending].some((send) => send.stoppedIn === '' && send.ids.some((id) => id in messages));
 	const unnamed = (chatId: string, { messages }: { messages: Messages }) =>
-		!chatId && [...pending].some((id) => id in messages);
-	/** Removes `ids` from this instance and from the chat record; returns the chats left unheld. */
+		!chatId && [...pending].some((send) => !send.chat && send.ids.some((id) => id in messages));
 	const remove = (ids: string[]) => {
-		const chats = new Set(ids.flatMap((id) => chatStops.get(id) ?? []));
-		for (const id of ids) {
-			pending.delete(id);
-			stops.delete(id);
-			chatStops.delete(id);
-		}
-		return [...chats].filter((chatId) => ![...chatStops.values()].includes(chatId));
+		// Unnamed sends have fresh response UUIDs and can also be consumed by value.
+		const send = [...pending].find((s) => s.ids === ids || (!s.chat && s.ids[0] === ids[0]));
+		if (!send) return;
+		pending.delete(send);
+		chatStops.delete(send);
+		return send.stoppedIn;
+	};
+	const release = (chatId: string | undefined) => {
+		if (chatId && !heldByChat(chatId)) [...releases].forEach((notify) => notify(chatId));
 	};
 
 	return {
@@ -89,8 +92,8 @@ export function createEarlyStop(onRelease?: (chatId: string) => unknown) {
 		dispose: () => {
 			if (onRelease) releases.delete(onRelease);
 		},
-		mark: (ids: string[]) => {
-			ids.forEach((id) => pending.add(id));
+		mark: (ids: string[], chat = '') => {
+			pending.add({ ids, chat });
 			return ids;
 		},
 		/**
@@ -98,12 +101,23 @@ export function createEarlyStop(onRelease?: (chatId: string) => unknown) {
 		 * empty; true when one was pending.
 		 */
 		stop: (messages: Messages, message: Message | null | undefined, chatId = '') => {
-			const ids = replies(messages, message).filter((id) => pending.has(id));
-			ids.forEach((id) => stops.add(id));
-			if (chatId) ids.forEach((id) => chatStops.set(id, chatId));
-			return ids.length > 0;
+			const ids = replies(messages, message);
+			const matches = [...pending].filter(
+				(send) => (!send.chat || send.chat === chatId) && send.ids.some((id) => ids.includes(id))
+			);
+			for (const send of matches) {
+				send.stoppedIn = chatId;
+				if (chatId) chatStops.add(send);
+			}
+			return matches.length > 0;
 		},
-		stopped: (id: string) => stops.has(id),
+		stopped: (id: string, chatId = '') =>
+			[...pending].some(
+				(send) =>
+					send.stoppedIn !== undefined &&
+					(!send.chat || send.chat === chatId) &&
+					send.ids.includes(id)
+			),
 		/**
 		 * A send in `messages`, or in chat `chatId` in any instance, was stopped before its answer and
 		 * is not answered yet. Its reply is done, so Regenerate and Continue show; they wait for the
@@ -141,11 +155,9 @@ export function createEarlyStop(onRelease?: (chatId: string) => unknown) {
 		 * `onRelease`, also when the reply failed; the chat is already unheld then.
 		 */
 		consume: (ids: string[], messages: Messages) => {
-			const stopped = ids.some((id) => stops.has(id));
-			const released = remove(ids);
-			const failed = !!messages[ids[0]]?.error;
-			for (const chatId of released) [...releases].forEach((release) => release(chatId));
-			return stopped && !!messages[ids[0]] && !failed;
+			const stoppedIn = remove(ids);
+			release(stoppedIn);
+			return stoppedIn !== undefined && !!messages[ids[0]] && !messages[ids[0]].error;
 		},
 		/**
 		 * The current reply has an error and no content: the composer refuses to send under it
@@ -169,8 +181,10 @@ export function createEarlyStop(onRelease?: (chatId: string) => unknown) {
 		 * reply in it done; an id not in `messages` is skipped.
 		 */
 		drop: (ids: string[], messages?: Messages | false) => {
-			remove(ids);
+			const stoppedIn = remove(ids);
 			if (messages) for (const id of ids) if (messages[id]) messages[id].done = true;
+			// Only the sender can verify the login and explicitly wake a re-entered chat.
+			return () => release(stoppedIn);
 		}
 	};
 }

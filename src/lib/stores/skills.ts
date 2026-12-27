@@ -13,19 +13,34 @@ export function createSkillCache(user: Readable<{ id: string } | null | undefine
 	const writes = writable(0);
 	// Management can read during a grant change, but must wait for renames and deletions.
 	const itemWrites = writable(0);
-	function startRead() {
-		return {
-			...Promise.withResolvers<ReadResult>(),
-			signal: AbortSignal.timeout(NEW_CHAT_SETUP_WAIT_MS)
+	function startRead(ownsRead: () => boolean) {
+		const { promise, resolve } = Promise.withResolvers<ReadResult>();
+		const signal = AbortSignal.timeout(NEW_CHAT_SETUP_WAIT_MS);
+		const finish = (items: Skill[] | null) => {
+			if (pending !== read) return;
+			pending = undefined;
+			if (!ownsRead()) return resolve('stale');
+			failed.set(items === null);
+			rows.set(items);
+			resolve(items ? 'ready' : 'failed');
 		};
+		// The global fetch wrapper may still be confirming a 401 on another
+		// request. End this read without interfering with session verification.
+		const timeout = () => finish(null);
+		const read = { promise, resolve, signal, finish };
+		signal.addEventListener('abort', timeout);
+		void promise.then(() => signal.removeEventListener('abort', timeout));
+		return read;
 	}
 	let pending: ReturnType<typeof startRead> | undefined;
 	let generation = 0;
 	let session = 0;
 	let credential: string | undefined;
 
+	const inUse = () => pending !== undefined || get(rows) !== null || get(failed);
+
 	function invalidate() {
-		const warm = pending !== undefined || get(rows) !== null;
+		const warm = inUse();
 		generation++;
 		pending?.resolve('stale');
 		pending = undefined;
@@ -52,8 +67,14 @@ export function createSkillCache(user: Readable<{ id: string } | null | undefine
 			credential !== undefined &&
 			credential === localStorage.token;
 		viewerId = viewer?.id;
-		if (sameSession) invalidate();
-		else retireSession();
+		if (!sameSession) return retireSession();
+		if (get(writes) || !inUse()) {
+			invalidate();
+			return;
+		}
+		// Keep waiting readers, but confirm access again before showing choices.
+		rows.set(null);
+		void load(true);
 	});
 
 	function signedIn() {
@@ -89,15 +110,10 @@ export function createSkillCache(user: Readable<{ id: string } | null | undefine
 
 		// A newer full read answers all concurrent readers, within the original
 		// deadline. Only a write or a viewer change retires the whole group.
-		const read = (pending ??= startRead());
+		const read = (pending ??= startRead(ownsRead));
 		const requested = ++generation;
 		const finish = (items: Skill[] | null) => {
-			if (requested !== generation) return;
-			pending = undefined;
-			if (!ownsRead()) return read.resolve('stale');
-			failed.set(items === null);
-			rows.set(items);
-			read.resolve(items ? 'ready' : 'failed');
+			if (requested === generation) read.finish(items);
 		};
 		getUsableNativeSkills(credential, '', read.signal).then(finish, () => finish(null));
 		return read.promise;
