@@ -354,9 +354,31 @@ async function stubDefaults(page: Page) {
 			})
 	);
 	await page.route(
-		(url) => url.pathname === '/api/v1/skills/',
+		(url) => url.pathname === '/api/v1/skill-center/' && url.searchParams.get('usable') === 'true',
 		(route) =>
-			route.fulfill({ json: [{ id: 'fixture-skill', name: 'Fixture skill', is_active: true }] })
+			route.fulfill({
+				json: {
+					total: 1,
+					items: [
+						{
+							kind: 'native',
+							key: 'fixture-skill',
+							name: 'Fixture skill',
+							is_active: true,
+							enabled: true,
+							added: true,
+							default_enabled: false,
+							owned: false,
+							published: false,
+							write_access: false,
+							display_name: null,
+							description: null,
+							updated_at: 1,
+							owner: null
+						}
+					]
+				}
+			})
 	);
 }
 
@@ -397,7 +419,9 @@ test('a first message sent while New Chat restores a draft carries the model def
 	await stubDefaults(page);
 	const saved = await createChat(page, 'fixture-defaults', {}, 'Saved defaults chat');
 	const skillsLoaded = page.waitForResponse(
-		(response) => new URL(response.url()).pathname === '/api/v1/skills/'
+		(response) =>
+			new URL(response.url()).pathname === '/api/v1/skill-center/' &&
+			new URL(response.url()).searchParams.get('usable') === 'true'
 	);
 	await page.goto(`/c/${saved}`);
 	await finishOnboarding(page);

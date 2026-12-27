@@ -412,3 +412,11 @@ WebUI 的技能表、授权、接口、聊天与工作空间界面、测试和�
 - Blast radius: 若把用户转述、原生清单或包路径误认成真实指令，浏览器测试会误报绑定成功。回显自由文本还可能泄露请求。
 - Selected risk packs: API, Schema, Auth, Shared state, Resource limits, Error handling, Legacy compatibility, Documentation
 - Evidence floor: [任务 47.1](tasks.md) 及对应门禁。
+
+### #1330 · 保持草稿与默认技能选择一致
+
+- Issue type: feature
+- Fixture level: expanded（与上游建议一致）
+- Blast radius: 默认、草稿和发送状态不同步会重新携带已移除、失权或停用的手选技能，也可能意外取消智能体独立绑定。
+- Selected risk packs: API, Auth, Schema, Shared state, Resource limits, Error handling, Legacy compatibility, Documentation
+- Evidence floor: [任务 48.1](tasks.md) 及对应门禁。

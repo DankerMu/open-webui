@@ -358,6 +358,10 @@
 
 	let selectedToolIds: string[] = [];
 	let selectedSkillIds: string[] = [];
+	$: if ($skills && selectedSkillIds.length) {
+		const valid = defaultSkillIds(selectedSkillIds, $skills);
+		if (!equal(valid, selectedSkillIds)) selectedSkillIds = valid;
+	}
 	let selectedFilterIds: string[] = [];
 	let pendingOAuthTools = [];
 
@@ -764,13 +768,9 @@
 
 	let oldSelectedModelIds = [''];
 	$: if (!equal(selectedModelIds, oldSelectedModelIds)) {
-		onSelectedModelIdsChange();
-	}
-
-	const onSelectedModelIdsChange = () => {
 		resetInput();
 		oldSelectedModelIds = structuredClone(selectedModelIds);
-	};
+	}
 
 	const mergeFiles = (current, incoming) => {
 		const seen = new Set();
@@ -793,7 +793,8 @@
 			messageInput?.setText(prompt);
 			files = input.files ?? [];
 			selectedToolIds = input.selectedToolIds ?? [];
-			selectedSkillIds = input.selectedSkillIds ?? [];
+			selectedSkillIds = Array.isArray(input.selectedSkillIds) ? input.selectedSkillIds : [];
+			void skills.load();
 			selectedFilterIds = input.selectedFilterIds ?? [];
 			webSearchEnabled = input.webSearchEnabled ?? false;
 			imageGenerationEnabled = input.imageGenerationEnabled ?? false;
@@ -1038,21 +1039,18 @@
 	}
 
 	let settingDefaults = false;
+	// Coalesced defaults may fill only the selection that requested them, never a later draft.
+	let defaultTarget: string[];
 	const setDefaults = setupGate.wrap(async () => {
+		defaultTarget = selectedSkillIds;
 		if (settingDefaults) return;
 		settingDefaults = true;
 
 		try {
-			if (!$tools) {
-				tools.set(await getTools(localStorage.token));
-			}
-			if (!$functions) {
-				functions.set(await getFunctions(localStorage.token));
-			}
+			if (!$tools) tools.set(await getTools(localStorage.token));
+			if (!$functions) functions.set(await getFunctions(localStorage.token));
 			await skills.load();
-			if (selectedModels.length !== 1 && !atSelectedModel) {
-				return;
-			}
+			if (selectedModels.length !== 1 && !atSelectedModel) return;
 
 			const model = atSelectedModel ?? $models.find((m) => m.id === selectedModels[0]);
 			if (model) {
@@ -1090,8 +1088,8 @@
 					selectedToolIds = selectedToolIds.filter((id) => !id.startsWith('direct_server:'));
 				}
 
-				// Set Default Skills
-				selectedSkillIds = defaultSkillIds(model?.info?.meta?.skillIds, $skills);
+				if (selectedSkillIds === defaultTarget)
+					selectedSkillIds = defaultSkillIds(model?.info?.meta?.skillIds, $skills);
 
 				// Set Default Filters (Toggleable only)
 				if (model?.info?.meta?.defaultFilterIds) {
@@ -3583,9 +3581,11 @@
 			}
 		}
 
-		// Menu-selected skills are sent as IDs; inline <$skillId|label> mentions stay
-		// in the message so the backend can inject their full content.
-		const skillIds = [...selectedSkillIds];
+		const ownsSend = ownsChat($chatId, chatIdProp);
+		const viewer = skills.bindViewer();
+		const skillIds = selectedSkillIds.length ? await skills.forSend(selectedSkillIds) : [];
+		if (!viewer() || !ownsSend() || (canAdopt && !canAdopt())) return;
+		if (!skillIds) toast.error($i18n.t('Something went wrong :/'));
 
 		// Only send terminal_id if the model has terminal capability enabled
 		const terminalEnabled = model.info?.meta?.capabilities?.terminal ?? true;
@@ -3608,7 +3608,7 @@
 
 				filter_ids: selectedFilterIds.length > 0 ? selectedFilterIds : undefined,
 				tool_ids: toolIds.length > 0 ? toolIds : undefined,
-				skill_ids: skillIds.length > 0 ? skillIds : undefined,
+				skill_ids: skillIds?.length ? skillIds : undefined,
 				terminal_id:
 					terminalEnabled &&
 					($terminalServers ?? []).some((t) => t.id && t.id === $selectedTerminalId)

@@ -1,10 +1,12 @@
 import { get, writable, type Readable } from 'svelte/store';
-import { getSkills } from '$lib/apis/skills';
+import { getUsableNativeSkills } from '$lib/apis/skill-center';
+import { defaultSkillIds } from '$lib/utils/default-skill-ids';
+import { NEW_CHAT_SETUP_WAIT_MS } from '$lib/components/chat/new-chat-setup';
 
-type Skill = { id: string; name: string; description?: string; is_active: boolean };
+type Skill = Awaited<ReturnType<typeof getUsableNativeSkills>>[number];
 type ReadResult = 'ready' | 'stale' | 'failed';
 
-// Only unfiltered reads are shared. Search results belong to their requesting component.
+// Chat shares the complete personal set. Editor reads and filtered searches stay separate.
 export function createSkillCache(user: Readable<{ id: string } | null | undefined>) {
 	const rows = writable<Skill[] | null>(null);
 	const writes = writable(0);
@@ -70,24 +72,39 @@ export function createSkillCache(user: Readable<{ id: string } | null | undefine
 		};
 	}
 
-	async function load(): Promise<ReadResult> {
-		if (!signedIn()) return 'stale';
-		if (get(rows) !== null) return 'ready';
-		if (pending) return pending;
-		const requested = generation;
-		const current = () => requested === generation && credential === localStorage.token;
-		pending = getSkills(credential)
+	async function load(fresh = false): Promise<ReadResult> {
+		const ownsRead = bindViewer();
+		if (!credential || !ownsRead()) return 'stale';
+		if (!fresh && pending) return pending;
+		if (!fresh && get(rows) !== null) return 'ready';
+		const requested = ++generation;
+		const current = () => requested === generation && ownsRead();
+		// Bound the whole paged read by the existing first-send setup budget.
+		pending = getUsableNativeSkills(credential, '', AbortSignal.timeout(NEW_CHAT_SETUP_WAIT_MS))
 			.then((items): ReadResult => {
 				if (!current()) return 'stale';
-				if (!Array.isArray(items)) return 'failed';
 				rows.set(items);
 				return 'ready';
 			})
-			.catch((): ReadResult => (current() ? 'failed' : 'stale'))
+			.catch((): ReadResult => {
+				if (!current()) return 'stale';
+				rows.set(null);
+				return 'failed';
+			})
 			.finally(() => {
 				if (generation === requested) pending = undefined;
 			});
 		return pending;
+	}
+
+	// A grant or personal addition may have changed in another tab since this draft was opened.
+	async function forSend(ids: string[]): Promise<string[] | null> {
+		if (!ids.length || get(writes)) return [];
+		const current = bindViewer();
+		const status = await load(true);
+		if (!current() || status === 'stale' || get(writes)) return [];
+		if (status === 'failed') return null;
+		return defaultSkillIds(ids, get(rows));
 	}
 
 	// Retire both a read already underway and one that raced the write before its commit.
@@ -110,6 +127,7 @@ export function createSkillCache(user: Readable<{ id: string } | null | undefine
 	return {
 		subscribe: rows.subscribe,
 		load,
+		forSend,
 		beginWrite,
 		bindViewer,
 		itemWrites: { subscribe: itemWrites.subscribe },

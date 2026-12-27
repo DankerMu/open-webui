@@ -798,8 +798,8 @@
 	let showToolsButton = false;
 	$: showToolsButton = ($tools ?? []).length > 0 || ($toolServers ?? []).length > 0;
 
-	let showSkillsButton = false;
-	$: showSkillsButton = ($skills ?? []).some((skill) => skill.is_active);
+	$: showSkillsButton = !!$skills?.length;
+	$: selectedSkills = ($skills ?? []).filter((row) => selectedSkillIds.includes(row.key));
 
 	let showWebSearchButton = false;
 	$: showWebSearchButton =
@@ -1596,7 +1596,7 @@
 </script>
 
 <ToolServersModal bind:show={showTools} {selectedToolIds} />
-<SkillsModal bind:show={showSkills} {selectedSkillIds} />
+<SkillsModal bind:show={showSkills} {selectedSkills} />
 
 <InputVariablesModal
 	bind:show={showInputVariablesModal}
@@ -2345,10 +2345,10 @@
 												</Tooltip>
 											{/if}
 
-											{#if (selectedSkillIds ?? []).length > 0}
+											{#if selectedSkills.length > 0}
 												<Tooltip
 													content={$i18n.t('{{COUNT}} Available Skills', {
-														COUNT: (selectedSkillIds ?? []).length
+														COUNT: selectedSkills.length
 													})}
 												>
 													<button
@@ -2362,7 +2362,7 @@
 														<Cube className="size-4" strokeWidth="1.75" />
 
 														<span class="text-sm">
-															{(selectedSkillIds ?? []).length}
+															{selectedSkills.length}
 														</span>
 													</button>
 												</Tooltip>

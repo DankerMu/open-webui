@@ -1096,7 +1096,7 @@ Minimal mergeable slice: atomic: 同一接收投影须区分各类来源，才�
 
 ## 48. [webui] 保持草稿与默认技能选择一致
 
-- [ ] 48.1 让输入按钮、默认预选、已选列表与恢复草稿使用个人可用状态。用 `make verify-ui-ocu` 验证。原生技能移除或停用后新发送不带旧手选 ID；后端未添加但可读、启用的绑定仍能在受控模型接收投影中识别，旧消息中的提及保持正常，不反向添加。
+- [x] 48.1 让输入按钮、默认预选、已选列表与恢复草稿使用个人可用状态。用 `make verify-ui-ocu` 验证。原生技能移除或停用后新发送不带旧手选 ID；后端未添加但可读、启用的绑定仍能在受控模型接收投影中识别，旧消息中的提及保持正常，不反向添加。
 
 归属：聊天选择状态
 
@@ -1109,6 +1109,13 @@ Minimal mergeable slice: atomic: 同一接收投影须区分各类来源，才�
 Suggested fixture level: expanded - 跨会话状态、权限或文件交互
 
 Minimal mergeable slice: atomic: 同一选择跨默认值、草稿和发送传递，漏一处会恢复旧手选。
+
+**#1330 验证范围**（任务 48.1）
+
+- 选用 API、Auth、Schema、Resource limits。核对 `Chat.svelte`、`MessageInput.svelte`、`SkillsModal.svelte`、功能菜单、默认值和草稿到请求的手选路径，复用完整分页可用集合，保留第二页有效选择。验证无可用项、未添加、移除、失权和全局停用不带旧手选 ID，个人可用时仍可发送。检查按钮、计数及弹窗一致。
+- 选用 Shared state、Error handling。写入后同会话刷新，发送前防止未完成读取、旧会话或迟到的默认值恢复旧手选。覆盖恢复草稿、切换或重开、失败恢复和快速发送，错误时不发未经确认的手选。保留其他工具、过滤器、消息和原有发送生命周期。
+- 选用 Legacy compatibility。以真实员工和可读启用但未添加的原生绑定验证：检查浏览器发送的 `skill_ids` 与模型接收投影，后端仍按绑定注入，存储绑定与个人添加不变。历史提及保留。无需改生产后端。用 `make verify-ui` 含 `make verify-ui-ocu` 受控模型验证，交付桌面截图，无意外控制台和页面错误。
+- 选用 Documentation。更新验证矩阵和决策记录。执行 `make test-frontend`、`make typecheck`、`make lint-scoped`、`make coverage-gate PART=frontend`、`make anti-drift`、`make doc-gate`、`make decisions-verify`。不选 File IO、Config、Release，不改变文件读写、资源上限、依赖或部署配置。
 
 ## 49. [webui] 将管理员旧页签操作的浏览器验收切到中心
 
