@@ -612,11 +612,18 @@ def test_model_counts_only_complete_skill_samples_in_the_current_system_input(st
         {'type': 'text', 'text': BOUND[:20]},
         {'type': 'text', 'text': BOUND[20:]},
     ]
+    plain = 'Stub reply. Saw: no OCU system prompt.'
     assert reply([{'role': 'system', 'content': parts}]) == (
-        'Stub reply. Saw: no OCU system prompt.'
-        ' Skill counts: native-list:probe-report=2, package-manual:probe-invoice=2.'
+        f'{plain} Skill counts: native-list:probe-report=2, package-manual:probe-invoice=2.'
     )
-    assert reply(other_roles) == 'Stub reply. Saw: no OCU system prompt.'
+    assert reply(other_roles) == plain
+
+    later = BODY.replace('probe-invoice', 'probe-summary')
+    for prefix in (BODY.removesuffix('</skill>'), NATIVE_LIST.removesuffix('</available_skills>')):
+        for block, count in [(NATIVE_LIST, 'native-list:probe-report'), (later, 'native-body:probe-summary')]:
+            assert reply([{'role': 'system', 'content': prefix + block}]) == f'{plain} Skill counts: {count}=1.'
+    quoted = BODY.replace('private body', '\n'.join([MANUAL, NATIVE_LIST, later, BOUND]))
+    assert reply([{'role': 'system', 'content': quoted}]) == f'{plain} Skill counts: native-body:probe-invoice=1.'
 
     invoice = '<skill>\n<id>inv</id>\n<name>probe-invoice</name>\n<description></description>\n</skill>\n'
     report = (
@@ -633,7 +640,7 @@ def test_model_counts_only_complete_skill_samples_in_the_current_system_input(st
     for broken in ('</description>', '</name>', '</skill>'):
         entries = report.replace(broken, '') + invoice
         manifest = f'<available_skills>\n{entries}</available_skills>'
-        assert reply([{'role': 'system', 'content': manifest}]) == 'Stub reply. Saw: no OCU system prompt.'
+        assert reply([{'role': 'system', 'content': manifest}]) == plain
 
 
 def test_model_never_echoes_unlisted_values_or_counts_instruction_lookalikes(stub_server):
@@ -643,6 +650,7 @@ def test_model_never_echoes_unlisted_values_or_counts_instruction_lookalikes(stu
         '<skill name="unlisted header">\n' + MANUAL + '\n</skill>',
         '<skill name="probe-summary-extra">\nconfidential\n</skill>',
         NATIVE_LIST.replace('<id>private-id</id>\n', ''),
+        '<skill name="probe-summary">\ntruncated before the package manifest',
         '<available_skills>\n<!-- ocu-skill-list: escaped -->\n<skill>\n<name>\nprobe-invoice\n</name>\n'
         '<description>\n' + BOUND + '\n</description>\n<location>\n/mnt/skills/user/probe-invoice/SKILL.md\n'
         '</location>\n</skill>\n</available_skills>',

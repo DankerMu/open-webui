@@ -153,14 +153,36 @@ def _system_texts(messages: list[dict]) -> Iterator[str]:
                     yield part['text']
 
 
-def _block(lines: Iterator[str], closing: str) -> str:
-    """Consume a whole block, so instructions quoted in bodies or descriptions never count."""
-    content = []
-    for line in lines:
-        if line == closing:
-            return ''.join(content)
-        content.append(line + '\n')
-    return ''
+def _system_sections(text: str) -> Iterator[tuple[str, str]]:
+    """Pair standalone delimiters before counting, without rescanning nested examples."""
+    lines = text.split('\n')
+    openings: list[tuple[int, str]] = []
+    ends: dict[int, int] = {}
+    for i, line in enumerate(lines):
+        if line.startswith('<skill name="'):
+            openings.append((i, '</skill>'))
+        elif line == '<available_skills>':
+            openings.append((i, '</available_skills>'))
+        elif openings and line == openings[-1][1]:
+            start, _ = openings.pop()
+            ends[start] = i
+
+    # An intact outer block owns any quoted blocks. For a truncated one, ignore
+    # loose text (including quoted instructions) until the next complete block.
+    incomplete = {start for start, _ in openings}
+    skip_text = False
+    i = 0
+    while i < len(lines):
+        if i in ends:
+            end = ends[i]
+            yield lines[i], ''.join(line + '\n' for line in lines[i + 1 : end])
+            skip_text = False
+            i = end
+        elif i in incomplete:
+            skip_text = True
+        elif not skip_text:
+            yield lines[i], ''
+        i += 1
 
 
 def _native_entries(block: str) -> list[str]:
@@ -182,14 +204,11 @@ def _model_reply(messages: list[dict]) -> str:
     counts = Counter()
     seen = None
     for text in _system_texts(messages):
-        lines = iter(text.split('\n'))
-        for line in lines:
-            if line.startswith('<skill name="'):
-                body = _block(lines, '</skill>')
-                if body.strip() and line in BODY_TAGS:
-                    counts['native-body', BODY_TAGS[line]] += 1
+        for line, block in _system_sections(text):
+            if line in BODY_TAGS and block.strip():
+                counts['native-body', BODY_TAGS[line]] += 1
             elif line == '<available_skills>':
-                for name in _native_entries(_block(lines, '</available_skills>')):
+                for name in _native_entries(block):
                     counts['native-list', name] += 1
             elif line in INSTRUCTIONS:
                 counts[INSTRUCTIONS[line]] += 1
