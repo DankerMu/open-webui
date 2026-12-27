@@ -394,3 +394,65 @@ for (const action of ['status', 'account']) {
 		}
 	);
 }
+
+async function interruptContinuation(page: Page) {
+	const { fx } = await setup(page);
+	const [a, b] = await Promise.all(
+		['Source', 'Elsewhere'].map((title) => savedTurn(page, title, true))
+	);
+	await openNewChat(page, '/c/' + a);
+	await expect(badge(page)).toHaveText('1');
+	await page.locator('#continue-response-button').click();
+	await expect.poll(() => fx.bodies.length).toBe(1);
+	await sendText(page, 'next in source');
+	const stop = page.waitForResponse('**/api/tasks/chat/' + a + '/stop');
+	await sendNow(page).click();
+	expect((await stop).status()).toBe(200);
+	await afterPaint(page);
+	return { fx, a, b };
+}
+
+for (const before of [true, false]) {
+	test(
+		'delayed saved direct send stays in A across navigation, return before final stop: ' + before,
+		async ({ page }) => {
+			const { fx, a, b } = await interruptContinuation(page);
+			await visit(page, b, 'Elsewhere');
+			if (before) await visit(page, a, 'Source');
+			expect(fx.bodies.slice(1).map(prompt)).toEqual([]);
+			const stop = page.waitForResponse('**/api/tasks/chat/' + a + '/stop');
+			await fx.release(0);
+			expect((await stop).status()).toBe(200);
+			if (!before) {
+				await afterPaint(page);
+				expect(fx.bodies.slice(1).map(prompt)).toEqual([]);
+				await visit(page, a, 'Source');
+			}
+			expect(await finish(page, 1)).toMatchObject({ chat_id: a });
+			expect(fx.bodies.slice(1).map(prompt)).toEqual(['next in source']);
+		}
+	);
+}
+
+test('delayed saved direct send cannot follow a user into another login', async ({ page }) => {
+	const { fx } = await interruptContinuation(page);
+	await releaseWithoutLogin(page, async () => {
+		await fx.release(0);
+		await afterPaint(page);
+	});
+	await expect(sendNow(page)).toBeHidden();
+	expect(fx.log.map((e) => e.kind)).toEqual(['completion', 'stop-chat', 'answer']);
+	await sendText(page, 'new login');
+	expect(await finish(page, 1)).toMatchObject({ user_message: { content: 'new login' } });
+});
+
+test('delayed saved direct send can be removed during the hold', async ({ page }) => {
+	const { fx, a } = await interruptContinuation(page);
+	await sendNow(page).locator('../..').getByRole('button', { name: 'Delete' }).click();
+	const stop = page.waitForResponse('**/api/tasks/chat/' + a + '/stop');
+	await fx.release(0);
+	expect((await stop).status()).toBe(200);
+	await afterPaint(page);
+	expect(fx.bodies.slice(1).map(prompt)).toEqual([]);
+	await expect(sendNow(page)).toBeHidden();
+});

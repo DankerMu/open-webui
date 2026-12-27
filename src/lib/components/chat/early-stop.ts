@@ -48,7 +48,7 @@ export function endInterruptedReplies(
 // A continuation reuses a reply id. The array returned by mark identifies one
 // attempt even after a reload or when imported histories share reply ids.
 type Send = { ids: string[]; chat: string; stoppedIn?: string };
-const chatStops = new Set<Send>();
+const chatStops = new Set<Pick<Send, 'stoppedIn'>>();
 /** The release callback of every live `Chat` instance. */
 const releases = new Set<(chatId: string) => unknown>();
 
@@ -110,6 +110,18 @@ export function createEarlyStop(onRelease?: (chatId: string) => unknown) {
 				if (chatId) chatStops.add(send);
 			}
 			return matches.length > 0;
+		},
+		// Either stop can finish first. The queue stays held until both the
+		// initial request and the answer-time stop have settled.
+		async duringStop<T>(chatId: string, stop: () => Promise<T>) {
+			const initial = { stoppedIn: chatId };
+			chatStops.add(initial);
+			try {
+				return await stop();
+			} finally {
+				chatStops.delete(initial);
+				release(chatId);
+			}
 		},
 		stopped: (id: string, chatId = '') =>
 			[...pending].some(

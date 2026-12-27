@@ -2475,39 +2475,22 @@
 	const processNextInQueue = async (targetChatId: string) => {
 		if (destroyed || targetChatId !== $chatId || processingQueueChats.has(targetChatId)) return;
 
-		const queue = $chatRequestQueues[targetChatId];
-		if (!queue || queue.length === 0) return;
 		if (
-			earlyStop.busy(history, $chatId) ||
-			earlyStop.orphan($chatId, history, embedded || $temporaryChatEnabled) ||
-			queue.some((m) =>
-				(m.files ?? []).some((file) => ['uploading', 'error'].includes(file.status))
-			)
+			earlyStop.busy(history, targetChatId) ||
+			earlyStop.orphan(targetChatId, history, embedded || $temporaryChatEnabled)
 		)
 			return;
-
+		const batch = chatRequestQueues.take(targetChatId);
+		if (!batch) return;
 		processingQueueChats.add(targetChatId);
-		const queuedMessages = [...queue];
-		const queuedMessageIds = new Set(queuedMessages.map((m) => m.id));
 		try {
-			const combinedPrompt = queuedMessages.map((m) => m.prompt).join('\n\n');
-			const combinedFiles = queuedMessages.flatMap((m) => m.files);
-
-			chatRequestQueues.update((q) => ({
-				...q,
-				[targetChatId]: (q[targetChatId] ?? []).filter((m) => !queuedMessageIds.has(m.id))
-			}));
-
-			await submitPrompt(combinedPrompt, combinedFiles);
+			await submitPrompt(batch.prompt, batch.files);
 			// The send's own advance found the chat locked here, as one stopped before its answer (#1229)
 			processingQueueChats.delete(targetChatId);
 			if (targetChatId === $chatId) await processNextInQueue(targetChatId);
 		} catch (error) {
 			console.error(error);
-			chatRequestQueues.update((q) => ({
-				...q,
-				[targetChatId]: [...queuedMessages, ...(q[targetChatId] ?? [])]
-			}));
+			batch.restore();
 		} finally {
 			processingQueueChats.delete(targetChatId);
 		}
@@ -2518,21 +2501,14 @@
 		blocked && (toast.error($i18n.t(`Oops! There was an error in the previous response.`)), true);
 
 	const sendQueuedMessageNow = async (id) => {
-		const queue = earlyStop.unnamed($chatId, history) ? [] : ($chatRequestQueues[$chatId] ?? []);
-		const item = queue.find((m) => m.id === id);
-		if (!item || (item.files ?? []).some((file) => ['uploading', 'error'].includes(file.status))) {
-			return;
-		}
+		if (earlyStop.unnamed($chatId, history)) return;
 		if (refuses(earlyStop.orphan($chatId, history, embedded || $temporaryChatEnabled))) return;
 
-		deleteQueuedMessage(id);
-		await stopResponse(false);
-		await tick();
-		await submitPrompt(item.prompt, item.files);
+		if (chatRequestQueues.prioritize($chatId, id)) await stopResponse();
 	};
 
 	const editQueuedMessage = (id) => {
-		const queue = $chatRequestQueues[$chatId] ?? [];
+		const queue = chatRequestQueues.current($chatId);
 		const item = queue.find((m) => m.id === id);
 		if (!item) return;
 
@@ -2542,7 +2518,7 @@
 	};
 
 	const deleteQueuedMessage = (id) => {
-		const queue = $chatRequestQueues[$chatId] ?? [];
+		const queue = chatRequestQueues.current($chatId);
 		chatRequestQueues.update((q) => ({
 			...q,
 			[$chatId]: queue.filter((m) => m.id !== id)
@@ -3144,47 +3120,26 @@
 			return;
 		}
 
-		if (
-			($chatRequestQueues[$chatId] ?? []).some((m) =>
-				(m.files ?? []).some((file) => ['uploading', 'error'].includes(file.status))
-			) ||
-			(files.length > 0 && files.some((file) => ['uploading', 'error'].includes(file.status)))
-		) {
-			chatRequestQueues.update((q) => ({
-				...q,
-				[$chatId]: [...(q[$chatId] ?? []), { id: uuidv4(), prompt: userPrompt, files }]
-			}));
+		const waiting = chatRequestQueues.waitingForFiles($chatId, files);
+		const queue = ($settings?.enableMessageQueue ?? true) || earlyStop.unnamed($chatId, history);
+		const busy = earlyStop.busy(history, $chatId) || chatRequestQueues.needsStop($chatId);
+		// Keep the intent in the chat queue until every stop for the old reply
+		// finishes. Pending uploads still own their original file objects.
+		if (waiting || (busy && (queue || $chatId))) {
+			chatRequestQueues.enqueue($chatId, {
+				id: uuidv4(),
+				prompt: userPrompt,
+				files: waiting ? files : structuredClone(files)
+			});
 			messageInput?.setText('');
 			prompt = '';
 			files = [];
+			if (!waiting && !queue) await stopResponse();
 			return;
 		}
-
-		// Check if the assistant is still generating the main response
-		// (don't block on background tasks like title gen, follow-ups, tags)
-		// or a send stopped before its answer (#1229) holds the chat; no chat id yet: queue (#1236)
-		const isGenerating = earlyStop.busy(history, $chatId);
-
-		if (isGenerating) {
-			const queues = ($settings?.enableMessageQueue ?? true) || earlyStop.unnamed($chatId, history);
-			if (queues || ($chatId && $chatRequestQueues[$chatId]?.length)) {
-				// Enqueue the request
-				const _files = structuredClone(files);
-				chatRequestQueues.update((q) => ({
-					...q,
-					[$chatId]: [...(q[$chatId] ?? []), { id: uuidv4(), prompt: userPrompt, files: _files }]
-				}));
-				// Clear input
-				messageInput?.setText('');
-				prompt = '';
-				files = [];
-				if (!queues) await stopResponse(); // queue off: the stop sends the queue, in order (#1243)
-				return;
-			} else {
-				// Interrupt: stop current generation and proceed
-				await stopResponse();
-				await tick();
-			}
+		if (busy) {
+			await stopResponse();
+			await tick();
 		}
 
 		if (refuses(earlyStop.failed(history))) return;
@@ -3199,10 +3154,10 @@
 		await submitPrompt(userPrompt, _files);
 	};
 
-	const abandonSend = (ids: string[], held: typeof history, id: string, viewer: () => boolean) => {
+	const abandonSend = (ids: string[], held: typeof history, viewer: () => boolean) => {
 		const release = earlyStop.drop(ids, held.messages);
 		if (history === held) history = history;
-		if (!viewer()) chatRequestQueues.update((q) => ({ ...q, [id]: [] }));
+		if (!viewer()) chatRequestQueues.discardExpired();
 		else if (destroyed || history !== held) release();
 	};
 
@@ -3290,7 +3245,7 @@
 			viewer() &&
 			(firstSend ? canAdoptSend() : workspaceChat.current(sendEpoch) && history === held);
 		const abandon = () => {
-			abandonSend(ids, held, _chatId, viewer);
+			abandonSend(ids, held, viewer);
 			workspaceChat.finishSend(sendEpoch);
 		};
 		try {
@@ -3636,10 +3591,12 @@
 		if (!canAdopt() || !ownsSend()) return false;
 		if (continueResponse && earlyStop.stopped(responseMessageId, _chatId)) return true;
 		if (!skillIds) toast.error($i18n.t('Something went wrong :/'));
+		const viewer = skills.bindViewer();
 		const res = await generateOpenAIChatCompletion(localStorage.token, {
 			...body,
 			skill_ids: skillIds?.length ? skillIds : undefined
 		}).catch(async (error) => {
+			if (!viewer() || !ownsSend() || !canAdopt()) return null;
 			console.log(error);
 
 			let errorMessage = error;
@@ -3663,16 +3620,23 @@
 			return null;
 		});
 
+		if (!viewer()) return false;
 		if (res) {
 			if (res.error) {
+				if (!ownsSend() || !canAdopt()) {
+					// Retain the request diagnostic without restoring a deleted reply.
+					console.error(res.error);
+					return true;
+				}
 				await handleOpenAIError(res.error, responseMessage);
 				const replyIds = messageIdsList?.map((m) => m.message_id);
 				failReplies(history.messages, replyIds, responseMessage.error);
 				history = history;
 			} else {
 				// Backend returns task_ids (multi-model) or task_id (single model); none after an early Stop (#1229)
-				if (!earlyStop.stopped(responseMessageId, _chatId)) onToolCallResolved(res);
-				else if (res.chat_id || _chatId) await stopChat(res.chat_id || _chatId);
+				if (earlyStop.stopped(responseMessageId, _chatId)) {
+					if (res.chat_id || _chatId) await stopChat(res.chat_id || _chatId);
+				} else if (ownsSend() && canAdopt()) onToolCallResolved(res);
 
 				// Backend returns chat_id for new chats — set store + URL.
 				// Only update if the user hasn't navigated to a different chat
@@ -3747,10 +3711,25 @@
 		history.messages[responseMessage.id] = responseMessage;
 	};
 
-	const stopChat = (id) =>
-		stopTasksByChatId(localStorage.token, id).catch((e) => toast.error(`${e}`));
+	const stopChat = async (id: string, final = true) => {
+		const viewer = skills.bindViewer();
+		if (!viewer()) return false;
+		const result = await stopTasksByChatId(localStorage.token, id).catch((error) => ({
+			status: false,
+			message: String(error)
+		}));
+		if (!viewer()) return false;
+		const stopped = result?.status === true;
+		if (!stopped) toast.error(result?.message || $i18n.t('Something went wrong :/'));
+		if (final) chatRequestQueues.requireStop(id, !stopped);
+		return stopped;
+	};
 
-	const stopResponse = async (processQueue = true) => {
+	const stopResponse = async () => {
+		const id = $chatId;
+		if (earlyStop.held(history.messages, id)) return;
+		const held = history;
+		const viewer = skills.bindViewer();
 		const responseMessage = history.currentId ? history.messages[history.currentId] : null;
 		const hasTaskIds = (taskIds?.length ?? 0) > 0;
 		const hasPendingAssistantResponse =
@@ -3758,9 +3737,11 @@
 			(hasTaskIds || (responseMessage?.role === 'assistant' && responseMessage?.done !== true));
 		const early = earlyStop.stop(history.messages, responseMessage, $chatId); // not answered yet (#1229)
 
-		if (hasTaskIds || hasPendingAssistantResponse || early) {
-			if ($chatId) {
-				await stopChat($chatId);
+		const retry = chatRequestQueues.needsStop(id);
+		if (hasTaskIds || hasPendingAssistantResponse || early || retry) {
+			if (id) {
+				if (early || retry) await earlyStop.duringStop(id, () => stopChat(id, !early));
+				else if (!(await stopChat(id))) return;
 			} else if (!early) {
 				for (const taskId of taskIds) {
 					const res = await stopTask(localStorage.token, taskId).catch((error) => {
@@ -3770,6 +3751,14 @@
 				}
 			}
 
+			if (
+				destroyed ||
+				!viewer() ||
+				history !== held ||
+				$chatId !== id ||
+				history.currentId !== responseMessage?.id
+			)
+				return;
 			taskIds = null;
 
 			markRepliesDone(history.messages, responseMessage);
@@ -3789,9 +3778,7 @@
 			generationController = null;
 		}
 
-		if (processQueue) {
-			await processNextInQueue($chatId);
-		}
+		if (!earlyStop.failed(history)) await processNextInQueue(id);
 	};
 
 	const submitMessage = async (parentId, prompt) => {
@@ -3878,7 +3865,7 @@
 				continueResponse: true,
 				canAdopt
 			});
-			if (!sent) abandonSend(ids, held, id, viewer);
+			if (!sent) abandonSend(ids, held, viewer);
 		} finally {
 			if (earlyStop.consume(ids, history === held ? history.messages : {}) && $chatId)
 				await processNextInQueue($chatId);

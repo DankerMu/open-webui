@@ -414,3 +414,165 @@ test('(E10) mobile New Chat in place receives buffered and live events after ado
 				.toBe(true);
 	}
 });
+
+// A saved chat already has an id. Its first stop cannot cover tasks the server
+// registers afterwards, so the stop following the delayed answer must finish too.
+async function pendingTurn(page: Page, kind: string, off: boolean) {
+	const fx = await stubSend(page);
+	if (off) await queueOff(page);
+	const a = await createChat(page, MODEL, {}, 'Delayed A');
+	const b = await createChat(page, MODEL, {}, 'Delayed B');
+	await openNewChat(page, '/c/' + a);
+	if (kind === 'continue') await page.locator('#continue-response-button').click();
+	else if (kind === 'regenerate') {
+		await page.getByLabel('Regenerate', { exact: true }).click();
+		await page.getByRole('button', { name: 'Try Again' }).click();
+	} else await sendText(page, 'ordinary');
+	await expect.poll(() => fx.bodies.length).toBe(1);
+	expect(fx.bodies[0].chat_id).toBe(a);
+	if (kind === 'continue') expect(fx.bodies[0]).toMatchObject({ assistant_message_id: 'a1' });
+	const path = '/api/tasks/chat/' + a + '/stop';
+	return { fx, a, b, path };
+}
+
+async function interrupt(page: Page, off: boolean, path: string) {
+	const stopped = page.waitForResponse((r) => new URL(r.url()).pathname === path);
+	await sendText(page, 'priority message');
+	if (!off) await sendNow(page).last().click();
+	expect((await stopped).status()).toBe(200);
+}
+
+for (const kind of ['continue', 'ordinary', 'regenerate']) {
+	for (const off of [false, true]) {
+		test(
+			'delayed saved ' +
+				kind +
+				' waits for its last stop before ' +
+				(off ? 'queue-off send' : 'Send now'),
+			async ({ page }) => {
+				const { fx, a, path } = await pendingTurn(page, kind, off);
+				await interrupt(page, off, path);
+				const last = await hold(page, path, 'POST');
+				await fx.release(0);
+				await last.reached;
+				try {
+					expect(
+						fx.bodies.slice(1).map(prompt),
+						'no second POST while the old stop is pending'
+					).toEqual([]);
+				} finally {
+					last.release();
+				}
+				await expect
+					.poll(() => sentAfter(fx))
+					.toEqual([{ prompt: 'priority message', chat_id: a, parent: "S1's reply" }]);
+				await fx.release(1);
+				await expect(stopButton(page)).toBeVisible();
+				expect(fx.log.map((e) => e.kind)).toEqual([
+					'completion',
+					'stop-chat',
+					'answer',
+					'stop-chat',
+					'completion',
+					'answer'
+				]);
+				expect(fx.log.filter((e) => e.kind === 'stop-chat').map((e) => e.status)).toEqual([
+					200, 200
+				]);
+			}
+		);
+	}
+}
+
+test('delayed saved Send now sends only the chosen attachment and leaves the earlier item queued', async ({
+	page
+}) => {
+	const { fx, a, path } = await pendingTurn(page, 'continue', false);
+	await sendText(page, 'older message');
+	const upload = await heldUpload(page, 'chosen.txt');
+	await attach(page, 'chosen.txt');
+	upload.release();
+	await expect.poll(() => upload.status.length).toBeGreaterThan(0);
+	await interrupt(page, false, path);
+	const last = page.waitForResponse((r) => new URL(r.url()).pathname === path);
+	await fx.release(0);
+	expect((await last).status()).toBe(200);
+	await expect.poll(() => fx.bodies.slice(1).map(prompt)).toEqual(['priority message']);
+	expect(fx.log.map((e) => e.kind)).toEqual([
+		'completion',
+		'stop-chat',
+		'answer',
+		'stop-chat',
+		'completion'
+	]);
+	expect(files(fx.bodies[1])).toEqual([FILE_ID]);
+	expect(fx.bodies[1].chat_id).toBe(a);
+	await fx.release(1);
+	await expect(sendNow(page)).toHaveCount(1);
+	await stopButton(page).click();
+	await expect
+		.poll(() => fx.bodies.slice(1).map(prompt))
+		.toEqual(['priority message', 'older message']);
+	// Top-level files include the conversation's attachments. Only the
+	// selected user message should carry its own copy.
+	expect(fx.bodies[1]).toMatchObject({ user_message: { files: [{ id: FILE_ID }] } });
+	expect(files(fx.bodies[2])).toEqual([FILE_ID]);
+	expect(fx.bodies[2]).not.toHaveProperty('user_message.files');
+});
+
+test('delayed saved direct send stays queued under a failed empty reply', async ({ page }) => {
+	const { fx, path } = await pendingTurn(page, 'ordinary', false);
+	await interrupt(page, false, path);
+	await s1Fails(page, fx, 'error');
+	await expect(sendNow(page)).toBeVisible({ timeout: 3000 });
+	expect(fx.bodies.slice(1).map(prompt)).toEqual([]);
+});
+
+test('delayed saved queue-off sends coalesce in order despite an early cancel event', async ({
+	page
+}) => {
+	const cancel = await routeSocket(page);
+	const { fx, a, path } = await pendingTurn(page, 'continue', true);
+	await interrupt(page, true, path);
+	cancel({ chat_id: a, message_id: 'a1', data: { type: 'chat:tasks:cancel' } });
+	await sendText(page, 'later prompt');
+	const last = page.waitForResponse((r) => new URL(r.url()).pathname === path);
+	await fx.release(0);
+	expect((await last).status()).toBe(200);
+	await expect
+		.poll(() => fx.bodies.slice(1).map(prompt), { timeout: 3500 })
+		.toEqual(['priority message\n\nlater prompt']);
+	expect(fx.log.map((e) => e.kind)).toEqual([
+		'completion',
+		'stop-chat',
+		'answer',
+		'stop-chat',
+		'completion'
+	]);
+});
+
+test('delayed saved direct send waits for a successful retry of a rejected final stop', async ({
+	page
+}) => {
+	const { fx, path } = await pendingTurn(page, 'continue', false);
+	await interrupt(page, false, path);
+	await page.route(
+		(url) => url.pathname === path,
+		(route) => route.fulfill({ json: { status: false, message: 'Stop refused' } }),
+		{ times: 1 }
+	);
+	await fx.release(0);
+	await expect(page.getByText('Stop refused', { exact: true })).toBeVisible({ timeout: 3000 });
+	expect(fx.bodies.slice(1).map(prompt)).toEqual([]);
+	await expect(sendNow(page)).toHaveCount(1);
+	await sendNow(page).click();
+	await expect.poll(() => fx.bodies.slice(1).map(prompt)).toEqual(['priority message']);
+	expect(fx.log.map((e) => e.kind)).toEqual([
+		'completion',
+		'stop-chat',
+		'answer',
+		'stop-chat',
+		'stop-chat',
+		'completion'
+	]);
+});

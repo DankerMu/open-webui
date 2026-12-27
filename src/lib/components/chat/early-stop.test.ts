@@ -371,6 +371,31 @@ describe('early stop held by chat id', () => {
 		expect(early.consume(next, messages)).toBe(true);
 	});
 
+	it.each(['first', 'last'])(
+		'waits for both stops when the initial stop completes %s',
+		async (order) => {
+			const release = vi.fn();
+			const early = instance(release);
+			const messages = stopIn(early, 'A', history());
+			const initial = Promise.withResolvers<void>();
+			const waiting = early.duringStop('A', () => initial.promise);
+			if (order === 'first') {
+				initial.resolve();
+				await waiting;
+			} else {
+				early.consume(['a1', 'a2'], messages);
+			}
+			expect(early.held({}, 'A')).toBe(true);
+			expect(early.held({}, 'B')).toBe(false);
+			expect(release).not.toHaveBeenCalled();
+			if (order === 'first') early.consume(['a1', 'a2'], messages);
+			else initial.resolve();
+			await waiting;
+			expect(early.held({}, 'A')).toBe(false);
+			expect(release.mock.calls).toEqual([['A']]);
+		}
+	);
+
 	it('(U1) holds the stopped chat whatever its history shows, and no other chat', () => {
 		const early = instance();
 		const messages = stopIn(early, 'C', history());

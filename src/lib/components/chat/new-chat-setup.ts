@@ -1,3 +1,5 @@
+import { get, writable } from 'svelte/store';
+
 /**
  * Bound on how long a first send waits for the new chat's setup (draft, URL parameters, model
  * defaults). A hung request inside the setup (a tools, functions or Skills list, a settings save)
@@ -67,4 +69,85 @@ export function moveRequestQueue<T>(
 	if (from === to || !queues[from]?.length) return queues;
 	const { [from]: moved, ...rest } = queues;
 	return { ...rest, [to]: [...moved, ...(rest[to] ?? [])] };
+}
+
+// All chats share one in-memory queue store. Its entries can follow a chat
+// through navigation or adoption, but never a browser login change.
+export function createRequestQueues<File extends { status?: string }>(
+	bindViewer: () => () => boolean
+) {
+	type Entry = {
+		id: string;
+		prompt: string;
+		files: File[];
+		immediate?: boolean;
+		retryStop?: boolean;
+	};
+	const queues = writable<Record<string, Entry[]>>({});
+	let owner: (() => boolean) | undefined;
+	function discardExpired() {
+		if (owner && !owner()) {
+			owner = undefined;
+			queues.set({});
+		}
+	}
+	function current(chat: string) {
+		discardExpired();
+		return get(queues)[chat] ?? [];
+	}
+	const replace = (chat: string, entries: Entry[]) =>
+		queues.update((all) => ({ ...all, [chat]: entries }));
+	const blocked = (item: Pick<Entry, 'files'>) =>
+		item.files.some((file) => file.status === 'uploading' || file.status === 'error');
+	const needsStop = (chat: string) => current(chat).some((item) => item.retryStop);
+	return {
+		...queues,
+		current,
+		discardExpired,
+		needsStop,
+		requireStop(chat: string, retryStop: boolean) {
+			const entries = current(chat);
+			if (entries.length && (retryStop || needsStop(chat)))
+				replace(
+					chat,
+					entries.map((item) => ({ ...item, retryStop }))
+				);
+		},
+		waitingForFiles: (chat: string, files: File[]) =>
+			blocked({ files }) || current(chat).some(blocked),
+		enqueue(chat: string, item: Entry) {
+			const entries = current(chat);
+			owner ??= bindViewer();
+			if (owner()) replace(chat, [...entries, item]);
+		},
+		prioritize(chat: string, id: string) {
+			const entries = current(chat);
+			const chosen = entries.find((item) => item.id === id);
+			if (!chosen || (chosen.immediate && !chosen.retryStop) || blocked(chosen)) return false;
+			replace(
+				chat,
+				entries.map((item) => (item === chosen ? { ...item, immediate: true } : item))
+			);
+			return true;
+		},
+		take(chat: string) {
+			const entries = current(chat);
+			const selected = entries.find((item) => item.immediate);
+			const batch = selected ? [selected] : entries;
+			if (!batch.length || batch.some(blocked) || needsStop(chat)) return null;
+			const active = owner;
+			const index = selected ? entries.indexOf(selected) : 0;
+			replace(chat, selected ? entries.filter((item) => item !== selected) : []);
+			return {
+				prompt: batch.map((item) => item.prompt).join('\n\n'),
+				files: batch.flatMap((item) => item.files),
+				restore() {
+					if (!active?.()) return;
+					const remaining = [...current(chat)];
+					remaining.splice(index, 0, ...batch);
+					replace(chat, remaining);
+				}
+			};
+		}
+	};
 }

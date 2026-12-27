@@ -5,6 +5,7 @@ import type { Banner } from '$lib/types';
 import type { Socket } from 'socket.io-client';
 import type { AudioQueue } from '$lib/utils/audio';
 import { createSkillCache } from './skills';
+import { createRequestQueues } from '$lib/components/chat/new-chat-setup';
 import { createSkillTotal } from './skill-total';
 
 import emojiShortCodes from '$lib/emoji-shortcodes.json';
@@ -123,9 +124,8 @@ export const visiblePinnedModels = derived([pinnedModels, models], ([$pinnedMode
 );
 
 export const audioQueue = writable<AudioQueue | null>(null);
-export const chatRequestQueues: Writable<
-	Record<string, { id: string; prompt: string; files: any[] }[]>
-> = writable({});
+export const chatRequestQueues = createRequestQueues<any>(skills.bindViewer);
+user.subscribe(chatRequestQueues.discardExpired);
 
 export const sidebarWidth = writable(245);
 
