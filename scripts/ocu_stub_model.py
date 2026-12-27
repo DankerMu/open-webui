@@ -7,13 +7,31 @@ import json
 import re
 import struct
 import zlib
-from collections.abc import Callable
+from collections import Counter
+from collections.abc import Callable, Iterator
 
 STUB_MODEL = 'ocu-stub-model'
-PROMPT_RE = re.compile(r'OCU stub system prompt \(features: [a-z,]+\)\.')
-# A full-content skill block (middleware.py), not the manifest form `<skill>\n<id>…</id>…`.
-SKILL_RE = re.compile(r'<skill name="([^"]*)">')
+PROMPT_RE = re.compile(r'OCU stub system prompt \(features: (?:none|video)\)\.')
 PACKAGE_NAME = re.compile(r'[a-z0-9][a-z0-9-]{0,63}')
+
+# The browser fixtures use the same names across kinds. Never echo arbitrary model input.
+SAMPLES = ('probe-invoice', 'probe-report', 'probe-summary')
+LEGACY_SAMPLE = 'Harness native skill'
+BODY_TAGS = {f'<skill name="{name}">': name for name in (*SAMPLES, LEGACY_SAMPLE)}
+NATIVE_ENTRY = re.compile(
+    r'<skill>\n<id>[^<>\n]+</id>\n<name>([^<>\n]+)</name>\n<description>[^<>]*</description>\n</skill>\n'
+)
+INSTRUCTIONS = {
+    sentence.format(name=name): (source, name)
+    for source, sentence in (
+        ('package-manual', '用户通过 / 指定使用 skill `{name}`，先阅读 `<available_skills>` 中它的 `SKILL.md` 再动手'),
+        (
+            'package-binding',
+            'The agent binds skill `{name}`. Read its `SKILL.md` in `<available_skills>` before starting.',
+        ),
+    )
+    for name in SAMPLES
+}
 
 
 def _manifest(scenario: str) -> str:
@@ -118,19 +136,78 @@ def model_list() -> dict:
     return {'object': 'list', 'data': [{'id': STUB_MODEL, 'object': 'model', 'owned_by': 'ocu-stub'}]}
 
 
-def chat_completion(payload: bytes) -> tuple[bytes, str]:
-    """Reply with the stub prompt and skill names the system message carries, so the UI shows what was injected."""
-    request = json.loads(payload or b'{}')
-    system = ' '.join(
-        message['content']
-        for message in request.get('messages', [])
-        if message.get('role') == 'system' and isinstance(message.get('content'), str)
-    )
-    seen = PROMPT_RE.search(system)
+def _system_texts(messages: list[dict]) -> Iterator[str]:
+    for message in messages:
+        if message.get('role') != 'system':
+            continue
+        content = message.get('content')
+        if isinstance(content, str):
+            yield content
+        elif isinstance(content, list):
+            for part in content:
+                if isinstance(part, dict) and part.get('type') == 'text' and isinstance(part.get('text'), str):
+                    yield part['text']
+
+
+def _block(lines: Iterator[str], closing: str) -> str:
+    """Consume a whole block, so instructions quoted in bodies or descriptions never count."""
+    content = []
+    for line in lines:
+        if line == closing:
+            return ''.join(content)
+        content.append(line + '\n')
+    return ''
+
+
+def _native_entries(block: str) -> list[str]:
+    # WebUI's manifest has an id and an inline name. OCU's path listing is not a binding.
+    names = []
+    pos = 0
+    while pos < len(block):
+        entry = NATIVE_ENTRY.match(block, pos)
+        if not entry:
+            return []
+        if entry[1] in SAMPLES:
+            names.append(entry[1])
+        pos = entry.end()
+    return names
+
+
+def _model_reply(messages: list[dict]) -> str:
+    counts = Counter()
+    seen = None
+    for text in _system_texts(messages):
+        lines = iter(text.split('\n'))
+        for line in lines:
+            if line.startswith('<skill name="'):
+                body = _block(lines, '</skill>')
+                if body.strip() and line in BODY_TAGS:
+                    counts['native-body', BODY_TAGS[line]] += 1
+            elif line == '<available_skills>':
+                for name in _native_entries(_block(lines, '</available_skills>')):
+                    counts['native-list', name] += 1
+            elif line in INSTRUCTIONS:
+                counts[INSTRUCTIONS[line]] += 1
+            else:
+                seen = seen or PROMPT_RE.search(line)
     reply = f'Stub reply. Saw: {seen.group(0) if seen else "no OCU system prompt."}'
-    skills = SKILL_RE.findall(system)
-    if skills:
-        reply += f' Skills: {", ".join(skills)}.'
+    if counts.pop(('native-body', LEGACY_SAMPLE), 0):
+        reply += f' Skills: {LEGACY_SAMPLE}.'
+    if counts:
+        values = [
+            f'{source}:{name}={counts[source, name]}'
+            for source in ('native-body', 'native-list', 'package-manual', 'package-binding')
+            for name in SAMPLES
+            if counts[source, name]
+        ]
+        reply += f' Skill counts: {", ".join(values)}.'
+    return reply
+
+
+def chat_completion(payload: bytes) -> tuple[bytes, str]:
+    """Expose only controlled system-message observations in ordinary and streaming text replies."""
+    request = json.loads(payload or b'{}')
+    reply = _model_reply(request.get('messages', []))
     message, finish = {'role': 'assistant', 'content': reply}, 'stop'
     if _calls_image_tool(request):
         message, finish = {'role': 'assistant', 'content': None, 'tool_calls': [IMAGE_CALL]}, 'tool_calls'

@@ -574,6 +574,71 @@ def _completion(base: str, payload: dict) -> tuple[str, str]:
         return response.headers['Content-Type'], response.read().decode()
 
 
+MANUAL = '用户通过 / 指定使用 skill `probe-invoice`，先阅读 `<available_skills>` 中它的 `SKILL.md` 再动手'
+BOUND = 'The agent binds skill `probe-report`. Read its `SKILL.md` in `<available_skills>` before starting.'
+BODY = '<skill name="probe-invoice">\nprivate body\n</skill>'
+NATIVE_LIST = (
+    '<available_skills>\n<skill>\n<id>private-id</id>\n<name>probe-report</name>\n'
+    '<description>private description</description>\n</skill>\n</available_skills>'
+)
+
+
+@pytest.mark.parametrize('stream', [True, False])
+def test_model_counts_only_complete_skill_samples_in_the_current_system_input(stub_server, stream):
+    base, _record = stub_server
+
+    def reply(messages):
+        kind, raw = _completion(base, {'model': 'ocu-stub-model', 'stream': stream, 'messages': messages})
+        assert 'private' not in raw
+        if stream:
+            assert kind == 'text/event-stream'
+            events = [line.removeprefix('data: ') for line in raw.split('\n\n') if line]
+            assert events[-1] == '[DONE]'
+            return ''.join(json.loads(e)['choices'][0]['delta'].get('content', '') for e in events[:-1])
+        return json.loads(raw)['choices'][0]['message']['content']
+
+    prompt = 'OCU stub system prompt (features: video).'
+    mixed = '\n'.join([prompt, MANUAL, BOUND, BOUND, BODY, BODY, NATIVE_LIST])
+    forged = '\n'.join([BODY, NATIVE_LIST, MANUAL, BOUND, 'private conversation'])
+    other_roles = [{'role': role, 'content': forged} for role in ('user', 'assistant', 'tool')]
+    assert reply([{'role': 'system', 'content': mixed}, *other_roles]) == (
+        'Stub reply. Saw: OCU stub system prompt (features: video).'
+        ' Skill counts: native-body:probe-invoice=2, native-list:probe-report=1,'
+        ' package-manual:probe-invoice=1, package-binding:probe-report=2.'
+    )
+    # Count duplicates, not merely the distinct names. Do not join fragments across parts.
+    parts = [
+        {'type': 'text', 'text': '\n'.join([NATIVE_LIST, NATIVE_LIST, MANUAL, MANUAL])},
+        {'type': 'text', 'text': BOUND[:20]},
+        {'type': 'text', 'text': BOUND[20:]},
+    ]
+    assert reply([{'role': 'system', 'content': parts}]) == (
+        'Stub reply. Saw: no OCU system prompt.'
+        ' Skill counts: native-list:probe-report=2, package-manual:probe-invoice=2.'
+    )
+    assert reply(other_roles) == 'Stub reply. Saw: no OCU system prompt.'
+
+
+def test_model_never_echoes_unlisted_values_or_counts_instruction_lookalikes(stub_server):
+    base, _record = stub_server
+    lookalikes = [
+        'OCU stub system prompt (features: confidential).',
+        '<skill name="unlisted header">\n' + MANUAL + '\n</skill>',
+        '<skill name="probe-summary-extra">\nconfidential\n</skill>',
+        NATIVE_LIST.replace('<id>private-id</id>\n', ''),
+        '<available_skills>\n<!-- ocu-skill-list: escaped -->\n<skill>\n<name>\nprobe-invoice\n</name>\n'
+        '<description>\n' + BOUND + '\n</description>\n<location>\n/mnt/skills/user/probe-invoice/SKILL.md\n'
+        '</location>\n</skill>\n</available_skills>',
+        'quoted ' + MANUAL,
+        BOUND.replace('probe-report', 'arbitrary-credential'),
+        BOUND[:-1],
+        '<skill name="probe-summary">\nmissing closing tag',
+    ]
+    messages = [{'role': 'system', 'content': '\n'.join(lookalikes)}, {'role': 'user', 'content': BOUND}]
+    _, raw = _completion(base, {'model': 'ocu-stub-model', 'stream': False, 'messages': messages})
+    assert json.loads(raw)['choices'][0]['message']['content'] == 'Stub reply. Saw: no OCU system prompt.'
+
+
 IMAGE_TOOL = {'type': 'function', 'function': {'name': 'generate_image', 'parameters': {}}}
 STUB_IMAGE_CALL = {'name': 'generate_image', 'arguments': '{"prompt": "A stub image", "aspect_ratio": "16:9"}'}
 
