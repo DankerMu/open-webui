@@ -1,5 +1,6 @@
 import { expect, type Page } from '@playwright/test';
-import { admin, openAuthenticatedPage, post, test } from './ocu-auth';
+import { admin, openAuthenticatedPage, post, test, type Admin } from './ocu-auth';
+import { createChat, finishedTurn, MODEL } from './chat-send-fixtures';
 import { submitSignIn } from './owner-sign-in';
 import {
 	addMember,
@@ -13,6 +14,121 @@ import {
 } from './agent-fixtures';
 
 const listPath = '/api/v1/skill-center/';
+
+async function seedPersonalSkills(employee: Admin, skills: string[], id: string, title: string) {
+	// Oldest and lexically last within a tied second, so 31 is always on a later page.
+	for (let n = 31; n >= 0; n--) {
+		const number = String(n).padStart(2, '0');
+		const key = id + '-' + number;
+		await addSkill(employee, { id: key, name: title + ' ' + number });
+		skills.push(key);
+	}
+	await post(employee, '/api/v1/skills/id/' + id + '-00/toggle');
+}
+
+async function checkDollarPicker(chat: Page, id: string) {
+	const input = chat.locator('#chat-input');
+	const row = (name: string) =>
+		chat.locator('#suggestions-container button').filter({ hasText: name });
+	const chip = input.locator('[data-type="mention"]');
+	const history = chat.locator('#messages-container .mention');
+	const shared = row('工时核对');
+	const origin = await chat.evaluate(() => performance.timeOrigin);
+	const search = async (query: string) => {
+		await input.fill('');
+		await input.click();
+		await chat.keyboard.type('$');
+		await chat.keyboard.insertText(query);
+	};
+	const choose = async (added: boolean) => {
+		const result = await chat.request.put(listPath + 'native/' + id + '/install', {
+			data: { added }
+		});
+		expect(await result.json()).toMatchObject({ key: id, added, enabled: added });
+	};
+	await expect(history).toHaveText('$原有标签');
+	await search('工时');
+	await expect(row('工时统计 01')).toBeVisible();
+	await expect(shared).toHaveCount(0);
+	await expect(row('工时统计 00')).toHaveCount(0);
+	const last = row('工时统计 31');
+	await expect(last).toBeAttached();
+	await last.click();
+	await expect(chip).toHaveAttribute('data-id', id + '-31|工时统计 31');
+	await choose(true);
+	await search('工时核对');
+	await expect(shared).toHaveAttribute('data-selected', 'true');
+	await chat.keyboard.press('Enter');
+	await expect(chip).toHaveText('$工时核对');
+	await expect(chip).toHaveAttribute('data-id', id + '|工时核对');
+	await expect(chip).toHaveAttribute('data-mention-suggestion-char', '$');
+	await choose(false);
+	await search('工时');
+	await expect(row('工时统计 01')).toBeVisible();
+	await expect(shared).toHaveCount(0);
+	const options = chat.locator('#suggestions-container button');
+	await expect(options).toHaveCount(31);
+	await expect(options.first()).toHaveAttribute('data-selected', 'true');
+	await chat.keyboard.press('ArrowDown');
+	await expect(options.nth(1)).toHaveAttribute('data-selected', 'true');
+	await chat.keyboard.press('ArrowUp');
+	await expect(options.first()).toHaveAttribute('data-selected', 'true');
+	const first = (await options.first().locator('.truncate').first().innerText()).trim();
+	await chat.screenshot({ path: '.run/ui-evidence/skill-dollar.png', animations: 'disabled' });
+	await chat.keyboard.press('Tab');
+	await expect(chip).toHaveText('$' + first);
+	await expect(history).toHaveText('$原有标签');
+	expect(await chat.evaluate(() => performance.timeOrigin)).toBe(origin);
+}
+
+test('route /workspace/skills/dollar mentions use the current personal set and preserve history', async ({
+	page,
+	browser
+}) => {
+	test.setTimeout(120_000);
+	const check = collectErrors(page);
+	await openAuthenticatedPage(page);
+	const api = await admin(page);
+	const id = runPrefix('dollar');
+	const member = await addMember(api, id);
+	const skills: string[] = [];
+	try {
+		await post(api, '/api/v1/skills/create', {
+			id,
+			name: '工时核对',
+			content: '检查工时',
+			access_grants: [{ principal_type: 'user', principal_id: member.id, permission: 'read' }]
+		});
+		skills.push(id);
+		const context = await openMemberContext(browser, member);
+		try {
+			await context.addInitScript(() => localStorage.setItem('locale', 'zh-CN'));
+			const chat = await context.newPage();
+			const errors = collectErrors(chat);
+			await chat.goto('/workspace/skills');
+			const employee = await admin(chat);
+			await seedPersonalSkills(employee, skills, id, '工时统计');
+			const turn = finishedTurn(MODEL);
+			turn.history.messages.u1.content = '<$' + id + '|原有标签>';
+			const chatId = await createChat(chat, MODEL, {}, '工时记录', turn);
+			try {
+				await chat.route('**/api/models*', (route) =>
+					route.fulfill({ json: { data: [{ id: MODEL, name: '助理', owned_by: 'openai' }] } })
+				);
+				await chat.goto('/c/' + chatId);
+				await checkDollarPicker(chat, id);
+				errors(0);
+			} finally {
+				expect((await chat.request.delete('/api/v1/chats/' + chatId)).ok()).toBe(true);
+			}
+		} finally {
+			await context.close();
+		}
+	} finally {
+		await cleanUp(api, { skills, userId: member.id });
+	}
+	check(0);
+});
 
 const menuRow = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 
@@ -96,14 +212,7 @@ test('route /workspace/skills/menu selects usable native skills independently of
 			]);
 			await chat.goto('/workspace/skills');
 			const employee = await admin(chat);
-			// Oldest and lexically last within a tied second, so 31 is always on a later page.
-			for (let n = 31; n >= 0; n--) {
-				const number = String(n).padStart(2, '0');
-				const key = id + '-' + number;
-				await addSkill(employee, { id: key, name: '月度汇总 ' + number });
-				skills.push(key);
-			}
-			await post(employee, '/api/v1/skills/id/' + id + '-00/toggle');
+			await seedPersonalSkills(employee, skills, id, '月度汇总');
 			// The baseline has no model provider. Offer the saved agent in its model list.
 			const info = await stored();
 			await chat.route(
