@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { getSkillCenter, setSkillAddition, setSkillPublication } from './index';
+import {
+	getPackagePreferences,
+	getSkillCenter,
+	setSkillAddition,
+	setSkillPublication
+} from './index';
 import { updateSkillAccessGrants } from '$lib/apis/skills';
 
 const native = {
@@ -171,4 +176,25 @@ describe('the merged skill center', () => {
 		serve(body);
 		await expect(getSkillCenter('session')).rejects.toThrow();
 	});
+});
+
+describe('all readable package preferences', () => {
+	it('does not treat a native item as an uploaded preference', async () => {
+		serve({ items: [native], total: 1 });
+		await expect(getPackagePreferences('session')).rejects.toThrow(/package/);
+	});
+
+	it.each(['missing', 'duplicate', 'changed'])(
+		'rejects %s pages instead of publishing a partial list',
+		async (problem) => {
+			const items = Array.from({ length: 30 }, (_, i) => ({ ...uploaded, key: 'item-' + i }));
+			const fetch = serve({
+				items: problem === 'missing' ? [] : [items[0]],
+				total: problem === 'changed' ? 32 : 31
+			});
+			fetch.mockResolvedValueOnce(Response.json({ items, total: 31 }));
+			await expect(getPackagePreferences('session')).rejects.toThrow(/package/);
+			expect(fetch).toHaveBeenCalledTimes(2);
+		}
+	);
 });

@@ -1,7 +1,7 @@
 import JSZip from 'jszip';
 import { readFileSync } from 'node:fs';
 import * as path from 'node:path';
-import { expect, type Locator, type Page } from '@playwright/test';
+import { expect, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import { openAuthenticatedPage, post, type Admin } from './ocu-auth';
 import { context } from './ocu-fixtures';
 import { hold } from './chat-send-fixtures';
@@ -20,6 +20,19 @@ export const STUB_MODEL = 'ocu-stub-model';
 export const STUB_REPLY = 'Stub reply. Saw: no OCU system prompt.';
 
 export const byCy = (page: Page, cy: string) => page.locator(`[data-cy="${cy}"]`);
+
+export async function openReader(context: BrowserContext) {
+	await context.addInitScript(() => localStorage.setItem('locale', 'zh-CN'));
+	const reader = await context.newPage();
+	reader.setDefaultTimeout(15_000);
+	await reader.route('**/api/v1/auths/', async (route) => {
+		const response = await route.fetch();
+		const session = await response.json();
+		session.permissions.workspace = {};
+		await route.fulfill({ response, json: session });
+	});
+	return reader;
+}
 
 // Return a committed settings write while a different access read occupies the center.
 export async function overlapPackageAccess(

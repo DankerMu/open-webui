@@ -958,7 +958,7 @@ Minimal mergeable slice: atomic: 确认与删除必须绑定同一卡片身份�
 
 ## 42. [webui] 在卡片管理脚本包个人开关
 
-- [ ] 42.1 把个人开关及配对测试迁到中心复用，旧入口复用同一控件，按 `disabled` 展示主动关闭，区分未添加与关闭，不用 `enabled` 推断个人选择。用 `make verify-ui-ocu` 验证。包含无管理权的读者，操作防重复、失败复原、重新登录保持，移除再添加仍关闭，打开不隐式添加，原生无个人禁用控件。
+- [x] 42.1 把个人开关及配对测试迁到中心复用，旧入口复用同一控件，按 `disabled` 展示主动关闭，区分未添加与关闭，不用 `enabled` 推断个人选择。用 `make verify-ui-ocu` 验证。包含无管理权的读者，操作防重复、失败复原、重新登录保持，移除再添加仍关闭，打开不隐式添加，原生无个人禁用控件。
 
 归属：个人开关界面
 
@@ -971,6 +971,13 @@ Minimal mergeable slice: atomic: 确认与删除必须绑定同一卡片身份�
 Suggested fixture level: expanded - 跨会话状态、权限或文件交互
 
 Minimal mergeable slice: atomic: 关闭偏好和最终可用状态须在同一开关交互中区分。
+
+**#1324 验证范围**（任务 42.1）
+
+- 选用 API、Schema、Auth。可读脚本包以 `disabled` 的反值显示个人开关，按英文键向 `POST /api/v1/ocu/skills/{name}/toggle` 发送布尔 `enabled`，轻量响应仅表明实际可用，依据中心回读确认个人偏好。不改后端或隐式添加。无管理权的读者也能使用。说明型、仅管理可见项无此开关。OCU 关闭无包入口或请求。
+- 选用 Shared state、Error handling。验证未添加时打开仍需添加，关闭后移除、再添加、重新登录仍关闭，手动打开才恢复可用，其他用户和同键说明型不变。重复点击或键盘操作只写一次，失败提示并复原，迟到响应或旧会话不能覆盖新状态。
+- 选用 Resource limits、Legacy compatibility。旧个人设置与卡片复用开关和验证；旧清单不能遗漏后续页或只列可用包，保留中英文标签。下一次打开斜杠菜单反映最新可用性，历史工具行仍按可读名称。以 `make verify-ui` 含 `make verify-ui-ocu` 隔离栈和单测核对，交付桌面截图，无意外控制台或页面错误。
+- 选用 Documentation。更新验证矩阵和决策记录。执行 `make test-frontend`、`make typecheck`、`make lint-scoped`、`make coverage-gate PART=frontend`、`make anti-drift`、`make doc-gate`、`make decisions-verify`。不选 File IO、Config、Release，不改变文件读写、资源上限、依赖或部署配置。
 
 ## 43. [webui] 按可用集合展示原生功能菜单
 

@@ -309,6 +309,16 @@ describe('ocu skills client', () => {
 		}
 	);
 
+	it.each([
+		null,
+		{ name: 'other', enabled: false },
+		{ name: 'invoice', enabled: 0 },
+		{ name: 'invoice', enabled: true }
+	])('rejects an invalid disable receipt %#', async (stored) => {
+		stubFetch(() => json(stored));
+		await expect(toggleSkill(TOKEN, 'invoice', false)).rejects.toThrow(/preference/);
+	});
+
 	it('keeps the not-found reason of an unreadable toggle verbatim', async () => {
 		stubFetch(() => json({ detail: "We could not find what you're looking for :/" }, 404));
 		await expect(toggleSkill(TOKEN, 'hidden-skill', true)).rejects.toThrow(

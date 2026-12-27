@@ -4,53 +4,59 @@
 	import type { i18n as i18nType } from 'i18next';
 	import { toast } from 'svelte-sonner';
 
-	import { getUserSkills, toggleSkill, type OcuUserSkill } from '$lib/apis/ocu/skills';
-	import Switch from '$lib/components/common/Switch.svelte';
+	import { getPackagePreferences } from '$lib/apis/skill-center';
+	import { workspaceFilesEnabled } from '$lib/apis/ocu';
+	import { skills as cache, config, user } from '$lib/stores';
+	import { canEnterWorkspace } from '$lib/utils/workspace-tabs';
+	import SkillPreference from '$lib/components/workspace/Skills/SkillPreference.svelte';
 	import UserSettingRow from './UserSettingRow.svelte';
 	import UserSettingSection from './UserSettingSection.svelte';
 
 	const i18n: Writable<i18nType> = getContext('i18n');
 
-	// The server's answers are the only state: nothing here is cached or written to user.settings.
-	let skills: OcuUserSkill[] = [];
+	const currentViewer = cache.bindViewer();
+	const token = localStorage.token;
+	let skills: Awaited<ReturnType<typeof getPackagePreferences>> = [];
 	let loaded = false;
-	let pending: Record<string, boolean> = {};
+	let sequence = 0;
 
-	const reason = (error: unknown) => (error instanceof Error ? error.message : `${error}`);
+	function retireList() {
+		sequence++;
+		skills = [];
+		loaded = false;
+	}
 
-	const setEnabled = (name: string, enabled: boolean) => {
-		skills = skills.map((skill) => (skill.name === name ? { ...skill, enabled } : skill));
-	};
+	$: if (!canEnterWorkspace($user) || !workspaceFilesEnabled($config) || !currentViewer())
+		retireList();
 
-	const loadSkills = async () => {
+	async function loadSkills(id: number) {
+		if (!currentViewer() || !canEnterWorkspace($user) || !workspaceFilesEnabled($config)) return;
+		loaded = false;
 		try {
-			skills = await getUserSkills(localStorage.token);
+			const rows = await getPackagePreferences(token);
+			if (id !== sequence || !currentViewer()) return;
+			skills = rows;
 		} catch (error) {
-			toast.error(reason(error));
+			if (id !== sequence || !currentViewer()) return;
+			skills = [];
+			toast.error(error instanceof Error ? error.message : $i18n.t('Something went wrong :/'));
 		}
 		loaded = true;
-	};
+	}
 
-	// bind:state has already flipped the row; the fieldset holds the switch until the server answers.
-	// The fieldset blocks clicks only, so a keyboard toggle in flight is put back here, unsent.
-	const toggle = async (name: string, enabled: boolean) => {
-		if (pending[name]) {
-			setEnabled(name, !enabled);
-			return;
-		}
-		pending = { ...pending, [name]: true };
-		try {
-			setEnabled(name, (await toggleSkill(localStorage.token, name, enabled)).enabled);
-		} catch (error) {
-			setEnabled(name, !enabled);
-			toast.error(reason(error));
-		} finally {
-			pending = { ...pending, [name]: false };
-		}
-	};
-
-	onMount(loadSkills);
+	onMount(() => {
+		const stop = cache.writes.subscribe((pending) => {
+			sequence++;
+			if (!pending) loadSkills(sequence);
+		});
+		return () => {
+			sequence++;
+			stop();
+		};
+	});
 </script>
+
+<svelte:window on:storage={() => !currentViewer() && retireList()} />
 
 <div data-cy="ocu-skills-pref" class="flex flex-col h-full justify-between text-sm">
 	<h2 class="text-sm font-medium text-gray-900 dark:text-white mb-4">
@@ -59,27 +65,21 @@
 
 	<div class="flex-1 min-h-0 overflow-y-auto scrollbar-hover pr-1.5">
 		<UserSettingSection first>
-			{#each skills as skill (skill.name)}
-				<div data-cy="ocu-skills-pref-row-{skill.name}" class="flex flex-col gap-2.5">
-					<UserSettingRow description={skill.description}>
+			{#each skills as skill (skill.key)}
+				<div data-cy="ocu-skills-pref-row-{skill.key}" class="flex flex-col gap-2.5">
+					<UserSettingRow description={skill.description ?? ''}>
 						<div slot="label">
-							<span data-cy="ocu-skills-pref-name-{skill.name}"
-								>{skill.display_name ?? skill.name}</span
+							<span data-cy="ocu-skills-pref-name-{skill.key}"
+								>{skill.display_name ?? skill.key}</span
 							>
 							{#if skill.display_name !== null}
 								<span
-									data-cy="ocu-skills-pref-slug-{skill.name}"
-									class="ml-1 text-gray-400 dark:text-gray-600">{skill.name}</span
+									data-cy="ocu-skills-pref-slug-{skill.key}"
+									class="ml-1 text-gray-400 dark:text-gray-600">{skill.key}</span
 								>
 							{/if}
 						</div>
-						<fieldset data-cy="ocu-skills-pref-switch-{skill.name}" disabled={pending[skill.name]}>
-							<Switch
-								bind:state={skill.enabled}
-								ariaLabel={skill.name}
-								on:change={(event) => toggle(skill.name, event.detail)}
-							/>
-						</fieldset>
+						<SkillPreference item={skill} busy={!loaded} />
 					</UserSettingRow>
 				</div>
 			{:else}

@@ -87,7 +87,7 @@
 			{#if item.kind === 'native' && !item.is_active}<span>{$i18n.t('Inactive')}</span>{/if}
 			{#if !item.write_access}<span>{$i18n.t('Read Only')}</span>{/if}
 		</div>
-		<div class="ml-auto flex items-center gap-2">
+		<div class="ml-auto flex flex-wrap items-center justify-end gap-2">
 			{#if item.added || !item.default_enabled}
 				<button
 					type="button"

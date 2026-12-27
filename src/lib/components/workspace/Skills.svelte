@@ -43,6 +43,7 @@
 	import Spinner from '../common/Spinner.svelte';
 	import SkillDisplayName from './Skills/SkillDisplayName.svelte';
 	import Modal from '../common/Modal.svelte';
+	import SkillPreference from './Skills/SkillPreference.svelte';
 	import SkillCard from './Skills/SkillCard.svelte';
 	import SkillUpload from './Skills/SkillUpload.svelte';
 	import SkillAccess from './Skills/SkillAccess.svelte';
@@ -52,6 +53,7 @@
 
 	let editingLabel = false;
 	let labelTarget: SkillItem;
+	const writes = _skills.writes;
 	const itemWrites = _skills.itemWrites;
 	let busy = false;
 	$: saving = busy || !!$itemWrites;
@@ -385,6 +387,9 @@
 			<div class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,22rem),1fr))] gap-3">
 				{#each filteredItems as skill (skill.kind + ':' + skill.key)}
 					<SkillCard item={skill} {view} {saving} on:choice={() => manage(skill, 'choice')}>
+						{#if skill.kind === 'uploaded'}
+							<SkillPreference item={skill} busy={saving || !!$writes} />
+						{/if}
 						{#if admin && (skill.kind === 'native' || packageAccess)}
 							<AccessButton
 								disabled={saving}
