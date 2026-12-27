@@ -1,6 +1,13 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 import { admin, openAuthenticatedPage, post, test } from './ocu-auth';
-import { addMember, cleanUp, collectErrors, openMemberContext, runPrefix } from './agent-fixtures';
+import {
+	addMember,
+	addSkill,
+	cleanUp,
+	collectErrors,
+	openMemberContext,
+	runPrefix
+} from './agent-fixtures';
 import { evidence } from './ocu-fixtures';
 import { hold } from './chat-send-fixtures';
 import {
@@ -396,6 +403,11 @@ test('slash menu: identical keys and labels stay distinct in the sent message', 
 			await expect(rows.first()).toHaveAttribute('data-selected', 'true');
 			await page.keyboard.press('ArrowDown');
 			await expect(pack).toHaveAttribute('data-selected', 'true');
+			await page.keyboard.press('ArrowUp');
+			await expect(rows.first()).toHaveAttribute('data-selected', 'true');
+			await expect(pack).toHaveAttribute('data-selected', 'false');
+			await page.keyboard.press('ArrowDown');
+			await expect(pack).toHaveAttribute('data-selected', 'true');
 			await page.screenshot({ path: evidence + '/skill-slash.png', animations: 'disabled' });
 			await page.keyboard.press('Enter');
 			await expect(chips.first()).toHaveAttribute(
@@ -417,6 +429,59 @@ test('slash menu: identical keys and labels stay distinct in the sent message', 
 			]);
 		} finally {
 			await cleanUp(api, { skills, userId: member.id });
+		}
+	});
+});
+
+test('slash menu: a late native page keeps the chosen package in view', async ({ page }) => {
+	test.setTimeout(120_000);
+	await withNamedSkill(page, async () => {
+		const api = await admin(page);
+		const prefix = runPrefix('scroll');
+		const skills: string[] = [];
+		try {
+			const first = await api.request.post(UPLOAD_PATH, {
+				data: await archive(prefix, '先显示的包'),
+				headers: { ...api.headers, 'Content-Type': 'application/zip' }
+			});
+			expect(first.status()).toBe(200);
+			await post(api, SKILLS_PATH + '/' + prefix + '/display-name', { display_name: '发票' });
+			for (let i = 0; i < 30; i++) {
+				const id = prefix + '-' + i;
+				await addSkill(api, { id, name: '发票校验 ' + i });
+				skills.push(id);
+			}
+
+			const input = page.locator('#chat-input');
+			const pack = byCy(page, 'ocu-skills-slash-' + INVOICE);
+			const late = await hold(page, '/api/v1/skill-center/', 'GET');
+			try {
+				await input.click();
+				await page.keyboard.type('/发票');
+				await late.reached;
+				await expect(byCy(page, 'ocu-skills-slash-' + prefix)).toHaveAttribute(
+					'data-selected',
+					'true'
+				);
+				await page.keyboard.press('ArrowDown');
+				await expect(pack).toHaveAttribute('data-selected', 'true');
+				await expect(pack).toBeInViewport({ ratio: 1 });
+			} finally {
+				late.release();
+			}
+			await expect(
+				page.locator('#suggestions-container button').filter({ hasText: '发票校验' })
+			).toHaveCount(30);
+			await expect(pack).toHaveAttribute('data-selected', 'true');
+			await expect(pack).toBeInViewport({ ratio: 1 });
+			await page.keyboard.press('Enter');
+			await expect(input.locator('[data-type="mention"]')).toHaveAttribute(
+				'data-id',
+				'ocu--' + INVOICE + '|' + DISPLAY_NAME
+			);
+		} finally {
+			await removeQuietly(api, SKILLS_PATH + '/' + prefix);
+			await cleanUp(api, { skills });
 		}
 	});
 });

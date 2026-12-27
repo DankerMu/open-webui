@@ -234,6 +234,23 @@ describe('slash menu workspace skills group', () => {
 		expect(document.body.querySelector('[data-cy^="ocu-skills-slash-"]')).toBeNull();
 	});
 
+	it('moves up from a package to the native row and stops at the first result', async () => {
+		await render('inv');
+		component!.selectDown();
+		await tick();
+		expect(row('invoice-builder')?.dataset.selected).toBe('true');
+		component!.selectUp();
+		await tick();
+		expect(nativeRow()?.dataset.selected).toBe('true');
+		expect(row('invoice-builder')?.dataset.selected).toBe('false');
+		component!.selectUp();
+		await tick();
+		expect(nativeRow()?.dataset.selected).toBe('true');
+		await component!.select();
+		expect(onSelect).toHaveBeenCalledOnce();
+		expect(onSelect).toHaveBeenCalledWith({ type: 'skill', data: NATIVE });
+	});
+
 	it('gives an empty group when the skill list request fails', async () => {
 		packages.mockRejectedValue(new Error('HTTP 500'));
 		await render();

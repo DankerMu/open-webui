@@ -120,4 +120,6 @@ The browser holds a save or clear request while the user closes the editor and t
 
 `make verify-ui-ocu` runs `ocu-skill-display-name.e2e.ts`. A private package and an employee's published native skill have the same key and Chinese name. Before the reader adds the native skill, only the package appears. After adding, the reader selects the package with the keyboard and the native skill by click. The test checks the two different markers in the same outgoing message and the labels in the saved chat. Screenshot in `.run/ui-evidence/skill-slash.png`. With the browser workspace flag off, `ocu-skills.e2e.ts` checks that commands, a real prompt and a native skill remain available without a package request. No unexpected console or page errors.
 
-`make test-frontend` exercises out-of-order results, changes of login and availability, and empty or failed groups. A disabled package stays available for a tool-call label even when the menu omits it.
+The same browser spec moves down from the native row to the package and back up before selecting. A second case holds 30 matching native results while the reader chooses the second package. When the native page arrives, the selected package must remain fully visible in the menu and Enter must insert its package marker.
+
+`make test-frontend` exercises out-of-order results, the first-row keyboard boundary, changes of login and availability, and empty or failed groups. A disabled package stays available for a tool-call label even when the menu omits it.

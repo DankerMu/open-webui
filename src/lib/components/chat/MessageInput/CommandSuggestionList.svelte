@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { ComponentProps } from 'svelte';
+	import { tick, type ComponentProps } from 'svelte';
 	import SlashCommands from './Commands/SlashCommands.svelte';
 	import AtCommands from './Commands/AtCommands.svelte';
 	import Knowledge from './Commands/Knowledge.svelte';
@@ -61,20 +61,34 @@
 
 	let suggestionElement: any = null;
 	let filteredItems: any[] = [];
+	let scroller: HTMLDivElement;
+
+	// A late prompt or skill group can move an already selected row without a key press.
+	// Watch list changes, not mouse selection, and scroll only this menu.
+	$: if (char === '/' && filteredItems?.length) revealSlashSelection();
+
+	async function revealSlashSelection() {
+		await tick();
+		if (char !== '/' || !scroller?.isConnected) return;
+		const row = scroller.querySelector('[data-selected="true"]')?.getBoundingClientRect();
+		if (!row) return;
+		const bounds = scroller.getBoundingClientRect();
+		if (row.top < bounds.top || row.bottom > bounds.bottom) {
+			scroller.scrollTop += row.top - bounds.top - (bounds.height - row.height) / 2;
+		}
+	}
 
 	const onKeyDown = (event: KeyboardEvent) => {
 		if (!['ArrowUp', 'ArrowDown', 'Enter', 'Tab', 'Escape'].includes(event.key)) return false;
 
-		if (event.key === 'ArrowUp') {
-			suggestionElement?.selectUp();
-			const item = document.querySelector(`[data-selected="true"]`);
-			item?.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
-			return true;
-		}
-		if (event.key === 'ArrowDown') {
-			suggestionElement?.selectDown();
-			const item = document.querySelector(`[data-selected="true"]`);
-			item?.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
+		if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+			if (event.key === 'ArrowUp') suggestionElement?.selectUp();
+			else suggestionElement?.selectDown();
+			if (char === '/') revealSlashSelection();
+			else {
+				const item = scroller.querySelector('[data-selected="true"]');
+				item?.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
+			}
 			return true;
 		}
 		if (event.key === 'Enter' || event.key === 'Tab') {
@@ -100,7 +114,12 @@
 
 <div class={(filteredItems ?? []).length > 0 ? '' : 'hidden'} id="suggestions-container">
 	<DropdownMenu className="w-72 max-w-[calc(100vw-1rem)] overflow-x-hidden font-sans text-xs">
-		<div class="max-h-60 overflow-y-auto overflow-x-hidden scrollbar-thin">
+		<!-- A pixel at either edge keeps the first and last rows clear of fractional clipping. -->
+		<div
+			bind:this={scroller}
+			class:py-px={char === '/'}
+			class="max-h-60 overflow-y-auto overflow-x-hidden scrollbar-thin"
+		>
 			{#if char === '/'}
 				<SlashCommands
 					bind:this={suggestionElement}
