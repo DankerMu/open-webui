@@ -186,6 +186,16 @@ For a browser send, use `probe-invoice`, `probe-report` or `probe-summary` as th
 
 The [model observation contract](../decisions/implemented/testing/2026-12-27-skill-model-evidence.md) covers the received test samples only. It cannot show that the model ran a script or that the package was mounted.
 
+### Agent bindings — editor to model
+
+`make verify-ui-ocu` runs `ocu-agent-skill-model.e2e.ts` with the pinned production filters and the local test model. The editor saves two package keys and a native ID on a shared agent. Two employees send from separate browser sessions. Each turn uses a fresh saved chat and an explicit prompt fixture for its caller. The test checks the outgoing model, chat, markers and manual IDs, then compares the completed assistant row and the rendered reply with the expected counts. The private request journal verifies the prompt caller without printing the query.
+
+Both packages contribute one binding after addition. The author then removes only the report binding in the editor. The same employee sends with the same two-package manifest, both personal choices still enabled and both keys still stored on the base model. The new reply must count only the invoice binding. The editor restores the report binding before the other cases. Selecting the invoice twice yields one manual instruction and leaves only the report binding. Screenshots in `.run/ui-evidence/agent-skill-unbound.png` and `.run/ui-evidence/agent-skill-sources.png`.
+
+The test checks unadded, disabled and revoked packages against matching controlled lists. An unadded readable native skill contributes a list entry, an explicit native mention contributes its body and deactivation removes it. A plain LLM carrying the same package keys receives no implicit instruction but still accepts a manual selection. No unexpected console or page errors. The [evidence boundary](../decisions/implemented/testing/2026-12-28-agent-skill-model.md) excludes production manifest generation, cache refresh, mounts and execution.
+
+The same spec drops the provider update response and each filter creation response in separate cases after checking the write at the isolated backend. It compares the restored configuration in memory and checks the filter inventory. It also verifies that an occupied ID prevents writes and a false deletion receipt fails cleanup even if the row is gone. The model and video tests share this setup.
+
 ### Web page / UI — manual skill selections and agent bindings
 
 `make verify-ui-ocu` runs `ocu-skill-preference.e2e.ts` with a real employee, three readable native skills and an agent shared with that employee. Only an added default appears in the count and selected list. After removal the outgoing request omits `skill_ids`, while the [test model](#skill-prompts--observations-at-the-test-model) still receives both readable agent bindings once each. A saved chat restores a draft containing duplicate and unavailable choices. The test deactivates its remaining manual choice before sending and checks the request, model reply, historical mention label, saved bindings and personal additions. Screenshot in `.run/ui-evidence/skill-selections.png`, no unexpected console or page errors. This tests the request through the local provider, not a production model.

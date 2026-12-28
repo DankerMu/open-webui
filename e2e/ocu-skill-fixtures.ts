@@ -1,4 +1,5 @@
 import JSZip from 'jszip';
+import { isDeepStrictEqual } from 'node:util';
 import { readFileSync } from 'node:fs';
 import * as path from 'node:path';
 import {
@@ -10,7 +11,7 @@ import {
 	type Page
 } from '@playwright/test';
 import { admin, openAuthenticatedPage, post, type Admin } from './ocu-auth';
-import { context, evidence } from './ocu-fixtures';
+import { context, evidence, recordsSince } from './ocu-fixtures';
 import { hold } from './chat-send-fixtures';
 import {
 	addMember,
@@ -248,18 +249,152 @@ export async function uploadRaw(api: Admin, fixture: string | Buffer) {
 	expect(uploaded.status()).toBe(200);
 }
 
+export async function readProviderConfig(api: Admin): Promise<unknown> {
+	const result = await api.request.get('/openai/config', { headers: api.headers });
+	expect(result.status()).toBe(200);
+	return result.json();
+}
+
+async function restoreProvider(api: Admin, previous: unknown) {
+	await post(api, '/openai/config/update', previous);
+	// Compare in memory. A mismatch must not print either configuration.
+	expect(isDeepStrictEqual(await readProviderConfig(api), previous), 'provider restored').toBe(
+		true
+	);
+}
+
 /** Point the OpenAI connection at the OCU stub provider; returns the previous config to restore. */
 export async function enableStubProvider(api: Admin): Promise<unknown> {
-	const response = await api.request.get('/openai/config', { headers: api.headers });
-	expect(response.status()).toBe(200);
-	const previous = await response.json();
-	await post(api, '/openai/config/update', {
-		ENABLE_OPENAI_API: true,
-		OPENAI_API_BASE_URLS: [`${context.stub}/v1`],
-		OPENAI_API_KEYS: ['ocu-stub'],
-		OPENAI_API_CONFIGS: {}
-	});
-	return previous;
+	const previous = await readProviderConfig(api);
+	try {
+		await post(api, '/openai/config/update', {
+			ENABLE_OPENAI_API: true,
+			OPENAI_API_BASE_URLS: [`${context.stub}/v1`],
+			OPENAI_API_KEYS: ['ocu-stub'],
+			OPENAI_API_CONFIGS: {}
+		});
+
+		return previous;
+	} catch (error) {
+		// A committed update can lose its response before the caller gets a restore handle.
+		await restoreProvider(api, previous);
+		throw error;
+	}
+}
+
+export function systemPromptRows(offset: number) {
+	return recordsSince(offset).filter((row) => row.target.startsWith('/system-prompt?'));
+}
+
+export const VIDEO_SWITCH = '视频制作';
+const FILTERS = [
+	{ id: 'computer_use_filter', name: 'Computer Use Filter' },
+	{ id: 'video_production_filter', name: VIDEO_SWITCH }
+] as const;
+
+export async function removeFixture(api: Admin, path: string) {
+	const response = await api.request.delete(path, { headers: api.headers });
+	expect(response.status(), path).toBe(200);
+	expect(await response.json(), path).toBe(true);
+}
+
+type Filter = { id: string; meta: { description?: string } };
+
+export async function filterRows(api: Admin): Promise<Filter[]> {
+	const result = await api.request.get('/api/v1/functions/', { headers: api.headers });
+	expect(result.status()).toBe(200);
+	return result.json();
+}
+
+async function pinnedRows(api: Admin) {
+	return (await filterRows(api)).filter((row) => FILTERS.some(({ id }) => row.id === id));
+}
+
+async function removePinnedFilters(api: Admin, owner: string) {
+	// A create may have committed even without a receipt. Never delete a
+	// different writer's filter if it raced the empty preflight.
+	const rows = await pinnedRows(api);
+	const removed = await Promise.allSettled(
+		rows.map(async (row) => {
+			if (row.meta.description !== owner) throw new Error('Filter ownership changed');
+			await removeFixture(api, '/api/v1/functions/id/' + row.id + '/delete');
+		})
+	);
+	const remaining = await pinnedRows(api);
+	if (remaining.length || removed.some((result) => result.status === 'rejected'))
+		throw new Error('Filter cleanup failed');
+}
+
+/** Install both pinned filters the way OCU's init does: create, then active and global. */
+export async function withPinnedFilters(api: Admin, run: () => Promise<void>) {
+	if ((await pinnedRows(api)).length) throw new Error('Pinned filter ID occupied');
+	const owner = runPrefix('pinned');
+	const previous = await enableStubProvider(api);
+	try {
+		for (const { id, name } of FILTERS) {
+			await post(api, '/api/v1/functions/create', {
+				id,
+				name,
+				content: readFileSync(context.filters[id], 'utf8'),
+				meta: { description: owner }
+			});
+
+			expect((await post(api, `/api/v1/functions/id/${id}/toggle`)).is_active).toBe(true);
+			expect((await post(api, `/api/v1/functions/id/${id}/toggle/global`)).is_global).toBe(true);
+		}
+		await post(api, '/api/v1/functions/id/computer_use_filter/valves/update', {
+			ORCHESTRATOR_URL: context.stub,
+			INJECT_SYSTEM_PROMPT: true
+		});
+
+		await run();
+	} finally {
+		try {
+			await removePinnedFilters(api, owner);
+		} finally {
+			await restoreProvider(api, previous);
+		}
+	}
+}
+
+export const SAVE = '保存并更新';
+export const UPDATE_PATH = '/api/v1/models/model/update';
+type Row = { id: string; name: string };
+
+export async function storedMeta(api: Admin, id: string) {
+	const response = await storedModel(api, id);
+	expect(response.status(), id).toBe(200);
+	return (await response.json()).meta;
+}
+
+export const answered = (page: Page, path: string) =>
+	page.waitForResponse(
+		(response) =>
+			new URL(response.url()).pathname === path && response.request().method() === 'POST'
+	);
+
+export async function pickNative(page: Page, skill: Row, excluded?: Row) {
+	await page.getByRole('button', { name: '选择技能', exact: true }).click();
+	const search = page.locator('#model-skills-selector-input');
+	if (excluded) {
+		await search.fill(excluded.name);
+		await expect(page.getByText('没有找到技能', { exact: true })).toBeVisible();
+		await expect(page.getByRole('button', { name: excluded.name, exact: true })).toHaveCount(0);
+	}
+	await search.fill(skill.name);
+	const option = page.getByRole('button', { name: skill.name, exact: true });
+	await expect(option).toBeVisible();
+	await option.click();
+	await expect(checked(page, skill.name)).toBeVisible();
+}
+
+/** Saves the agent editor and waits for the app's own redirect to the list. */
+export async function saveAgent(page: Page, api: Admin, id: string) {
+	const updated = answered(page, UPDATE_PATH);
+	await page.getByRole('button', { name: SAVE, exact: true }).click();
+	expect((await updated).status()).toBe(200);
+	await page.waitForURL('**/workspace/models');
+	return storedMeta(api, id);
 }
 
 export const checked = (page: Page, name: string) =>

@@ -101,10 +101,11 @@ REQUIRED_SPECS = (
     'ocu-selector-kinds.e2e.ts',
     'ocu-agent-editor-bindings.e2e.ts',
     'ocu-agent-publication.e2e.ts',
+    'ocu-agent-skill-model.e2e.ts',
     'ocu-agent-editor-wording.e2e.ts',
     'ocu-admin-model-list.e2e.ts',
 )
-# Pinned Open WebUI functions the video-switch spec installs; read from the stage, never copied.
+# Pinned Open WebUI functions the video-switch and skill model specs install; read from the stage, never copied.
 FILTER_SOURCES = {
     'computer_use_filter': 'openwebui/functions/computer_link_filter.py',
     'video_production_filter': 'openwebui/functions/video_production_filter.py',

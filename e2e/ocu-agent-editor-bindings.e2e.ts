@@ -18,6 +18,12 @@ import { hold } from './chat-send-fixtures';
 import { evidence } from './ocu-fixtures';
 import {
 	STUB_MODEL,
+	SAVE,
+	UPDATE_PATH,
+	answered,
+	pickNative,
+	saveAgent,
+	storedMeta,
 	checked,
 	type BindingRows,
 	centerPath,
@@ -40,8 +46,6 @@ import {
 // Characterisation of the bindings block of ModelEditor.svelte (openspec/changes/archive/2026-12-18-webui-agent-center,
 // task 19.1): what the agent editor and the administrator's LLM settings store for knowledge, tools,
 // native Skills and filters. Green on the unchanged editor; it must stay green after the move (19.2).
-const SAVE = '保存并更新';
-const UPDATE_PATH = '/api/v1/models/model/update';
 const CREATE_PATH = '/api/v1/models/create';
 const LLM_SETTINGS = '/?settings=admin%3Amodels';
 const TOOL_SOURCE = `class Tools:
@@ -125,42 +129,6 @@ async function undoAll(undo: Undo[]) {
 	return failures;
 }
 
-async function storedMeta(api: Admin, id: string) {
-	const response = await storedModel(api, id);
-	expect(response.status(), id).toBe(200);
-	return (await response.json()).meta;
-}
-
-const answered = (page: Page, path: string) =>
-	page.waitForResponse(
-		(response) =>
-			new URL(response.url()).pathname === path && response.request().method() === 'POST'
-	);
-
-async function addSkill(page: Page, skill: Row, excluded?: Row) {
-	await page.getByRole('button', { name: '选择技能', exact: true }).click();
-	const search = page.locator('#model-skills-selector-input');
-	if (excluded) {
-		await search.fill(excluded.name);
-		await expect(page.getByText('没有找到技能', { exact: true })).toBeVisible();
-		await expect(page.getByRole('button', { name: excluded.name, exact: true })).toHaveCount(0);
-	}
-	await search.fill(skill.name);
-	const option = page.getByRole('button', { name: skill.name, exact: true });
-	await expect(option).toBeVisible();
-	await option.click();
-	await expect(checked(page, skill.name)).toBeVisible();
-}
-
-/** Saves the agent editor and waits for the app's own redirect to the list. */
-async function saveAgent(page: Page, api: Admin, id: string) {
-	const updated = answered(page, UPDATE_PATH);
-	await page.getByRole('button', { name: SAVE, exact: true }).click();
-	expect((await updated).status()).toBe(200);
-	await page.waitForURL('**/workspace/models');
-	return storedMeta(api, id);
-}
-
 async function openAgentEditor(page: Page, rows: Rows) {
 	await page.goto(`/workspace/models/edit?id=${rows.agent.id}`);
 	await expect(page.getByRole('button', { name: SAVE, exact: true })).toBeVisible();
@@ -190,7 +158,7 @@ async function agentEditor(page: Page, api: Admin, rows: Rows) {
 	await openAgentEditor(page, rows);
 	await checked(page, rows.tool.name).click();
 	await expect(page.getByRole('checkbox', { name: rows.tool.name, exact: true })).toHaveCount(0);
-	await addSkill(page, second);
+	await pickNative(page, second);
 	const changed = await saveAgent(page, api, rows.agent.id);
 	expect(changed).not.toHaveProperty('toolIds');
 	expect(changed.skillIds).toEqual([first.id, second.id]);
@@ -223,7 +191,7 @@ async function llmSettings(page: Page, api: Admin, [skill, inactive]: Row[], sav
 	await expect(packagePicker(page)).toHaveCount(0);
 	await expect(page.getByRole('button', { name: '访问', exact: true })).toBeVisible();
 	await expect(page.getByRole('switch', { name: '发布', exact: true })).toHaveCount(0);
-	await addSkill(page, skill, inactive);
+	await pickNative(page, skill, inactive);
 	const created = answered(page, CREATE_PATH);
 	await page.getByRole('button', { name: SAVE, exact: true }).click();
 	const response = await created;
@@ -355,7 +323,7 @@ test('a private agent keeps unadded, inactive and later native bindings until ex
 			await author.locator('[role="option"][data-value="' + STUB_MODEL + '"]').click();
 			const inactiveName = '已停用，无法运行 · ' + inactive.name;
 			for (const row of selected)
-				await addSkill(author, { id: row.key, name: row.is_active ? row.name : inactiveName });
+				await pickNative(author, { id: row.key, name: row.is_active ? row.name : inactiveName });
 			expect(pages).toEqual(expect.arrayContaining(['1', '2']));
 			const created = answered(author, CREATE_PATH);
 			await author.getByRole('button', { name: '保存并创建', exact: true }).click();
@@ -546,7 +514,7 @@ for (const stage of ['initialize', 'create', 'edit', 'retry']) {
 				const original = stage === 'create' ? null : await storedModel(owner, id);
 				if (stage === 'initialize') await retireDuringSetup(author, skill);
 				else {
-					await addSkill(author, skill);
+					await pickNative(author, skill);
 					let action = stage === 'create' ? '保存并创建' : SAVE;
 					if (stage === 'retry') {
 						await author.getByRole('switch', { name: '发布', exact: true }).click();
@@ -649,7 +617,7 @@ test('package bindings survive a rename, partial listing and workspace off indep
 			await author.getByPlaceholder('智能体名称', { exact: true }).fill(id);
 			await author.locator('#model-selector-workspace-base-model-button').click();
 			await author.locator('[role="option"][data-value="' + model + '"]').click();
-			await addSkill(author, skill);
+			await pickNative(author, skill);
 			await pickPackage(author, shared, '未添加', '月报脚本');
 			await pickPackage(author, later.key, '可用');
 			expect(pages).toEqual(expect.arrayContaining(['1', '2']));

@@ -500,3 +500,11 @@ WebUI 的技能表、授权、接口、聊天与工作空间界面、测试和�
 - Blast radius: 仅检查弹窗或成功状态码会漏掉重试丢键、覆盖定向授权和错误公开其他依赖。
 - Selected risk packs: API, Config, Auth, Schema, Shared state, Error handling, Legacy compatibility, Documentation
 - Evidence floor: [任务 58.1](tasks.md) 及对应门禁。
+
+### #1341 · 从真实保存到测试模型接收
+
+- Issue type: test
+- Fixture level: expanded（与上游建议一致，跨仓过滤、两名用户与请求归属）
+- Blast radius: 只查绑定或发送参数会漏掉实际注入缺失、重复指令和跨用户误用。混淆测试输入与实际挂载会夸大验证范围。
+- Selected risk packs: API, Config, Auth, Schema, Shared state, Error handling, Legacy compatibility, Documentation
+- Evidence floor: [任务 59.1](tasks.md) 及对应门禁。
