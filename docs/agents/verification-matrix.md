@@ -42,6 +42,8 @@ Add or rename a surface in both files in the same change.
 
 The administrator's LLM editor still reads the original list, omits the inactive choice and stores an active ID. The existing agent checks retain knowledge, filters and tool edits. `AgentBindings.test.ts` covers incomplete reads, retry, empty results, identity changes and late responses. These checks cover binding metadata, not runtime injection.
 
+The same browser spec removes a local test login while the editor waits for model defaults. The old form and its saved binding must stay hidden. Separate cases retire the login after selecting a skill on the create and edit pages, and before confirming an unpublish after a real team dependency refusal (409). The browser must reload without posting a create, update or retry. The test compares stored rows before and after, or checks that the new ID remains absent. The offered base model and the sign-in on reload are local fixtures. These cases do not test server-side credential expiry.
+
 ### Web page / UI — native skill editor
 
 `make verify-ui` includes `e2e/skill-editor.e2e.ts`. A local administrator and a collaborating employee create, edit, publish and withdraw native skills. The test compares requests with stored grants, ownership and activation after concurrent administrative changes. Only the administrator can edit named grants. Playback includes one simulated 403 and a browser session projected without public sharing permission. Those checks establish draft retention and the withdrawal-only UI. Backend permission enforcement is covered separately by the skill router tests. Desktop evidence is in `.run/ui-evidence/skill-editor-{access,publish}.png` with no unexpected page or console errors.

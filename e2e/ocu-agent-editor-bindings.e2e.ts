@@ -1,7 +1,11 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type Page, type Request } from '@playwright/test';
 import { admin, post, test, type Admin } from './ocu-auth';
 import {
 	addLlm,
+	addSkill as createSkill,
+	afterPaint,
+	offerLlms,
+	publishLlm,
 	addMember,
 	openMemberContext,
 	cleanUp,
@@ -9,6 +13,7 @@ import {
 	createAgent,
 	runPrefix
 } from './agent-fixtures';
+import { hold } from './chat-send-fixtures';
 import { evidence } from './ocu-fixtures';
 import { STUB_MODEL, enableStubProvider, openInChinese } from './ocu-skill-fixtures';
 
@@ -416,3 +421,163 @@ test('a private agent keeps unadded, inactive and later native bindings until ex
 	}
 	check(0);
 });
+
+// Remove only this test page's local login. A reload starts a new document
+// with the member fixture's normal sign-in. No session value leaves the page.
+async function retireLogin(page: Page) {
+	await page.evaluate(() => {
+		localStorage.removeItem('token');
+		window.dispatchEvent(new Event('storage'));
+	});
+}
+
+async function retireDuringSetup(page: Page, skill: Row) {
+	await expect(checked(page, skill.name)).toBeVisible();
+	const defaults = '/api/v1/configs/models/defaults';
+	const pending = await hold(page, defaults, 'GET');
+	const response = page.waitForResponse('**' + defaults);
+	try {
+		await page.reload();
+		await pending.reached;
+		await retireLogin(page);
+	} finally {
+		pending.release();
+	}
+	const answer = await response;
+	expect(answer.status()).toBe(200);
+	await answer.finished();
+	await afterPaint(page);
+	await expect(checked(page, skill.name)).toHaveCount(0);
+	await expect(page.getByText(skill.id)).toHaveCount(0);
+	await expect(page.getByPlaceholder('智能体名称', { exact: true })).toHaveCount(0);
+	await expect(page.getByRole('button', { name: SAVE, exact: true })).toHaveCount(0);
+}
+
+const modelWrite = (request: Request) =>
+	request.method() === 'POST' &&
+	[CREATE_PATH, UPDATE_PATH].includes(new URL(request.url()).pathname);
+
+async function retireBeforeSubmit(page: Page, button: string, created: () => void) {
+	const writes: { path: string; ids: string[] }[] = [];
+	page.on('request', (request) => {
+		if (modelWrite(request))
+			writes.push({
+				path: new URL(request.url()).pathname,
+				ids: request.postDataJSON().meta.skillIds
+			});
+	});
+	const location = page.url();
+	const submit = page.getByRole('button', { name: button, exact: true });
+	await expect(submit).toBeEnabled();
+	await retireLogin(page);
+	// A reload or the forbidden POST is observable. Do not pass on an empty
+	// request array before the submit handler or the confirmation retry ran.
+	const next = page.waitForRequest(
+		(r) => modelWrite(r) || (r.isNavigationRequest() && r.frame() === page.mainFrame())
+	);
+	await submit.click();
+	const request = await next;
+	if (
+		modelWrite(request) &&
+		new URL(request.url()).pathname === CREATE_PATH &&
+		(await request.response())?.ok()
+	)
+		created();
+	expect(writes).toEqual([]);
+	expect(request.isNavigationRequest()).toBe(true);
+	expect(request.url()).toBe(location);
+	await expect(
+		page.getByRole('button', { name: button === '保存并创建' ? button : SAVE, exact: true })
+	).toBeVisible();
+	expect(writes).toEqual([]);
+}
+
+for (const stage of ['initialize', 'create', 'edit', 'retry']) {
+	test('retired agent editor rejects a stale ' + stage, async ({ page, browser }) => {
+		const check = collectErrors(page);
+		await openInChinese(page);
+		const api = await admin(page);
+		const id = runPrefix('retire');
+		const model = id + '-base';
+		const skill = { id: id + '-skill', name: '会话内绑定' };
+		const member = await addMember(api, id);
+		const agents: string[] = [],
+			skills: string[] = [],
+			llms: string[] = [];
+		try {
+			await publishLlm(api, model);
+			llms.push(model);
+			const session = await openMemberContext(browser, member);
+			try {
+				const author = await session.newPage();
+				author.setDefaultTimeout(15_000);
+				const errors = collectErrors(
+					author,
+					stage === 'retry' ? [{ status: 409, path: UPDATE_PATH, times: 1 }] : []
+				);
+				await offerLlms(author, [model]);
+				await openInChinese(author);
+				const owner = await admin(author);
+				await createSkill(owner, skill);
+				skills.push(skill.id);
+				if (stage === 'create') {
+					expect((await storedModel(owner, id)).status()).toBe(404);
+					await author.goto('/workspace/models/create');
+					await author.getByPlaceholder('智能体名称', { exact: true }).fill(id);
+					await author.locator('#model-selector-workspace-base-model-button').click();
+					await author.locator('[role="option"][data-value="' + model + '"]').click();
+				} else {
+					await createAgent(owner, {
+						id,
+						name: id,
+						baseModelId: model,
+						published: stage === 'retry',
+						meta: stage === 'initialize' ? { skillIds: [skill.id] } : {}
+					});
+					agents.push(id);
+					if (stage === 'retry') {
+						const team = id + '-team';
+						await createAgent(owner, {
+							id: team,
+							name: team,
+							baseModelId: model,
+							published: true,
+							meta: { team: { members: [id] } }
+						});
+						agents.unshift(team);
+					}
+					await author.goto('/workspace/models/edit?id=' + id);
+				}
+				const original = stage === 'create' ? null : await storedModel(owner, id);
+				if (stage === 'initialize') await retireDuringSetup(author, skill);
+				else {
+					await addSkill(author, skill);
+					let action = stage === 'create' ? '保存并创建' : SAVE;
+					if (stage === 'retry') {
+						await author.getByRole('switch', { name: '发布', exact: true }).click();
+						const first = answered(author, UPDATE_PATH);
+						await author.getByRole('button', { name: SAVE, exact: true }).click();
+						const refusal = await first;
+						expect(refusal.status()).toBe(409);
+						expect(refusal.request().postDataJSON().meta.skillIds).toEqual([skill.id]);
+						action = '取消发布';
+					}
+					await retireBeforeSubmit(author, action, () => agents.push(id));
+				}
+				const stored = await storedModel(owner, id);
+				if (stage === 'create') expect(stored.status()).toBe(404);
+				else {
+					expect(stored.status()).toBe(200);
+					expect(original!.status()).toBe(200);
+					expect(await stored.json()).toEqual(await original!.json());
+				}
+				errors();
+			} finally {
+				await session.close();
+			}
+		} finally {
+			await cleanUp(api, { agents, skills, llms, userId: member.id });
+		}
+		check(0);
+	});
+}
