@@ -1165,7 +1165,7 @@ Minimal mergeable slice: atomic: 开关持久性与再次打开的检查不能�
 
 ## 51. [webui] 撤除旧管理员设置页签
 
-- [ ] 51.1 在管理控件和断言均迁移后，移除旧管理员页签注册、渲染、搜索词与专属薄容器。同步将该入口存在性测试改为消失断言。用 `make verify-ui-ocu` 验证。两种 OCU 状态下旧管理员深链接和搜索不发起管理请求，中心管理员路径可用，此时个人页签仍在；保留其独立深链接与搜索测试。
+- [x] 51.1 在管理控件和断言均迁移后，移除旧管理员页签注册、渲染、搜索词与专属薄容器。同步将该入口存在性测试改为消失断言。用 `make verify-ui-ocu` 验证。两种 OCU 状态下旧管理员深链接和搜索不发起管理请求，中心管理员路径可用，此时个人页签仍在；保留其独立深链接与搜索测试。
 
 归属：管理员设置
 
@@ -1178,6 +1178,12 @@ Minimal mergeable slice: atomic: 开关持久性与再次打开的检查不能�
 Suggested fixture level: expanded - 跨会话状态、权限或文件交互
 
 Minimal mergeable slice: atomic: 注册与深链接渲染同时移除才能避免保留失效入口。
+
+**#1333 验证范围**（任务 51.1）
+
+- 选用 API、Config、Auth。工作区开和关时分别打开管理员设置、搜索、访问旧管理员深链接。核对设置已挂载且其他管理页签能用，无旧管理页签和内容、无旧入口触发的管理请求。开启时搜索和独立个人深链接仍能到达个人页签，关闭时两个入口都隐藏且无脚本包请求。保留角色边界，中心管理链仍由 49.1 验证。
+- 选用 Shared state、Error handling、Legacy compatibility。移除注册、分类、图标、渲染、过滤特例、`OcuSkills` 专属容器和不再使用的参数与分支。逐项核对其测试，中心仍适用的上传、授权、显示名、删除、写入中重开、拒绝及迟到应答由共用控件或真实流程验证，有缺口则迁移。保留个人偏好及工作区关闭的对照。1365 行上限不变，退出条件留给 52.1。
+- 选用 Documentation。更新验证矩阵和本次决策。执行 `make test-frontend`、`make typecheck`、`make lint-scoped`、`make coverage-gate PART=frontend`、`make anti-drift`、`make doc-gate`、`make decisions-verify`、改动格式检查和 `make verify-ui`（含 OCU，可按 CI 分片）。交付桌面截图，无意外控制台和页面错误。不选 File IO、Schema、Resource limits、Release，无新文件操作、存储、接口格式、资源限制或部署变化。
 
 ## 52. [webui] 撤除旧个人设置页签并更新退出条件
 

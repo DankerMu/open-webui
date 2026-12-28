@@ -18,7 +18,6 @@
 	type Card = Pick<SkillItem, 'kind' | 'key' | 'name' | 'display_name' | 'owned' | 'write_access'>;
 	export let item: Card | OcuAdminSkill;
 	export let management: OcuAdminSkill[] | undefined = undefined;
-	export let settings = false;
 	export let busy = false;
 	export let report: (error: unknown) => void = (error) =>
 		toast.error(error instanceof Error ? error.message : $i18n.t('Something went wrong :/'));
@@ -104,13 +103,13 @@
 			class="focus-ring flex h-6 min-w-6 items-center justify-center rounded-lg text-xs text-gray-500 hover:bg-red-50 hover:text-red-600 disabled:opacity-50 dark:hover:bg-gray-800"
 			on:click={open}
 		>
-			{#if settings}{$i18n.t('Delete')}{:else}<GarbageBin className="size-4" />{/if}
+			<GarbageBin className="size-4" />
 		</button>
 	</Tooltip>
 	<ConfirmDialog
 		bind:show
-		title={settings ? $i18n.t('Delete skill') : $i18n.t('Delete skill?')}
-		confirmLabel={settings ? $i18n.t('Delete') : $i18n.t('Confirm')}
+		title={$i18n.t('Delete skill?')}
+		confirmLabel={$i18n.t('Confirm')}
 		on:confirm={confirm}
 		on:cancel={() => (selected = null)}
 	>

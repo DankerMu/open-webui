@@ -30,3 +30,5 @@ references: docs/plans/2026-12-08-agent-platform.md, webui-skill-center, DankerM
 ## Consequences
 
 每次保存额外读取一次个人清单。读取失败时工具行回退到英文名，下次打开斜杠菜单可以重新获取。消息中已有的提及文本、脚本内容、挂载名和个人选择不变。
+
+2026-12-28 起，[旧管理员设置页签已撤除](../simplification/2026-12-28-retire-admin-skill-tab.md)。技能中心沿用本决定的操作规则。

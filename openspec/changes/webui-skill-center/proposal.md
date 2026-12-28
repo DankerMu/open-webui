@@ -436,3 +436,11 @@ WebUI 的技能表、授权、接口、聊天与工作空间界面、测试和�
 - Blast radius: 旧设置可能掩盖中心开关重复提交、重开状态与实际可用性不同或中英文名称显示不全。
 - Selected risk packs: API, Auth, Shared state, Error handling, Legacy compatibility, Documentation
 - Evidence floor: [任务 50.1](tasks.md) 及对应门禁。
+
+### #1333 · 撤除管理员设置中的工作区 Skills
+
+- Issue type: refactor
+- Fixture level: expanded（与上游建议一致，设置是共享入口，涉及管理员与员工的可见范围）
+- Blast radius: 遗留注册或深链接可能触发管理请求，误删共用控件会破坏技能中心或个人偏好。
+- Selected risk packs: API, Config, Auth, Shared state, Error handling, Legacy compatibility, Documentation
+- Evidence floor: [任务 51.1](tasks.md) 及对应门禁。

@@ -12,7 +12,7 @@ import { collectErrors } from './agent-fixtures';
 //   python3 -c "import zipfile; i = zipfile.ZipInfo('SKILL.md', date_time=(1980, 1, 1, 0, 0, 0)); i.compress_type = zipfile.ZIP_DEFLATED; i.external_attr = 0o100644 << 16; z = zipfile.ZipFile('smoke/fixtures/ocu-invoice-builder.zip', 'w'); z.writestr(i, '---\nname: invoice-builder\ndescription: Invoice builder, uploaded and deleted by the slash menu e2e case.\n---\nNo instructions.\n'); z.close()"
 export const INVOICE_FIXTURE = path.resolve('smoke/fixtures/ocu-invoice-builder.zip');
 export const INVOICE = 'invoice-builder';
-export const DEEP_LINK = '/?settings=admin%3Aocu-skills';
+const DEEP_LINK = '/?settings=admin%3Aocu-skills';
 export const PERSONAL_DEEP_LINK = '/?settings=ocu_skills';
 export const SKILLS_PATH = '/api/v1/ocu/skills';
 export const UPLOAD_PATH = `${SKILLS_PATH}/upload`;
@@ -21,6 +21,38 @@ export const STUB_MODEL = 'ocu-stub-model';
 export const STUB_REPLY = 'Stub reply. Saw: no OCU system prompt.';
 
 export const byCy = (page: Page, cy: string) => page.locator(`[data-cy="${cy}"]`);
+
+export function skillSettings(page: Page) {
+	const nav = page.locator('#settings-tabs-container');
+	const tabs = nav.getByRole('tab');
+	const database = nav.getByRole('tab', { name: '数据库', exact: true });
+	const search = page.locator('#search-input-settings-modal');
+	// Both tabs used the same title, so check their panel ids independently.
+	const admin = page.locator('[aria-controls="tab-admin-ocu-skills"]');
+	const personal = page.locator('[aria-controls="tab-ocu_skills"]');
+
+	async function retiredAdminLink() {
+		await page.goto(DEEP_LINK);
+		await expect(search).toBeVisible();
+		await expect(admin).toHaveCount(0);
+		await expect(page.locator('[data-cy^="ocu-skills-"]')).toHaveCount(0);
+		await expect(page.locator('[aria-controls="tab-general"]')).toHaveAttribute(
+			'aria-selected',
+			'true'
+		);
+		await expect(database).toBeVisible();
+		await database.click();
+		await expect(page.getByRole('heading', { name: '数据库', exact: true })).toBeVisible();
+		// Only the retired administrator tab used this search keyword.
+		await search.fill('zip');
+		await expect(page.getByText('未找到匹配项')).toBeVisible();
+		await expect(tabs).toHaveCount(0);
+		await search.fill('');
+		await expect(database).toBeVisible();
+	}
+
+	return { tabs, database, search, admin, personal, retiredAdminLink };
+}
 
 export async function openReader(context: BrowserContext) {
 	await context.addInitScript(() => localStorage.setItem('locale', 'zh-CN'));

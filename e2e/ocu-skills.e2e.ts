@@ -14,7 +14,6 @@ import {
 import { evidence } from './ocu-fixtures';
 import { hold } from './chat-send-fixtures';
 import {
-	DEEP_LINK,
 	INVOICE,
 	INVOICE_FIXTURE,
 	PERSONAL_DEEP_LINK,
@@ -27,6 +26,7 @@ import {
 	byCy,
 	packageCard,
 	skillRequests,
+	skillSettings,
 	enableStubProvider,
 	leaveChat,
 	openInChinese,
@@ -43,18 +43,6 @@ const NATIVE_ID = 'harness-native-skill';
 const NATIVE_NAME = 'Harness native skill';
 const TAB = '工作区 Skills';
 const PUBLIC_GRANTS = [{ principal_type: 'user', principal_id: '*', permission: 'read' }];
-
-const settingsTabs = (page: Page) => page.locator('#settings-tabs-container').getByRole('tab');
-const tabNamed = (page: Page, name: string) =>
-	page.locator('#settings-tabs-container').getByRole('tab', { name, exact: true });
-const settingsSearch = (page: Page) => page.locator('#search-input-settings-modal');
-// Both tabs carry the title TAB; their panel ids tell them apart.
-const adminTab = (page: Page) => page.locator('[aria-controls="tab-admin-ocu-skills"]');
-const personalTab = (page: Page) => page.locator('[aria-controls="tab-ocu_skills"]');
-
-async function search(page: Page, query: string) {
-	await settingsSearch(page).fill(query);
-}
 
 /** A new chat with `modelId`, its defaults set once the Skills list loaded; sends one message. */
 async function sendAs(page: Page, modelId: string) {
@@ -81,21 +69,21 @@ async function sendAs(page: Page, modelId: string) {
 	return { body: answer.request().postDataJSON(), chatId: (await answer.json()).chat_id as string };
 }
 
-test('admin tab: deep link and search stay available', async ({ page }) => {
+test('admin tab: the retired link and search never open package management', async ({ page }) => {
+	const requests = skillRequests(page);
 	const check = collectErrors(page);
 	await openInChinese(page);
-	await page.goto(DEEP_LINK);
-	await expect(adminTab(page)).toHaveAttribute('aria-selected', 'true');
-	await expect(personalTab(page)).toHaveAttribute('aria-selected', 'false');
-	await expect(byCy(page, 'ocu-skills-notice-revocation')).toBeVisible();
-	await search(page, 'skills');
-	await expect(settingsTabs(page)).toHaveCount(2);
-	await expect(tabNamed(page, TAB)).toHaveCount(2);
-	await expect(personalTab(page)).toHaveCount(1);
-	await expect(adminTab(page)).toHaveCount(1);
-	await search(page, '');
-	await expect(tabNamed(page, '数据库')).toBeVisible();
-	await adminScreenshot(page, 'ocu-skills-admin-tab');
+	const { retiredAdminLink, personal, search, tabs, admin: retired } = skillSettings(page);
+	await retiredAdminLink();
+	await expect(personal).toHaveAttribute('aria-selected', 'false');
+	await search.fill('skills');
+	await expect(tabs).toHaveCount(1);
+	await expect(page.getByRole('tab', { name: TAB, exact: true })).toHaveCount(1);
+	await expect(personal).toHaveAttribute('aria-selected', 'true');
+	await expect(byCy(page, 'ocu-skills-pref')).toBeVisible();
+	await expect(retired).toHaveCount(0);
+	await adminScreenshot(page, 'ocu-skills-admin-retired');
+	expect(requests).toEqual([]);
 	check(0);
 });
 
@@ -213,15 +201,19 @@ test('administrator: upload, rejection, grants and delete in the center', async 
 });
 
 test('personal tab: deep link and search stay available', async ({ page }) => {
+	const requests = skillRequests(page);
 	const check = collectErrors(page);
 	await openInChinese(page);
+	const { personal, admin: retired, search, tabs } = skillSettings(page);
 	await page.goto(PERSONAL_DEEP_LINK);
-	await expect(personalTab(page)).toHaveAttribute('aria-selected', 'true');
-	await expect(adminTab(page)).toHaveAttribute('aria-selected', 'false');
+	await expect(personal).toHaveAttribute('aria-selected', 'true');
+	await expect(retired).toHaveCount(0);
 	await expect(byCy(page, 'ocu-skills-pref')).toBeVisible();
-	await search(page, 'skills');
-	await expect(personalTab(page)).toBeVisible();
-	await expect(personalTab(page)).toHaveAccessibleName(TAB);
+	await search.fill('skills');
+	await expect(tabs).toHaveCount(1);
+	await expect(personal).toBeVisible();
+	await expect(personal).toHaveAccessibleName(TAB);
+	expect(requests).toEqual([]);
 	check(0);
 });
 
@@ -500,21 +492,20 @@ test('workspace off: no skills tab and no skill request, even on the deep links'
 	const checkErrors = collectErrors(page, UPLOAD_PATH);
 	await openInChinese(page);
 
+	const { search, database, retiredAdminLink } = skillSettings(page);
 	await page.goto('/?settings=general');
-	await expect(settingsSearch(page)).toBeVisible();
+	await expect(search).toBeVisible();
 	// Step 1, empty search: the admin section rendered, without the skills tab.
-	await expect(tabNamed(page, '数据库')).toBeVisible();
-	await expect(tabNamed(page, TAB)).toHaveCount(0);
+	await expect(database).toBeVisible();
+	await expect(page.getByRole('tab', { name: TAB, exact: true })).toHaveCount(0);
 	// Step 2: `skills` is one of the tab's keywords; nothing matches it while the flag is off.
-	await search(page, 'skills');
+	await search.fill('skills');
 	await expect(page.getByText('未找到匹配项')).toBeVisible();
-	await expect(tabNamed(page, TAB)).toHaveCount(0);
+	await expect(page.getByRole('tab', { name: TAB, exact: true })).toHaveCount(0);
 	await page.screenshot({ path: `${evidence}/ocu-skills-workspace-off.png`, fullPage: true });
 
-	await page.goto(DEEP_LINK);
-	await expect(settingsSearch(page)).toBeVisible();
-	await expect(tabNamed(page, '数据库')).toBeVisible();
-	await expect(page.locator('[data-cy^="ocu-skills-"]')).toHaveCount(0);
+	await retiredAdminLink();
+	await expect(page.getByRole('tab', { name: TAB, exact: true })).toHaveCount(0);
 	await page.screenshot({
 		path: `${evidence}/ocu-skills-workspace-off-deep-link.png`,
 		fullPage: true
@@ -522,8 +513,8 @@ test('workspace off: no skills tab and no skill request, even on the deep links'
 
 	// The personal deep link: the modal opens (positive control), without the tab or its content.
 	await page.goto(PERSONAL_DEEP_LINK);
-	await expect(settingsSearch(page)).toBeVisible();
-	await expect(tabNamed(page, '数据库')).toBeVisible();
+	await expect(search).toBeVisible();
+	await expect(database).toBeVisible();
 	await expect(page.locator('[data-cy^="ocu-skills-"]')).toHaveCount(0);
 	await expect(page.getByRole('tab', { name: TAB })).toHaveCount(0);
 
