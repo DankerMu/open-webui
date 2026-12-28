@@ -2,7 +2,7 @@ import { test as base, expect, type APIRequestContext, type Page } from '@playwr
 import { readOwnerState, type OwnerState } from './owner-state';
 
 // The owner signed in once in global setup (owner-sign-in.ts); each context gets its own copy.
-export const test = base.extend<Record<string, never>, { ownerState: OwnerState }>({
+export const test = base.extend<Record<never, never>, { ownerState: OwnerState }>({
 	ownerState: [
 		// eslint-disable-next-line no-empty-pattern -- Playwright requires a destructured first argument
 		async ({}, use) => {
