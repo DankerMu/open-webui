@@ -12,6 +12,7 @@ import {
 	runPrefix
 } from './agent-fixtures';
 import { evidence } from './ocu-fixtures';
+import { hold } from './chat-send-fixtures';
 import {
 	DEEP_LINK,
 	INVOICE,
@@ -211,80 +212,78 @@ test('administrator: upload, rejection, grants and delete in the center', async 
 	checkErrors(1);
 });
 
-test('personal tab: the switch persists through toggle and reload', async ({ page }) => {
+test('personal tab: deep link and search stay available', async ({ page }) => {
+	const check = collectErrors(page);
+	await openInChinese(page);
+	await page.goto(PERSONAL_DEEP_LINK);
+	await expect(personalTab(page)).toHaveAttribute('aria-selected', 'true');
+	await expect(adminTab(page)).toHaveAttribute('aria-selected', 'false');
+	await expect(byCy(page, 'ocu-skills-pref')).toBeVisible();
+	await search(page, 'skills');
+	await expect(personalTab(page)).toBeVisible();
+	await expect(personalTab(page)).toHaveAccessibleName(TAB);
+	check(0);
+});
+
+test('personal switch: owner changes persist on the center card after repeated input', async ({
+	page
+}) => {
 	const requests = skillRequests(page);
-	const checkErrors = collectErrors(page, UPLOAD_PATH);
+	const check = collectErrors(page);
 	await openInChinese(page);
 	const api = await admin(page);
+	const path = `${SKILLS_PATH}/${SKILL}/toggle`;
 	await removeQuietly(api, `${SKILLS_PATH}/${SKILL}`);
 	try {
 		await uploadRaw(api, FIXTURE);
-
-		await page.goto(PERSONAL_DEEP_LINK);
-		await expect(personalTab(page)).toHaveAttribute('aria-selected', 'true');
-		await expect(adminTab(page)).toHaveAttribute('aria-selected', 'false');
-		await expect(byCy(page, 'ocu-skills-pref')).toBeVisible();
-		const toggle = page.getByRole('switch', { name: SKILL, exact: true });
-		await expect(byCy(page, `ocu-skills-pref-row-${SKILL}`)).toBeVisible();
-		await expect(byCy(page, `ocu-skills-pref-row-${SKILL}`)).toContainText(
-			'Harness smoke skill, uploaded and deleted by make smoke.'
-		);
-		await expect(byCy(page, `ocu-skills-pref-switch-${SKILL}`).getByRole('switch')).toBeVisible();
+		await page.goto('/workspace/skills');
+		expect(new URL(page.url()).pathname).toBe('/workspace/skills');
+		const card = packageCard(page, SKILL);
+		const toggle = card.getByRole('switch', { name: SKILL, exact: true });
+		await expect(card.getByText(SKILL, { exact: true })).toBeVisible();
+		await expect(card.getByText('/' + SKILL, { exact: true })).toHaveCount(0);
+		await expect(card).toContainText('Harness smoke skill, uploaded and deleted by make smoke.');
+		await expect(card.getByText('未发布', { exact: true })).toBeVisible();
+		await expect(card.getByText('可用', { exact: true })).toBeVisible();
+		await expect(toggle).toBeVisible();
 		await expect(toggle).toBeChecked();
 
-		// Space is pressed while the first toggle is held. Chromium blurs the switch once its fieldset
-		// disables it, so no keydown reaches it here; the component test sends one that does.
-		const TOGGLE_ROUTE = `**${SKILLS_PATH}/${SKILL}/toggle`;
-		let release!: () => void;
-		const released = new Promise<void>((done) => (release = done));
-		let held!: () => void;
-		const holding = new Promise<void>((done) => (held = done));
-		await page.route(TOGGLE_ROUTE, async (route) => {
-			held();
-			await released;
-			await route.continue();
-		});
-		const toggled = page.waitForResponse(
-			(response) =>
-				new URL(response.url()).pathname === `${SKILLS_PATH}/${SKILL}/toggle` &&
-				response.request().method() === 'POST'
-		);
-		await toggle.focus();
-		await toggle.click();
-		await holding;
-		await page.keyboard.press('Space');
-		release();
-		const answer = await toggled;
-		await page.unroute(TOGGLE_ROUTE);
-		expect(answer.request().postDataJSON()).toEqual({ enabled: false });
-		expect(answer.status()).toBe(200);
-		expect(requests.filter((request) => request.startsWith('POST'))).toEqual([
-			`POST ${SKILLS_PATH}/${SKILL}/toggle`
-		]);
-		await expect(toggle).not.toBeChecked();
+		const writes = () => requests.filter((request) => request.startsWith('POST'));
+		for (const enabled of [false, true]) {
+			const pause = await hold(page, path, 'POST');
+			const toggled = page.waitForResponse('**' + path);
+			try {
+				if (enabled) await toggle.press('Space');
+				else await toggle.dblclick();
+				await pause.reached;
+				await expect(toggle).toBeDisabled();
+				// A disabled fieldset loses focus. Deliver both queued events directly.
+				await toggle.dispatchEvent('keydown', { key: ' ' });
+				await toggle.dispatchEvent('click');
+			} finally {
+				pause.release();
+			}
+			const answer = await toggled;
+			expect(answer.request().postDataJSON()).toEqual({ enabled });
+			expect(answer.status()).toBe(200);
+			expect(await answer.json()).toMatchObject({ name: SKILL, enabled });
+			await expect(toggle).toBeEnabled();
+			await expect(toggle).toBeChecked({ checked: enabled });
+			await expect(card.getByText(enabled ? '可用' : '不可用', { exact: true })).toBeVisible();
 
-		await page.reload();
-		await expect(page.locator('#chat-input')).toBeVisible();
-		await page.goto(PERSONAL_DEEP_LINK);
-		await expect(personalTab(page)).toHaveAttribute('aria-selected', 'true');
-		await expect(byCy(page, `ocu-skills-pref-row-${SKILL}`)).toBeVisible();
-		await expect(toggle).not.toBeChecked();
-		// After the reload, with the modal fade and switch transition finished: the stored state.
-		await page.screenshot({
-			path: `${evidence}/ocu-skills-personal.png`,
-			fullPage: true,
-			animations: 'disabled'
-		});
-
-		const listed = await api.request.get(`${SKILLS_PATH}/`, { headers: api.headers });
-		expect(listed.status()).toBe(200);
-		expect((await listed.json()).find((skill: { name: string }) => skill.name === SKILL)).toEqual(
-			expect.objectContaining({ name: SKILL, enabled: false })
-		);
+			await page.reload();
+			await expect(toggle).toBeVisible();
+			await expect(toggle).toBeChecked({ checked: enabled });
+			const listed = await api.request.get(`${SKILLS_PATH}/`, { headers: api.headers });
+			expect(listed.status()).toBe(200);
+			expect(await listed.json()).toContainEqual(expect.objectContaining({ name: SKILL, enabled }));
+			expect(writes()).toEqual(Array(enabled ? 2 : 1).fill('POST ' + path));
+			if (!enabled) await adminScreenshot(page, 'ocu-skills-personal');
+		}
 	} finally {
 		await removeQuietly(api, `${SKILLS_PATH}/${SKILL}`);
 	}
-	checkErrors(0);
+	check(0);
 });
 
 test('slash menu: the enabled uploaded skill is offered and sent as a mention marker', async ({
