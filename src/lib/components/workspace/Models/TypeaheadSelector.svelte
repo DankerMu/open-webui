@@ -16,6 +16,7 @@
 	export let items: Item[] = [];
 	export let placeholder = '';
 	export let triggerLabel = '';
+	export let selectAllLabel = 'Enable all';
 	export let emptyLabel = '';
 	export let id = 'typeahead-selector';
 	export let className = 'w-full';
@@ -101,7 +102,7 @@
 							class="h-[1.6875rem] w-full rounded-xl px-2 text-left text-[0.8125rem] text-gray-700 transition-colors hover:bg-gray-50/40 hover:text-gray-900 dark:text-gray-200 dark:hover:bg-gray-800/40 dark:hover:text-gray-100"
 							on:click={enableItems}
 						>
-							<span class="truncate">Enable all ({matchedItems.length})</span>
+							<span class="truncate">{selectAllLabel} ({matchedItems.length})</span>
 						</button>
 					{/if}
 

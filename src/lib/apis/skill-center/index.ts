@@ -121,17 +121,19 @@ export async function getSkillCenter(
 }
 
 // Publish a list only once every page has arrived with the same scope and total.
-export async function getUsableNativeSkills(token: string, query = '', signal?: AbortSignal) {
+async function nativeSkills(
+	token: string,
+	filters: Pick<SkillFilters, 'usable' | 'query' | 'signal'>
+) {
 	const rows = new Map<string, Extract<SkillItem, { kind: 'native' }>>();
 	let total: number | undefined;
 	for (let page = 1; ; page++) {
 		const result = await getSkillCenter(token, {
 			kind: 'native',
 			page,
-			usable: true,
-			query,
-			signal
+			...filters
 		});
+		filters.signal?.throwIfAborted();
 		total ??= result.total;
 		if (
 			result.total !== total ||
@@ -141,13 +143,24 @@ export async function getUsableNativeSkills(token: string, query = '', signal?: 
 		for (const item of result.items) {
 			if (item.kind !== 'native' || rows.has(item.key))
 				throw new Error('Invalid native skill listing');
-			if (!item.enabled || !item.is_active || !(item.default_enabled || item.added))
+			if (
+				filters.usable &&
+				(!item.enabled || !item.is_active || !(item.default_enabled || item.added))
+			)
 				throw new Error('Invalid usable native skill listing');
 			rows.set(item.key, item);
 		}
 		if (rows.size === total) return Array.from(rows.values());
 	}
 }
+
+// A binding uses the author's read access. Personal addition and activation
+// constrain chat suggestions, never what an agent may keep in its metadata.
+export const getReadableNativeSkills = (token: string, signal?: AbortSignal) =>
+	nativeSkills(token, { signal });
+
+export const getUsableNativeSkills = (token: string, query = '', signal?: AbortSignal) =>
+	nativeSkills(token, { usable: true, query, signal });
 
 // Both suggestion triggers hand the editor the same native mention payload.
 export async function getNativeSkillMentions(token: string, query: string) {

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
 	getSkillCenter,
+	getReadableNativeSkills,
 	getUsableNativeSkills,
 	setSkillAddition,
 	setSkillPublication
@@ -239,4 +240,34 @@ describe('personally usable native skills', () => {
 			expect(fetch).toHaveBeenCalledTimes(2);
 		}
 	);
+});
+
+describe('native skills for agent authors', () => {
+	it('includes unadded and inactive skills beyond the first page without requesting personal availability', async () => {
+		const first = Array.from({ length: 30 }, (_, i) => ({ ...native, key: 'item-' + i }));
+		const last = { ...native, is_active: false };
+		const fetch = serve({ items: [last], total: 31 });
+		fetch.mockResolvedValueOnce(Response.json({ items: first, total: 31 }));
+		const { signal } = new AbortController();
+		expect(await getReadableNativeSkills('author', signal)).toEqual([...first, last]);
+		expect(fetch).toHaveBeenCalledTimes(2);
+		for (const [i, [url, options]] of fetch.mock.calls.entries()) {
+			expect(url).toBe('/api/v1/skill-center/?view=all&page=' + (i + 1) + '&kind=native');
+			expect(options.signal).toBe(signal);
+			expect(options.method).toBe('GET');
+			expect(new Headers(options.headers).get('authorization')).toBe('Bearer author');
+		}
+	});
+
+	it('does not offer a package as a native binding', async () => {
+		serve({ items: [uploaded], total: 1 });
+		await expect(getReadableNativeSkills('author')).rejects.toThrow(/native skill/);
+	});
+
+	it('rejects a repeated page instead of publishing a partial list', async () => {
+		const items = Array.from({ length: 30 }, (_, i) => ({ ...native, key: 'item-' + i }));
+		const fetch = serve({ items: [items[0]], total: 31 });
+		fetch.mockResolvedValueOnce(Response.json({ items, total: 31 }));
+		await expect(getReadableNativeSkills('author')).rejects.toThrow(/native skill/);
+	});
 });

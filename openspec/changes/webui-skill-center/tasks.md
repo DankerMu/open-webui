@@ -1209,7 +1209,7 @@ Minimal mergeable slice: atomic: 最后一个页签移除即触发原退出条�
 
 ## 53. [webui] 让智能体编辑器列出所有可读的原生技能
 
-- [ ] 53.1 让智能体作者按可读集合跨页选择原生技能，停用项标明不可运行，保留已有无权项的键且允许解除。沿用大模型设置中原有行为。用 `make verify-ui-ocu`（隔离浏览器栈）验证。未添加、全局停用和第二页可读项均可绑定并保留，停用有明确标示，模型设置控件保持原行为。
+- [x] 53.1 让智能体作者按可读集合跨页选择原生技能，停用项标明不可运行，保留已有无权项的键且允许解除。沿用大模型设置中原有行为。用 `make verify-ui-ocu`（隔离浏览器栈）验证。未添加、全局停用和第二页可读项均可绑定并保留，停用有明确标示，模型设置控件保持原行为。
 
 归属：原生绑定选择
 
@@ -1222,6 +1222,12 @@ Minimal mergeable slice: atomic: 最后一个页签移除即触发原退出条�
 Suggested fixture level: expanded - 跨会话状态、权限或文件交互
 
 Minimal mergeable slice: atomic: 原生技能选择器须分别识别智能体与大模型两种调用模式，避免改变后者。
+
+**#1335 验证范围**（任务 53.1）
+
+- 选用 API、Auth、Resource limits。真实作者通过智能体创建和编辑入口选择原生技能。验证 30 条边界之外的可读项、未添加及全局停用项均能找到并选中，停用状态在选择和重开后明确标示不可运行。禁用工作区不应移除原生能力。失权或缺失只回显存量键，不显示私有详情。
+- 选用 Schema、Shared state、Error handling。对照保存请求、存储和重开后的 `meta.skillIds`。无权键可单独解除，未解除时保留，移除最后一项清空绑定。验证空列表、部分页失败、重试、过期响应或会话切换不串数据，不静默清空。保留无关元数据、授权和个人状态，不新增添加或启用请求。
+- 选用 Legacy compatibility、Documentation。大模型设置保留原有读取、过滤停用、选择及保存；原生手选继续只取个人可用项。保留原工具、知识、过滤器及两种编辑文案的浏览器对照。同步验证矩阵、决策和涉及的翻译。执行 `make test-frontend`、`make typecheck`、`make lint-scoped`、`make coverage-gate PART=frontend`、`make anti-drift`、`make doc-gate`、`make decisions-verify`、改动格式检查和 `make verify-ui`（含 OCU，可按 CI 分片）。交付桌面截图，核对清理和无意外控制台或页面错误。不选 Config、File IO、Release，不改依赖、存储或部署配置。
 
 ## 54. [webui] 在智能体编辑器绑定可读脚本包
 

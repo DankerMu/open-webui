@@ -452,3 +452,11 @@ WebUI 的技能表、授权、接口、聊天与工作空间界面、测试和�
 - Blast radius: 旧链接或搜索可能误触发读取，删除个人容器也可能误删中心开关、聊天筛选或错误地放宽设置行数预算。
 - Selected risk packs: API, Config, Auth, Shared state, Error handling, Legacy compatibility, Documentation
 - Evidence floor: [任务 52.1](tasks.md) 及对应门禁。
+
+### #1335 · 智能体选择全部可读的原生技能
+
+- Issue type: feature
+- Fixture level: expanded（与上游建议一致，智能体与大模型共用编辑入口，绑定涉及读权限和持久化）
+- Blast radius: 用个人可用集合过滤会隐藏合法绑定。列表失败、失权或分页时重建选中项可能丢失原 ID，也可能错误改变大模型设置。
+- Selected risk packs: API, Auth, Schema, Shared state, Resource limits, Error handling, Legacy compatibility, Documentation
+- Evidence floor: [任务 53.1](tasks.md) 及对应门禁。
