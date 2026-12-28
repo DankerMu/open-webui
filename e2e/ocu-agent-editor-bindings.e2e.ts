@@ -25,6 +25,7 @@ import {
 	disableWorkspace,
 	packagePicker,
 	pickPackage,
+	storedModel,
 	withLostPackages,
 	checkLostPackages,
 	checkPackageRefusal,
@@ -122,11 +123,6 @@ async function undoAll(undo: Undo[]) {
 		await step.run().catch((error: unknown) => failures.push(`${step.row}: ${String(error)}`));
 	}
 	return failures;
-}
-
-async function storedModel(api: Admin, id: string) {
-	const path = `/api/v1/models/model?id=${encodeURIComponent(id)}`;
-	return api.request.get(path, { headers: api.headers });
 }
 
 async function storedMeta(api: Admin, id: string) {

@@ -38,6 +38,11 @@ export const STUB_REPLY = 'Stub reply. Saw: no OCU system prompt.';
 
 export const byCy = (page: Page, cy: string) => page.locator(`[data-cy="${cy}"]`);
 
+export async function storedModel(api: Admin, id: string) {
+	const path = `/api/v1/models/model?id=${encodeURIComponent(id)}`;
+	return api.request.get(path, { headers: api.headers });
+}
+
 export async function checkRetiredSkillSettings(
 	page: Page,
 	role: 'admin' | 'user',
