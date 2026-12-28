@@ -484,3 +484,11 @@ WebUI 的技能表、授权、接口、聊天与工作空间界面、测试和�
 - Blast radius: 回写旧授权列表会恢复已撤销的访问权或丢弃新授权。错认回执会导致提前重试智能体。
 - Selected risk packs: API, Auth, Schema, Shared state, Error handling, Legacy compatibility, Documentation
 - Evidence floor: [任务 56.1](tasks.md) 及对应门禁。
+
+### #1339 · 一并发布本人拥有的脚本包
+
+- Issue type: feature
+- Fixture level: expanded（与上游建议一致，发布授权与多步失败状态）
+- Blast radius: 同名依赖若混选会公开错误资源，错误回执、超出权限或关闭后继续执行会误发写入。
+- Selected risk packs: API, Config, Auth, Schema, Shared state, Error handling, Legacy compatibility, Documentation
+- Evidence floor: [任务 57.1](tasks.md) 及对应门禁。

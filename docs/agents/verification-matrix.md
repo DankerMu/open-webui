@@ -42,6 +42,12 @@ Add or rename a surface in both files in the same change.
 
 `make verify-ui` runs `agent-publish.e2e.ts` with an employee in the editor. Just before the skill POST reaches the backend, an administrator replaces a group grant with a named user grant. The browser sends only `{published: true}` without a skill detail read. The stored skill retains only the new named grant and public read. The knowledge base retains its own group grant. Screenshot in `.run/ui-evidence/agent-publish-together.png`. The browser check uses the local harness and the existing expected refusals.
 
+### Agent publish — script package dependencies
+
+`make test-frontend` mounts the shared `AgentPublishFlow` in `PublishBlockedDialog.test.ts`. With the workspace enabled, a package owner can select an unpublished package if they have skill management and both sharing permissions. Administrators must also own the package. The tests pair a native skill and a package with the same key and label, then check which client sends a POST, the exact publication intent and the retry count.
+
+The tests control HTTP responses. A denied request, lost reply, wrong name or missing boolean confirmation stops publication in the dialog. The error identifies the package without showing server details. Closing, unmounting, signing out, losing a required permission or disabling the workspace during publication must stop later steps and retries. This checks the [dialog’s decisions](../decisions/implemented/feature/2026-12-28-agent-package-publication.md) without making real access changes.
+
 ### Agent editor bindings — readable native skills
 
 `make verify-ui-ocu` runs `ocu-agent-editor-bindings.e2e.ts`. An employee with direct read grants on 32 unadded native skills selects active, inactive and second-page entries. The test compares the create request, stored IDs and reopened editor. After one grant is withdrawn, the browser projects the workspace flag off. An unchanged save keeps the inaccessible ID, removing it preserves the others and clearing the selection removes the field. The test checks personal choices, activation, agent grants and the absence of detail or installation requests. Screenshot in `.run/ui-evidence/agent-native-skills.png`, no unexpected console or page errors.

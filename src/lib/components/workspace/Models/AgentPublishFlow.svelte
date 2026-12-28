@@ -44,8 +44,9 @@
 	async function publish(entry: MissingEntry) {
 		if (!missing?.current() || disposed) return settle('close');
 		const token = localStorage.token;
-		if (entry.kind === 'skill') {
-			return setSkillPublication(token, { kind: 'native', key: entry.id }, true);
+		if (entry.kind === 'skill' || entry.kind === 'uploaded_skill') {
+			const kind = entry.kind === 'skill' ? 'native' : 'uploaded';
+			return setSkillPublication(token, { kind, key: entry.id }, true);
 		}
 		if (entry.kind !== 'knowledge') throw new Error('Unsupported dependency');
 		const row = await getKnowledgeById(token, entry.id);

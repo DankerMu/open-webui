@@ -1300,7 +1300,7 @@ Minimal mergeable slice: atomic: 同一发布步骤必须既发正确意图又�
 
 ## 57. [webui] 让被拒的智能体一并发布本人的包
 
-- [ ] 57.1 在卡片和创建、编辑共用的对话框接入 uploaded_skill。按类别与键选择和命名，核实当前管理和分享权限、OCU 功能开关、归属和返回结果。用 `make test-frontend`（组件用例）验证。同键只发布所选类别；他人、缺失、无权限或关闭 OCU 不可选。部分失败保留已完成项并指明失败项；中途关闭不再继续；全部成功只重试一次。
+- [x] 57.1 在卡片和创建、编辑共用的对话框接入 uploaded_skill。按类别与键选择和命名，核实当前管理和分享权限、OCU 功能开关、归属和返回结果。用 `make test-frontend`（组件用例）验证。同键只发布所选类别；他人、缺失、无权限或关闭 OCU 不可选。部分失败保留已完成项并指明失败项；中途关闭不再继续；全部成功只重试一次。
 
 归属：发布对话框
 
@@ -1313,6 +1313,12 @@ Minimal mergeable slice: atomic: 同一发布步骤必须既发正确意图又�
 Suggested fixture level: expanded - 发布权限与多步失败状态
 
 Minimal mergeable slice: atomic: 选择资格、逐项发布与重试是同一对话框状态机，必须同时支持两个调用方。
+
+**#1339 验证范围**（任务 57.1）
+
+- 选用 Config、Auth、Legacy compatibility。工作区开启且本人拥有未公开包时，管理员或具备管理和两项分享权限的员工可选择。逐一验证他人、缺失、权限缺一、工作区关闭、成员与大模型仅列出而不能选，无额外详情和发布请求。保留知识库与原生技能规则。
+- 选用 API、Schema、Shared state。组件走真实客户端，确认同键不同类只写所选的 `uploaded_skill`，向对应英文名的 `/publish` 仅发送 `{published:true}`。核对同名和严格布尔真回执、重复点击、执行期间开关或资格变化、全部成功只重试一次，再被拒绝时按新清单重选。
+- 选用 Error handling、Documentation。中途请求拒绝、丢失回执、错名、未公开均指明失败项，不显示后端原文，已成功项保留，不继续、不重试。执行中关闭、卸载或登录失效不再发下一项。更新验证矩阵与决策。执行 `make test-frontend`、`make typecheck`、`make lint-scoped`、`make coverage-gate PART=frontend`、`make anti-drift`、`make doc-gate`、`make decisions-verify`、格式和 `make verify-ui`（可按 CI 分片），截图与控制台检查。真实三入口发布链由 58.1 验收。不选 File IO、Resource limits、Release，不变更文件、资源上限、依赖或部署。
 
 ## 58. [webui] 验证智能体编辑器和卡片的真实发布链
 

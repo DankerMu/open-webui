@@ -3,7 +3,8 @@
 	import type { Writable } from 'svelte/store';
 	import type { i18n as i18nType } from 'i18next';
 
-	import type { SessionUser } from '$lib/stores';
+	import { config, type SessionUser } from '$lib/stores';
+	import { workspaceFilesEnabled } from '$lib/apis/ocu';
 	import Checkbox from '$lib/components/common/Checkbox.svelte';
 	import Modal from '$lib/components/common/Modal.svelte';
 	import { mayPublish, type MissingEntry } from '$lib/utils/agent-publish';
@@ -23,20 +24,27 @@
 	export let names: Record<string, string> = {};
 	// Own keys only: an id such as `constructor` would otherwise read Object.prototype.
 	$: named = (id: string) => (Object.hasOwn(names, id) ? names[id] : undefined);
-	$: shown = (entry: MissingEntry) =>
-		entry.name ?? (entry.kind === 'knowledge' ? named(entry.id) : undefined) ?? entry.id;
+	$: shown = (entry: MissingEntry) => {
+		if (entry.kind === 'uploaded_skill' && entry.name && entry.name !== entry.id)
+			return entry.name + ' · ' + entry.id;
+		return entry.name ?? (entry.kind === 'knowledge' ? named(entry.id) : undefined) ?? entry.id;
+	};
+	// A checkbox and the failure alert are read without the row's kind column.
+	$: actionName = (entry: MissingEntry) =>
+		entry.kind === 'uploaded_skill' ? kinds[entry.kind] + ' · ' + shown(entry) : shown(entry);
 
 	// Modal reports Escape and a backdrop mousedown only by setting the bound show to false.
 	let show = true;
 	$: if (!show) onClose();
 	onDestroy(() => (show = false));
 
-	// The caller's own knowledge bases and native Skills of a kind the caller may publish.
-	$: selectable = (entry: MissingEntry) =>
-		(entry.kind === 'knowledge' || (entry.kind === 'skill' && mayManageSkills(user))) &&
-		entry.owned === true &&
-		entry.reason === 'unpublished' &&
-		mayPublish(user, entry.kind);
+	$: selectable = (entry: MissingEntry) => {
+		if (entry.owned !== true || entry.reason !== 'unpublished') return false;
+		if (entry.kind === 'knowledge') return mayPublish(user, 'knowledge');
+		const skill =
+			entry.kind === 'skill' || (entry.kind === 'uploaded_skill' && workspaceFilesEnabled($config));
+		return skill && mayManageSkills(user) && mayPublish(user, 'skill');
+	};
 	$: offered = missing.some(selectable);
 	const key = (entry: MissingEntry) => `${entry.kind}:${entry.id}`;
 	let selected = new Set<string>();
@@ -48,7 +56,7 @@
 	$: {
 		const revoked = missing.filter((entry) => selected.has(key(entry)) && !selectable(entry));
 		if (revoked.length) {
-			if (running) failed = shown(revoked[0]);
+			if (running) failed = actionName(revoked[0]);
 			selected = new Set(selected);
 			for (const entry of revoked) selected.delete(key(entry));
 		}
@@ -75,7 +83,7 @@
 					await onPublish(entry);
 				} catch {
 					// The server's text is not shown: the alert names the entry alone.
-					failed = shown(entry);
+					failed = actionName(entry);
 					return;
 				}
 			}
@@ -111,7 +119,7 @@
 					{#if selectable(entry)}
 						<Checkbox
 							state={selected.has(key(entry)) ? 'checked' : 'unchecked'}
-							ariaLabel={shown(entry)}
+							ariaLabel={actionName(entry)}
 							disabled={running}
 							on:change={(e) => select(entry, e.detail === 'checked')}
 						/>
