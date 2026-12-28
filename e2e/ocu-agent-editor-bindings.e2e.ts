@@ -18,6 +18,16 @@ import { hold } from './chat-send-fixtures';
 import { evidence } from './ocu-fixtures';
 import {
 	STUB_MODEL,
+	checked,
+	type BindingRows,
+	centerPath,
+	bindingPages,
+	disableWorkspace,
+	packagePicker,
+	pickPackage,
+	withLostPackages,
+	checkLostPackages,
+	checkPackageRefusal,
 	SKILLS_PATH,
 	archive,
 	enableStubProvider,
@@ -124,9 +134,6 @@ async function storedMeta(api: Admin, id: string) {
 	expect(response.status(), id).toBe(200);
 	return (await response.json()).meta;
 }
-
-const checked = (page: Page, name: string) =>
-	page.getByRole('checkbox', { name, exact: true, checked: true });
 
 const answered = (page: Page, path: string) =>
 	page.waitForResponse(
@@ -280,22 +287,6 @@ test('agent editor bindings: the agent editor and the LLM settings store knowled
 	expect(failures, 'cleanup').toEqual([]);
 	checkErrors(0);
 });
-
-type Choice = { key: string; added: boolean; enabled: boolean };
-type BindingRows = {
-	native: Choice & { name: string; is_active: boolean };
-	uploaded: Choice & { owned: boolean; disabled: boolean };
-};
-const centerPath = '/api/v1/skill-center/';
-async function bindingPages<K extends keyof BindingRows>(page: Page, kind: K) {
-	const result: BindingRows[K][][] = [];
-	for (const number of [1, 2]) {
-		const answer = await page.request.get(centerPath + '?kind=' + kind + '&page=' + number);
-		expect(answer.status()).toBe(200);
-		result.push((await answer.json()).items);
-	}
-	return result;
-}
 
 test('a private agent keeps unadded, inactive and later native bindings until explicit removal', async ({
 	page,
@@ -590,31 +581,6 @@ for (const stage of ['initialize', 'create', 'edit', 'retry']) {
 	});
 }
 
-async function disableWorkspace(page: Page) {
-	await page.route('**/api/config', async (route) => {
-		const response = await route.fetch();
-		const body = await response.json();
-		body.features.enable_ocu_workspace = false;
-		await route.fulfill({ response, json: body });
-	});
-}
-
-const packagePicker = (page: Page) => page.getByRole('button', { name: '选择脚本包', exact: true });
-
-async function pickPackage(page: Page, key: string, label?: string) {
-	await packagePicker(page).click();
-	const input = page.locator('#model-packages-selector-input');
-	const name = label ? label + ' · ' + key : key;
-	const button = page.getByRole('button', { name, exact: true });
-	if (label) {
-		await input.fill(label);
-		await expect(button).toBeVisible();
-	}
-	await input.fill(key);
-	await button.click();
-	await expect(checked(page, name)).toBeVisible();
-}
-
 test('package bindings survive a rename, partial listing and workspace off independently of native IDs', async ({
 	page,
 	browser
@@ -688,8 +654,8 @@ test('package bindings survive a rename, partial listing and workspace off indep
 			await author.locator('#model-selector-workspace-base-model-button').click();
 			await author.locator('[role="option"][data-value="' + model + '"]').click();
 			await addSkill(author, skill);
-			await pickPackage(author, shared, '月报脚本');
-			await pickPackage(author, later.key);
+			await pickPackage(author, shared, '未添加', '月报脚本');
+			await pickPackage(author, later.key, '可用');
 			expect(pages).toEqual(expect.arrayContaining(['1', '2']));
 			const create = answered(author, CREATE_PATH);
 			await author.getByRole('button', { name: '保存并创建', exact: true }).click();
@@ -706,11 +672,11 @@ test('package bindings survive a rename, partial listing and workspace off indep
 			const edit = () => author.goto('/workspace/models/edit?id=' + id);
 			await post(api, path(shared) + '/display-name', { display_name: '季度脚本' });
 			await edit();
-			const renamed = checked(author, '季度脚本 · ' + shared);
+			const renamed = checked(author, '未添加 · 季度脚本 · ' + shared);
 			await expect(renamed).toBeVisible();
-			await expect(checked(author, later.key)).toBeVisible();
+			await expect(checked(author, '可用 · ' + later.key)).toBeVisible();
 			await expect(checked(author, skill.name)).toBeVisible();
-			await pickPackage(author, disabled);
+			await pickPackage(author, disabled, '个人已关闭');
 			await renamed.scrollIntoViewIfNeeded();
 			await author.screenshot({
 				path: evidence + '/agent-package-bindings.png',
@@ -742,13 +708,13 @@ test('package bindings survive a rename, partial listing and workspace off indep
 			expect(await saveAgent(author, owner, id)).toMatchObject({ ...expected, note: 'preserved' });
 			await edit();
 			await renamed.click();
-			await checked(author, disabled).click();
-			await checked(author, later.key).click();
+			await checked(author, '个人已关闭 · ' + disabled).click();
+			await checked(author, '可用 · ' + later.key).click();
 			const cleared = await saveAgent(author, owner, id);
 			expect(cleared).not.toHaveProperty('ocuSkills');
 			expect(cleared.skillIds).toEqual([shared]);
 			await edit();
-			await pickPackage(author, shared, '季度脚本');
+			await pickPackage(author, shared, '未添加', '季度脚本');
 			expect((await saveAgent(author, owner, id)).ocuSkills).toEqual([shared]);
 			expect(calls.length).toBeGreaterThan(0);
 			expect(calls.every((call) => call === 'GET ' + centerPath)).toBe(true);
@@ -784,4 +750,47 @@ test('package bindings survive a rename, partial listing and workspace off indep
 		expect(await undoAll(undo), 'cleanup').toEqual([]);
 	}
 	check(0);
+});
+
+test('unavailable package keys survive a private save and block publication until removed', async ({
+	page,
+	browser
+}) => {
+	// The real writes, refusal, editor reloads and cleanup can outlast the per-case limit.
+	test.setTimeout(120_000);
+	await withLostPackages(page, browser, async (author, owner, id, keys) => {
+		const [removed, revoked, available] = keys;
+		const calls = skillRequests(author);
+		const edit = () => author.goto('/workspace/models/edit?id=' + id);
+		const absent = (key: string) => checked(author, '不可用 · ' + key);
+		await edit();
+		await checkLostPackages(author, keys);
+		await author.getByPlaceholder('智能体名称', { exact: true }).fill(id + ' changed');
+		expect(await saveAgent(author, owner, id)).toMatchObject({ ocuSkills: keys, note: 'retained' });
+		await edit();
+		await expect(absent(revoked)).toBeVisible();
+		const before = await (await storedModel(owner, id)).json();
+		await author.getByRole('switch', { name: '发布', exact: true }).click();
+		const blocked = answered(author, UPDATE_PATH);
+		await author.getByRole('button', { name: SAVE, exact: true }).click();
+		await checkPackageRefusal(author, await blocked, id, keys);
+		expect(await (await storedModel(owner, id)).json()).toEqual(before);
+		await author.locator('[data-cy=publish-blocked-close]').click();
+		await author.getByRole('switch', { name: '发布', exact: true }).click();
+		await absent(removed).click();
+		expect((await saveAgent(author, owner, id)).ocuSkills).toEqual([revoked, available]);
+		await edit();
+		await absent(revoked).click();
+		expect((await saveAgent(author, owner, id)).ocuSkills).toEqual([available]);
+		// Strings and objects in old metadata are not lists of package names.
+		for (const ocuSkills of [available, { [available]: true }]) {
+			await post(owner, UPDATE_PATH, { ...before, meta: { ...before.meta, ocuSkills } });
+			await edit();
+			await expect(packagePicker(author)).toBeVisible();
+			await expect(checked(author, '可用 · ' + available)).toHaveCount(0);
+			expect(await saveAgent(author, owner, id)).not.toHaveProperty('ocuSkills');
+		}
+		expect(calls.length).toBeGreaterThan(0);
+		expect(calls.every((call) => call === 'GET ' + centerPath)).toBe(true);
+	});
 });

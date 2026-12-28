@@ -80,6 +80,14 @@ describe('publish blocked dialog', () => {
 		expect(rows().map((row) => row[1])).toEqual(['GPT', 'k1']);
 	});
 
+	it('never labels a refused package with a same-key knowledge base', () => {
+		render(
+			[entry('uploaded_skill', 'report', 'unpublished'), entry('knowledge', 'report', 'not_found')],
+			{ report: 'Handbook' }
+		);
+		expect(rows().map((row) => row[1])).toEqual(['report', 'Handbook']);
+	});
+
 	it('names an entry without a refusal name by names, else by its id', () => {
 		render(
 			[

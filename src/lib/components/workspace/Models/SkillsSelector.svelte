@@ -66,17 +66,24 @@
 		};
 	});
 
-	function label(item: SkillItem, inactive: string) {
-		if (item.kind === 'uploaded')
-			return item.display_name ? item.display_name + ' · ' + item.key : item.key;
+	function label(item: SkillItem, locale: I18n) {
+		if (item.kind === 'uploaded') {
+			// A personal disable survives removal. Both conditions may apply.
+			const parts = [];
+			if (item.enabled) parts.push(locale.t('Available'));
+			if (!item.default_enabled && !item.added) parts.push(locale.t('Not added'));
+			if (item.disabled) parts.push(locale.t('Turned off for me'));
+			if (item.display_name) parts.push(item.display_name);
+			return [...parts, item.key].join(' · ');
+		}
 		const name = item.name || item.key;
-		return item.is_active ? name : inactive + ' · ' + name;
+		return item.is_active ? name : locale.t('Inactive (cannot run)') + ' · ' + name;
 	}
 
 	$: options = agent
 		? (readable ?? []).map((item) => ({
 				id: item.key,
-				name: label(item, $i18n.t('Inactive (cannot run)')),
+				name: label(item, $i18n),
 				description: item.description ?? undefined
 			}))
 		: skills.filter((skill) => skill.is_active !== false);

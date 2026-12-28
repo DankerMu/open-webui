@@ -263,13 +263,12 @@ describe('readable skills in the agent editor', () => {
 		kind: 'uploaded',
 		name: 'skill_a',
 		display_name: 'Invoice',
+		default_enabled: true,
 		disabled: true
 	};
-	const packages = () =>
-		Response.json({
-			items: [pack, { ...pack, key: 'weekly', name: 'weekly', display_name: null }],
-			total: 2
-		});
+	const weekly = { ...readable, kind: 'uploaded', key: 'weekly', name: 'weekly', disabled: false };
+	const storedNames = ['Turned off for me · Invoice · skill_a', 'Not added · weekly'];
+	const packages = () => Response.json({ items: [pack, weekly], total: 2 });
 	function withPackages(reply: () => Response | Promise<Response>, enabled = true) {
 		workspace(enabled);
 		const fetch = vi.fn((url: string) => (url.includes('kind=uploaded') ? reply() : complete()));
@@ -277,13 +276,53 @@ describe('readable skills in the agent editor', () => {
 		return { state, fetch };
 	}
 
+	it('distinguishes default availability and a personal disable before adding', async () => {
+		const { state } = withPackages(() =>
+			Response.json({
+				items: [
+					{ ...weekly, disabled: true },
+					{ ...pack, disabled: false, enabled: true }
+				],
+				total: 2
+			})
+		);
+		await vi.waitFor(() =>
+			expect(checkedNames('Script package')).toEqual([
+				'Available · Invoice · skill_a',
+				'Not added · Turned off for me · weekly'
+			])
+		);
+		expect(state.ocuSkills).toEqual(['skill_a', 'weekly']);
+	});
+
+	it('hides stale labels immediately and marks lost access only after a complete read', async () => {
+		const retry = Promise.withResolvers<Response>();
+		const reply = vi.fn().mockResolvedValueOnce(packages()).mockReturnValueOnce(retry.promise);
+		const { state } = withPackages(reply);
+		await vi.waitFor(() => expect(checkedNames('Script package')).toEqual(storedNames));
+		login();
+		flushSync();
+		expect(checkedNames('Script package')).toEqual(['skill_a', 'weekly']);
+		expect(section('Script package')?.textContent).not.toContain('Invoice');
+		retry.resolve(Response.json({ items: [weekly], total: 1 }));
+		await vi.waitFor(() =>
+			expect(checkedNames('Script package')).toEqual([
+				'Unavailable · skill_a',
+				'Not added · weekly'
+			])
+		);
+		expect(state.ocuSkills).toEqual(['skill_a', 'weekly']);
+		checkbox('Script package', 'Unavailable · skill_a')!.click();
+		flushSync();
+		expect(state.ocuSkills).toEqual(['weekly']);
+		expect(state.skillIds).toEqual(['skill_a']);
+	});
+
 	it('keeps English keys and native IDs separate, including a shared key', async () => {
 		const { state } = withPackages(packages);
-		await vi.waitFor(() =>
-			expect(checkedNames('Script package')).toEqual(['Invoice · skill_a', 'weekly'])
-		);
+		await vi.waitFor(() => expect(checkedNames('Script package')).toEqual(storedNames));
 		expect(checkedNames('Skills')).toEqual(['Unadded']);
-		checkbox('Script package', 'Invoice · skill_a')!.click();
+		checkbox('Script package', storedNames[0])!.click();
 		flushSync();
 		expect(state.ocuSkills).toEqual(['weekly']);
 		expect(state.skillIds).toEqual(['skill_a']);
@@ -307,9 +346,7 @@ describe('readable skills in the agent editor', () => {
 		[...section('Script package')!.querySelectorAll('button')]
 			.find((button) => button.textContent?.trim() === 'Retry')!
 			.click();
-		await vi.waitFor(() =>
-			expect(checkedNames('Script package')).toEqual(['Invoice · skill_a', 'weekly'])
-		);
+		await vi.waitFor(() => expect(checkedNames('Script package')).toEqual(storedNames));
 		expect(state.ocuSkills).toEqual(['skill_a', 'weekly']);
 		expect(fetch).toHaveBeenCalledTimes(3);
 	});
@@ -354,9 +391,7 @@ describe('readable skills in the agent editor', () => {
 		expect(section('Script package')).toBeNull();
 		expect(state.ocuSkills).toEqual(['skill_a', 'weekly']);
 		workspace(true);
-		await vi.waitFor(() =>
-			expect(checkedNames('Script package')).toEqual(['Invoice · skill_a', 'weekly'])
-		);
+		await vi.waitFor(() => expect(checkedNames('Script package')).toEqual(storedNames));
 		expect(reply).toHaveBeenCalledTimes(2);
 	});
 
