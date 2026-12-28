@@ -341,6 +341,106 @@ describe('early stop held by chat id', () => {
 		b1: { id: 'b1', role: 'assistant', parentId: 'u2', childrenIds: [], done: false }
 	});
 
+	it('keeps continuations of the same reply ID in different saved chats independent', () => {
+		const onRelease = vi.fn();
+		const early = instance(onRelease);
+		const messages = history();
+		const a = early.mark(['a1'], 'A');
+		const b = early.mark(['a1'], 'B');
+		expect(early.stop(messages, messages.a1, 'A')).toBe(true);
+		expect(early.held(messages, 'B')).toBe(false);
+		expect(early.stopped('a1', 'B')).toBe(false);
+		expect(early.stop(messages, messages.a1, 'B')).toBe(true);
+		expect(early.stopped('a1', 'B')).toBe(true);
+		early.consume(a, {});
+		expect(onRelease.mock.calls).toEqual([['A']]);
+		expect(early.held(messages, 'B')).toBe(true);
+		early.consume(b, {});
+		expect(onRelease.mock.calls).toEqual([['A'], ['B']]);
+	});
+
+	it('a retired continuation cannot clear a later attempt on the same reply', () => {
+		const early = instance();
+		const messages = history();
+		const first = early.mark(['a1'], 'C');
+		const next = early.mark(['a1'], 'C');
+		early.drop(first);
+		expect(early.stop(messages, messages.a1, 'C')).toBe(true);
+		expect(early.consume(first, messages)).toBe(false);
+		expect(early.held(messages, 'C')).toBe(true);
+		expect(early.consume(next, messages)).toBe(true);
+	});
+
+	it.each(['first', 'last'])(
+		'waits for both stops when the initial stop completes %s',
+		async (order) => {
+			const release = vi.fn();
+			const early = instance(release);
+			const messages = stopIn(early, 'A', history());
+			const initial = Promise.withResolvers<void>();
+			const waiting = early.duringStop('A', () => initial.promise);
+			if (order === 'first') {
+				initial.resolve();
+				await waiting;
+			} else {
+				early.consume(['a1', 'a2'], messages);
+			}
+			expect(early.held({}, 'A')).toBe(true);
+			expect(early.held({}, 'B')).toBe(false);
+			expect(release).not.toHaveBeenCalled();
+			if (order === 'first') early.consume(['a1', 'a2'], messages);
+			else initial.resolve();
+			await waiting;
+			expect(early.held({}, 'A')).toBe(false);
+			expect(release.mock.calls).toEqual([['A']]);
+		}
+	);
+
+	it('an adopted answer still defers normal drain until its refresh ends, but can receive cancellation', async () => {
+		const release = vi.fn();
+		const early = instance(release);
+		const messages = history();
+		const ids = early.mark(['a1', 'a2']);
+		early.answered(ids);
+		expect(early.stop(messages, messages.a1, 'A')).toBe(false);
+		const response = Promise.withResolvers<void>();
+		const stopping = early.duringStop(
+			'A',
+			async (active) => {
+				await response.promise;
+				return active();
+			},
+			'a1'
+		);
+		early.consume(ids, {});
+		expect(early.held(messages, 'A')).toBe(true);
+		early.cancelled('B', 'a1');
+		early.cancelled('A', 'a0');
+		expect(early.held(messages, 'A')).toBe(true);
+		early.cancelled('A', 'a1');
+		expect(early.held(messages, 'A')).toBe(false);
+		response.resolve();
+		expect(await stopping).toBe(false);
+		expect(release).not.toHaveBeenCalled();
+	});
+
+	it('an explicit cancel cannot end a stop issued before the HTTP answer', async () => {
+		const early = instance();
+		const messages = history();
+		const ids = early.mark(['a1'], 'A');
+		expect(early.stop(messages, messages.a1, 'A')).toBe(true);
+		const response = Promise.withResolvers<void>();
+		const stopping = early.duringStop('A', () => response.promise);
+		early.answered(ids);
+		early.cancelled('A', 'a1');
+		expect(early.held(messages, 'A')).toBe(true);
+		early.consume(ids, {});
+		expect(early.held(messages, 'A')).toBe(true);
+		response.resolve();
+		await stopping;
+		expect(early.held(messages, 'A')).toBe(false);
+	});
+
 	it('(U1) holds the stopped chat whatever its history shows, and no other chat', () => {
 		const early = instance();
 		const messages = stopIn(early, 'C', history());

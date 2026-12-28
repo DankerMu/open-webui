@@ -64,7 +64,8 @@ async function search(page: Page, query: string) {
 async function sendAs(page: Page, modelId: string) {
 	const skillsLoaded = page.waitForResponse(
 		(response) =>
-			new URL(response.url()).pathname === '/api/v1/skills/' &&
+			new URL(response.url()).pathname === '/api/v1/skill-center/' &&
+			new URL(response.url()).searchParams.get('usable') === 'true' &&
 			response.request().method() === 'GET'
 	);
 	await openAuthenticatedPage(page, `/?models=${modelId}`);

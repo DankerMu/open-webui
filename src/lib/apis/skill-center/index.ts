@@ -31,6 +31,7 @@ type SkillFilters = {
 	query?: string;
 	kind?: SkillItem['kind'];
 	usable?: boolean;
+	signal?: AbortSignal;
 };
 
 function validItem(item: SkillItem) {
@@ -94,7 +95,7 @@ export async function setSkillAddition(
 
 export async function getSkillCenter(
 	token: string,
-	{ view = 'all', page = 1, query = '', kind, usable }: SkillFilters = {}
+	{ view = 'all', page = 1, query = '', kind, usable, signal }: SkillFilters = {}
 ): Promise<SkillPage> {
 	const params = new URLSearchParams({ view, page: String(page) });
 	if (query) params.set('query', query);
@@ -102,6 +103,7 @@ export async function getSkillCenter(
 	if (usable !== undefined) params.set('usable', String(usable));
 	const response = await fetch(`${WEBUI_API_BASE_URL}/skill-center/?${params}`, {
 		method: 'GET',
+		signal,
 		headers: { Authorization: `Bearer ${token}` }
 	});
 	if (!response.ok) throw new Error(`HTTP ${response.status}`);
@@ -122,7 +124,7 @@ export async function getSkillCenter(
 async function readPages<K extends SkillItem['kind']>(
 	token: string,
 	kind: K,
-	filters: Pick<SkillFilters, 'query' | 'usable'>
+	filters: Pick<SkillFilters, 'query' | 'usable' | 'signal'>
 ) {
 	type Row = Extract<SkillItem, { kind: K }>;
 	const matches = (item: SkillItem): item is Row => item.kind === kind;
@@ -148,8 +150,8 @@ async function readPages<K extends SkillItem['kind']>(
 // The preferences tab needs all readable packages, including disabled ones.
 export const getPackagePreferences = (token: string) => readPages(token, 'uploaded', {});
 
-export async function getUsableNativeSkills(token: string, query = '') {
-	const items = await readPages(token, 'native', { usable: true, query });
+export async function getUsableNativeSkills(token: string, query = '', signal?: AbortSignal) {
+	const items = await readPages(token, 'native', { usable: true, query, signal });
 	if (
 		!items.every((item) => item.enabled && item.is_active && (item.default_enabled || item.added))
 	)

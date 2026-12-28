@@ -134,11 +134,13 @@ test('(Q3) the cancel event before the stop answers sends S2 and S3, and the pag
 	await soft(page.locator(`#message-${id(fx.bodies[1])}`), 'its reply shows').toBeVisible();
 });
 
-// S1's request fails; waits for the failed reply's text.
-async function s1Fails(page: Page, fx: Fixture, failure: Failure) {
-	await fx.release(0, failure);
+// Wait for this reply's failure, even when an earlier request failed too.
+async function sendFails(page: Page, fx: Fixture, failure: Failure, index = 0) {
+	await fx.release(index, failure);
 	await failureLogged(page, failure);
-	await expect(page.locator(`#message-${id(fx.bodies[0])}`)).toContainText(FAILURE_TEXT[failure]);
+	await expect(page.locator(`#message-${id(fx.bodies[index])}`)).toContainText(
+		FAILURE_TEXT[failure]
+	);
 }
 
 // Queue on: S1 is sent and held, S2 is queued behind it, then S1 fails in the new chat that has no
@@ -155,7 +157,7 @@ async function failedWithQueue(
 	await expect.poll(() => fx.bodies.length).toBe(1);
 	await beforeS2();
 	await sendText(page, `${text} S2`);
-	await s1Fails(page, fx, failure);
+	await sendFails(page, fx, failure);
 	return fx;
 }
 
@@ -311,7 +313,7 @@ test('(Q11) a failed first send from the queue does not send the next queued mes
 	const fx = await firstBehindUpload(page, 'q11');
 	await sendText(page, 'q11 S2');
 	await expect(sendNow(page), 'S2 is queued').toBeVisible();
-	await s1Fails(page, fx, 'reject');
+	await sendFails(page, fx, 'reject');
 	await nothingSent(page, fx);
 	await expect(sendNow(page), 'S2 is still queued').toBeVisible();
 });
@@ -414,3 +416,330 @@ test('(E10) mobile New Chat in place receives buffered and live events after ado
 				.toBe(true);
 	}
 });
+
+// A saved chat already has an id. Its first stop cannot cover tasks the server
+// registers afterwards, so the stop following the delayed answer must finish too.
+async function pendingTurn(page: Page, kind: string, off: boolean) {
+	const fx = await stubSend(page);
+	if (off) await queueOff(page);
+	const a = await createChat(page, MODEL, {}, 'Delayed A');
+	const b = await createChat(page, MODEL, {}, 'Delayed B');
+	await openNewChat(page, '/c/' + a);
+	if (kind === 'continue') await page.locator('#continue-response-button').click();
+	else if (kind === 'regenerate') {
+		await page.getByLabel('Regenerate', { exact: true }).click();
+		await page.getByRole('button', { name: 'Try Again' }).click();
+	} else await sendText(page, 'ordinary');
+	await expect.poll(() => fx.bodies.length).toBe(1);
+	expect(fx.bodies[0].chat_id).toBe(a);
+	if (kind === 'continue') expect(fx.bodies[0]).toMatchObject({ assistant_message_id: 'a1' });
+	const path = '/api/tasks/chat/' + a + '/stop';
+	return { fx, a, b, path };
+}
+
+async function interrupt(page: Page, off: boolean, path: string) {
+	const stopped = page.waitForResponse((r) => new URL(r.url()).pathname === path);
+	await sendText(page, 'priority message');
+	if (!off) await sendNow(page).last().click();
+	expect((await stopped).status()).toBe(200);
+}
+
+for (const kind of ['continue', 'ordinary', 'regenerate']) {
+	for (const off of [false, true]) {
+		test(
+			'delayed saved ' +
+				kind +
+				' waits for its last stop before ' +
+				(off ? 'queue-off send' : 'Send now'),
+			async ({ page }) => {
+				const { fx, a, path } = await pendingTurn(page, kind, off);
+				await interrupt(page, off, path);
+				const last = await hold(page, path, 'POST');
+				await fx.release(0);
+				await last.reached;
+				try {
+					expect(
+						fx.bodies.slice(1).map(prompt),
+						'no second POST while the old stop is pending'
+					).toEqual([]);
+				} finally {
+					last.release();
+				}
+				await expect
+					.poll(() => sentAfter(fx))
+					.toEqual([{ prompt: 'priority message', chat_id: a, parent: "S1's reply" }]);
+				await fx.release(1);
+				await expect(stopButton(page)).toBeVisible();
+				expect(fx.log.map((e) => e.kind)).toEqual([
+					'completion',
+					'stop-chat',
+					'answer',
+					'stop-chat',
+					'completion',
+					'answer'
+				]);
+				expect(fx.log.filter((e) => e.kind === 'stop-chat').map((e) => e.status)).toEqual([
+					200, 200
+				]);
+			}
+		);
+	}
+}
+
+test('delayed saved Send now sends only the chosen attachment and leaves the earlier item queued', async ({
+	page
+}) => {
+	const { fx, a, path } = await pendingTurn(page, 'continue', false);
+	await sendText(page, 'older message');
+	const upload = await heldUpload(page, 'chosen.txt');
+	await attach(page, 'chosen.txt');
+	upload.release();
+	await expect.poll(() => upload.status.length).toBeGreaterThan(0);
+	await interrupt(page, false, path);
+	const last = page.waitForResponse((r) => new URL(r.url()).pathname === path);
+	await fx.release(0);
+	expect((await last).status()).toBe(200);
+	await expect.poll(() => fx.bodies.slice(1).map(prompt)).toEqual(['priority message']);
+	expect(fx.log.map((e) => e.kind)).toEqual([
+		'completion',
+		'stop-chat',
+		'answer',
+		'stop-chat',
+		'completion'
+	]);
+	expect(files(fx.bodies[1])).toEqual([FILE_ID]);
+	expect(fx.bodies[1].chat_id).toBe(a);
+	await fx.release(1);
+	await expect(sendNow(page)).toHaveCount(1);
+	await stopButton(page).click();
+	await expect
+		.poll(() => fx.bodies.slice(1).map(prompt))
+		.toEqual(['priority message', 'older message']);
+	// Top-level files include the conversation's attachments. Only the
+	// selected user message should carry its own copy.
+	expect(fx.bodies[1]).toMatchObject({ user_message: { files: [{ id: FILE_ID }] } });
+	expect(files(fx.bodies[2])).toEqual([FILE_ID]);
+	expect(fx.bodies[2]).not.toHaveProperty('user_message.files');
+});
+
+test('delayed saved direct send stays queued under a failed empty reply', async ({ page }) => {
+	const { fx, path } = await pendingTurn(page, 'ordinary', false);
+	await interrupt(page, false, path);
+	await sendFails(page, fx, 'error');
+	await expect(sendNow(page)).toBeVisible({ timeout: 3000 });
+	expect(fx.bodies.slice(1).map(prompt)).toEqual([]);
+});
+
+test('delayed saved queue-off sends coalesce in order despite an early cancel event', async ({
+	page
+}) => {
+	const cancel = await routeSocket(page);
+	const { fx, a, path } = await pendingTurn(page, 'continue', true);
+	await interrupt(page, true, path);
+	cancel({ chat_id: a, message_id: 'a1', data: { type: 'chat:tasks:cancel' } });
+	await sendText(page, 'later prompt');
+	const last = page.waitForResponse((r) => new URL(r.url()).pathname === path);
+	await fx.release(0);
+	expect((await last).status()).toBe(200);
+	await expect
+		.poll(() => fx.bodies.slice(1).map(prompt), { timeout: 3500 })
+		.toEqual(['priority message\n\nlater prompt']);
+	expect(fx.log.map((e) => e.kind)).toEqual([
+		'completion',
+		'stop-chat',
+		'answer',
+		'stop-chat',
+		'completion'
+	]);
+});
+
+test('delayed saved direct send waits for a successful retry of a rejected final stop', async ({
+	page
+}) => {
+	const { fx, path } = await pendingTurn(page, 'continue', false);
+	await interrupt(page, false, path);
+	await page.route(
+		(url) => url.pathname === path,
+		(route) => route.fulfill({ json: { status: false, message: 'Stop refused' } }),
+		{ times: 1 }
+	);
+	await fx.release(0);
+	await expect(page.getByText('Stop refused', { exact: true })).toBeVisible({ timeout: 3000 });
+	expect(fx.bodies.slice(1).map(prompt)).toEqual([]);
+	await expect(sendNow(page)).toHaveCount(1);
+	await sendNow(page).click();
+	await expect.poll(() => fx.bodies.slice(1).map(prompt)).toEqual(['priority message']);
+	expect(fx.log.map((e) => e.kind)).toEqual([
+		'completion',
+		'stop-chat',
+		'answer',
+		'stop-chat',
+		'stop-chat',
+		'completion'
+	]);
+});
+
+test('answered stop accepts cancellation during the first chat-list refresh', async ({ page }) => {
+	const cancel = await routeSocket(page);
+	let list!: Awaited<ReturnType<typeof hold>>;
+	const { fx, chat, combined } = await namedWithQueue(page, 'adopting', async () => {
+		list = await hold(page, '/api/v1/chats/', 'GET');
+	});
+	await list.reached;
+	const stop = await hold(page, '/api/tasks/chat/' + chat + '/stop', 'POST');
+	await sendText(page, 'adopting S3');
+	await stop.reached;
+	const refreshed = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/v1/chats/');
+	list.release();
+	await (await refreshed).finished();
+	cancel({ chat_id: chat, message_id: id(fx.bodies[0]), data: { type: 'chat:tasks:cancel' } });
+	try {
+		await expect.poll(() => fx.bodies.slice(1).map(prompt), { timeout: 3500 }).toEqual([combined]);
+	} finally {
+		stop.release();
+	}
+	await fx.release(1);
+	await expect(stopButton(page)).toBeVisible();
+	expect(fx.log.map((e) => e.kind)).toEqual([
+		'completion',
+		'answer',
+		'stop-chat',
+		'completion',
+		'answer'
+	]);
+});
+
+for (const kind of ['ordinary', 'continue', 'regenerate']) {
+	for (const off of [false, true]) {
+		test(
+			'answered stop blocks natural completion for ' +
+				kind +
+				' with ' +
+				(off ? 'queue off' : 'Send now'),
+			async ({ page }) => {
+				const emit = await routeSocket(page);
+				const { fx, a, path } = await pendingTurn(page, kind, off);
+				await fx.release(0);
+				const stop = await hold(page, path, 'POST');
+				await sendText(page, 'after natural finish');
+				if (!off) await sendNow(page).click();
+				await stop.reached;
+				if (!off) await sendNow(page).click();
+				const refreshed = page.waitForResponse(
+					(r) => new URL(r.url()).pathname === '/api/v1/chats/'
+				);
+				emit({
+					chat_id: a,
+					message_id: id(fx.bodies[0]),
+					data: { type: 'chat:completion', data: { done: true, content: 'Natural finish' } }
+				});
+				await (await refreshed).finished();
+				await expect(page.locator('#message-' + id(fx.bodies[0]))).toContainText('Natural finish');
+				try {
+					expect(fx.bodies.slice(1).map(prompt)).toEqual([]);
+					await expect(sendNow(page)).toHaveCount(1);
+				} finally {
+					stop.release();
+				}
+				await expect.poll(() => fx.bodies.slice(1).map(prompt)).toEqual(['after natural finish']);
+				expect(fx.log.filter((e) => e.kind === 'stop-chat')).toEqual([
+					{ kind: 'stop-chat', id: a, status: 200 }
+				]);
+				await fx.release(1);
+				await expect(stopButton(page)).toBeVisible();
+				expect(fx.bodies[1].chat_id).toBe(a);
+			}
+		);
+	}
+}
+
+test('answered stop retry changes priority without transferring the earlier attachment', async ({
+	page
+}) => {
+	const { fx, path } = await pendingTurn(page, 'ordinary', false);
+	await fx.release(0);
+	const upload = await heldUpload(page, 'earlier.txt');
+	await attach(page, 'earlier.txt');
+	upload.release();
+	await expect.poll(() => upload.status.length).toBeGreaterThan(0);
+	for (const text of ['earlier', 'chosen', 'last']) await sendText(page, text);
+	await page.route(
+		(u) => u.pathname === path,
+		(route) => route.fulfill({ json: { status: false, message: 'Retry this stop' } }),
+		{ times: 1 }
+	);
+	await sendNow(page).first().click();
+	await expect(page.getByText('Retry this stop', { exact: true })).toBeVisible();
+	expect(fx.bodies.slice(1).map(prompt)).toEqual([]);
+	await sendNow(page).nth(1).click();
+	await expect.poll(() => fx.bodies.length).toBe(2);
+	expect(prompt(fx.bodies[1])).toBe('chosen');
+	expect(fx.bodies[1]).not.toHaveProperty('user_message.files');
+	expect(files(fx.bodies[1])).toBeUndefined();
+	await fx.release(1);
+	await stopButton(page).click();
+	await expect.poll(() => fx.bodies.slice(1).map(prompt)).toEqual(['chosen', 'earlier\n\nlast']);
+	expect(files(fx.bodies[2])).toEqual([FILE_ID]);
+});
+
+for (const priorClick of [false, true]) {
+	test(
+		'answered stop explicit Send now under a saved failed reply, prior click ' + priorClick,
+		async ({ page }) => {
+			const { fx, a, path } = await pendingTurn(page, 'ordinary', false);
+			if (priorClick) await interrupt(page, false, path);
+			else await sendText(page, 'priority message');
+			await sendFails(page, fx, 'error');
+			await expect(sendNow(page)).toHaveCount(1);
+			expect(fx.bodies.slice(1).map(prompt)).toEqual([]);
+			await sendNow(page).click();
+			await expect
+				.poll(() => fx.bodies.slice(1).map(prompt), { timeout: 3500 })
+				.toEqual(['priority message']);
+			expect(fx.bodies[1].chat_id).toBe(a);
+			await fx.release(1);
+			await expect(sendNow(page)).toBeHidden();
+		}
+	);
+}
+
+for (const mode of ['reject', 'error', 'retry', 'upload'] as const) {
+	test('failed saved Send now keeps the unchosen attachment queued: ' + mode, async ({ page }) => {
+		const { fx, a } = await pendingTurn(page, 'ordinary', false);
+		if (mode !== 'retry') await fx.release(0);
+		const upload = await heldUpload(page, 'retained.txt');
+		await attach(page, 'retained.txt');
+		const finishUpload = async () => {
+			upload.release();
+			await expect.poll(() => upload.status.length).toBeGreaterThan(0);
+		};
+		if (mode !== 'upload') await finishUpload();
+		await sendText(page, 'retained');
+		await sendText(page, 'chosen');
+		if (mode === 'upload')
+			await expect(page.getByRole('button', { name: 'Waiting for upload' })).toBeDisabled();
+		await expect(sendNow(page)).toHaveCount(mode === 'upload' ? 1 : 2);
+		if (mode === 'retry') await sendFails(page, fx, 'reject');
+		await sendNow(page).last().click();
+		await expect.poll(() => fx.bodies.slice(1).map(prompt)).toEqual(['chosen']);
+		expect(fx.bodies[1]).not.toHaveProperty('user_message.files');
+		expect(files(fx.bodies[1])).toBeUndefined();
+		await sendFails(page, fx, mode === 'reject' ? 'reject' : 'error', 1);
+		if (mode === 'upload') await finishUpload();
+		expect(fx.bodies.slice(1).map((body) => [prompt(body), files(body)])).toEqual([
+			['chosen', undefined]
+		]);
+		await expect(sendNow(page)).toHaveCount(1);
+		await expect(sendNow(page)).toBeEnabled();
+		await expect(page.getByText('retained.txt', { exact: true })).toBeVisible();
+		expect(fx.bodies.slice(1).map(prompt)).toEqual(['chosen']);
+		await sendNow(page).click();
+		await expect.poll(() => fx.bodies.slice(1).map(prompt)).toEqual(['chosen', 'retained']);
+		expect(fx.bodies[2]).toMatchObject({ chat_id: a, user_message: { files: [{ id: FILE_ID }] } });
+		expect(files(fx.bodies[2])).toEqual([FILE_ID]);
+		await fx.release(2);
+		await expect(stopButton(page)).toBeVisible();
+		await expect(sendNow(page)).toBeHidden();
+		expect(fx.bodies).toHaveLength(3);
+	});
+}

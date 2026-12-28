@@ -11,7 +11,6 @@
 
 	import { get, type Unsubscriber, type Writable } from 'svelte/store';
 	import type { i18n as i18nType } from 'i18next';
-	import { WEBUI_BASE_URL } from '$lib/constants';
 	import equal from 'fast-deep-equal';
 
 	import {
@@ -167,9 +166,7 @@
 	let loading = true;
 	let destroyed = false; // a left page's setDefaults never starts the OAuth redirect (#1234)
 	const setupGate = createSetupGate();
-	const earlyStop = createEarlyStop(
-		(id) => !loading && id === $chatId && !earlyStop.failed(history) && processNextInQueue(id)
-	); // a Stop pressed before the answer (#1229)
+	const earlyStop = createEarlyStop((id) => !loading && id === $chatId && processNextInQueue(id)); // a Stop pressed before the answer (#1229)
 	const workspaceChat = createWorkspaceChatPersistence(() => {
 		chatRequestQueues.update((q) => ({ ...q, '': [] })); // a retired send's queue is dropped,
 		setupGate.cancelWaiters(); // and its wait no longer defers the OAuth redirect (#1228)
@@ -358,6 +355,10 @@
 
 	let selectedToolIds: string[] = [];
 	let selectedSkillIds: string[] = [];
+	$: if ($skills && selectedSkillIds.length) {
+		const valid = defaultSkillIds(selectedSkillIds, $skills);
+		if (!equal(valid, selectedSkillIds)) selectedSkillIds = valid;
+	}
 	let selectedFilterIds: string[] = [];
 	let pendingOAuthTools = [];
 
@@ -764,13 +765,9 @@
 
 	let oldSelectedModelIds = [''];
 	$: if (!equal(selectedModelIds, oldSelectedModelIds)) {
-		onSelectedModelIdsChange();
-	}
-
-	const onSelectedModelIdsChange = () => {
 		resetInput();
 		oldSelectedModelIds = structuredClone(selectedModelIds);
-	};
+	}
 
 	const mergeFiles = (current, incoming) => {
 		const seen = new Set();
@@ -793,7 +790,7 @@
 			messageInput?.setText(prompt);
 			files = input.files ?? [];
 			selectedToolIds = input.selectedToolIds ?? [];
-			selectedSkillIds = input.selectedSkillIds ?? [];
+			selectedSkillIds = skills.restore(input.selectedSkillIds);
 			selectedFilterIds = input.selectedFilterIds ?? [];
 			webSearchEnabled = input.webSearchEnabled ?? false;
 			imageGenerationEnabled = input.imageGenerationEnabled ?? false;
@@ -1038,23 +1035,22 @@
 	}
 
 	let settingDefaults = false;
+	// Coalesced defaults may fill only the selection that requested them, never a later draft.
+	let defaultTarget: string[];
 	const setDefaults = setupGate.wrap(async () => {
+		defaultTarget = selectedSkillIds;
 		if (settingDefaults) return;
 		settingDefaults = true;
 
 		try {
-			if (!$tools) {
-				tools.set(await getTools(localStorage.token));
-			}
-			if (!$functions) {
-				functions.set(await getFunctions(localStorage.token));
-			}
-			await skills.load();
-			if (selectedModels.length !== 1 && !atSelectedModel) {
-				return;
-			}
-
-			const model = atSelectedModel ?? $models.find((m) => m.id === selectedModels[0]);
+			if (!$tools) tools.set(await getTools(localStorage.token));
+			if (!$functions) functions.set(await getFunctions(localStorage.token));
+			const model =
+				selectedModelIds.length === 1
+					? (atSelectedModel ?? $models.find((m) => m.id === selectedModelIds[0]))
+					: undefined;
+			if (selectedSkillIds === defaultTarget)
+				selectedSkillIds = skills.restore(model?.info?.meta?.skillIds);
 			if (model) {
 				// Set Default Tools
 				if (model?.info?.meta?.toolIds) {
@@ -1089,9 +1085,6 @@
 				} else {
 					selectedToolIds = selectedToolIds.filter((id) => !id.startsWith('direct_server:'));
 				}
-
-				// Set Default Skills
-				selectedSkillIds = defaultSkillIds(model?.info?.meta?.skillIds, $skills);
 
 				// Set Default Filters (Toggleable only)
 				if (model?.info?.meta?.defaultFilterIds) {
@@ -1281,6 +1274,7 @@
 					if (event.message_id === history.currentId) {
 						taskIds = null;
 						markRepliesDone(history.messages, message);
+						earlyStop.cancelled($chatId, event.message_id);
 						await processNextInQueue($chatId);
 					} else {
 						message.done = true;
@@ -2478,41 +2472,24 @@
 	let processingQueueChats = new Set<string>();
 
 	const processNextInQueue = async (targetChatId: string) => {
-		if (destroyed || processingQueueChats.has(targetChatId)) return;
+		if (destroyed || targetChatId !== $chatId || processingQueueChats.has(targetChatId)) return;
 
-		const queue = $chatRequestQueues[targetChatId];
-		if (!queue || queue.length === 0) return;
 		if (
-			earlyStop.busy(history, $chatId) ||
-			earlyStop.orphan($chatId, history, embedded || $temporaryChatEnabled) ||
-			queue.some((m) =>
-				(m.files ?? []).some((file) => ['uploading', 'error'].includes(file.status))
-			)
+			earlyStop.busy(history, targetChatId) ||
+			earlyStop.orphan(targetChatId, history, embedded || $temporaryChatEnabled)
 		)
 			return;
-
+		const batch = chatRequestQueues.take(targetChatId, earlyStop.failed(history));
+		if (!batch) return;
 		processingQueueChats.add(targetChatId);
-		const queuedMessages = [...queue];
-		const queuedMessageIds = new Set(queuedMessages.map((m) => m.id));
 		try {
-			const combinedPrompt = queuedMessages.map((m) => m.prompt).join('\n\n');
-			const combinedFiles = queuedMessages.flatMap((m) => m.files);
-
-			chatRequestQueues.update((q) => ({
-				...q,
-				[targetChatId]: (q[targetChatId] ?? []).filter((m) => !queuedMessageIds.has(m.id))
-			}));
-
-			await submitPrompt(combinedPrompt, combinedFiles);
+			await submitPrompt(batch.prompt, batch.files);
 			// The send's own advance found the chat locked here, as one stopped before its answer (#1229)
 			processingQueueChats.delete(targetChatId);
 			if (targetChatId === $chatId) await processNextInQueue(targetChatId);
 		} catch (error) {
 			console.error(error);
-			chatRequestQueues.update((q) => ({
-				...q,
-				[targetChatId]: [...queuedMessages, ...(q[targetChatId] ?? [])]
-			}));
+			batch.restore();
 		} finally {
 			processingQueueChats.delete(targetChatId);
 		}
@@ -2523,37 +2500,25 @@
 		blocked && (toast.error($i18n.t(`Oops! There was an error in the previous response.`)), true);
 
 	const sendQueuedMessageNow = async (id) => {
-		const queue = earlyStop.unnamed($chatId, history) ? [] : ($chatRequestQueues[$chatId] ?? []);
-		const item = queue.find((m) => m.id === id);
-		if (!item || (item.files ?? []).some((file) => ['uploading', 'error'].includes(file.status))) {
-			return;
-		}
+		if (earlyStop.unnamed($chatId, history)) return;
 		if (refuses(earlyStop.orphan($chatId, history, embedded || $temporaryChatEnabled))) return;
 
-		chatRequestQueues.update((q) => ({
-			...q,
-			[$chatId]: queue.filter((m) => m.id !== id)
-		}));
-		await stopResponse(false);
-		await tick();
-		await submitPrompt(item.prompt, item.files);
+		const retry = !!$chatId && earlyStop.failed(history);
+		if (chatRequestQueues.prioritize($chatId, id, retry)) await stopResponse();
 	};
 
 	const editQueuedMessage = (id) => {
-		const queue = $chatRequestQueues[$chatId] ?? [];
+		const queue = chatRequestQueues.current($chatId);
 		const item = queue.find((m) => m.id === id);
 		if (!item) return;
 
-		chatRequestQueues.update((q) => ({
-			...q,
-			[$chatId]: queue.filter((m) => m.id !== id)
-		}));
+		deleteQueuedMessage(id);
 		files = item.files;
 		messageInput?.setText(item.prompt);
 	};
 
 	const deleteQueuedMessage = (id) => {
-		const queue = $chatRequestQueues[$chatId] ?? [];
+		const queue = chatRequestQueues.current($chatId);
 		chatRequestQueues.update((q) => ({
 			...q,
 			[$chatId]: queue.filter((m) => m.id !== id)
@@ -3155,47 +3120,26 @@
 			return;
 		}
 
-		if (
-			($chatRequestQueues[$chatId] ?? []).some((m) =>
-				(m.files ?? []).some((file) => ['uploading', 'error'].includes(file.status))
-			) ||
-			(files.length > 0 && files.some((file) => ['uploading', 'error'].includes(file.status)))
-		) {
-			chatRequestQueues.update((q) => ({
-				...q,
-				[$chatId]: [...(q[$chatId] ?? []), { id: uuidv4(), prompt: userPrompt, files }]
-			}));
+		const waiting = chatRequestQueues.waitingForFiles($chatId, files);
+		const queue = ($settings?.enableMessageQueue ?? true) || earlyStop.unnamed($chatId, history);
+		const busy = earlyStop.busy(history, $chatId) || chatRequestQueues.needsStop($chatId);
+		// Keep the intent in the chat queue until every stop for the old reply
+		// finishes. Pending uploads still own their original file objects.
+		if (waiting || (busy && (queue || $chatId))) {
+			chatRequestQueues.enqueue($chatId, {
+				id: uuidv4(),
+				prompt: userPrompt,
+				files: waiting ? files : structuredClone(files)
+			});
 			messageInput?.setText('');
 			prompt = '';
 			files = [];
+			if (!waiting && !queue) await stopResponse();
 			return;
 		}
-
-		// Check if the assistant is still generating the main response
-		// (don't block on background tasks like title gen, follow-ups, tags)
-		// or a send stopped before its answer (#1229) holds the chat; no chat id yet: queue (#1236)
-		const isGenerating = earlyStop.busy(history, $chatId);
-
-		if (isGenerating) {
-			const queues = ($settings?.enableMessageQueue ?? true) || earlyStop.unnamed($chatId, history);
-			if (queues || ($chatId && $chatRequestQueues[$chatId]?.length)) {
-				// Enqueue the request
-				const _files = structuredClone(files);
-				chatRequestQueues.update((q) => ({
-					...q,
-					[$chatId]: [...(q[$chatId] ?? []), { id: uuidv4(), prompt: userPrompt, files: _files }]
-				}));
-				// Clear input
-				messageInput?.setText('');
-				prompt = '';
-				files = [];
-				if (!queues) await stopResponse(); // queue off: the stop sends the queue, in order (#1243)
-				return;
-			} else {
-				// Interrupt: stop current generation and proceed
-				await stopResponse();
-				await tick();
-			}
+		if (busy) {
+			await stopResponse();
+			await tick();
 		}
 
 		if (refuses(earlyStop.failed(history))) return;
@@ -3208,6 +3152,13 @@
 		messageInput?.setText('');
 
 		await submitPrompt(userPrompt, _files);
+	};
+
+	const abandonSend = (ids: string[], held: typeof history, viewer: () => boolean) => {
+		const release = earlyStop.drop(ids, held.messages);
+		if (history === held) history = history;
+		if (!viewer()) chatRequestQueues.discardExpired();
+		else if (destroyed || history !== held) release();
 	};
 
 	const sendMessage = async (
@@ -3226,6 +3177,7 @@
 		} = {}
 	) => {
 		if (autoScroll) scrollToBottom();
+		const viewer = skills.bindViewer();
 		const pending = workspaceChat.beginSend(
 			() => $chatId,
 			() => !!$temporaryChatEnabled,
@@ -3240,23 +3192,15 @@
 		let _chatId = JSON.parse(JSON.stringify($chatId));
 		_history = structuredClone(_history);
 
-		const responseMessageIds: Record<PropertyKey, string> = {};
-		let selectedModelIds = modelId
-			? [modelId]
-			: atSelectedModel !== undefined
-				? [atSelectedModel.id]
-				: selectedModels;
+		const singleModel = modelId || atSelectedModel?.id;
+		const targets = singleModel === undefined ? selectedModels : [singleModel];
 		if (!modelId && history.messages[parentId]) {
-			history.messages[parentId].models = [...selectedModelIds];
+			history.messages[parentId].models = [...targets];
 		}
 
-		// Create response messages for each selected model
-		// Build message_ids list: [{model_id, message_id, modelIdx}, ...]
-		// Uses an array instead of a dict to support duplicate model IDs in side-by-side chat.
-		// modelIdx identifies each side-by-side column so the backend can persist it; without
-		// it, duplicate models collapse into one another when the chat is reloaded.
+		// Duplicate models need a distinct message id and column index to survive reload.
 		const messageIdsList: Array<{ model_id: string; message_id: string; modelIdx: number }> = [];
-		for (const [_modelIdx, modelId] of selectedModelIds.entries()) {
+		for (const [_modelIdx, modelId] of targets.entries()) {
 			const model = $models.filter((m) => m.id === modelId).at(0);
 
 			if (model) {
@@ -3284,7 +3228,6 @@
 					];
 				}
 
-				responseMessageIds[`${modelId}-${modelIdx ? modelIdx : _modelIdx}`] = responseMessageId;
 				messageIdsList.push({
 					model_id: modelId,
 					message_id: responseMessageId,
@@ -3294,22 +3237,26 @@
 		}
 		history = history;
 		const held = history;
-		const ids = earlyStop.mark(messageIdsList.map(({ message_id }) => message_id));
+		const ids = earlyStop.mark(
+			messageIdsList.map((m) => m.message_id),
+			_chatId
+		);
+		const current = () =>
+			viewer() &&
+			(firstSend ? canAdoptSend() : workspaceChat.current(sendEpoch) && history === held);
 		const abandon = () => {
-			earlyStop.drop(ids, history === held && history.messages);
-			if (history === held) history = history;
+			abandonSend(ids, held, viewer);
 			workspaceChat.finishSend(sendEpoch);
 		};
 		try {
 			await setupGate.ready();
-			if (firstSend ? !canAdoptSend() : !workspaceChat.current(sendEpoch) || history !== held)
-				return abandon();
+			if (!current()) return abandon();
 
 			// Empty embedded drafts create their backing chat only when the first message is sent.
 			if (!_chatId) {
 				if (embedded && onCreateEmbeddedChat) {
 					const createdChat = await onCreateEmbeddedChat();
-					if (!workspaceChat.current(sendEpoch) || history !== held) return abandon();
+					if (!current()) return abandon();
 					if (!createdChat?.id) {
 						toast.error($i18n.t('Failed to create chat'));
 						return;
@@ -3331,7 +3278,7 @@
 				} else if (_history.messages[parentId]?.parentId) {
 					// A send under a message has no chat named by its answer: save the chat first (#1260).
 					_chatId = (await boundWorkspaceChat.persistGeneratedMessages(false)) ?? '';
-					if (!canAdoptSend()) return abandon();
+					if (!current()) return abandon();
 					if (!_chatId) return (toast.error($i18n.t('Failed to create chat')), abandon());
 				}
 				// Messages queued during the wait or the embedded create follow the send to its new id.
@@ -3345,7 +3292,7 @@
 			_history = structuredClone(history);
 
 			// Vision capability check
-			for (const mid of selectedModelIds) {
+			for (const mid of targets) {
 				const model = $models.filter((m) => m.id === mid).at(0);
 				if (model) {
 					const hasImages = createMessagesList(_history, parentId).some((message) =>
@@ -3369,7 +3316,7 @@
 			}
 
 			// Single request — backend fans out to all models
-			const primaryModelId = selectedModelIds[0];
+			const primaryModelId = targets[0];
 			const primaryModel = $models.filter((m) => m.id === primaryModelId).at(0);
 			const primaryResponseMessageId = messageIdsList[0]?.message_id;
 
@@ -3378,7 +3325,7 @@
 
 				try {
 					scrollToBottom();
-					await sendMessageSocket(
+					const sent = await sendMessageSocket(
 						primaryModel,
 						messages && messages.length > 0
 							? messages
@@ -3387,22 +3334,22 @@
 						primaryResponseMessageId,
 						_chatId,
 						{
-							// Always forward the message_ids list (not just for multi-model sends) so the
-							// backend persists each response's modelIdx — including single-column
-							// regenerations in a duplicate-model chat, which would otherwise lose their
-							// column identity and collapse on reload.
-							messageIdsList: messageIdsList.length > 0 ? messageIdsList : undefined,
+							// Preserve the column even for regeneration of one duplicate model.
+							messageIdsList,
+							replyIds: ids,
 							regenerationPrompt,
-							canAdopt: firstSend ? canAdoptSend : undefined
+							canAdopt: current
 						}
 					);
+					if (!sent) return abandon();
 				} finally {
 					if (chatEventEmitter) clearInterval(chatEventEmitter);
 					workspaceChat.finishSend(sendEpoch);
 				}
 			} else workspaceChat.finishSend(sendEpoch);
 		} finally {
-			if (earlyStop.consume(ids, history.messages) && $chatId) await processNextInQueue($chatId);
+			if (earlyStop.consume(ids, history === held ? history.messages : {}) && $chatId)
+				await processNextInQueue($chatId);
 		}
 	};
 
@@ -3453,14 +3400,18 @@
 			messageIdsList,
 			regenerationPrompt,
 			continueResponse = false,
+			replyIds,
 			canAdopt
 		}: {
 			messageIdsList?: Array<{ model_id: string; message_id: string }>;
 			regenerationPrompt?: string | null;
 			continueResponse?: boolean;
-			canAdopt?: () => boolean;
-		} = {}
+			replyIds: string[];
+			canAdopt: () => boolean;
+		}
 	) => {
+		const ownsSend = ownsChat(_chatId, chatIdProp);
+		if (!canAdopt() || !ownsSend()) return false;
 		const responseMessage = _history.messages[responseMessageId];
 		const userMessage = _history.messages[responseMessage.parentId];
 
@@ -3486,13 +3437,7 @@
 		files = files.filter((item, index, array) => array.findIndex((i) => equal(i, item)) === index);
 
 		scrollToBottom();
-		eventTarget.dispatchEvent(
-			new CustomEvent('chat:start', {
-				detail: {
-					id: responseMessageId
-				}
-			})
-		);
+		eventTarget.dispatchEvent(new CustomEvent('chat:start', { detail: { id: responseMessageId } }));
 		await tick();
 
 		let userLocation;
@@ -3583,75 +3528,78 @@
 			}
 		}
 
-		// Menu-selected skills are sent as IDs; inline <$skillId|label> mentions stay
-		// in the message so the backend can inject their full content.
-		const skillIds = [...selectedSkillIds];
-
 		// Only send terminal_id if the model has terminal capability enabled
 		const terminalEnabled = model.info?.meta?.capabilities?.terminal ?? true;
 		const useChatVariablesFallback =
 			!_chatId || $temporaryChatEnabled || isTemporaryChatId(_chatId);
 
-		const res = await generateOpenAIChatCompletion(
-			localStorage.token,
-			{
-				stream: stream,
-				model: model.id,
-				...(messages.length > 0 ? { messages } : {}),
-				params: {
-					...$settings?.params,
-					...params,
-					stop: getStopTokens()
-				},
+		const request = {
+			stream,
+			model: model.id,
+			...(messages.length > 0 ? { messages } : {}),
+			params: {
+				...$settings?.params,
+				...params,
+				stop: getStopTokens()
+			},
 
-				files: (files?.length ?? 0) > 0 ? files : undefined,
+			files: (files?.length ?? 0) > 0 ? files : undefined,
 
-				filter_ids: selectedFilterIds.length > 0 ? selectedFilterIds : undefined,
-				tool_ids: toolIds.length > 0 ? toolIds : undefined,
-				skill_ids: skillIds.length > 0 ? skillIds : undefined,
-				terminal_id:
-					terminalEnabled &&
-					($terminalServers ?? []).some((t) => t.id && t.id === $selectedTerminalId)
-						? $selectedTerminalId
-						: undefined,
-				tool_servers: [
-					...($toolServers ?? []).filter(
-						(server, idx) => toolServerIds.includes(idx) || toolServerIds.includes(server?.id)
-					),
-					// Direct terminal servers — always included when enabled (not routed through selectedToolIds)
-					...($terminalServers ?? []).filter((t) => !t.id)
-				],
-				features: getFeatures(),
-				variables: {
-					...getPromptVariables(
-						$user?.name,
-						$settings?.userLocation ? userLocation : undefined,
-						$user?.email
-					)
-				},
-				...(useChatVariablesFallback ? { chat_variables: chatVariables } : {}),
-				model_item: $models.find((m) => m.id === model.id),
-
-				session_id: $socket?.id,
-				chat_id: _chatId || undefined,
-				folder_id: $selectedFolder?.id ?? undefined,
-
-				id: responseMessageId,
-				...(messageIdsList ? { message_ids: messageIdsList } : {}),
-				parent_id: userMessage?.parentId ?? null,
-				user_message: userMessage,
-				...(regenerationPrompt ? { regeneration_prompt: regenerationPrompt } : {}),
-				...(continueResponse ? { assistant_message_id: responseMessageId } : {}),
-
-				background_tasks: workspaceChat.generationTasks(
-					_chatId,
-					_history,
-					responseMessageId,
-					embedded
+			filter_ids: selectedFilterIds.length > 0 ? selectedFilterIds : undefined,
+			tool_ids: toolIds.length > 0 ? toolIds : undefined,
+			terminal_id:
+				terminalEnabled &&
+				($terminalServers ?? []).some((t) => t.id && t.id === $selectedTerminalId)
+					? $selectedTerminalId
+					: undefined,
+			tool_servers: [
+				...($toolServers ?? []).filter(
+					(server, idx) => toolServerIds.includes(idx) || toolServerIds.includes(server?.id)
+				),
+				// Direct terminal servers — always included when enabled (not routed through selectedToolIds)
+				...($terminalServers ?? []).filter((t) => !t.id)
+			],
+			features: getFeatures(),
+			variables: {
+				...getPromptVariables(
+					$user?.name,
+					$settings?.userLocation ? userLocation : undefined,
+					$user?.email
 				)
 			},
-			`${WEBUI_BASE_URL}/api`
-		).catch(async (error) => {
+			...(useChatVariablesFallback ? { chat_variables: chatVariables } : {}),
+			model_item: $models.find((m) => m.id === model.id),
+
+			session_id: $socket?.id,
+			chat_id: _chatId || undefined,
+			folder_id: $selectedFolder?.id ?? undefined,
+
+			id: responseMessageId,
+			...(messageIdsList ? { message_ids: messageIdsList } : {}),
+			parent_id: userMessage?.parentId ?? null,
+			user_message: userMessage,
+			...(regenerationPrompt ? { regeneration_prompt: regenerationPrompt } : {}),
+			...(continueResponse ? { assistant_message_id: responseMessageId } : {}),
+
+			background_tasks: workspaceChat.generationTasks(
+				_chatId,
+				_history,
+				responseMessageId,
+				embedded
+			)
+		};
+		// A later composer edit belongs to the next turn.
+		const body = selectedSkillIds.length ? structuredClone(request) : request;
+		const skillIds = selectedSkillIds.length ? await skills.forSend(selectedSkillIds) : [];
+		if (!canAdopt() || !ownsSend()) return false;
+		if (continueResponse && earlyStop.stopped(responseMessageId, _chatId)) return true;
+		if (!skillIds) toast.error($i18n.t('Something went wrong :/'));
+		const viewer = skills.bindViewer();
+		const res = await generateOpenAIChatCompletion(localStorage.token, {
+			...body,
+			skill_ids: skillIds?.length ? skillIds : undefined
+		}).catch(async (error) => {
+			if (!viewer() || !ownsSend() || !canAdopt()) return null;
 			console.log(error);
 
 			let errorMessage = error;
@@ -3669,33 +3617,30 @@
 			responseMessage.error = { content: error };
 			responseMessage.done = true;
 			history.messages[responseMessageId] = responseMessage;
-			const replyIds = messageIdsList?.map((m) => m.message_id);
 			failReplies(history.messages, replyIds, responseMessage.error);
 			history.currentId = responseMessageId;
 			return null;
 		});
 
+		if (!viewer()) return false;
 		if (res) {
 			if (res.error) {
+				if (!ownsSend() || !canAdopt()) {
+					// Retain the request diagnostic without restoring a deleted reply.
+					console.error(res.error);
+					return true;
+				}
 				await handleOpenAIError(res.error, responseMessage);
-				const replyIds = messageIdsList?.map((m) => m.message_id);
 				failReplies(history.messages, replyIds, responseMessage.error);
 				history = history;
 			} else {
-				// Backend returns task_ids (multi-model) or task_id (single model); none after an early Stop (#1229)
-				if (!earlyStop.stopped(responseMessageId)) onToolCallResolved(res);
-				else if (res.chat_id || _chatId) await stopChat(res.chat_id || _chatId);
+				earlyStop.answered(replyIds);
+				if (earlyStop.stopped(responseMessageId, _chatId)) {
+					if (res.chat_id || _chatId) await stopChat(res.chat_id || _chatId);
+				} else if (ownsSend() && canAdopt()) onToolCallResolved(res);
 
-				// Backend returns chat_id for new chats — set store + URL.
-				// Only update if the user hasn't navigated to a different chat
-				// while the request was in flight (prevents overwriting $chatId
-				// and causing spurious toast notifications / state duplication).
-				if (
-					res.chat_id &&
-					$chatId !== res.chat_id &&
-					$chatId === _chatId &&
-					(!canAdopt || canAdopt())
-				) {
+				// Adopt a new server id only while this send still owns the route.
+				if (res.chat_id && $chatId !== res.chat_id && $chatId === _chatId && canAdopt()) {
 					chatRequestQueues.update((q) => moveRequestQueue(q, _chatId, res.chat_id));
 					await chatId.set(res.chat_id);
 					workspaceChat.releaseFirstSendEvents(res.chat_id, chatEventHandler);
@@ -3718,9 +3663,8 @@
 		}
 
 		await tick();
-		if (shouldAutoScrollResponse()) {
-			scrollToBottom();
-		}
+		if (shouldAutoScrollResponse()) scrollToBottom();
+		return true;
 	};
 
 	const handleOpenAIError = async (error, responseMessage) => {
@@ -3765,40 +3709,59 @@
 		history.messages[responseMessage.id] = responseMessage;
 	};
 
-	const stopChat = (id) =>
-		stopTasksByChatId(localStorage.token, id).catch((e) => toast.error(`${e}`));
+	const stopChat = async (id: string, final = true, active = () => true) => {
+		const viewer = skills.bindViewer();
+		if (!viewer()) return false;
+		const result = await stopTasksByChatId(localStorage.token, id).catch((error) => ({
+			status: false,
+			message: String(error)
+		}));
+		if (!viewer() || !active()) return false;
+		const stopped = result?.status === true;
+		if (!stopped) toast.error(result?.message || $i18n.t('Something went wrong :/'));
+		if (final) chatRequestQueues.requireStop(id, !stopped);
+		return stopped;
+	};
 
-	const stopResponse = async (processQueue = true) => {
-		const responseMessage = history.currentId ? history.messages[history.currentId] : null;
-		const hasTaskIds = (taskIds?.length ?? 0) > 0;
-		const hasPendingAssistantResponse =
-			!!$chatId &&
-			(hasTaskIds || (responseMessage?.role === 'assistant' && responseMessage?.done !== true));
-		const early = earlyStop.stop(history.messages, responseMessage, $chatId); // not answered yet (#1229)
-
-		if (hasTaskIds || hasPendingAssistantResponse || early) {
-			if ($chatId) {
-				await stopChat($chatId);
-			} else if (!early) {
-				for (const taskId of taskIds) {
-					const res = await stopTask(localStorage.token, taskId).catch((error) => {
-						toast.error(`${error}`);
-						return null;
-					});
-				}
-			}
-
+	const stopResponse = async () => {
+		const id = $chatId;
+		if (earlyStop.held(history.messages, id)) return;
+		const held = history;
+		const viewer = skills.bindViewer();
+		const reply = history.currentId ? history.messages[history.currentId] : null;
+		const current = () =>
+			!destroyed &&
+			viewer() &&
+			history === held &&
+			id === $chatId &&
+			history.currentId === reply?.id;
+		const finish = () => {
+			if (!current()) return;
 			taskIds = null;
-
-			markRepliesDone(history.messages, responseMessage);
-
-			if (responseMessage) {
-				history.messages[responseMessage.id] = responseMessage;
-			}
-
-			if (shouldAutoScrollResponse()) {
-				scrollToBottom();
-			}
+			markRepliesDone(history.messages, reply);
+			history = history;
+			if (shouldAutoScrollResponse()) scrollToBottom();
+		};
+		const early = earlyStop.stop(history.messages, reply, id);
+		const retry = chatRequestQueues.needsStop(id);
+		if (id && (taskIds?.length || (reply?.role === 'assistant' && !reply.done) || early || retry)) {
+			const completed = await earlyStop.duringStop(
+				id,
+				async (active) => {
+					const stopped = await stopChat(id, !early, active);
+					if (!active() || (!early && !stopped)) return false;
+					finish();
+					return true;
+				},
+				early || retry ? undefined : reply?.id
+			);
+			if (!completed || !current()) return;
+		} else if (!id && (taskIds?.length || early)) {
+			if (!early)
+				for (const taskId of taskIds)
+					await stopTask(localStorage.token, taskId).catch((error) => toast.error(String(error)));
+			if (!current()) return;
+			finish();
 		}
 
 		if (generating) {
@@ -3807,9 +3770,7 @@
 			generationController = null;
 		}
 
-		if (processQueue) {
-			await processNextInQueue($chatId);
-		}
+		await processNextInQueue(id);
 	};
 
 	const submitMessage = async (parentId, prompt) => {
@@ -3878,27 +3839,29 @@
 	};
 
 	const continueResponse = async () => {
-		if (earlyStop.held(history.messages, $chatId)) return; // the stopped send is unanswered (#1229)
-		const _chatId = await boundWorkspaceChat.continuationChatId(); // names the chat first (#1264)
-		if (_chatId === null) return;
-		if (history.currentId && history.messages[history.currentId].done == true) {
-			const responseMessage = history.messages[history.currentId];
-			responseMessage.done = false;
-			await tick();
-			const model = $models
-				.filter((m) => m.id === (responseMessage?.selectedModelId ?? responseMessage.model))
-				.at(0);
-
-			if (model) {
-				await sendMessageSocket(
-					model,
-					createMessagesList(history, responseMessage.id),
-					history,
-					responseMessage.id,
-					_chatId,
-					{ continueResponse: true }
-				);
-			}
+		if (earlyStop.held(history.messages, $chatId)) return;
+		const viewer = skills.bindViewer();
+		const held = history;
+		const temporary = $temporaryChatEnabled;
+		const canAdopt = () => viewer() && history === held && temporary === $temporaryChatEnabled;
+		const id = await boundWorkspaceChat.continuationChatId(); // names the chat first (#1264)
+		const reply = history.messages[history.currentId];
+		if (id === null || !canAdopt() || !reply?.done) return;
+		const model = $models.find((m) => m.id === (reply.selectedModelId ?? reply.model));
+		if (!model) return;
+		const ids = earlyStop.mark([reply.id], id);
+		history.messages[reply.id].done = false;
+		try {
+			const messages = createMessagesList(history, reply.id);
+			const sent = await sendMessageSocket(model, messages, history, reply.id, id, {
+				continueResponse: true,
+				replyIds: ids,
+				canAdopt
+			});
+			if (!sent) abandonSend(ids, held, viewer);
+		} finally {
+			if (earlyStop.consume(ids, history === held ? history.messages : {}) && $chatId)
+				await processNextInQueue($chatId);
 		}
 	};
 

@@ -262,6 +262,11 @@ test('route /workspace/skills/menu selects usable native skills independently of
 			await choose(true);
 			await search.fill(name);
 			await expect(shared).toHaveAttribute('aria-pressed', 'false');
+			// This search found a newly added skill the previous full read could not include.
+			await shared.click();
+			await expect(shared).toHaveAttribute('aria-pressed', 'true');
+			const badge = chat.getByRole('button', { name: 'Available Skills' });
+			await expect(badge).toHaveText('2');
 			await post(api, '/api/v1/skills/id/' + id + '/access/update', { access_grants: [] });
 			await search.fill('');
 			await expect(menuRow(chat, '月度汇总 01')).toBeVisible();
@@ -275,6 +280,12 @@ test('route /workspace/skills/menu selects usable native skills independently of
 			await expect(menuRow(chat, '月度汇总 31')).toHaveCount(0);
 			await search.fill('');
 			await expect(menuRow(chat, '月度汇总 31')).toHaveAttribute('aria-pressed', 'true');
+			await chat.keyboard.press('Escape');
+			await expect(badge).toHaveText('1');
+			await badge.click();
+			const dialog = chat.getByRole('dialog');
+			await expect(dialog.getByText('月度汇总 31', { exact: true })).toBeVisible();
+			await expect(dialog.getByText(name, { exact: true })).toHaveCount(0);
 			expect(requests.length).toBeGreaterThan(5);
 			expect(requests.every((usable) => usable === 'true')).toBe(true);
 			expect(await chat.evaluate(() => performance.timeOrigin)).toBe(origin);

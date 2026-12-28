@@ -170,13 +170,15 @@
 		const current = () => requestId === skillRequestId && currentViewer();
 		if (!current()) return;
 		try {
-			const rows = await getUsableNativeSkills(localStorage.token, query);
-			if (!current()) return;
-			skills = rows;
-			if (!query) {
-				const keys = new Set(rows.map((row) => row.key));
-				selectedSkillIds = selectedSkillIds.filter((id) => keys.has(id));
+			if (query) {
+				const rows = await getUsableNativeSkills(localStorage.token, query);
+				if (current()) skills = rows;
+				return;
 			}
+			const status = await _skills.load(true);
+			if (!current()) return;
+			if (status === 'failed') throw new Error('Unable to load skills');
+			skills = $_skills;
 		} catch {
 			if (!current()) return;
 			skillFailed = true;
@@ -217,8 +219,18 @@
 		}
 	};
 
-	const toggleSkill = (skill: MenuSkill) => {
-		if (!show || $writes || !currentViewer() || !skills?.includes(skill)) return;
+	const toggleSkill = async (skill: MenuSkill) => {
+		const current = () => show && !$writes && currentViewer() && skills?.includes(skill);
+		if (!current()) return;
+		// A search can find a recent addition missing from the last full snapshot.
+		if (!$_skills?.some((row) => row.key === skill.key)) {
+			const status = await _skills.load(true);
+			if (!current() || status === 'stale') return;
+			if (!$_skills?.some((row) => row.key === skill.key)) {
+				toast.error($i18n.t('Something went wrong :/'));
+				return;
+			}
+		}
 		selectedSkillIds = selectedSkillIds.includes(skill.key)
 			? selectedSkillIds.filter((id) => id !== skill.key)
 			: [...selectedSkillIds, skill.key];

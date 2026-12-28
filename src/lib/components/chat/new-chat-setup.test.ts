@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { NEW_CHAT_SETUP_WAIT_MS, createSetupGate, moveRequestQueue } from './new-chat-setup';
+import {
+	NEW_CHAT_SETUP_WAIT_MS,
+	createSetupGate,
+	createRequestQueues,
+	moveRequestQueue
+} from './new-chat-setup';
 
 const deferred = <T = void>() => {
 	let resolve!: (value: T) => void;
@@ -269,4 +274,167 @@ describe('moving a request queue to the chat id a send settles on', () => {
 		const same = { '': [queued('second')] };
 		expect(moveRequestQueue(same, '', '')).toBe(same);
 	});
+});
+
+describe('deferred direct sends in a saved chat', () => {
+	const fixture = () => {
+		let login = 1;
+		const queues = createRequestQueues<{ status: string }>(() => {
+			const owner = login;
+			return () => owner === login;
+		});
+		const add = (id: string, status = 'ready') =>
+			queues.enqueue('A', { id, prompt: id, files: [{ status }] });
+		return { queues, add, changeLogin: () => login++ };
+	};
+
+	it('sends the requested item alone, retaining order and attachments on retry', () => {
+		const { queues, add } = fixture();
+		add('first');
+		add('second');
+		add('third');
+		expect(queues.prioritize('B', 'second')).toBe(false);
+		expect(queues.prioritize('A', 'second')).toBe(true);
+		expect(queues.prioritize('A', 'second')).toBe(false);
+		const batch = queues.take('A')!;
+		expect(batch.prompt).toBe('second');
+		expect(batch.files).toEqual([{ status: 'ready' }]);
+		add('fourth');
+		batch.restore();
+		expect(queues.current('A').map((item) => item.id)).toEqual([
+			'first',
+			'second',
+			'third',
+			'fourth'
+		]);
+		expect(queues.take('A')?.prompt).toBe('second');
+		expect(queues.take('A')?.prompt).toBe('first\n\nthird\n\nfourth');
+		expect(queues.take('A')).toBeNull();
+	});
+
+	it.each(['uploading', 'error'])(
+		'holds a %s file without blocking an explicit ready send',
+		(status) => {
+			const { queues, add } = fixture();
+			add('blocked', status);
+			add('ready');
+			expect(queues.prioritize('A', 'blocked')).toBe(false);
+			expect(queues.take('A')).toBeNull();
+			expect(queues.prioritize('A', 'ready')).toBe(true);
+			expect(queues.take('A')?.prompt).toBe('ready');
+			expect(queues.take('A')).toBeNull();
+		}
+	);
+
+	it('holds all requests after a rejected stop until an explicit retry succeeds', () => {
+		const { queues, add } = fixture();
+		add('older');
+		add('chosen');
+		expect(queues.prioritize('A', 'chosen')).toBe(true);
+		queues.requireStop('A', true);
+		expect(queues.needsStop('A')).toBe(true);
+		expect(queues.needsStop('B')).toBe(false);
+		expect(queues.take('A')).toBeNull();
+		expect(queues.prioritize('A', 'chosen')).toBe(true);
+		expect(queues.take('A')).toBeNull();
+		queues.requireStop('A', false);
+		expect(queues.take('A')?.prompt).toBe('chosen');
+		expect(queues.take('A')?.prompt).toBe('older');
+	});
+
+	it('keeps exactly the last valid priority across a failed stop and a rollback', () => {
+		const { queues, add } = fixture();
+		add('A');
+		add('B');
+		add('C');
+		add('waiting', 'uploading');
+		expect(queues.waitingForFiles('A', [])).toBe(true);
+		expect(queues.waitingForFiles('B', [])).toBe(false);
+		expect(queues.prioritize('A', 'A')).toBe(true);
+		queues.requireStop('A', true);
+		expect(queues.prioritize('A', 'B')).toBe(true);
+		expect(queues.prioritize('A', 'waiting')).toBe(false);
+		queues.requireStop('A', false);
+		const first = queues.take('A')!;
+		expect(first.prompt).toBe('B');
+		queues.prioritize('A', 'C');
+		first.restore();
+		expect(
+			queues
+				.current('A')
+				.filter((entry) => entry.immediate)
+				.map((entry) => entry.id)
+		).toEqual(['C']);
+		expect(queues.take('A')?.prompt).toBe('C');
+		expect(queues.current('A').map((entry) => entry.id)).toEqual(['A', 'B', 'waiting']);
+	});
+
+	it('a priority selected before a failure waits for an explicit retry in the saved chat', () => {
+		const { queues, add } = fixture();
+		add('retained');
+		add('chosen');
+		expect(queues.prioritize('A', 'chosen')).toBe(true);
+		expect(queues.prioritize('A', 'chosen')).toBe(false);
+		expect(queues.take('A', true)).toBeNull();
+		expect(queues.prioritize('A', 'chosen', true)).toBe(true);
+		expect(queues.take('A', true)?.prompt).toBe('chosen');
+		expect(queues.take('A', true)).toBeNull();
+		expect(queues.current('A').map((entry) => entry.id)).toEqual(['retained']);
+		expect(queues.take('A', false)?.prompt).toBe('retained');
+	});
+
+	it('a failed explicit retry does not authorize draining any other message', () => {
+		const { queues, add } = fixture();
+		add('retained');
+		add('chosen');
+		expect(queues.prioritize('A', 'chosen', true)).toBe(true);
+		queues.requireStop('A', true);
+		expect(queues.take('A', true)).toBeNull();
+		queues.requireStop('A', false);
+		expect(queues.take('A', true)?.prompt).toBe('chosen');
+		expect(queues.take('A', true)).toBeNull();
+		expect(queues.prioritize('A', 'retained', true)).toBe(true);
+		expect(queues.take('A', true)?.prompt).toBe('retained');
+		expect(queues.take('A', true)).toBeNull();
+	});
+
+	it('does not send or reinsert a prior login’s requests after a switch', () => {
+		const { queues, add, changeLogin } = fixture();
+		add('in flight');
+		const batch = queues.take('A')!;
+		add('held');
+		changeLogin();
+		add('current');
+		batch.restore();
+		expect(queues.take('A')?.prompt).toBe('current');
+		expect(queues.take('A')).toBeNull();
+	});
+});
+
+it('removes visible queued text on logout before another chat action can use it', async () => {
+	const { user, chatRequestQueues } = await import('$lib/stores');
+	const { get } = await import('svelte/store');
+	const profile = {
+		id: 'reader',
+		role: 'user',
+		name: 'Reader',
+		email: 'reader@example.test',
+		profile_image_url: '',
+		permissions: {}
+	};
+	const previous = get(user);
+	vi.stubGlobal('localStorage', { token: crypto.randomUUID() });
+	try {
+		user.set(profile);
+		const item = { id: 'one', prompt: 'only for reader', files: [] };
+		chatRequestQueues.enqueue('saved', item);
+		user.set({ ...profile });
+		expect(get(chatRequestQueues)).toEqual({ saved: [item] });
+		user.set(undefined);
+		expect(get(chatRequestQueues)).toEqual({});
+	} finally {
+		chatRequestQueues.set({});
+		user.set(previous);
+		vi.unstubAllGlobals();
+	}
 });

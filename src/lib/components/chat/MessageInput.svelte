@@ -795,11 +795,11 @@
 		.map((id) => ($models.find((model) => model.id === id) || {})?.filters ?? [])
 		.reduce((acc, filters) => acc.filter((f1) => filters.some((f2) => f2.id === f1.id)));
 
-	let showToolsButton = false;
+	const skillReadFailed = skills.failed;
 	$: showToolsButton = ($tools ?? []).length > 0 || ($toolServers ?? []).length > 0;
 
-	let showSkillsButton = false;
-	$: showSkillsButton = ($skills ?? []).some((skill) => skill.is_active);
+	$: showSkillsButton = !!$skills?.length || $skillReadFailed;
+	$: selectedSkills = ($skills ?? []).filter((row) => selectedSkillIds.includes(row.key));
 
 	let showWebSearchButton = false;
 	$: showWebSearchButton =
@@ -1596,7 +1596,7 @@
 </script>
 
 <ToolServersModal bind:show={showTools} {selectedToolIds} />
-<SkillsModal bind:show={showSkills} {selectedSkillIds} />
+<SkillsModal bind:show={showSkills} {selectedSkills} />
 
 <InputVariablesModal
 	bind:show={showInputVariablesModal}
@@ -2345,10 +2345,10 @@
 												</Tooltip>
 											{/if}
 
-											{#if (selectedSkillIds ?? []).length > 0}
+											{#if selectedSkills.length > 0}
 												<Tooltip
 													content={$i18n.t('{{COUNT}} Available Skills', {
-														COUNT: (selectedSkillIds ?? []).length
+														COUNT: selectedSkills.length
 													})}
 												>
 													<button
@@ -2362,7 +2362,7 @@
 														<Cube className="size-4" strokeWidth="1.75" />
 
 														<span class="text-sm">
-															{(selectedSkillIds ?? []).length}
+															{selectedSkills.length}
 														</span>
 													</button>
 												</Tooltip>

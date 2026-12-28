@@ -334,6 +334,7 @@ test('route /workspace/skills discards a search that read the state before the t
 				return (
 					url.pathname === listPath &&
 					url.searchParams.get('view') === 'all' &&
+					!url.searchParams.has('kind') &&
 					!url.searchParams.has('query')
 				);
 			},
@@ -388,7 +389,7 @@ test('route /workspace/skills retries only the read after a committed toggle and
 			await route.fulfill({ status: 400, json: { detail: { message: '无法确认保存结果' } } });
 		});
 		await page.route(
-			(url) => url.pathname === listPath,
+			(url) => url.pathname === listPath && !url.searchParams.has('kind'),
 			(route) => route.fulfill({ status: 400, json: { detail: { message: '读取失败' } } }),
 			{ times: 1 }
 		);
@@ -423,7 +424,7 @@ test('route /workspace/skills sends only view, search and page, and recovers the
 	const queries: URLSearchParams[] = [];
 	page.on('request', (request) => {
 		const url = new URL(request.url());
-		if (url.pathname === listPath) queries.push(url.searchParams);
+		if (url.pathname === listPath && !url.searchParams.has('kind')) queries.push(url.searchParams);
 	});
 	const expectQuery = (number: number, query?: string) => {
 		const params = queries.at(-1)!;
@@ -545,10 +546,15 @@ for (const [action, timing, firstStatus] of [
 		const failRead = timing === 'failed shared read';
 		const id = runPrefix('cache');
 		const witness = `${id}-kept`;
-		const shared = '/api/v1/skills/';
-		const path = `${shared}id/${id}/${action === 'delete' ? 'delete' : 'toggle'}`;
+		const shared = (url: URL) =>
+			url.pathname === listPath &&
+			url.searchParams.get('kind') === 'native' &&
+			url.searchParams.get('usable') === 'true' &&
+			url.searchParams.get('page') === '1' &&
+			!url.searchParams.has('query');
+		const path = `/api/v1/skills/id/${id}/${action === 'delete' ? 'delete' : 'toggle'}`;
 		const check = collectErrors(page, [
-			...(firstStatus === 400 ? [{ path: shared, status: 400, times: 1 }] : []),
+			...(firstStatus === 400 ? [{ path: listPath, status: 400, times: 1, clientLog: false }] : []),
 			...(action === 'refused' ? [{ path, status: 400, times: 1 }] : [])
 		]);
 		await openAuthenticatedPage(page);
@@ -563,24 +569,25 @@ for (const [action, timing, firstStatus] of [
 			// A selected model runs Chat.setDefaults even on the baseline stack with no provider.
 			await offerLlms(page, [`${id}-model`]);
 			await page.evaluate(() => localStorage.setItem('locale', 'zh-CN'));
-			// Opening the menu while Chat.setDefaults is still reading would independently
-			// fetch the same uninitialized cache. Wait for the entire automatic read first.
+			// Separate the automatic defaults read from the fresh check on each menu open.
 			const enterChat = async (navigate: () => Promise<unknown>) => {
 				const [response] = await Promise.all([
 					page.waitForResponse(
-						(res) => res.request().method() === 'GET' && new URL(res.url()).pathname === shared,
+						(res) => res.request().method() === 'GET' && shared(new URL(res.url())),
 						{ timeout: 20_000 }
 					),
 					navigate()
 				]);
 				expect(response.status()).toBe(200);
-				expect(await response.json()).toContainEqual(expect.objectContaining({ id: witness }));
+				expect((await response.json()).items).toContainEqual(
+					expect.objectContaining({ key: witness })
+				);
 				await expect(page.locator('#chat-input')).toBeVisible();
 				await afterPaint(page);
 			};
 			const reads: number[] = [];
 			page.on('response', (response) => {
-				if (new URL(response.url()).pathname === shared) reads.push(response.status());
+				if (shared(new URL(response.url()))) reads.push(response.status());
 			});
 			await enterChat(() => page.goto(`/?models=${id}-model`));
 			const documentStart = await page.evaluate(() => performance.timeOrigin);
@@ -593,7 +600,7 @@ for (const [action, timing, firstStatus] of [
 			};
 			await openSkills();
 			await expect(option(id)).toBeVisible();
-			expect(reads.splice(0)).toEqual([200]);
+			expect(reads.splice(0)).toEqual([200, 200]);
 			await page.keyboard.press('Escape');
 			await page.locator('a[href="/workspace"]:visible').first().click();
 			await expect(page).toHaveURL(`${BASE_URL}/workspace/models`);
@@ -601,7 +608,7 @@ for (const [action, timing, firstStatus] of [
 			const row = skillRow(page, id);
 			await expect(row).toBeVisible();
 			const releaseEdit = async () => {
-				const old = page.waitForResponse((res) => new URL(res.url()).pathname === shared, {
+				const old = page.waitForResponse((res) => shared(new URL(res.url())), {
 					timeout: 20_000
 				});
 				release.resolve();
@@ -610,7 +617,7 @@ for (const [action, timing, firstStatus] of [
 			};
 			if (failRead) {
 				await page.route(
-					(url) => url.pathname === shared,
+					shared,
 					(route) =>
 						action === 'disable'
 							? route.fulfill({ contentType: 'application/json', body: 'null' })
@@ -623,20 +630,17 @@ for (const [action, timing, firstStatus] of [
 				await page.getByRole('textbox', { name: '技能名称' }).fill(renamed);
 				const captured = Promise.withResolvers<void>();
 				let first = true;
-				await page.route(
-					(url) => url.pathname === shared,
-					async (route) => {
-						if (!first) return route.continue();
-						first = false;
-						const response = await route.fetch();
-						expect(await response.json()).toContainEqual(
-							expect.objectContaining({ id, name: renamed, is_active: true })
-						);
-						captured.resolve();
-						await release.promise;
-						await route.fulfill({ response });
-					}
-				);
+				await page.route(shared, async (route) => {
+					if (!first) return route.continue();
+					first = false;
+					const response = await route.fetch();
+					expect((await response.json()).items).toContainEqual(
+						expect.objectContaining({ key: id, name: renamed, is_active: true })
+					);
+					captured.resolve();
+					await release.promise;
+					await route.fulfill({ response });
+				});
 				await page.getByRole('button', { name: '保存', exact: true }).click();
 				await expect(page.getByText('技能更新成功')).toBeVisible();
 				await captured.promise;
@@ -644,11 +648,11 @@ for (const [action, timing, firstStatus] of [
 				await expect(row).toContainText(renamed);
 				if (action === 'delete') {
 					await page.route(
-						(url) => url.pathname === listPath,
+						(url) => url.pathname === listPath && !url.searchParams.has('kind'),
 						async (route) => {
 							const response = await route.fetch();
 							expect((await response.json()).items).not.toContainEqual(
-								expect.objectContaining({ id })
+								expect.objectContaining({ key: id })
 							);
 							await releaseEdit();
 							await route.fulfill({ response });
@@ -664,7 +668,9 @@ for (const [action, timing, firstStatus] of [
 			}
 			const write = page.waitForResponse(`**${path}`, { timeout: 20_000 });
 			const refreshed = page.waitForResponse(
-				(response) => new URL(response.url()).pathname === listPath,
+				(response) =>
+					new URL(response.url()).pathname === listPath &&
+					!new URL(response.url()).searchParams.has('kind'),
 				{ timeout: 20_000 }
 			);
 			if (action === 'delete') {
@@ -691,7 +697,7 @@ for (const [action, timing, firstStatus] of [
 			}
 			await openSkills();
 			expect(await page.evaluate(() => performance.timeOrigin)).toBe(documentStart);
-			expect(reads).toEqual([firstStatus, 200]);
+			expect(reads).toEqual([firstStatus, 200, 200]);
 			await expect(option(id)).toHaveCount(action === 'refused' ? 1 : 0);
 			await expect(option(`${id}-edited`)).toHaveCount(0);
 			check();

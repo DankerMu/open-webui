@@ -1,11 +1,21 @@
 import { expect, type Page } from '@playwright/test';
-import { addMember, cleanUp, collectErrors, openMemberContext, runPrefix } from './agent-fixtures';
+import {
+	addMember,
+	addLlm,
+	createAgent,
+	cleanUp,
+	collectErrors,
+	openMemberContext,
+	runPrefix
+} from './agent-fixtures';
 import { admin, post, test } from './ocu-auth';
 import { evidence } from './ocu-fixtures';
-import { hold } from './chat-send-fixtures';
+import { hold, createChat, finishedTurn } from './chat-send-fixtures';
 import {
 	INVOICE,
 	INVOICE_FIXTURE,
+	STUB_MODEL,
+	enableStubProvider,
 	SKILLS_PATH,
 	byCy,
 	openInChinese,
@@ -144,6 +154,154 @@ test('a reader sets the personal switch independently of adding, then signs in a
 			await removeQuietly(api, path);
 		} finally {
 			await cleanUp(api, { userId: member.id });
+		}
+	}
+	check(0);
+});
+
+test('manual defaults, drafts and sends follow personal access independently of agent bindings', async ({
+	page,
+	browser
+}) => {
+	test.setTimeout(120_000);
+	const check = collectErrors(page);
+	await openInChinese(page);
+	const api = await admin(page);
+	const agent = runPrefix('selections');
+	const member = await addMember(api, agent);
+	const grants = [{ principal_type: 'user', principal_id: member.id, permission: 'read' }];
+	const bound = agent + '-bound';
+	const removable = agent + '-remove';
+	const disabled = agent + '-disable';
+	const skills: string[] = [],
+		agents: string[] = [],
+		chats: string[] = [];
+	const previous = await enableStubProvider(api);
+	const llms: string[] = [];
+	try {
+		// A shared agent still requires a direct grant on its base model.
+		expect(
+			(
+				await api.request.get('/api/v1/models/model?id=' + STUB_MODEL, { headers: api.headers })
+			).status()
+		).toBe(404);
+		await addLlm(api, STUB_MODEL, grants);
+		llms.push(STUB_MODEL);
+		for (const [id, name] of [
+			[bound, 'probe-invoice'],
+			[removable, 'probe-report'],
+			[disabled, 'probe-summary']
+		]) {
+			await post(api, '/api/v1/skills/create', {
+				id,
+				name,
+				content: 'fixture body',
+				access_grants: grants
+			});
+			skills.push(id);
+		}
+		await createAgent(api, {
+			id: agent,
+			name: '核对助手',
+			baseModelId: STUB_MODEL,
+			grants,
+			meta: { skillIds: [bound, removable] }
+		});
+		agents.push(agent);
+		const session = await openMemberContext(browser, member);
+		try {
+			const chat = await openReader(session);
+			const errors = collectErrors(chat);
+			await chat.goto('/workspace/skills');
+			const add = async (key: string, added: boolean) => {
+				const result = await chat.request.put(center + 'native/' + key + '/install', {
+					data: { added }
+				});
+				expect(await result.json()).toMatchObject({ key, added });
+			};
+			await add(removable, true);
+			const badge = chat.getByRole('button', { name: 'Available Skills' });
+			const modal = chat.getByRole('dialog');
+			const input = chat.locator('#chat-input');
+			const open = async (name: string) => {
+				await expect(badge).toHaveText('1');
+				await badge.click();
+				await expect(modal.getByText(name, { exact: true })).toBeVisible();
+				await expect(modal.getByText('probe-invoice', { exact: true })).toHaveCount(0);
+			};
+			const send = async (text: string) => {
+				await input.fill(text);
+				const sent = chat.waitForResponse(
+					(r) =>
+						new URL(r.url()).pathname === '/api/chat/completions' && r.request().method() === 'POST'
+				);
+				await chat.locator('#send-message-button').click();
+				const answer = await sent;
+				expect(answer.status()).toBe(200);
+				const id = (await answer.json()).chat_id;
+				if (id && !chats.includes(id)) chats.push(id);
+				const body = answer.request().postDataJSON();
+				expect(body.model).toBe(agent);
+				expect(body.skill_ids).toBeUndefined();
+				await expect(
+					chat
+						.locator('#messages-container')
+						.getByText(
+							'Stub reply. Saw: no OCU system prompt. Skill counts: native-list:probe-invoice=1, native-list:probe-report=1.',
+							{ exact: true }
+						)
+				).toBeVisible();
+				await expect(badge).toHaveCount(0);
+			};
+			await chat.goto('/?models=' + agent);
+			await open('probe-report');
+			await chat.screenshot({ path: evidence + '/skill-selections.png', animations: 'disabled' });
+			await chat.keyboard.press('Escape');
+			// Another tab removes the only eligible default after the user saw its name.
+			await add(removable, false);
+			await send('检查智能体的独立绑定');
+			await add(disabled, true);
+			const turn = finishedTurn(agent);
+			turn.history.messages.u1.content = '<$historical|原有标签>';
+			const id = await createChat(chat, agent, {}, '恢复手选', turn);
+			chats.push(id);
+			await chat.evaluate(
+				({ id, ids }) =>
+					sessionStorage.setItem(
+						'chat-input-' + id,
+						JSON.stringify({ prompt: '草稿内容', selectedSkillIds: ids })
+					),
+				{ id, ids: [removable, disabled, bound, disabled] }
+			);
+			await chat.goto('/c/' + id);
+			await expect(input).toContainText('草稿内容');
+			await expect(chat.locator('#messages-container .mention')).toHaveText('$原有标签');
+			await open('probe-summary');
+			await chat.keyboard.press('Escape');
+			await post(api, '/api/v1/skills/id/' + disabled + '/toggle');
+			await send('手选已停用');
+			await expect(chat.locator('#messages-container .mention')).toHaveText('$原有标签');
+			const listing = await chat.request.get(center + '?kind=native');
+			const rows = (await listing.json()).items;
+			for (const key of [removable, bound])
+				expect(rows.find((r: { key: string }) => r.key === key)).toMatchObject({
+					enabled: false,
+					added: false
+				});
+			const stored = await api.request.get('/api/v1/models/model?id=' + agent, {
+				headers: api.headers
+			});
+			expect((await stored.json()).meta.skillIds).toEqual([bound, removable]);
+			errors(0);
+		} finally {
+			await session.close();
+			for (const id of chats) await removeQuietly(api, '/api/v1/chats/' + id);
+		}
+	} finally {
+		try {
+			await cleanUp(api, { skills, agents, llms, userId: member.id });
+		} finally {
+			await post(api, '/openai/config/update', previous);
 		}
 	}
 	check(0);

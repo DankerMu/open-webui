@@ -1,17 +1,13 @@
 <script lang="ts">
 	import { getContext } from 'svelte';
-	import { skills } from '$lib/stores';
+	import type { SkillItem } from '$lib/apis/skill-center';
 
 	import Modal from '../common/Modal.svelte';
 	import Collapsible from '../common/Collapsible.svelte';
 	import XMark from '$lib/components/icons/XMark.svelte';
 
 	export let show = false;
-	export let selectedSkillIds = [];
-
-	let selectedSkills = [];
-
-	$: selectedSkills = ($skills ?? []).filter((skill) => selectedSkillIds.includes(skill.id));
+	export let selectedSkills: Pick<SkillItem, 'name' | 'description'>[] = [];
 
 	const i18n = getContext('i18n');
 </script>

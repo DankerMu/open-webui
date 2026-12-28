@@ -1,7 +1,7 @@
 import { expect, type Page } from '@playwright/test';
 import * as fs from 'node:fs';
 import { NEW_CHAT_SETUP_WAIT_MS } from '../src/lib/components/chat/new-chat-setup';
-import { createChat, hold, token } from './chat-send-fixtures';
+import { createChat, hold, token, usableSkill } from './chat-send-fixtures';
 import { finishOnboarding, openAuthenticatedPage, test } from './ocu-auth';
 
 // Composer thinking-strength selector (openspec chat-reasoning-effort, evidence d). Models and the completion
@@ -354,9 +354,14 @@ async function stubDefaults(page: Page) {
 			})
 	);
 	await page.route(
-		(url) => url.pathname === '/api/v1/skills/',
+		(url) => url.pathname === '/api/v1/skill-center/' && url.searchParams.get('usable') === 'true',
 		(route) =>
-			route.fulfill({ json: [{ id: 'fixture-skill', name: 'Fixture skill', is_active: true }] })
+			route.fulfill({
+				json: {
+					total: 1,
+					items: [usableSkill]
+				}
+			})
 	);
 }
 
@@ -397,7 +402,9 @@ test('a first message sent while New Chat restores a draft carries the model def
 	await stubDefaults(page);
 	const saved = await createChat(page, 'fixture-defaults', {}, 'Saved defaults chat');
 	const skillsLoaded = page.waitForResponse(
-		(response) => new URL(response.url()).pathname === '/api/v1/skills/'
+		(response) =>
+			new URL(response.url()).pathname === '/api/v1/skill-center/' &&
+			new URL(response.url()).searchParams.get('usable') === 'true'
 	);
 	await page.goto(`/c/${saved}`);
 	await finishOnboarding(page);

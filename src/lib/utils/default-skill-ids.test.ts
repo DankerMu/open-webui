@@ -5,9 +5,10 @@ import { defaultSkillIds } from './default-skill-ids';
 // (Requirement: Agent bindings follow the publish rule's reading) and tasks.md 43.1;
 // the reading is distinct_ids in backend/open_webui/utils/agent_publish.py.
 const SKILLS = [
-	{ id: 'x', is_active: true },
-	{ id: 'w', is_active: true },
-	{ id: 'y', is_active: false }
+	{ key: 'x', is_active: true, enabled: true },
+	{ key: 'w', is_active: true, enabled: true },
+	{ key: 'y', is_active: false, enabled: false },
+	{ key: 'a', is_active: true, enabled: false }
 ];
 
 describe('defaultSkillIds', () => {
@@ -31,7 +32,7 @@ describe('defaultSkillIds', () => {
 	});
 
 	it('drops an inactive and an unknown Skill', () => {
-		expect(defaultSkillIds(['y', 'x', 'z'], SKILLS)).toEqual(['x']);
+		expect(defaultSkillIds(['y', 'x', 'z', 'a'], SKILLS)).toEqual(['x']);
 	});
 
 	it('names nothing before the Skills have loaded', () => {
