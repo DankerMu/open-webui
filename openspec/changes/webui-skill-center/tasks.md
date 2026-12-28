@@ -1187,7 +1187,7 @@ Minimal mergeable slice: atomic: 注册与深链接渲染同时移除才能避�
 
 ## 52. [webui] 撤除旧个人设置页签并更新退出条件
 
-- [ ] 52.1 移除旧个人设置注册、搜索、渲染和剩余专属薄容器，同步最后的旧入口断言。按 Ledger 27 改写 `SettingsModal.svelte` 例外理由及 WP10 退出条件，1365 上限不升。用 `make verify-ui-ocu` 验证。旧搜索、两个深链接在开关两态均无旧内容和仅由旧入口触发的请求，其他设置与新中心可用。
+- [x] 52.1 移除旧个人设置注册、搜索、渲染和剩余专属薄容器，同步最后的旧入口断言。按 Ledger 27 改写 `SettingsModal.svelte` 例外理由及 WP10 退出条件，1365 上限不升。用 `make verify-ui-ocu` 验证。旧搜索、两个深链接在开关两态均无旧内容和仅由旧入口触发的请求，其他设置与新中心可用。
 
 归属：个人设置与行数约束
 
@@ -1200,6 +1200,12 @@ Minimal mergeable slice: atomic: 注册与深链接渲染同时移除才能避�
 Suggested fixture level: expanded - 旧入口退出与已批准的项目约束
 
 Minimal mergeable slice: atomic: 最后一个页签移除即触发原退出条件，须在同一提交保留已批准的 WP10 余量。
+
+**#1334 验证范围**（任务 52.1）
+
+- 选用 API、Auth、Legacy compatibility。分别在工作区开和关时，从旧个人及管理员深链接和设置搜索验证两个入口、内容及其专用请求均消失。检查正常设置仍可操作。监测 `/api/v1/ocu/skills` 以及旧个人页签的 `kind=uploaded` 清单，区别于正常初始化。保留个人角色边界及中心开关、重新登录、管理、斜杠菜单与历史标签对照。
+- 选用 Shared state、Error handling。删除个人注册、搜索、渲染、专属容器和仅此入口所用的读取，核对原组件与 API 测试去向。保留共用分页校验、失败回退、身份变化和写入去重，清理失效引用和仅属于旧页签的翻译，保留聊天分组译名。
+- 选用 Config、Documentation。核对 `constraints.yaml` 对 `SettingsModal.svelte` 仍为 1365，理由和退出条件符合 Ledger 27，核对文件实际行数。同步决策、用户入口和验证矩阵，含总数刷新说明。执行严格规格校验、格式、`make test-frontend`、`make typecheck`、`make lint-scoped`、`make coverage-gate PART=frontend`、`make anti-drift`、`make doc-gate`、`make decisions-verify`、`make verify-ui`（含 OCU，可按 CI 分片），核对桌面截图与无意外控制台和页面错误。不选 File IO、Schema、Resource limits、Release，无新存储或文件读写、接口格式、资源限制或依赖变更。
 
 ## 53. [webui] 让智能体编辑器列出所有可读的原生技能
 

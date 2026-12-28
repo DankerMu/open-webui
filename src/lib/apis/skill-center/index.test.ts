@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-	getPackagePreferences,
 	getSkillCenter,
 	getUsableNativeSkills,
 	setSkillAddition,
@@ -226,24 +225,17 @@ describe('personally usable native skills', () => {
 		fetch.mockResolvedValueOnce(new Response(null, { status: 403 }));
 		await expect(getUsableNativeSkills('reader')).rejects.toThrow('HTTP 403');
 	});
-});
-
-describe('all readable package preferences', () => {
-	it('does not treat a native item as an uploaded preference', async () => {
-		serve({ items: [native], total: 1 });
-		await expect(getPackagePreferences('session')).rejects.toThrow(/package/);
-	});
 
 	it.each(['missing', 'duplicate', 'changed'])(
 		'rejects %s pages instead of publishing a partial list',
 		async (problem) => {
-			const items = Array.from({ length: 30 }, (_, i) => ({ ...uploaded, key: 'item-' + i }));
+			const items = Array.from({ length: 30 }, (_, i) => ({ ...own, key: 'item-' + i }));
 			const fetch = serve({
 				items: problem === 'missing' ? [] : [items[0]],
 				total: problem === 'changed' ? 32 : 31
 			});
 			fetch.mockResolvedValueOnce(Response.json({ items, total: 31 }));
-			await expect(getPackagePreferences('session')).rejects.toThrow(/package/);
+			await expect(getUsableNativeSkills('reader')).rejects.toThrow(/native skill/);
 			expect(fetch).toHaveBeenCalledTimes(2);
 		}
 	);
