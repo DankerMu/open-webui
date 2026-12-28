@@ -17,6 +17,7 @@
 	export let placeholder = '';
 	export let triggerLabel = '';
 	export let selectAllLabel = 'Enable all';
+	export let wrapNames = false;
 	export let emptyLabel = '';
 	export let id = 'typeahead-selector';
 	export let className = 'w-full';
@@ -114,13 +115,18 @@
 						{#each matchedItems as item (item.id)}
 							<button
 								type="button"
-								class="flex h-[1.6875rem] w-full items-center justify-between gap-2 rounded-xl px-2 text-left text-[0.8125rem] transition-colors hover:bg-gray-50/40 hover:text-gray-900 dark:hover:bg-gray-800/40 dark:hover:text-gray-100 selected-command-option-button"
+								class="flex {wrapNames
+									? 'min-h-[1.6875rem] shrink-0 py-1'
+									: 'h-[1.6875rem]'} w-full items-center justify-between gap-2 rounded-xl px-2 text-left text-[0.8125rem] transition-colors hover:bg-gray-50/40 hover:text-gray-900 dark:hover:bg-gray-800/40 dark:hover:text-gray-100 selected-command-option-button"
 								aria-pressed={selectedIds?.includes(item.id) ?? false}
 								on:click={() => {
 									selectItem(item);
 								}}
 							>
-								<span class="min-w-0 flex-1 truncate">{item.name || item.id}</span>
+								<span
+									class="min-w-0 flex-1 {wrapNames ? 'whitespace-normal break-all' : 'truncate'}"
+									>{item.name || item.id}</span
+								>
 								{#if selectedIds !== null && selectedIds.includes(item.id)}
 									<svg
 										class="size-3.5 shrink-0 text-gray-500 dark:text-gray-400"

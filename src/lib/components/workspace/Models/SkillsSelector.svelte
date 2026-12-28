@@ -5,8 +5,12 @@
 	import { getContext, onMount } from 'svelte';
 	import type { Writable } from 'svelte/store';
 	import type { i18n as I18n } from 'i18next';
-	import { getReadableNativeSkills } from '$lib/apis/skill-center';
-	import { skills as cache, user } from '$lib/stores';
+	import {
+		getReadableNativeSkills,
+		getReadablePackages,
+		type SkillItem
+	} from '$lib/apis/skill-center';
+	import { user } from '$lib/stores';
 
 	type Skill = {
 		id: string;
@@ -16,13 +20,14 @@
 	};
 
 	export let agent = false;
+	export let current: () => boolean;
+	export let packages = false;
 	export let skills: Skill[] = [];
 	export let selectedSkillIds: string[] = [];
 
 	const i18n = getContext<Writable<I18n>>('i18n');
-	const current = agent ? cache.bindViewer() : () => true;
 	let request: AbortController | undefined;
-	let readable: Awaited<ReturnType<typeof getReadableNativeSkills>> | null = null;
+	let readable: SkillItem[] | null = null;
 	let failed = false;
 	let retired = false;
 
@@ -44,7 +49,8 @@
 		readable = null;
 		failed = false;
 		try {
-			const rows = await getReadableNativeSkills(localStorage.token, signal);
+			const read = packages ? getReadablePackages : getReadableNativeSkills;
+			const rows = await read(localStorage.token, signal);
 			if (!signal.aborted && verify()) readable = rows;
 		} catch {
 			if (!signal.aborted && verify()) failed = true;
@@ -60,11 +66,18 @@
 		};
 	});
 
+	function label(item: SkillItem, inactive: string) {
+		if (item.kind === 'uploaded')
+			return item.display_name ? item.display_name + ' · ' + item.key : item.key;
+		const name = item.name || item.key;
+		return item.is_active ? name : inactive + ' · ' + name;
+	}
+
 	$: options = agent
-		? (readable ?? []).map(({ key, name, description, is_active }) => ({
-				id: key,
-				name: is_active ? name || key : $i18n.t('Inactive (cannot run)') + ' · ' + (name || key),
-				description: description ?? undefined
+		? (readable ?? []).map((item) => ({
+				id: item.key,
+				name: label(item, $i18n.t('Inactive (cannot run)')),
+				description: item.description ?? undefined
 			}))
 		: skills.filter((skill) => skill.is_active !== false);
 	$: byId = new Map(options.map((item) => [item.id, item]));
@@ -96,12 +109,16 @@
 
 <div>
 	<div class="flex w-full items-center gap-2 mb-1">
-		<div class=" self-center text-xs text-gray-500">{$i18n.t('Skills')}</div>
+		<div class=" self-center text-xs text-gray-500">
+			{packages ? $i18n.t('Script package') : $i18n.t('Skills')}
+		</div>
 
 		{#if !retired && agent && !readable}
 			{#if failed}
 				<span class="text-xs text-red-600 dark:text-red-400" role="alert"
-					>{$i18n.t('Could not load skills.')}</span
+					>{packages
+						? $i18n.t('Could not load packages.')
+						: $i18n.t('Could not load skills.')}</span
 				>
 				<button type="button" class="focus-ring text-xs underline" on:click={load}
 					>{$i18n.t('Retry')}</button
@@ -111,13 +128,14 @@
 			{/if}
 		{:else if options.length > 0}
 			<TypeaheadSelector
-				id="model-skills-selector"
+				id={packages ? 'model-packages-selector' : 'model-skills-selector'}
+				wrapNames={packages}
 				items={options}
 				selectAllLabel={agent ? $i18n.t('Select All') : undefined}
 				selectedIds={selectedSkillIds}
-				placeholder={$i18n.t('Search skills')}
-				triggerLabel={$i18n.t('Select Skill')}
-				emptyLabel={$i18n.t('No skills found')}
+				placeholder={packages ? $i18n.t('Search packages') : $i18n.t('Search skills')}
+				triggerLabel={packages ? $i18n.t('Select package') : $i18n.t('Select Skill')}
+				emptyLabel={packages ? $i18n.t('No packages found') : $i18n.t('No skills found')}
 				variant="dropdown"
 				on:select={(e) => toggle(e.detail)}
 				on:enableall={(e) => {
@@ -126,7 +144,9 @@
 				}}
 			/>
 		{:else if agent && !retired}
-			<span class="text-xs text-gray-500">{$i18n.t('No skills found')}</span>
+			<span class="text-xs text-gray-500"
+				>{packages ? $i18n.t('No packages found') : $i18n.t('No skills found')}</span
+			>
 		{/if}
 	</div>
 
@@ -169,8 +189,10 @@
 	</div>
 
 	<div class=" text-xs dark:text-gray-700">
-		{agent
-			? $i18n.t('You can bind readable skills without adding them first.')
-			: $i18n.t('To select skills here, add them to the "Skills" workspace first.')}
+		{packages
+			? $i18n.t('Binding a package does not add it or turn it on.')
+			: agent
+				? $i18n.t('You can bind readable skills without adding them first.')
+				: $i18n.t('To select skills here, add them to the "Skills" workspace first.')}
 	</div>
 </div>

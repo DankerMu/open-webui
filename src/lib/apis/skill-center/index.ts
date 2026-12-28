@@ -120,33 +120,35 @@ export async function getSkillCenter(
 	return result;
 }
 
+function usableNative(item: SkillItem) {
+	return (
+		item.kind === 'native' && item.enabled && item.is_active && (item.default_enabled || item.added)
+	);
+}
+
 // Publish a list only once every page has arrived with the same scope and total.
-async function nativeSkills(
+async function readSkillPages<K extends SkillItem['kind']>(
 	token: string,
+	kind: K,
 	filters: Pick<SkillFilters, 'usable' | 'query' | 'signal'>
 ) {
-	const rows = new Map<string, Extract<SkillItem, { kind: 'native' }>>();
+	type Row = Extract<SkillItem, { kind: K }>;
+	const matches = (item: SkillItem): item is Row => item.kind === kind;
+	const rows = new Map<string, Row>();
+	const subject = kind === 'uploaded' ? 'package' : 'native skill';
 	let total: number | undefined;
 	for (let page = 1; ; page++) {
-		const result = await getSkillCenter(token, {
-			kind: 'native',
-			page,
-			...filters
-		});
+		const result = await getSkillCenter(token, { kind, page, ...filters });
 		filters.signal?.throwIfAborted();
 		total ??= result.total;
 		if (
 			result.total !== total ||
 			result.items.length !== Math.min(SKILLS_PER_PAGE, total - rows.size)
 		)
-			throw new Error('Incomplete native skill listing');
+			throw new Error(`Incomplete ${subject} listing`);
 		for (const item of result.items) {
-			if (item.kind !== 'native' || rows.has(item.key))
-				throw new Error('Invalid native skill listing');
-			if (
-				filters.usable &&
-				(!item.enabled || !item.is_active || !(item.default_enabled || item.added))
-			)
+			if (!matches(item) || rows.has(item.key)) throw new Error(`Invalid ${subject} listing`);
+			if (filters.usable && !usableNative(item))
 				throw new Error('Invalid usable native skill listing');
 			rows.set(item.key, item);
 		}
@@ -157,10 +159,13 @@ async function nativeSkills(
 // A binding uses the author's read access. Personal addition and activation
 // constrain chat suggestions, never what an agent may keep in its metadata.
 export const getReadableNativeSkills = (token: string, signal?: AbortSignal) =>
-	nativeSkills(token, { signal });
+	readSkillPages(token, 'native', { signal });
+
+export const getReadablePackages = (token: string, signal?: AbortSignal) =>
+	readSkillPages(token, 'uploaded', { signal });
 
 export const getUsableNativeSkills = (token: string, query = '', signal?: AbortSignal) =>
-	nativeSkills(token, { usable: true, query, signal });
+	readSkillPages(token, 'native', { usable: true, query, signal });
 
 // Both suggestion triggers hand the editor the same native mention payload.
 export async function getNativeSkillMentions(token: string, query: string) {

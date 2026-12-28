@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { tools, functions } from '$lib/stores';
+	import { config, tools, functions, skills as cache } from '$lib/stores';
+	import { workspaceFilesEnabled } from '$lib/apis/ocu';
 
 	import Knowledge from '$lib/components/workspace/Models/Knowledge.svelte';
 	import ToolsSelector from '$lib/components/workspace/Models/ToolsSelector.svelte';
@@ -11,6 +12,7 @@
 	export let knowledge: Array<Record<string, unknown>>;
 	export let toolIds: string[];
 	export let skillIds: string[];
+	export let ocuSkills: string[] = [];
 	export let filterIds: string[];
 	export let defaultFilterIds: string[];
 	export let actionIds: string[];
@@ -21,6 +23,9 @@
 		is_active?: boolean;
 	}>;
 	export let agent = false;
+
+	// Both pickers belong to the form's login, even if the package picker mounts later.
+	const current = agent ? cache.bindViewer() : () => true;
 </script>
 
 <div class="my-3">
@@ -32,8 +37,14 @@
 </div>
 
 <div class="my-3">
-	<SkillsSelector bind:selectedSkillIds={skillIds} {skills} {agent} />
+	<SkillsSelector bind:selectedSkillIds={skillIds} {skills} {agent} {current} />
 </div>
+
+{#if agent && workspaceFilesEnabled($config) && current()}
+	<div class="my-3">
+		<SkillsSelector bind:selectedSkillIds={ocuSkills} {agent} {current} packages />
+	</div>
+{/if}
 
 {#if ($functions ?? []).filter((func) => func.type === 'filter').length > 0 || ($functions ?? []).filter((func) => func.type === 'action').length > 0}
 	<hr class="my-3 border-gray-100/30 dark:border-gray-850/30" />

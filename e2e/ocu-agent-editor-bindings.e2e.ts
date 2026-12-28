@@ -1,6 +1,7 @@
 import { expect, type Page, type Request } from '@playwright/test';
 import { admin, post, test, type Admin } from './ocu-auth';
 import {
+	addGroup,
 	addLlm,
 	addSkill as createSkill,
 	afterPaint,
@@ -15,7 +16,15 @@ import {
 } from './agent-fixtures';
 import { hold } from './chat-send-fixtures';
 import { evidence } from './ocu-fixtures';
-import { STUB_MODEL, enableStubProvider, openInChinese } from './ocu-skill-fixtures';
+import {
+	STUB_MODEL,
+	SKILLS_PATH,
+	archive,
+	enableStubProvider,
+	openInChinese,
+	skillRequests,
+	uploadRaw
+} from './ocu-skill-fixtures';
 
 // Characterisation of the bindings block of ModelEditor.svelte (openspec/changes/archive/2026-12-18-webui-agent-center,
 // task 19.1): what the agent editor and the administrator's LLM settings store for knowledge, tools,
@@ -195,6 +204,7 @@ async function openStubLlm(page: Page) {
 /** The stub LLM has no row: its first save creates one. Returns once that create answered 200. */
 async function llmSettings(page: Page, api: Admin, [skill, inactive]: Row[], saved: () => void) {
 	const reads: string[] = [];
+	const packages = skillRequests(page);
 	page.on('request', (request) => {
 		const { pathname, searchParams } = new URL(request.url());
 		if (
@@ -207,6 +217,7 @@ async function llmSettings(page: Page, api: Admin, [skill, inactive]: Row[], sav
 	});
 	await page.goto(LLM_SETTINGS);
 	await openStubLlm(page);
+	await expect(packagePicker(page)).toHaveCount(0);
 	await expect(page.getByRole('button', { name: '访问', exact: true })).toBeVisible();
 	await expect(page.getByRole('switch', { name: '发布', exact: true })).toHaveCount(0);
 	await addSkill(page, skill, inactive);
@@ -225,6 +236,7 @@ async function llmSettings(page: Page, api: Admin, [skill, inactive]: Row[], sav
 	expect(stored.skillIds).toEqual([skill.id]);
 	// Two opens and the existing remount during the create handler's list refresh.
 	expect(reads).toEqual(Array(3).fill('/api/v1/skills/'));
+	expect(packages).toEqual([]);
 	// The page posts no knowledge key; the read route returns ModelMeta's default null for it.
 	// The other keys are not declared in ModelMeta (models/models.py) and stay absent.
 	expect(stored).toHaveProperty('knowledge', null);
@@ -269,18 +281,20 @@ test('agent editor bindings: the agent editor and the LLM settings store knowled
 	checkErrors(0);
 });
 
-type NativeRow = {
-	key: string;
-	name: string;
-	is_active: boolean;
-	added: boolean;
-	enabled: boolean;
+type Choice = { key: string; added: boolean; enabled: boolean };
+type BindingRows = {
+	native: Choice & { name: string; is_active: boolean };
+	uploaded: Choice & { owned: boolean; disabled: boolean };
 };
-const nativePath = '/api/v1/skill-center/';
-async function nativePage(page: Page, number: number): Promise<NativeRow[]> {
-	const response = await page.request.get(nativePath + '?kind=native&page=' + number);
-	expect(response.status()).toBe(200);
-	return (await response.json()).items;
+const centerPath = '/api/v1/skill-center/';
+async function bindingPages<K extends keyof BindingRows>(page: Page, kind: K) {
+	const result: BindingRows[K][][] = [];
+	for (const number of [1, 2]) {
+		const answer = await page.request.get(centerPath + '?kind=' + kind + '&page=' + number);
+		expect(answer.status()).toBe(200);
+		result.push((await answer.json()).items);
+	}
+	return result;
 }
 
 test('a private agent keeps unadded, inactive and later native bindings until explicit removal', async ({
@@ -323,8 +337,7 @@ test('a private agent keeps unadded, inactive and later native bindings until ex
 			const errors = collectErrors(author);
 			await openInChinese(author);
 			const owner = await admin(author);
-			const first = await nativePage(author, 1);
-			const second = await nativePage(author, 2);
+			const [first, second] = await bindingPages(author, 'native');
 			expect(first).toHaveLength(30);
 			expect(second.length).toBeGreaterThan(0);
 			const active = first.find((row) => skills.includes(row.key) && row.is_active)!;
@@ -338,14 +351,14 @@ test('a private agent keeps unadded, inactive and later native bindings until ex
 			author.on('request', (r) => {
 				const { pathname, searchParams } = new URL(r.url());
 				if (
-					pathname === nativePath &&
+					pathname === centerPath &&
 					searchParams.get('kind') === 'native' &&
 					!searchParams.has('usable')
 				)
 					pages.push(searchParams.get('page')!);
 				if (
 					pathname.startsWith('/api/v1/skills/') ||
-					(pathname.startsWith(nativePath) && r.method() !== 'GET')
+					(pathname.startsWith(centerPath) && r.method() !== 'GET')
 				)
 					unexpected.push(pathname);
 			});
@@ -377,12 +390,7 @@ test('a private agent keeps unadded, inactive and later native bindings until ex
 			});
 			// Revoke a direct grant. A saved key is still removable, never a private name.
 			await post(api, '/api/v1/skills/id/' + active.key + '/access/update', { access_grants: [] });
-			await author.route('**/api/config', async (route) => {
-				const response = await route.fetch();
-				const body = await response.json();
-				body.features.enable_ocu_workspace = false;
-				await route.fulfill({ response, json: body });
-			});
+			await disableWorkspace(author);
 			await edit();
 			const unknown = checked(author, '不可用 · ' + active.key);
 			await expect(unknown).toBeVisible();
@@ -400,7 +408,7 @@ test('a private agent keeps unadded, inactive and later native bindings until ex
 			expect(agent.access_grants).toEqual([]);
 			expect(agent.base_model_id).toBe(STUB_MODEL);
 			expect(unexpected).toEqual([]);
-			const rows = [...(await nativePage(author, 1)), ...(await nativePage(author, 2))];
+			const rows = (await bindingPages(author, 'native')).flat();
 			expect(rows.some((row) => row.key === active.key)).toBe(false);
 			for (const row of [inactive, later])
 				expect(rows.find((r) => r.key === row.key)).toMatchObject({
@@ -581,3 +589,199 @@ for (const stage of ['initialize', 'create', 'edit', 'retry']) {
 		check(0);
 	});
 }
+
+async function disableWorkspace(page: Page) {
+	await page.route('**/api/config', async (route) => {
+		const response = await route.fetch();
+		const body = await response.json();
+		body.features.enable_ocu_workspace = false;
+		await route.fulfill({ response, json: body });
+	});
+}
+
+const packagePicker = (page: Page) => page.getByRole('button', { name: '选择脚本包', exact: true });
+
+async function pickPackage(page: Page, key: string, label?: string) {
+	await packagePicker(page).click();
+	const input = page.locator('#model-packages-selector-input');
+	const name = label ? label + ' · ' + key : key;
+	const button = page.getByRole('button', { name, exact: true });
+	if (label) {
+		await input.fill(label);
+		await expect(button).toBeVisible();
+	}
+	await input.fill(key);
+	await button.click();
+	await expect(checked(page, name)).toBeVisible();
+}
+
+test('package bindings survive a rename, partial listing and workspace off independently of native IDs', async ({
+	page,
+	browser
+}) => {
+	// Two real pages of ZIPs, repeated editor loads, and cleanup of every package.
+	test.setTimeout(180_000);
+	const check = collectErrors(page);
+	await openInChinese(page);
+	const api = await admin(page);
+	const id = runPrefix('pack');
+	const model = id + '-base';
+	const member = await addMember(api, id);
+	const shared = id + '-shared';
+	const disabled = id + '-disabled';
+	const skill = { id: shared, name: '同名说明' };
+	const undo: Undo[] = [{ row: member.id, run: () => cleanUp(api, { userId: member.id }) }];
+	const path = (key: string) => SKILLS_PATH + '/' + key;
+	async function upload(owner: Admin, key: string) {
+		await uploadRaw(owner, await archive(key, '测试绑定'));
+		undo.push({ row: key, run: () => remove(api, path(key)) });
+	}
+	try {
+		await publishLlm(api, model);
+		undo.push({ row: model, run: () => cleanUp(api, { llms: [model] }) });
+		const group = await addGroup(api, id);
+		undo.push({ row: group, run: () => cleanUp(api, { groups: [group] }) });
+		const grant = { principal_type: 'group', principal_id: group, permission: 'read' };
+		await upload(api, shared);
+		await post(api, path(shared) + '/display-name', { display_name: '月报脚本' });
+		await post(api, path(shared) + '/access', {
+			access_grants: [{ principal_type: 'user', principal_id: member.id, permission: 'read' }]
+		});
+		const context = await openMemberContext(browser, member);
+		try {
+			const author = await context.newPage();
+			author.setDefaultTimeout(15_000);
+			const errors = collectErrors(author);
+			await offerLlms(author, [model]);
+			await openInChinese(author);
+			const owner = await admin(author);
+			await createSkill(owner, skill);
+			undo.push({ row: shared, run: () => cleanUp(api, { skills: [shared] }) });
+			await upload(owner, disabled);
+			await post(owner, path(disabled) + '/toggle', { enabled: false });
+			for (let i = 0; i < 31; i++) await upload(owner, id + '-' + i);
+			const [first, second] = await bindingPages(author, 'uploaded');
+			expect(first).toHaveLength(30);
+			const later = second.find((row) => row.owned && row.key !== disabled)!;
+			expect(later).toMatchObject({ owned: true, enabled: true });
+			const before = [...first, ...second];
+			expect(before.find((row) => row.key === shared)).toMatchObject({
+				owned: false,
+				added: false,
+				enabled: false
+			});
+			expect(before.find((row) => row.key === disabled)).toMatchObject({
+				owned: true,
+				disabled: true,
+				enabled: false
+			});
+			const calls = skillRequests(author);
+			const pages: string[] = [];
+			author.on('request', (r) => {
+				const url = new URL(r.url());
+				if (url.pathname.startsWith(centerPath) && r.method() !== 'GET') calls.push(url.pathname);
+				if (url.pathname === centerPath && url.searchParams.get('kind') === 'uploaded')
+					pages.push(url.searchParams.get('page')!);
+			});
+			await author.goto('/workspace/models/create');
+			await author.getByPlaceholder('智能体名称', { exact: true }).fill(id);
+			await author.locator('#model-selector-workspace-base-model-button').click();
+			await author.locator('[role="option"][data-value="' + model + '"]').click();
+			await addSkill(author, skill);
+			await pickPackage(author, shared, '月报脚本');
+			await pickPackage(author, later.key);
+			expect(pages).toEqual(expect.arrayContaining(['1', '2']));
+			const create = answered(author, CREATE_PATH);
+			await author.getByRole('button', { name: '保存并创建', exact: true }).click();
+			const response = await create;
+			expect(response.status()).toBe(200);
+			undo.push({ row: id, run: () => cleanUp(api, { agents: [id] }) });
+			const initial = [shared, later.key];
+			expect(response.request().postDataJSON().meta).toMatchObject({
+				skillIds: [shared],
+				ocuSkills: initial
+			});
+			await author.waitForURL('**/workspace/models');
+			expect((await storedMeta(owner, id)).ocuSkills).toEqual(initial);
+			const edit = () => author.goto('/workspace/models/edit?id=' + id);
+			await post(api, path(shared) + '/display-name', { display_name: '季度脚本' });
+			await edit();
+			const renamed = checked(author, '季度脚本 · ' + shared);
+			await expect(renamed).toBeVisible();
+			await expect(checked(author, later.key)).toBeVisible();
+			await expect(checked(author, skill.name)).toBeVisible();
+			await pickPackage(author, disabled);
+			await renamed.scrollIntoViewIfNeeded();
+			await author.screenshot({
+				path: evidence + '/agent-package-bindings.png',
+				animations: 'disabled'
+			});
+			const expected = { skillIds: [shared], ocuSkills: [...initial, disabled] };
+			expect(await saveAgent(author, owner, id)).toMatchObject(expected);
+			const stored = await (await storedModel(owner, id)).json();
+			await post(owner, UPDATE_PATH, {
+				...stored,
+				access_grants: [grant],
+				meta: {
+					...stored.meta,
+					ocuSkills: [shared, null, later.key, disabled, shared, '', 3],
+					note: 'preserved'
+				}
+			});
+			await author.route(
+				(url) =>
+					url.pathname === centerPath &&
+					url.searchParams.get('kind') === 'uploaded' &&
+					url.searchParams.get('page') === '2',
+				(route) => route.fulfill({ json: { items: [], total: before.length } }),
+				{ times: 1 }
+			);
+			await edit();
+			await expect(author.getByRole('alert').filter({ hasText: '无法加载脚本包' })).toBeVisible();
+			await expect(checked(author, shared)).toBeVisible();
+			expect(await saveAgent(author, owner, id)).toMatchObject({ ...expected, note: 'preserved' });
+			await edit();
+			await renamed.click();
+			await checked(author, disabled).click();
+			await checked(author, later.key).click();
+			const cleared = await saveAgent(author, owner, id);
+			expect(cleared).not.toHaveProperty('ocuSkills');
+			expect(cleared.skillIds).toEqual([shared]);
+			await edit();
+			await pickPackage(author, shared, '季度脚本');
+			expect((await saveAgent(author, owner, id)).ocuSkills).toEqual([shared]);
+			expect(calls.length).toBeGreaterThan(0);
+			expect(calls.every((call) => call === 'GET ' + centerPath)).toBe(true);
+			calls.length = 0;
+			await disableWorkspace(author);
+			await edit();
+			await expect(checked(author, skill.name)).toBeVisible();
+			await expect(packagePicker(author)).toHaveCount(0);
+			await expect(author.getByText('脚本包', { exact: true })).toHaveCount(0);
+			await author.getByPlaceholder('智能体名称', { exact: true }).fill(id + ' updated');
+			expect(await saveAgent(author, owner, id)).toMatchObject({
+				skillIds: [shared],
+				ocuSkills: [shared]
+			});
+			expect(calls).toEqual([]);
+			const agent = await (await storedModel(owner, id)).json();
+			expect(agent).toMatchObject({
+				access_grants: [grant],
+				meta: { note: 'preserved' },
+				base_model_id: model,
+				name: id + ' updated'
+			});
+			const choices = (rows: BindingRows['uploaded'][]) =>
+				Object.fromEntries(
+					rows.map(({ key, enabled, added, disabled }) => [key, { enabled, added, disabled }])
+				);
+			expect(choices((await bindingPages(author, 'uploaded')).flat())).toEqual(choices(before));
+			errors(0);
+		} finally {
+			await context.close();
+		}
+	} finally {
+		expect(await undoAll(undo), 'cleanup').toEqual([]);
+	}
+	check(0);
+});

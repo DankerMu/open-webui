@@ -218,10 +218,10 @@ export async function leaveChat(page: Page) {
 	await page.close();
 }
 
-export async function uploadRaw(api: Admin, fixture: string) {
+export async function uploadRaw(api: Admin, fixture: string | Buffer) {
 	// Raw ZIP bytes: the `post` helper sends JSON.
 	const uploaded = await api.request.post(UPLOAD_PATH, {
-		data: readFileSync(fixture),
+		data: typeof fixture === 'string' ? readFileSync(fixture) : fixture,
 		headers: { ...api.headers, 'Content-Type': 'application/zip' }
 	});
 	expect(uploaded.status()).toBe(200);

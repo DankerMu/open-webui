@@ -4,11 +4,12 @@
 	import { onMount, getContext, tick, type ComponentProps } from 'svelte';
 	import type { Writable } from 'svelte/store';
 	import type { i18n as i18nType } from 'i18next';
-	import { models, tools, functions, user, skills } from '$lib/stores';
+	import { config, models, tools, functions, user, skills } from '$lib/stores';
 	import { WEBUI_BASE_URL, DEFAULT_CAPABILITIES } from '$lib/constants';
 
 	import { getTools } from '$lib/apis/tools';
 	import { getSkills } from '$lib/apis/skills';
+	import { workspaceFilesEnabled } from '$lib/apis/ocu';
 	import { skillCandidates } from '$lib/utils/default-skill-ids';
 	import { getFunctions } from '$lib/apis/functions';
 	import { getModelsDefaults } from '$lib/apis/configs';
@@ -101,12 +102,13 @@
 	};
 
 	let knowledge: Array<Record<string, unknown>> = [];
-	let toolIds = [];
+	let toolIds: string[] = [];
 	const author = preset && skills.bindViewer();
 	let skillIds: string[] = [];
+	let ocuSkills: string[] = [];
 	let skillsList: ComponentProps<typeof AgentBindings>['skills'] = [];
 
-	let filterIds = [];
+	let filterIds: string[] = [];
 	let defaultFilterIds = [];
 
 	let capabilities = { ...DEFAULT_CAPABILITIES };
@@ -284,24 +286,17 @@
 			}
 		}
 
-		if (toolIds.length > 0) {
-			info.meta.toolIds = toolIds;
-		} else {
-			if (info.meta.toolIds) {
-				delete info.meta.toolIds;
-			}
+		const meta: Record<string, unknown> = info.meta;
+		if (toolIds.length > 0) meta.toolIds = toolIds;
+		else if (meta.toolIds) delete meta.toolIds;
+		if (skillIds.length) meta.skillIds = skillIds;
+		else if (meta.skillIds) delete meta.skillIds;
+		if (preset && workspaceFilesEnabled($config)) {
+			if (ocuSkills.length) meta.ocuSkills = ocuSkills;
+			else delete meta.ocuSkills;
 		}
-
-		if (skillIds.length) info.meta.skillIds = skillIds;
-		else if (info.meta.skillIds) delete info.meta.skillIds;
-
-		if (filterIds.length > 0) {
-			info.meta.filterIds = filterIds;
-		} else {
-			if (info.meta.filterIds) {
-				delete info.meta.filterIds;
-			}
-		}
+		if (filterIds.length > 0) meta.filterIds = filterIds;
+		else if (meta.filterIds) delete meta.filterIds;
 
 		if (defaultFilterIds.length > 0) {
 			info.meta.defaultFilterIds = defaultFilterIds;
@@ -461,10 +456,11 @@
 				}
 			});
 
-			toolIds = model?.meta?.toolIds ?? [];
-			const savedSkills = model?.meta?.skillIds ?? [];
-			skillIds = preset ? skillCandidates(savedSkills) : savedSkills;
-			filterIds = model?.meta?.filterIds ?? [];
+			const saved = model?.meta;
+			toolIds = saved?.toolIds ?? [];
+			skillIds = preset ? skillCandidates(saved?.skillIds) : (saved?.skillIds ?? []);
+			if (preset) ocuSkills = skillCandidates(saved?.ocuSkills);
+			filterIds = saved?.filterIds ?? [];
 			defaultFilterIds = model?.meta?.defaultFilterIds ?? [];
 			actionIds = model?.meta?.actionIds ?? [];
 
@@ -921,6 +917,7 @@
 							bind:knowledge
 							bind:toolIds
 							bind:skillIds
+							bind:ocuSkills
 							bind:filterIds
 							bind:defaultFilterIds
 							bind:actionIds
