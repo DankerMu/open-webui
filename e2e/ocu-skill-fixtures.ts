@@ -1,4 +1,5 @@
 import JSZip from 'jszip';
+import { isDeepStrictEqual } from 'node:util';
 import { readFileSync } from 'node:fs';
 import * as path from 'node:path';
 import {
@@ -248,18 +249,37 @@ export async function uploadRaw(api: Admin, fixture: string | Buffer) {
 	expect(uploaded.status()).toBe(200);
 }
 
+export async function readProviderConfig(api: Admin): Promise<unknown> {
+	const result = await api.request.get('/openai/config', { headers: api.headers });
+	expect(result.status()).toBe(200);
+	return result.json();
+}
+
+async function restoreProvider(api: Admin, previous: unknown) {
+	await post(api, '/openai/config/update', previous);
+	// Compare in memory. A mismatch must not print either configuration.
+	expect(isDeepStrictEqual(await readProviderConfig(api), previous), 'provider restored').toBe(
+		true
+	);
+}
+
 /** Point the OpenAI connection at the OCU stub provider; returns the previous config to restore. */
 export async function enableStubProvider(api: Admin): Promise<unknown> {
-	const response = await api.request.get('/openai/config', { headers: api.headers });
-	expect(response.status()).toBe(200);
-	const previous = await response.json();
-	await post(api, '/openai/config/update', {
-		ENABLE_OPENAI_API: true,
-		OPENAI_API_BASE_URLS: [`${context.stub}/v1`],
-		OPENAI_API_KEYS: ['ocu-stub'],
-		OPENAI_API_CONFIGS: {}
-	});
-	return previous;
+	const previous = await readProviderConfig(api);
+	try {
+		await post(api, '/openai/config/update', {
+			ENABLE_OPENAI_API: true,
+			OPENAI_API_BASE_URLS: [`${context.stub}/v1`],
+			OPENAI_API_KEYS: ['ocu-stub'],
+			OPENAI_API_CONFIGS: {}
+		});
+
+		return previous;
+	} catch (error) {
+		// A committed update can lose its response before the caller gets a restore handle.
+		await restoreProvider(api, previous);
+		throw error;
+	}
 }
 
 export function systemPromptRows(offset: number) {
@@ -272,19 +292,53 @@ const FILTERS = [
 	{ id: 'video_production_filter', name: VIDEO_SWITCH }
 ] as const;
 
+export async function removeFixture(api: Admin, path: string) {
+	const response = await api.request.delete(path, { headers: api.headers });
+	expect(response.status(), path).toBe(200);
+	expect(await response.json(), path).toBe(true);
+}
+
+type Filter = { id: string; meta: { description?: string } };
+
+export async function filterRows(api: Admin): Promise<Filter[]> {
+	const result = await api.request.get('/api/v1/functions/', { headers: api.headers });
+	expect(result.status()).toBe(200);
+	return result.json();
+}
+
+async function pinnedRows(api: Admin) {
+	return (await filterRows(api)).filter((row) => FILTERS.some(({ id }) => row.id === id));
+}
+
+async function removePinnedFilters(api: Admin, owner: string) {
+	// A create may have committed even without a receipt. Never delete a
+	// different writer's filter if it raced the empty preflight.
+	const rows = await pinnedRows(api);
+	const removed = await Promise.allSettled(
+		rows.map(async (row) => {
+			if (row.meta.description !== owner) throw new Error('Filter ownership changed');
+			await removeFixture(api, '/api/v1/functions/id/' + row.id + '/delete');
+		})
+	);
+	const remaining = await pinnedRows(api);
+	if (remaining.length || removed.some((result) => result.status === 'rejected'))
+		throw new Error('Filter cleanup failed');
+}
+
 /** Install both pinned filters the way OCU's init does: create, then active and global. */
 export async function withPinnedFilters(api: Admin, run: () => Promise<void>) {
+	if ((await pinnedRows(api)).length) throw new Error('Pinned filter ID occupied');
+	const owner = runPrefix('pinned');
 	const previous = await enableStubProvider(api);
-	const installed: string[] = [];
 	try {
 		for (const { id, name } of FILTERS) {
 			await post(api, '/api/v1/functions/create', {
 				id,
 				name,
 				content: readFileSync(context.filters[id], 'utf8'),
-				meta: { description: `Pinned OCU ${id}` }
+				meta: { description: owner }
 			});
-			installed.push(id);
+
 			expect((await post(api, `/api/v1/functions/id/${id}/toggle`)).is_active).toBe(true);
 			expect((await post(api, `/api/v1/functions/id/${id}/toggle/global`)).is_global).toBe(true);
 		}
@@ -292,20 +346,13 @@ export async function withPinnedFilters(api: Admin, run: () => Promise<void>) {
 			ORCHESTRATOR_URL: context.stub,
 			INJECT_SYSTEM_PROMPT: true
 		});
+
 		await run();
 	} finally {
 		try {
-			const results = await Promise.allSettled(
-				installed.map(async (id) => {
-					const path = `/api/v1/functions/id/${id}/delete`;
-					expect((await api.request.delete(path, { headers: api.headers })).status(), path).toBe(
-						200
-					);
-				})
-			);
-			expect(results.filter((r) => r.status === 'rejected')).toEqual([]);
+			await removePinnedFilters(api, owner);
 		} finally {
-			await post(api, '/openai/config/update', previous);
+			await restoreProvider(api, previous);
 		}
 	}
 }

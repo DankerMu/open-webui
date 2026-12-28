@@ -1,4 +1,5 @@
 import { statSync } from 'node:fs';
+import { isDeepStrictEqual } from 'node:util';
 import { expect, type Browser, type Page } from '@playwright/test';
 import {
 	addMember,
@@ -18,9 +19,13 @@ import {
 	archive,
 	byCy,
 	centerPath,
+	checked,
+	filterRows,
 	openInChinese,
 	pickNative,
 	pickPackage,
+	readProviderConfig,
+	removeFixture,
 	saveAgent,
 	storedMeta,
 	storedModel,
@@ -41,12 +46,6 @@ const reportOnly = 'package-binding:probe-report=1';
 const read = (id: string) => ({ principal_type: 'user', principal_id: id, permission: 'read' });
 type Reader = { page: Page; email: string; id: string; chats: string[] };
 const scenario = (id: string, email: string) => JSON.stringify(['system-prompt', id, email]);
-
-async function removeFixture(api: Admin, path: string) {
-	const response = await api.request.delete(path, { headers: api.headers });
-	expect(response.status(), path).toBe(200);
-	expect(await response.json(), path).toBe(true);
-}
 
 async function send(
 	reader: Reader,
@@ -154,7 +153,7 @@ async function choices(page: Page, agent: string) {
 	return result;
 }
 
-async function exercise(api: Admin, agent: string, a: Reader, b: Reader) {
+async function exercise(author: Page, api: Admin, agent: string, a: Reader, b: Reader) {
 	const unadded = { added: false, disabled: false, enabled: false };
 	const active = { added: true, disabled: false, enabled: true };
 	const off = { added: true, disabled: true, enabled: false };
@@ -169,6 +168,22 @@ async function exercise(api: Admin, agent: string, a: Reader, b: Reader) {
 	const added = { [invoice]: active, [report]: active, native: readable };
 	expect(await choices(a.page, agent)).toEqual(added);
 	await send(a, agent, both, native + ', ' + linked);
+
+	// Same caller, personal choices, base model metadata and manifest. Only
+	// the agent's saved bindings can explain a missing report instruction.
+	await author.goto('/workspace/models/edit?id=' + agent);
+	await checked(author, '可用 · ' + report).click();
+	const skillIds = [agent + '-native'];
+	expect(await saveAgent(author, api, agent)).toMatchObject({ skillIds, ocuSkills: [invoice] });
+	expect((await storedMeta(api, STUB_MODEL)).ocuSkills).toEqual(packages);
+	expect(await choices(a.page, agent)).toEqual(added);
+	await send(a, agent, both, native + ', package-binding:probe-invoice=1');
+	await a.page.mouse.move(0, 0);
+	await a.page.screenshot({ path: evidence + '/agent-skill-unbound.png', animations: 'disabled' });
+	expect(await choices(a.page, agent)).toEqual(added);
+	await author.goto('/workspace/models/edit?id=' + agent);
+	await pickPackage(author, report, '可用');
+	expect(await saveAgent(author, api, agent)).toMatchObject({ skillIds, ocuSkills: packages });
 
 	// B has no native grant and a different package list. A's other binding must not follow B.
 	await install(b.page, report);
@@ -206,10 +221,11 @@ async function exercise(api: Admin, agent: string, a: Reader, b: Reader) {
 
 async function withReaders(
 	browser: Browser,
-	api: Admin,
+	author: Page,
 	id: string,
 	members: Awaited<ReturnType<typeof addMember>>[]
 ) {
+	const api = await admin(author);
 	const readers: Reader[] = [];
 	const sessions: Awaited<ReturnType<typeof openMemberContext>>[] = [];
 	try {
@@ -222,7 +238,7 @@ async function withReaders(
 		}
 		const checks = readers.map(({ page }) => collectErrors(page));
 		for (const { page } of readers) await openInChinese(page);
-		await exercise(api, id, readers[0], readers[1]);
+		await exercise(author, api, id, readers[0], readers[1]);
 		for (const check of checks) check(0);
 	} finally {
 		const closed = await Promise.allSettled(sessions.map((session) => session.close()));
@@ -240,6 +256,116 @@ async function withReaders(
 		expect([...closed, ...removed].filter((r) => r.status === 'rejected')).toEqual([]);
 	}
 }
+
+async function filterIds(api: Admin) {
+	return (await filterRows(api)).map((row) => row.id).sort();
+}
+
+// Route API requests through the actual isolated backend. Drop the client
+// acknowledgement only after independently seeing the committed state.
+function override<T extends object>(target: T, methods: Partial<T>): T {
+	return new Proxy(target, {
+		get(original, field) {
+			if (Object.hasOwn(methods, field)) return Reflect.get(methods, field);
+			const value = Reflect.get(original, field);
+			return typeof value === 'function' ? value.bind(original) : value;
+		}
+	});
+}
+
+for (const stage of ['provider', 'computer_use_filter', 'video_production_filter']) {
+	test('restores the pinned stack after losing the receipt for ' + stage, async ({ page }) => {
+		const check = collectErrors(page);
+		await openInChinese(page);
+		const api = await admin(page);
+		const before = await readProviderConfig(api);
+		const ids = await filterIds(api);
+		const lost = new Error('Lost setup receipt');
+		let injected = false;
+		const request = override(api.request, {
+			post: async (path, options) => {
+				const response = await api.request.post(path, options);
+				if (
+					!injected &&
+					(stage === 'provider'
+						? path === '/openai/config/update'
+						: path === '/api/v1/functions/create' && (await response.json()).id === stage)
+				) {
+					expect(response.status()).toBe(200);
+					if (stage === 'provider')
+						expect(isDeepStrictEqual(await readProviderConfig(api), before)).toBe(false);
+					else expect(await filterIds(api)).toContain(stage);
+					injected = true;
+					throw lost;
+				}
+				return response;
+			}
+		});
+		await expect(
+			withPinnedFilters({ ...api, request }, async () => {
+				throw new Error('Unexpected run');
+			})
+		).rejects.toBe(lost);
+		expect(injected).toBe(true);
+		expect(isDeepStrictEqual(await readProviderConfig(api), before), 'provider restored').toBe(
+			true
+		);
+		expect(await filterIds(api)).toEqual(ids);
+		check(0);
+	});
+}
+
+test('the pinned stack refuses an occupied filter ID before any write', async ({ page }) => {
+	const check = collectErrors(page);
+	await openInChinese(page);
+	const api = await admin(page);
+	await withPinnedFilters(api, async () => {
+		const ids = await filterIds(api);
+		const writes: string[] = [];
+		const request = override(api.request, {
+			post: async (path, options) => {
+				writes.push(path);
+				return api.request.post(path, options);
+			}
+		});
+		await expect(
+			withPinnedFilters({ ...api, request }, async () => {
+				throw new Error('Unexpected run');
+			})
+		).rejects.toThrow('occupied');
+		expect(writes).toEqual([]);
+		expect(await filterIds(api)).toEqual(ids);
+	});
+	check(0);
+});
+
+test('a failed delete receipt is reported after both filters and the provider are restored', async ({
+	page
+}) => {
+	const check = collectErrors(page);
+	await openInChinese(page);
+	const api = await admin(page);
+	const before = await readProviderConfig(api);
+	const ids = await filterIds(api);
+	const deletions: string[] = [];
+	const request = override(api.request, {
+		delete: async (path, options) => {
+			const result = await api.request.delete(path, options);
+			deletions.push(path);
+			if (deletions.length === 1) return override(result, { json: async () => false });
+			return result;
+		}
+	});
+	await expect(
+		withPinnedFilters({ ...api, request }, async () => {
+			expect((await filterIds(api)).length).toBe(ids.length + 2);
+		})
+	).rejects.toThrow('Filter cleanup failed');
+	expect(deletions).toHaveLength(2);
+	expect(isDeepStrictEqual(await readProviderConfig(api), before), 'provider restored').toBe(true);
+	expect(await filterIds(api)).toEqual(ids);
+	check(0);
+});
 
 test('saved agent bindings and manual choices reach only the intended caller and model', async ({
 	page,
@@ -293,7 +419,7 @@ test('saved agent bindings and manual choices reach only the intended caller and
 			for (const key of packages) await pickPackage(page, key, '可用');
 			const bindings = { skillIds: [skill.id], ocuSkills: packages };
 			expect(await saveAgent(page, api, id)).toMatchObject(bindings);
-			await withReaders(browser, api, id, members);
+			await withReaders(browser, page, id, members);
 			expect(await storedMeta(api, id)).toMatchObject(bindings);
 		} finally {
 			const removed = await Promise.allSettled(
