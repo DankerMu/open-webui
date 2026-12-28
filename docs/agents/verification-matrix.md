@@ -137,6 +137,10 @@ With the workspace on and off, `make verify-ui-ocu` checks that both [retired se
 
 `make verify-ui-ocu` runs `ocu-skill-upload.e2e.ts`. A signed-in employee uploads a private ZIP from a filtered view, then replaces it after publication, a named grant, a display name and a personal disablement. The browser compares downloaded bytes, stored metadata, tab totals and navigation timing. A conflicting name, malformed ZIP and a body one byte over 50 MiB return 409, 400 and 413 with visible server reasons. Only those resource errors are expected. The browser projects missing management permission for the hidden-entry check. Screenshot in `.run/ui-evidence/skill-upload.png`. The notices describe sandbox timing, which this test does not measure.
 
+The employee test hovers over the first upload receipt and checks its ZIP name and SHA-256 prefix. With the receipt still visible, it moves the pointer to the new card, waits for the receipt to disappear and clicks Upload again. Run `make verify-ui-ocu-repeat SPEC=ocu-skill-upload.e2e.ts REPEAT=3` to repeat this sequence. The full `make verify-ui-ocu` run also checks that the mixed list in `ocu-skills.e2e.ts` starts with four entries.
+
+To check cleanup on failure in an isolated run, seed an unrelated package and block the second click with a temporary overlay. Expect the click timeout to identify the overlay. After fixture teardown, verify that the employee and both run-specific packages are gone and that the unrelated package retains its owner and ZIP digest. Remove the control package and overlay after the check.
+
 An administrator replaces an employee's private package while a controlled response keeps the personal list empty. The confirmation shows the stored English name and SHA-256 prefix. The owner downloads the new bytes. The test checks ownership, private access, the unchanged count and the absence of personal actions without reloading.
 
 ### Workspace tabs — package display names

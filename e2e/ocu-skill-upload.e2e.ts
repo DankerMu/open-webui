@@ -13,8 +13,6 @@ import { evidence } from './ocu-fixtures';
 import {
 	archive,
 	byCy,
-	INVOICE,
-	INVOICE_FIXTURE,
 	openInChinese,
 	removeQuietly,
 	SKILLS_PATH,
@@ -77,119 +75,144 @@ async function send(
 	}
 }
 
-test('an employee uploads and replaces a private ZIP without losing grants or preferences', async ({
-	page,
-	browser
-}) => {
-	test.setTimeout(120_000);
-	const check = collectErrors(page);
-	await openInChinese(page);
-	const api = await admin(page);
-	const name = runPrefix('plan');
-	const member = await addMember(api, name);
-	const path = SKILLS_PATH + '/' + name;
-	const managed = () => managedPackage(api, name);
-	try {
-		await uploadRaw(api, INVOICE_FIXTURE);
-		const context = await openMemberContext(browser, member);
+// Playwright gives fixture teardown a separate time budget. If reopening
+// fails, it retains the click error and still removes this run's rows.
+const employeeTest = test.extend<{
+	upload: { api: Admin; name: string; memberId: string; editor: Page; conflict: Buffer };
+}>({
+	upload: async ({ page, browser }, use) => {
+		const check = collectErrors(page);
+		await openInChinese(page);
+		const api = await admin(page);
+		const name = runPrefix('plan');
+		const other = name + '-other';
+		const conflict = await archive(other, '另一个包');
+		const member = await addMember(api, name);
 		try {
-			await context.addInitScript(() => localStorage.setItem('locale', 'zh-CN'));
-			const editor = await context.newPage();
-			const errors = collectErrors(
-				editor,
-				[400, 409, 413].map((status) => ({
-					path: UPLOAD_PATH,
-					status,
-					times: 1,
-					clientLog: false
-				}))
+			await uploadRaw(api, conflict);
+			const context = await openMemberContext(browser, member);
+			try {
+				await context.addInitScript(() => localStorage.setItem('locale', 'zh-CN'));
+				const editor = await context.newPage();
+				await use({ api, name, memberId: member.id, editor, conflict });
+			} finally {
+				await context.close();
+			}
+		} finally {
+			const cleanup = await Promise.allSettled(
+				[name, other].map(async (key) => {
+					await removeQuietly(api, SKILLS_PATH + '/' + key);
+					expect(await managedPackage(api, key), key).toBeUndefined();
+				})
 			);
-			const total = editor.locator('[data-workspace-tab="skills"] span').nth(1);
-			const card = editor.locator('#skill-item-uploaded-' + name);
-			await editor.goto('/workspace/skills');
-			const employee = await admin(editor);
-			const before = (await (await editor.request.get(center)).json()).total;
-			await expect(total).toHaveText(String(before));
-			const origin = await editor.evaluate(() => performance.timeOrigin);
-			await expect(start(editor)).toBeEnabled();
-			await editor.getByRole('textbox', { name: '搜索技能' }).fill('明年计划');
-			await expect(editor.getByText('没有找到技能')).toBeVisible();
-			await start(editor).click();
-			const dialog = editor.getByRole('dialog');
-			for (const text of ['默认私有', '未经审核', '新建沙箱', '重建', '60–420', '同名']) {
-				await expect(dialog).toContainText(text);
-			}
-			await editor.screenshot({ path: evidence + '/skill-upload.png', animations: 'disabled' });
-			const first = await archive(name, '第一版计划');
-			await send(editor, first, 200, name);
-			await expect(card).toContainText('第一版计划');
-			await expect(card).toContainText('未发布');
-			await expect(total).toHaveText(String(before + 1));
-			expect(await managed()).toMatchObject({
-				created_by: member.id,
-				access_grants: [],
-				zip_sha256: digest(first)
-			});
-			const grant = { principal_type: 'user', principal_id: member.id, permission: 'read' };
-			await post(api, path + '/display-name', { display_name: '每周计划' });
-			await post(api, path + '/access', { access_grants: [grant] });
-			await post(employee, path + '/publish', { published: true });
-			await post(employee, path + '/toggle', { enabled: false });
-			const saved = await managed();
-			expect(saved.access_grants).toContainEqual(grant);
-			expect(saved.access_grants).toContainEqual({ ...grant, principal_id: '*' });
-			await start(editor).click();
-			for (const [file, status, detail] of [
-				[INVOICE_FIXTURE, 409, "skill 'invoice-builder' already exists"],
-				[
-					Buffer.from('not a zip'),
-					400,
-					"not a readable ZIP archive (BadZipFile: 'File is not a zip file')"
-				],
-				['large.zip', 413, 'skill ZIP exceeds 50 MB']
-			] as const) {
-				await send(editor, file, status, detail);
-				expect(await managed()).toEqual(saved);
-				await expect(total).toHaveText(String(before + 1));
-			}
-			const second = await archive(name, '第二版计划');
-			await send(editor, second, 200, name);
-			for (const label of ['每周计划', '第二版计划', '已禁用', '已发布'])
-				await expect(card).toContainText(label);
-			await expect(total).toHaveText(String(before + 1));
-			expect(await managed()).toMatchObject({
-				name,
-				created_by: member.id,
-				display_name: '每周计划',
-				access_grants: saved.access_grants,
-				zip_sha256: digest(second)
-			});
-			expect(await editor.evaluate(() => performance.timeOrigin)).toBe(origin);
-			await editor.route('**/api/v1/auths/', async (route) => {
-				const response = await route.fetch();
-				const session = await response.json();
-				session.permissions.workspace.skills = false;
-				await route.fulfill({ response, json: session });
-			});
-			await editor.reload();
-			await expect(card).toBeVisible();
-			await expect(start(editor)).toHaveCount(0);
-			await expect(input(editor)).toHaveCount(0);
-			await expect(card.getByRole('button', { name: '删除' })).toHaveCount(0);
-			errors();
-		} finally {
-			await context.close();
-		}
-	} finally {
-		try {
-			await removeQuietly(api, path);
-			await removeQuietly(api, SKILLS_PATH + '/' + INVOICE);
-		} finally {
 			await cleanUp(api, { userId: member.id });
+			expect(cleanup.filter((result) => result.status === 'rejected')).toEqual([]);
 		}
+		check(0);
 	}
-	check(0);
 });
+
+employeeTest(
+	'an employee uploads and replaces a private ZIP without losing grants or preferences',
+	async ({ upload }) => {
+		test.setTimeout(120_000);
+		const { api, name, memberId, editor, conflict } = upload;
+		const path = SKILLS_PATH + '/' + name;
+		const managed = () => managedPackage(api, name);
+		const errors = collectErrors(
+			editor,
+			[400, 409, 413].map((status) => ({
+				path: UPLOAD_PATH,
+				status,
+				times: 1,
+				clientLog: false
+			}))
+		);
+		const total = editor.locator('[data-workspace-tab="skills"] span').nth(1);
+		const card = editor.locator('#skill-item-uploaded-' + name);
+		await editor.goto('/workspace/skills');
+		const employee = await admin(editor);
+		const before = (await (await editor.request.get(center)).json()).total;
+		await expect(total).toHaveText(String(before));
+		const origin = await editor.evaluate(() => performance.timeOrigin);
+		await expect(start(editor)).toBeEnabled();
+		await editor.getByRole('textbox', { name: '搜索技能' }).fill('明年计划');
+		await expect(editor.getByText('没有找到技能')).toBeVisible();
+		await start(editor).click();
+		const dialog = editor.getByRole('dialog');
+		for (const text of ['默认私有', '未经审核', '新建沙箱', '重建', '60–420', '同名']) {
+			await expect(dialog).toContainText(text);
+		}
+		await editor.screenshot({ path: evidence + '/skill-upload.png', animations: 'disabled' });
+		const first = await archive(name, '第一版计划');
+		const receipt = editor.locator('[data-sonner-toast]').filter({ hasText: name + '.zip' });
+		// Report a blocked pointer action before it can consume the entire test budget.
+		const pointer = { timeout: 15_000 };
+		// Start hovering as the receipt appears: the pointer can pause its dismissal.
+		await Promise.all([send(editor, first, 200, name), receipt.hover(pointer)]);
+		await expect(receipt).toContainText('文件上传成功');
+		await expect(receipt).toContainText(digest(first).slice(0, 12));
+		await expect(card).toContainText('第一版计划');
+		await expect(card).toContainText('未发布');
+		await expect(total).toHaveText(String(before + 1));
+		expect(await managed()).toMatchObject({
+			created_by: memberId,
+			access_grants: [],
+			zip_sha256: digest(first)
+		});
+		const grant = { principal_type: 'user', principal_id: memberId, permission: 'read' };
+		await post(api, path + '/display-name', { display_name: '每周计划' });
+		await post(api, path + '/access', { access_grants: [grant] });
+		await post(employee, path + '/publish', { published: true });
+		await post(employee, path + '/toggle', { enabled: false });
+		const saved = await managed();
+		expect(saved.access_grants).toContainEqual(grant);
+		expect(saved.access_grants).toContainEqual({ ...grant, principal_id: '*' });
+		await expect(receipt).toBeVisible();
+		await card.hover(pointer);
+		await expect(receipt).toBeHidden();
+		await start(editor).click(pointer);
+		await expect(dialog).toBeVisible();
+		for (const [file, status, detail] of [
+			[conflict, 409, "skill '" + name + "-other' already exists"],
+			[
+				Buffer.from('not a zip'),
+				400,
+				"not a readable ZIP archive (BadZipFile: 'File is not a zip file')"
+			],
+			['large.zip', 413, 'skill ZIP exceeds 50 MB']
+		] as const) {
+			await send(editor, file, status, detail);
+			expect(await managed()).toEqual(saved);
+			await expect(total).toHaveText(String(before + 1));
+		}
+		const second = await archive(name, '第二版计划');
+		await send(editor, second, 200, name);
+		for (const label of ['每周计划', '第二版计划', '已禁用', '已发布'])
+			await expect(card).toContainText(label);
+		await expect(total).toHaveText(String(before + 1));
+		expect(await managed()).toMatchObject({
+			name,
+			created_by: memberId,
+			display_name: '每周计划',
+			access_grants: saved.access_grants,
+			zip_sha256: digest(second)
+		});
+		expect(await editor.evaluate(() => performance.timeOrigin)).toBe(origin);
+		await editor.route('**/api/v1/auths/', async (route) => {
+			const response = await route.fetch();
+			const session = await response.json();
+			session.permissions.workspace.skills = false;
+			await route.fulfill({ response, json: session });
+		});
+		await editor.reload();
+		await expect(card).toBeVisible();
+		await expect(start(editor)).toHaveCount(0);
+		await expect(input(editor)).toHaveCount(0);
+		await expect(card.getByRole('button', { name: '删除' })).toHaveCount(0);
+		errors();
+	}
+);
 
 test('an administrator sees the replacement receipt outside the personal list', async ({
 	page,
