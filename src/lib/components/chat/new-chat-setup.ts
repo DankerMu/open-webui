@@ -80,7 +80,7 @@ export function createRequestQueues<File extends { status?: string }>(
 		id: string;
 		prompt: string;
 		files: File[];
-		immediate?: boolean;
+		immediate?: 'send' | 'retry';
 		retryStop?: boolean;
 	};
 	const queues = writable<Record<string, Entry[]>>({});
@@ -99,6 +99,7 @@ export function createRequestQueues<File extends { status?: string }>(
 		queues.update((all) => ({ ...all, [chat]: entries }));
 	const blocked = (item: Pick<Entry, 'files'>) =>
 		item.files.some((file) => file.status === 'uploading' || file.status === 'error');
+	const deselect = (item: Entry) => (item.immediate ? { ...item, immediate: undefined } : item);
 	const needsStop = (chat: string) => current(chat).some((item) => item.retryStop);
 	return {
 		...queues,
@@ -120,13 +121,17 @@ export function createRequestQueues<File extends { status?: string }>(
 			owner ??= bindViewer();
 			if (owner()) replace(chat, [...entries, item]);
 		},
-		prioritize(chat: string, id: string) {
+		retryingFailure: (chat: string) => current(chat).some((item) => item.immediate === 'retry'),
+		prioritize(chat: string, id: string, retryFailed = false) {
 			const entries = current(chat);
 			const chosen = entries.find((item) => item.id === id);
-			if (!chosen || (chosen.immediate && !chosen.retryStop) || blocked(chosen)) return false;
+			if (!chosen || (chosen.immediate && !chosen.retryStop && !retryFailed) || blocked(chosen))
+				return false;
 			replace(
 				chat,
-				entries.map((item) => (item === chosen ? { ...item, immediate: true } : item))
+				entries.map((item) =>
+					item === chosen ? { ...item, immediate: retryFailed ? 'retry' : 'send' } : deselect(item)
+				)
 			);
 			return true;
 		},
@@ -144,7 +149,9 @@ export function createRequestQueues<File extends { status?: string }>(
 				restore() {
 					if (!active?.()) return;
 					const remaining = [...current(chat)];
-					remaining.splice(index, 0, ...batch);
+					// A later click owns priority even if this submit failed.
+					const restored = remaining.some((item) => item.immediate) ? batch.map(deselect) : batch;
+					remaining.splice(index, 0, ...restored);
 					replace(chat, remaining);
 				}
 			};

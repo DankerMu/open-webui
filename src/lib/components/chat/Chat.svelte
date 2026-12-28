@@ -166,9 +166,7 @@
 	let loading = true;
 	let destroyed = false; // a left page's setDefaults never starts the OAuth redirect (#1234)
 	const setupGate = createSetupGate();
-	const earlyStop = createEarlyStop(
-		(id) => !loading && id === $chatId && !earlyStop.failed(history) && processNextInQueue(id)
-	); // a Stop pressed before the answer (#1229)
+	const earlyStop = createEarlyStop((id) => !loading && id === $chatId && drainAfterStop(id)); // a Stop pressed before the answer (#1229)
 	const workspaceChat = createWorkspaceChatPersistence(() => {
 		chatRequestQueues.update((q) => ({ ...q, '': [] })); // a retired send's queue is dropped,
 		setupGate.cancelWaiters(); // and its wait no longer defers the OAuth redirect (#1228)
@@ -1276,6 +1274,7 @@
 					if (event.message_id === history.currentId) {
 						taskIds = null;
 						markRepliesDone(history.messages, message);
+						earlyStop.cancelled($chatId, event.message_id);
 						await processNextInQueue($chatId);
 					} else {
 						message.done = true;
@@ -2500,11 +2499,15 @@
 	const refuses = (blocked: boolean) =>
 		blocked && (toast.error($i18n.t(`Oops! There was an error in the previous response.`)), true);
 
+	const drainAfterStop = (id: string) =>
+		(!earlyStop.failed(history) || chatRequestQueues.retryingFailure(id)) && processNextInQueue(id);
+
 	const sendQueuedMessageNow = async (id) => {
 		if (earlyStop.unnamed($chatId, history)) return;
 		if (refuses(earlyStop.orphan($chatId, history, embedded || $temporaryChatEnabled))) return;
 
-		if (chatRequestQueues.prioritize($chatId, id)) await stopResponse();
+		const retry = !!$chatId && earlyStop.failed(history);
+		if (chatRequestQueues.prioritize($chatId, id, retry)) await stopResponse();
 	};
 
 	const editQueuedMessage = (id) => {
@@ -3336,6 +3339,7 @@
 						{
 							// Preserve the column even for regeneration of one duplicate model.
 							messageIdsList,
+							replyIds: ids,
 							regenerationPrompt,
 							canAdopt: current
 						}
@@ -3399,11 +3403,13 @@
 			messageIdsList,
 			regenerationPrompt,
 			continueResponse = false,
+			replyIds,
 			canAdopt
 		}: {
 			messageIdsList?: Array<{ model_id: string; message_id: string }>;
 			regenerationPrompt?: string | null;
 			continueResponse?: boolean;
+			replyIds: string[];
 			canAdopt: () => boolean;
 		}
 	) => {
@@ -3614,7 +3620,6 @@
 			responseMessage.error = { content: error };
 			responseMessage.done = true;
 			history.messages[responseMessageId] = responseMessage;
-			const replyIds = messageIdsList?.map((m) => m.message_id);
 			failReplies(history.messages, replyIds, responseMessage.error);
 			history.currentId = responseMessageId;
 			return null;
@@ -3629,19 +3634,15 @@
 					return true;
 				}
 				await handleOpenAIError(res.error, responseMessage);
-				const replyIds = messageIdsList?.map((m) => m.message_id);
 				failReplies(history.messages, replyIds, responseMessage.error);
 				history = history;
 			} else {
-				// Backend returns task_ids (multi-model) or task_id (single model); none after an early Stop (#1229)
+				earlyStop.answered(replyIds);
 				if (earlyStop.stopped(responseMessageId, _chatId)) {
 					if (res.chat_id || _chatId) await stopChat(res.chat_id || _chatId);
 				} else if (ownsSend() && canAdopt()) onToolCallResolved(res);
 
-				// Backend returns chat_id for new chats — set store + URL.
-				// Only update if the user hasn't navigated to a different chat
-				// while the request was in flight (prevents overwriting $chatId
-				// and causing spurious toast notifications / state duplication).
+				// Adopt a new server id only while this send still owns the route.
 				if (res.chat_id && $chatId !== res.chat_id && $chatId === _chatId && canAdopt()) {
 					chatRequestQueues.update((q) => moveRequestQueue(q, _chatId, res.chat_id));
 					await chatId.set(res.chat_id);
@@ -3711,14 +3712,14 @@
 		history.messages[responseMessage.id] = responseMessage;
 	};
 
-	const stopChat = async (id: string, final = true) => {
+	const stopChat = async (id: string, final = true, active = () => true) => {
 		const viewer = skills.bindViewer();
 		if (!viewer()) return false;
 		const result = await stopTasksByChatId(localStorage.token, id).catch((error) => ({
 			status: false,
 			message: String(error)
 		}));
-		if (!viewer()) return false;
+		if (!viewer() || !active()) return false;
 		const stopped = result?.status === true;
 		if (!stopped) toast.error(result?.message || $i18n.t('Something went wrong :/'));
 		if (final) chatRequestQueues.requireStop(id, !stopped);
@@ -3730,46 +3731,40 @@
 		if (earlyStop.held(history.messages, id)) return;
 		const held = history;
 		const viewer = skills.bindViewer();
-		const responseMessage = history.currentId ? history.messages[history.currentId] : null;
-		const hasTaskIds = (taskIds?.length ?? 0) > 0;
-		const hasPendingAssistantResponse =
-			!!$chatId &&
-			(hasTaskIds || (responseMessage?.role === 'assistant' && responseMessage?.done !== true));
-		const early = earlyStop.stop(history.messages, responseMessage, $chatId); // not answered yet (#1229)
-
-		const retry = chatRequestQueues.needsStop(id);
-		if (hasTaskIds || hasPendingAssistantResponse || early || retry) {
-			if (id) {
-				if (early || retry) await earlyStop.duringStop(id, () => stopChat(id, !early));
-				else if (!(await stopChat(id))) return;
-			} else if (!early) {
-				for (const taskId of taskIds) {
-					const res = await stopTask(localStorage.token, taskId).catch((error) => {
-						toast.error(`${error}`);
-						return null;
-					});
-				}
-			}
-
-			if (
-				destroyed ||
-				!viewer() ||
-				history !== held ||
-				$chatId !== id ||
-				history.currentId !== responseMessage?.id
-			)
-				return;
+		const reply = history.currentId ? history.messages[history.currentId] : null;
+		const current = () =>
+			!destroyed &&
+			viewer() &&
+			history === held &&
+			id === $chatId &&
+			history.currentId === reply?.id;
+		const finish = () => {
+			if (!current()) return;
 			taskIds = null;
-
-			markRepliesDone(history.messages, responseMessage);
-
-			if (responseMessage) {
-				history.messages[responseMessage.id] = responseMessage;
-			}
-
-			if (shouldAutoScrollResponse()) {
-				scrollToBottom();
-			}
+			markRepliesDone(history.messages, reply);
+			history = history;
+			if (shouldAutoScrollResponse()) scrollToBottom();
+		};
+		const early = earlyStop.stop(history.messages, reply, id);
+		const retry = chatRequestQueues.needsStop(id);
+		if (id && (taskIds?.length || (reply?.role === 'assistant' && !reply.done) || early || retry)) {
+			const completed = await earlyStop.duringStop(
+				id,
+				async (active) => {
+					const stopped = await stopChat(id, !early, active);
+					if (!active() || (!early && !stopped)) return false;
+					finish();
+					return true;
+				},
+				early || retry ? undefined : reply?.id
+			);
+			if (!completed || !current()) return;
+		} else if (!id && (taskIds?.length || early)) {
+			if (!early)
+				for (const taskId of taskIds)
+					await stopTask(localStorage.token, taskId).catch((error) => toast.error(String(error)));
+			if (!current()) return;
+			finish();
 		}
 
 		if (generating) {
@@ -3778,7 +3773,7 @@
 			generationController = null;
 		}
 
-		if (!earlyStop.failed(history)) await processNextInQueue(id);
+		await drainAfterStop(id);
 	};
 
 	const submitMessage = async (parentId, prompt) => {
@@ -3863,6 +3858,7 @@
 			const messages = createMessagesList(history, reply.id);
 			const sent = await sendMessageSocket(model, messages, history, reply.id, id, {
 				continueResponse: true,
+				replyIds: ids,
 				canAdopt
 			});
 			if (!sent) abandonSend(ids, held, viewer);

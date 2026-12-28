@@ -47,8 +47,8 @@ export function endInterruptedReplies(
 
 // A continuation reuses a reply id. The array returned by mark identifies one
 // attempt even after a reload or when imported histories share reply ids.
-type Send = { ids: string[]; chat: string; stoppedIn?: string };
-const chatStops = new Set<Pick<Send, 'stoppedIn'>>();
+type Send = { ids: string[]; chat: string; stoppedIn?: string; answered?: boolean };
+const chatStops = new Set<{ stoppedIn?: string; cancelOn?: string }>();
 /** The release callback of every live `Chat` instance. */
 const releases = new Set<(chatId: string) => unknown>();
 
@@ -96,10 +96,11 @@ export function createEarlyStop(onRelease?: (chatId: string) => unknown) {
 			pending.add({ ids, chat });
 			return ids;
 		},
-		/**
-		 * Records a stop for the pending replies of `message`, also for `chatId` when it is not
-		 * empty; true when one was pending.
-		 */
+		// The chat may already have its server answer while its sidebar refresh
+		// is still pending. Only a stop before that answer needs a second stop.
+		answered(ids: string[]) {
+			for (const send of pending) if (send.ids === ids) send.answered = true;
+		},
 		stop: (messages: Messages, message: Message | null | undefined, chatId = '') => {
 			const ids = replies(messages, message);
 			const matches = [...pending].filter(
@@ -109,18 +110,25 @@ export function createEarlyStop(onRelease?: (chatId: string) => unknown) {
 				send.stoppedIn = chatId;
 				if (chatId) chatStops.add(send);
 			}
-			return matches.length > 0;
+			return matches.some((send) => !send.answered);
 		},
-		// Either stop can finish first. The queue stays held until both the
-		// initial request and the answer-time stop have settled.
-		async duringStop<T>(chatId: string, stop: () => Promise<T>) {
-			const initial = { stoppedIn: chatId };
-			chatStops.add(initial);
+		// A natural completion does not confirm cancellation. Only the exact
+		// reply's cancel event can retire an ordinary stop before its HTTP reply.
+		cancelled(chatId: string, replyId: string) {
+			for (const stop of chatStops)
+				if (stop.stoppedIn === chatId && stop.cancelOn === replyId) chatStops.delete(stop);
+		},
+		async duringStop<T>(
+			chatId: string,
+			stop: (active: () => boolean) => Promise<T>,
+			cancelOn?: string
+		) {
+			const request = { stoppedIn: chatId, cancelOn };
+			chatStops.add(request);
 			try {
-				return await stop();
+				return await stop(() => chatStops.has(request));
 			} finally {
-				chatStops.delete(initial);
-				release(chatId);
+				if (chatStops.delete(request)) release(chatId);
 			}
 		},
 		stopped: (id: string, chatId = '') =>

@@ -1,9 +1,11 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type Page, type Request } from '@playwright/test';
 import { test } from './ocu-auth';
 import { afterPaint } from './agent-fixtures';
 import {
 	createChat,
 	fixtures,
+	hold,
+	routeSocket,
 	MODEL,
 	openNewChat,
 	prompt,
@@ -61,24 +63,36 @@ async function selected(page: Page, name: string) {
 	await page.keyboard.press('Escape');
 }
 
-async function holdRead(page: Page) {
+async function holdRead(page: Page, throughRestore = false) {
 	const reached = Promise.withResolvers<void>();
+	const restored = Promise.withResolvers<void>();
 	const release = Promise.withResolvers<void>();
+	const requests: Request[] = [];
 	await page.route(
 		listing,
 		async (route) => {
+			requests.push(route.request());
 			reached.resolve();
+			if (requests.length === 2) restored.resolve();
 			await release.promise;
 			await route.fallback();
 		},
-		{ times: 1 }
+		// Draft restoration can satisfy the pending send through a newer
+		// listing. Other tests deliberately let that concurrent read finish.
+		throughRestore ? {} : { times: 1 }
 	);
 	return {
 		reached: reached.promise,
+		restored: restored.promise,
 		async release() {
-			const response = page.waitForResponse((r) => listing(new URL(r.url())));
 			release.resolve();
-			await (await response).finished();
+			await Promise.all(
+				requests.map(async (request) => {
+					const response = await request.response();
+					expect(response).not.toBeNull();
+					await response!.finished();
+				})
+			);
 			await afterPaint(page);
 		}
 	};
@@ -299,7 +313,7 @@ async function stoppedReview(page: Page, continuation: boolean) {
 	await page.getByRole('button', { name: usableSkill.name }).click();
 	await page.keyboard.press('Escape');
 	await expect(badge(page)).toHaveText('1');
-	const held = await holdRead(page);
+	const held = await holdRead(page, true);
 	if (continuation) await page.locator('#continue-response-button').click();
 	else await sendText(page, 'stopped before posting');
 	await held.reached;
@@ -307,6 +321,16 @@ async function stoppedReview(page: Page, continuation: boolean) {
 	await expect(stopButton(page)).toBeHidden();
 	await sendText(page, 'queued for A');
 	await expect(sendNow(page)).toBeVisible();
+	// Exercise the slower-navigation case deterministically: the draft has
+	// already been saved when the other chat opens.
+	await expect
+		.poll(() =>
+			page.evaluate(
+				(id) => JSON.parse(sessionStorage.getItem('chat-input-' + id) ?? '{}').selectedSkillIds,
+				a
+			)
+		)
+		.toEqual([usableSkill.key]);
 	await visit(page, b, 'Elsewhere');
 	await expect(sendNow(page)).toBeHidden();
 	expect(fx.bodies).toEqual([]);
@@ -319,6 +343,7 @@ for (const mode of ['send', 'continuation']) {
 		async ({ page }) => {
 			const { fx, a, held } = await stoppedReview(page, mode === 'continuation');
 			await visit(page, a, 'Source');
+			await held.restored;
 			await expect(sendNow(page)).toBeVisible();
 			expect(fx.bodies).toEqual([]);
 			await held.release();
@@ -344,6 +369,7 @@ test('a login change retires the queued prompt before its stopped skill check ca
 }) => {
 	const { fx, a, held } = await stoppedReview(page, true);
 	await visit(page, a, 'Source');
+	await held.restored;
 	await expect(sendNow(page)).toBeVisible();
 	await releaseWithoutLogin(page, held.release);
 	await expect(sendNow(page)).toBeHidden();
@@ -456,3 +482,55 @@ test('delayed saved direct send can be removed during the hold', async ({ page }
 	expect(fx.bodies.slice(1).map(prompt)).toEqual([]);
 	await expect(sendNow(page)).toBeHidden();
 });
+
+for (const failed of [false, true]) {
+	test(
+		'answered stop keeps the queued continuation in A on return, stop failure ' + failed,
+		async ({ page }) => {
+			const emit = await routeSocket(page);
+			const { fx } = await setup(page);
+			const [a, b] = await Promise.all(
+				['Source', 'Elsewhere'].map((title) => savedTurn(page, title, true))
+			);
+			await openNewChat(page, '/c/' + a);
+			await expect(badge(page)).toHaveText('1');
+			await page.locator('#continue-response-button').click();
+			await expect.poll(() => fx.bodies.length).toBe(1);
+			await fx.release(0);
+			await afterPaint(page);
+			const path = '/api/tasks/chat/' + a + '/stop';
+			if (failed)
+				await page.route(
+					(url) => url.pathname === path,
+					(route) => route.fulfill({ json: { status: false, message: 'Retry in A' } }),
+					{ times: 1 }
+				);
+			const stop = await hold(page, path, 'POST');
+			await sendText(page, 'only in source');
+			await sendNow(page).click();
+			await stop.reached;
+			emit({
+				chat_id: a,
+				message_id: 'a1',
+				data: { type: 'chat:completion', data: { done: true, content: 'Natural finish' } }
+			});
+			await expect(page.locator('#message-a1')).toContainText('Natural finish');
+			try {
+				await visit(page, b, 'Elsewhere');
+				await expect(sendNow(page)).toBeHidden();
+				await visit(page, a, 'Source');
+				expect(fx.bodies.slice(1).map(prompt)).toEqual([]);
+				await expect(sendNow(page)).toBeVisible();
+			} finally {
+				stop.release();
+			}
+			if (failed) {
+				await expect(page.getByText('Retry in A')).toBeVisible();
+				expect(fx.bodies.slice(1).map(prompt)).toEqual([]);
+				await sendNow(page).click();
+			}
+			expect(await finish(page, 1)).toMatchObject({ chat_id: a });
+			expect(fx.bodies.slice(1).map(prompt)).toEqual(['only in source']);
+		}
+	);
+}

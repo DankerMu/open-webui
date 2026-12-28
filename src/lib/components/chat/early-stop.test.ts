@@ -396,6 +396,51 @@ describe('early stop held by chat id', () => {
 		}
 	);
 
+	it('an adopted answer still defers normal drain until its refresh ends, but can receive cancellation', async () => {
+		const release = vi.fn();
+		const early = instance(release);
+		const messages = history();
+		const ids = early.mark(['a1', 'a2']);
+		early.answered(ids);
+		expect(early.stop(messages, messages.a1, 'A')).toBe(false);
+		const response = Promise.withResolvers<void>();
+		const stopping = early.duringStop(
+			'A',
+			async (active) => {
+				await response.promise;
+				return active();
+			},
+			'a1'
+		);
+		early.consume(ids, {});
+		expect(early.held(messages, 'A')).toBe(true);
+		early.cancelled('B', 'a1');
+		early.cancelled('A', 'a0');
+		expect(early.held(messages, 'A')).toBe(true);
+		early.cancelled('A', 'a1');
+		expect(early.held(messages, 'A')).toBe(false);
+		response.resolve();
+		expect(await stopping).toBe(false);
+		expect(release).not.toHaveBeenCalled();
+	});
+
+	it('an explicit cancel cannot end a stop issued before the HTTP answer', async () => {
+		const early = instance();
+		const messages = history();
+		const ids = early.mark(['a1'], 'A');
+		expect(early.stop(messages, messages.a1, 'A')).toBe(true);
+		const response = Promise.withResolvers<void>();
+		const stopping = early.duringStop('A', () => response.promise);
+		early.answered(ids);
+		early.cancelled('A', 'a1');
+		expect(early.held(messages, 'A')).toBe(true);
+		early.consume(ids, {});
+		expect(early.held(messages, 'A')).toBe(true);
+		response.resolve();
+		await stopping;
+		expect(early.held(messages, 'A')).toBe(false);
+	});
+
 	it('(U1) holds the stopped chat whatever its history shows, and no other chat', () => {
 		const early = instance();
 		const messages = stopIn(early, 'C', history());

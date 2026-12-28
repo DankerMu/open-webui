@@ -576,3 +576,127 @@ test('delayed saved direct send waits for a successful retry of a rejected final
 		'completion'
 	]);
 });
+
+test('answered stop accepts cancellation during the first chat-list refresh', async ({ page }) => {
+	const cancel = await routeSocket(page);
+	let list!: Awaited<ReturnType<typeof hold>>;
+	const { fx, chat, combined } = await namedWithQueue(page, 'adopting', async () => {
+		list = await hold(page, '/api/v1/chats/', 'GET');
+	});
+	await list.reached;
+	const stop = await hold(page, '/api/tasks/chat/' + chat + '/stop', 'POST');
+	await sendText(page, 'adopting S3');
+	await stop.reached;
+	const refreshed = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/v1/chats/');
+	list.release();
+	await (await refreshed).finished();
+	cancel({ chat_id: chat, message_id: id(fx.bodies[0]), data: { type: 'chat:tasks:cancel' } });
+	try {
+		await expect.poll(() => fx.bodies.slice(1).map(prompt), { timeout: 3500 }).toEqual([combined]);
+	} finally {
+		stop.release();
+	}
+	await fx.release(1);
+	await expect(stopButton(page)).toBeVisible();
+	expect(fx.log.map((e) => e.kind)).toEqual([
+		'completion',
+		'answer',
+		'stop-chat',
+		'completion',
+		'answer'
+	]);
+});
+
+for (const kind of ['ordinary', 'continue', 'regenerate']) {
+	for (const off of [false, true]) {
+		test(
+			'answered stop blocks natural completion for ' +
+				kind +
+				' with ' +
+				(off ? 'queue off' : 'Send now'),
+			async ({ page }) => {
+				const emit = await routeSocket(page);
+				const { fx, a, path } = await pendingTurn(page, kind, off);
+				await fx.release(0);
+				const stop = await hold(page, path, 'POST');
+				await sendText(page, 'after natural finish');
+				if (!off) await sendNow(page).click();
+				await stop.reached;
+				if (!off) await sendNow(page).click();
+				const refreshed = page.waitForResponse(
+					(r) => new URL(r.url()).pathname === '/api/v1/chats/'
+				);
+				emit({
+					chat_id: a,
+					message_id: id(fx.bodies[0]),
+					data: { type: 'chat:completion', data: { done: true, content: 'Natural finish' } }
+				});
+				await (await refreshed).finished();
+				await expect(page.locator('#message-' + id(fx.bodies[0]))).toContainText('Natural finish');
+				try {
+					expect(fx.bodies.slice(1).map(prompt)).toEqual([]);
+					await expect(sendNow(page)).toHaveCount(1);
+				} finally {
+					stop.release();
+				}
+				await expect.poll(() => fx.bodies.slice(1).map(prompt)).toEqual(['after natural finish']);
+				expect(fx.log.filter((e) => e.kind === 'stop-chat')).toEqual([
+					{ kind: 'stop-chat', id: a, status: 200 }
+				]);
+				await fx.release(1);
+				await expect(stopButton(page)).toBeVisible();
+				expect(fx.bodies[1].chat_id).toBe(a);
+			}
+		);
+	}
+}
+
+test('answered stop retry changes priority without transferring the earlier attachment', async ({
+	page
+}) => {
+	const { fx, path } = await pendingTurn(page, 'ordinary', false);
+	await fx.release(0);
+	const upload = await heldUpload(page, 'earlier.txt');
+	await attach(page, 'earlier.txt');
+	upload.release();
+	await expect.poll(() => upload.status.length).toBeGreaterThan(0);
+	for (const text of ['earlier', 'chosen', 'last']) await sendText(page, text);
+	await page.route(
+		(u) => u.pathname === path,
+		(route) => route.fulfill({ json: { status: false, message: 'Retry this stop' } }),
+		{ times: 1 }
+	);
+	await sendNow(page).first().click();
+	await expect(page.getByText('Retry this stop', { exact: true })).toBeVisible();
+	expect(fx.bodies.slice(1).map(prompt)).toEqual([]);
+	await sendNow(page).nth(1).click();
+	await expect.poll(() => fx.bodies.length).toBe(2);
+	expect(prompt(fx.bodies[1])).toBe('chosen');
+	expect(fx.bodies[1]).not.toHaveProperty('user_message.files');
+	expect(files(fx.bodies[1])).toBeUndefined();
+	await fx.release(1);
+	await stopButton(page).click();
+	await expect.poll(() => fx.bodies.slice(1).map(prompt)).toEqual(['chosen', 'earlier\n\nlast']);
+	expect(files(fx.bodies[2])).toEqual([FILE_ID]);
+});
+
+for (const priorClick of [false, true]) {
+	test(
+		'answered stop explicit Send now under a saved failed reply, prior click ' + priorClick,
+		async ({ page }) => {
+			const { fx, a, path } = await pendingTurn(page, 'ordinary', false);
+			if (priorClick) await interrupt(page, false, path);
+			else await sendText(page, 'priority message');
+			await s1Fails(page, fx, 'error');
+			await expect(sendNow(page)).toHaveCount(1);
+			expect(fx.bodies.slice(1).map(prompt)).toEqual([]);
+			await sendNow(page).click();
+			await expect
+				.poll(() => fx.bodies.slice(1).map(prompt), { timeout: 3500 })
+				.toEqual(['priority message']);
+			expect(fx.bodies[1].chat_id).toBe(a);
+			await fx.release(1);
+			await expect(sendNow(page)).toBeHidden();
+		}
+	);
+}

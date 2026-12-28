@@ -342,6 +342,46 @@ describe('deferred direct sends in a saved chat', () => {
 		expect(queues.take('A')?.prompt).toBe('older');
 	});
 
+	it('keeps exactly the last valid priority across a failed stop and a rollback', () => {
+		const { queues, add } = fixture();
+		add('A');
+		add('B');
+		add('C');
+		add('waiting', 'uploading');
+		expect(queues.waitingForFiles('A', [])).toBe(true);
+		expect(queues.waitingForFiles('B', [])).toBe(false);
+		expect(queues.prioritize('A', 'A')).toBe(true);
+		queues.requireStop('A', true);
+		expect(queues.prioritize('A', 'B')).toBe(true);
+		expect(queues.prioritize('A', 'waiting')).toBe(false);
+		queues.requireStop('A', false);
+		const first = queues.take('A')!;
+		expect(first.prompt).toBe('B');
+		queues.prioritize('A', 'C');
+		first.restore();
+		expect(
+			queues
+				.current('A')
+				.filter((entry) => entry.immediate)
+				.map((entry) => entry.id)
+		).toEqual(['C']);
+		expect(queues.take('A')?.prompt).toBe('C');
+		expect(queues.current('A').map((entry) => entry.id)).toEqual(['A', 'B', 'waiting']);
+	});
+
+	it('an explicit retry after a saved failure can reuse a prior priority', () => {
+		const { queues, add } = fixture();
+		add('chosen');
+		expect(queues.prioritize('A', 'chosen')).toBe(true);
+		expect(queues.prioritize('A', 'chosen')).toBe(false);
+		expect(queues.retryingFailure('A')).toBe(false);
+		expect(queues.prioritize('A', 'chosen', true)).toBe(true);
+		expect(queues.retryingFailure('A')).toBe(true);
+		expect(queues.take('A')?.prompt).toBe('chosen');
+		expect(queues.retryingFailure('A')).toBe(false);
+		expect(queues.take('A')).toBeNull();
+	});
+
 	it('does not send or reinsert a prior login’s requests after a switch', () => {
 		const { queues, add, changeLogin } = fixture();
 		add('in flight');
