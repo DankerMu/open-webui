@@ -25,6 +25,15 @@ Canonical terms and their prohibited aliases live in `openspec/glossary.md`. Rea
 
 ## Core Invariants
 
+### Skills (Plan 3 WP3)
+
+- The [skill center](openspec/glossary.md) uses the pair of kind and key for personal choices. Native IDs and uploaded English names remain independent even when the strings match. Built-ins belong to OCU.
+- WebUI owns read grants, management checks, personal choices and package identity. A verified user may browse readable items without management permission. A management listing alone confers no personal read, download or execution rights.
+- A chat uses the invoking user's access. Native injection requires global activation and current read access, including the administrator bypass only when enabled for that caller. An agent's author cannot lend access. OCU infers a package binding only from the current marked manifest and matching user path. A stored binding never installs or enables an item.
+- See [employee permissions](docs/agent-platform-permissions.md) and the [critical-path evidence](docs/agents/verification-matrix.md#skill-permission-evidence) for checks at each boundary.
+
+### Workspaces and Office
+
 - A workspace is keyed by `chat_id` only; there is no second identifier to keep in sync.
 - Workspace authorization is owner-only: `Chats.is_chat_owner(chat_id, user.id)`. Shared chats, shared folders, public links and admin access all read as 404 on the workspace surface.
 - `chat_id ∈ {"", "default"}` and `temporary:`/`local:`/`channel:` ids never reach OCU; the shared `default` container is never created or reused by the fork.

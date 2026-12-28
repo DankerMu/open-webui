@@ -1,6 +1,6 @@
 # Glossary
 
-Open WebUI fork that embeds an Open Computer Use (OCU) workspace and ONLYOFFICE editing for a LAN deployment. Terms below are this project's own; generic Open WebUI / FastAPI / Svelte vocabulary is not listed. Source of the definitions: `docs/plans/` (2026-09-20 review).
+Open WebUI fork that embeds an Open Computer Use (OCU) workspace and ONLYOFFICE editing for a LAN deployment. The project-specific terms below follow the [plans](../docs/plans/) and the [skill permission guide](../docs/agent-platform-permissions.md).
 
 ## Language
 
@@ -40,9 +40,24 @@ _Avoid_: save (ambiguous), commit (git sense)
 publish 窗口内对沙箱写入者的围栏，始终在 per-chat 锁内：容器在运行则 pause → 替换 → unpause（暂停失败即发布失败），容器未运行则直接替换；与容器 launch 共用同一把锁。
 _Avoid_: lock (alone), freeze, mutex
 
+**技能中心 (skill center)**:
+「工作空间」里的「技能」页签，地址为 `/workspace/skills`。所有已验证员工都能进入。「全部」列出本人可读的说明型技能和脚本包。「我的」只列其中由本人创建或添加的项。页签数字是未筛选的「全部」总数。关闭 OCU 工作区后仍可使用说明型技能。
+
+**说明型技能 (native skill)**:
+在 WebUI 内编写的技能，以原生 ID 标识。手选时只列个人可用项。智能体用 `meta.skillIds` 绑定，调用时按当前聊天者的读取权和全局启用状态决定是否注入，绑定不要求个人添加。
+
 **上传 skill (uploaded skill)**:
-管理员在 WebUI 以 ZIP 上传的 OCU skill，名字取自 `SKILL.md` frontmatter 的 `name`，ZIP 字节存在 WebUI 数据库 `ocu_skill` 表里；WebUI 按授权和个人开关把它提供给 OCU，OCU 只读挂载到沙箱的 `/mnt/skills/user/{name}`。不同于随 OCU 镜像发布的内置 skill，也不同于 Open WebUI 原生 Skills。
-_Avoid_: 自定义 skill, native skill（指 Open WebUI 原生 Skills）, 内置 skill（指随 OCU 镜像发布的 skill）
+界面称「脚本包」。管理员或具备 `workspace.skills` 的员工可上传 ZIP。英文名取自 `SKILL.md` 文件头的 `name`，与显示名分开。WebUI 在 `ocu_skill` 表保存 ZIP，以 `created_by` 标识所有者。首次上传默认私有。OCU 把符合条件的包只读挂载到沙箱的 `/mnt/skills/user/{name}`。智能体用 `meta.ocuSkills` 保存英文名，与同名原生 ID 分开。
+
+例如，员工发布脚本包后，同事无需添加就能读取、下载。要在聊天里手选，同事还须添加。已关闭个人开关时，即使重新添加也不可用，需另行打开开关。
+
+**内置技能 (built-in OCU skill)**:
+随 OCU 一起提供，由 OCU 管理。它不在技能中心的两类记录中，不能通过上传同名 ZIP 替换，也不受脚本包个人开关控制。
+
+**发布、添加与个人可用**:
+发布给所有人读取权（`user:*:read`）。添加是某个账号对某一类技能的个人选择，不授予读取权。个人可用要求当前可读，且本人拥有、本人已添加或当前管理员拥有并已公开，三者至少满足一项。说明型技能还须全局启用，脚本包还须本人没有关闭。
+
+例如，当前管理员拥有且已公开的包对同事默认可用。同一管理员拥有但只分享给某组的包，组员能读到，仍须添加。管理员代员工发布不会改变包的所有者。所有者不再是管理员后，其他人的默认资格随之消失，已有的个人添加和关闭记录仍生效。
 
 **智能体 (agent)**:
 智能体就是工作空间里的自定义模型，即 `model` 表中 `base_model_id` 非空的一行，不另建实体。创建者给它配提示词、大模型、知识库、工具和 Skill；发布就是一条 `user:*:read` 授权。
