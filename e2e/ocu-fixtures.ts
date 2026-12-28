@@ -178,9 +178,10 @@ export function recordsSince(offset: number) {
 		.map((line) => JSON.parse(line));
 }
 
-export function setScenario(chatId: string, scenario: string) {
+export function setScenario(chatId: string, scenario: string | null) {
 	const rows = JSON.parse(fs.readFileSync(context.fixtures, 'utf8'));
-	rows[chatId] = scenario;
+	if (scenario === null) delete rows[chatId];
+	else rows[chatId] = scenario;
 	const staged = `${context.fixtures}.controls`;
 	fs.writeFileSync(staged, JSON.stringify(rows));
 	fs.renameSync(staged, context.fixtures);

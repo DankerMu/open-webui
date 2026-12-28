@@ -86,7 +86,9 @@ def test_selector_kinds_spec_is_required_and_repeatable(selection):
     assert selection('ocu-selector-kinds.e2e.ts', '2') == ('ocu-selector-kinds.e2e.ts', 2, None)
 
 
-@pytest.mark.parametrize('spec', ['ocu-agent-editor-bindings.e2e.ts', 'ocu-agent-publication.e2e.ts'])
+@pytest.mark.parametrize(
+    'spec', ['ocu-agent-editor-bindings.e2e.ts', 'ocu-agent-publication.e2e.ts', 'ocu-agent-skill-model.e2e.ts']
+)
 def test_agent_bindings_and_publication_are_required_and_repeatable(selection, spec):
     assert spec in HARNESS.REQUIRED_SPECS
     assert selection(spec, '2') == (spec, 2, None)

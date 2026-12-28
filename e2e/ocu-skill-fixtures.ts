@@ -10,7 +10,7 @@ import {
 	type Page
 } from '@playwright/test';
 import { admin, openAuthenticatedPage, post, type Admin } from './ocu-auth';
-import { context, evidence } from './ocu-fixtures';
+import { context, evidence, recordsSince } from './ocu-fixtures';
 import { hold } from './chat-send-fixtures';
 import {
 	addMember,
@@ -260,6 +260,94 @@ export async function enableStubProvider(api: Admin): Promise<unknown> {
 		OPENAI_API_CONFIGS: {}
 	});
 	return previous;
+}
+
+export function systemPromptRows(offset: number) {
+	return recordsSince(offset).filter((row) => row.target.startsWith('/system-prompt?'));
+}
+
+export const VIDEO_SWITCH = '视频制作';
+const FILTERS = [
+	{ id: 'computer_use_filter', name: 'Computer Use Filter' },
+	{ id: 'video_production_filter', name: VIDEO_SWITCH }
+] as const;
+
+/** Install both pinned filters the way OCU's init does: create, then active and global. */
+export async function withPinnedFilters(api: Admin, run: () => Promise<void>) {
+	const previous = await enableStubProvider(api);
+	const installed: string[] = [];
+	try {
+		for (const { id, name } of FILTERS) {
+			await post(api, '/api/v1/functions/create', {
+				id,
+				name,
+				content: readFileSync(context.filters[id], 'utf8'),
+				meta: { description: `Pinned OCU ${id}` }
+			});
+			installed.push(id);
+			expect((await post(api, `/api/v1/functions/id/${id}/toggle`)).is_active).toBe(true);
+			expect((await post(api, `/api/v1/functions/id/${id}/toggle/global`)).is_global).toBe(true);
+		}
+		await post(api, '/api/v1/functions/id/computer_use_filter/valves/update', {
+			ORCHESTRATOR_URL: context.stub,
+			INJECT_SYSTEM_PROMPT: true
+		});
+		await run();
+	} finally {
+		try {
+			const results = await Promise.allSettled(
+				installed.map(async (id) => {
+					const path = `/api/v1/functions/id/${id}/delete`;
+					expect((await api.request.delete(path, { headers: api.headers })).status(), path).toBe(
+						200
+					);
+				})
+			);
+			expect(results.filter((r) => r.status === 'rejected')).toEqual([]);
+		} finally {
+			await post(api, '/openai/config/update', previous);
+		}
+	}
+}
+
+export const SAVE = '保存并更新';
+export const UPDATE_PATH = '/api/v1/models/model/update';
+type Row = { id: string; name: string };
+
+export async function storedMeta(api: Admin, id: string) {
+	const response = await storedModel(api, id);
+	expect(response.status(), id).toBe(200);
+	return (await response.json()).meta;
+}
+
+export const answered = (page: Page, path: string) =>
+	page.waitForResponse(
+		(response) =>
+			new URL(response.url()).pathname === path && response.request().method() === 'POST'
+	);
+
+export async function pickNative(page: Page, skill: Row, excluded?: Row) {
+	await page.getByRole('button', { name: '选择技能', exact: true }).click();
+	const search = page.locator('#model-skills-selector-input');
+	if (excluded) {
+		await search.fill(excluded.name);
+		await expect(page.getByText('没有找到技能', { exact: true })).toBeVisible();
+		await expect(page.getByRole('button', { name: excluded.name, exact: true })).toHaveCount(0);
+	}
+	await search.fill(skill.name);
+	const option = page.getByRole('button', { name: skill.name, exact: true });
+	await expect(option).toBeVisible();
+	await option.click();
+	await expect(checked(page, skill.name)).toBeVisible();
+}
+
+/** Saves the agent editor and waits for the app's own redirect to the list. */
+export async function saveAgent(page: Page, api: Admin, id: string) {
+	const updated = answered(page, UPDATE_PATH);
+	await page.getByRole('button', { name: SAVE, exact: true }).click();
+	expect((await updated).status()).toBe(200);
+	await page.waitForURL('**/workspace/models');
+	return storedMeta(api, id);
 }
 
 export const checked = (page: Page, name: string) =>
