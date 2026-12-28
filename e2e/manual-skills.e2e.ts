@@ -261,9 +261,15 @@ test('skills-only menu retries initial, menu and send failures, then hides on co
 }) => {
 	const { state } = await setup(page);
 	state.failed = true;
-	const initial = page.waitForResponse((r) => listing(new URL(r.url())));
+	// The setup page can finish its own listing during navigation. Match
+	// the request as it starts in the model page, before the frame URL changes.
+	const initial = page.waitForRequest(
+		(r) =>
+			listing(new URL(r.url())) && new URL(r.frame().url()).searchParams.get('models') === MODEL
+	);
 	await openNewChat(page);
-	await (await initial).finished();
+	const response = await (await initial).response();
+	expect(await response?.json()).toEqual({});
 	const origin = await page.evaluate(() => performance.timeOrigin);
 	await expect(menu(page)).toBeVisible({ timeout: 3000 });
 	await menu(page).click();

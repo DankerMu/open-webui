@@ -134,11 +134,13 @@ test('(Q3) the cancel event before the stop answers sends S2 and S3, and the pag
 	await soft(page.locator(`#message-${id(fx.bodies[1])}`), 'its reply shows').toBeVisible();
 });
 
-// S1's request fails; waits for the failed reply's text.
-async function s1Fails(page: Page, fx: Fixture, failure: Failure) {
-	await fx.release(0, failure);
+// Wait for this reply's failure, even when an earlier request failed too.
+async function sendFails(page: Page, fx: Fixture, failure: Failure, index = 0) {
+	await fx.release(index, failure);
 	await failureLogged(page, failure);
-	await expect(page.locator(`#message-${id(fx.bodies[0])}`)).toContainText(FAILURE_TEXT[failure]);
+	await expect(page.locator(`#message-${id(fx.bodies[index])}`)).toContainText(
+		FAILURE_TEXT[failure]
+	);
 }
 
 // Queue on: S1 is sent and held, S2 is queued behind it, then S1 fails in the new chat that has no
@@ -155,7 +157,7 @@ async function failedWithQueue(
 	await expect.poll(() => fx.bodies.length).toBe(1);
 	await beforeS2();
 	await sendText(page, `${text} S2`);
-	await s1Fails(page, fx, failure);
+	await sendFails(page, fx, failure);
 	return fx;
 }
 
@@ -311,7 +313,7 @@ test('(Q11) a failed first send from the queue does not send the next queued mes
 	const fx = await firstBehindUpload(page, 'q11');
 	await sendText(page, 'q11 S2');
 	await expect(sendNow(page), 'S2 is queued').toBeVisible();
-	await s1Fails(page, fx, 'reject');
+	await sendFails(page, fx, 'reject');
 	await nothingSent(page, fx);
 	await expect(sendNow(page), 'S2 is still queued').toBeVisible();
 });
@@ -523,7 +525,7 @@ test('delayed saved Send now sends only the chosen attachment and leaves the ear
 test('delayed saved direct send stays queued under a failed empty reply', async ({ page }) => {
 	const { fx, path } = await pendingTurn(page, 'ordinary', false);
 	await interrupt(page, false, path);
-	await s1Fails(page, fx, 'error');
+	await sendFails(page, fx, 'error');
 	await expect(sendNow(page)).toBeVisible({ timeout: 3000 });
 	expect(fx.bodies.slice(1).map(prompt)).toEqual([]);
 });
@@ -687,7 +689,7 @@ for (const priorClick of [false, true]) {
 			const { fx, a, path } = await pendingTurn(page, 'ordinary', false);
 			if (priorClick) await interrupt(page, false, path);
 			else await sendText(page, 'priority message');
-			await s1Fails(page, fx, 'error');
+			await sendFails(page, fx, 'error');
 			await expect(sendNow(page)).toHaveCount(1);
 			expect(fx.bodies.slice(1).map(prompt)).toEqual([]);
 			await sendNow(page).click();
@@ -699,4 +701,45 @@ for (const priorClick of [false, true]) {
 			await expect(sendNow(page)).toBeHidden();
 		}
 	);
+}
+
+for (const mode of ['reject', 'error', 'retry', 'upload'] as const) {
+	test('failed saved Send now keeps the unchosen attachment queued: ' + mode, async ({ page }) => {
+		const { fx, a } = await pendingTurn(page, 'ordinary', false);
+		if (mode !== 'retry') await fx.release(0);
+		const upload = await heldUpload(page, 'retained.txt');
+		await attach(page, 'retained.txt');
+		const finishUpload = async () => {
+			upload.release();
+			await expect.poll(() => upload.status.length).toBeGreaterThan(0);
+		};
+		if (mode !== 'upload') await finishUpload();
+		await sendText(page, 'retained');
+		await sendText(page, 'chosen');
+		if (mode === 'upload')
+			await expect(page.getByRole('button', { name: 'Waiting for upload' })).toBeDisabled();
+		await expect(sendNow(page)).toHaveCount(mode === 'upload' ? 1 : 2);
+		if (mode === 'retry') await sendFails(page, fx, 'reject');
+		await sendNow(page).last().click();
+		await expect.poll(() => fx.bodies.slice(1).map(prompt)).toEqual(['chosen']);
+		expect(fx.bodies[1]).not.toHaveProperty('user_message.files');
+		expect(files(fx.bodies[1])).toBeUndefined();
+		await sendFails(page, fx, mode === 'reject' ? 'reject' : 'error', 1);
+		if (mode === 'upload') await finishUpload();
+		expect(fx.bodies.slice(1).map((body) => [prompt(body), files(body)])).toEqual([
+			['chosen', undefined]
+		]);
+		await expect(sendNow(page)).toHaveCount(1);
+		await expect(sendNow(page)).toBeEnabled();
+		await expect(page.getByText('retained.txt', { exact: true })).toBeVisible();
+		expect(fx.bodies.slice(1).map(prompt)).toEqual(['chosen']);
+		await sendNow(page).click();
+		await expect.poll(() => fx.bodies.slice(1).map(prompt)).toEqual(['chosen', 'retained']);
+		expect(fx.bodies[2]).toMatchObject({ chat_id: a, user_message: { files: [{ id: FILE_ID }] } });
+		expect(files(fx.bodies[2])).toEqual([FILE_ID]);
+		await fx.release(2);
+		await expect(stopButton(page)).toBeVisible();
+		await expect(sendNow(page)).toBeHidden();
+		expect(fx.bodies).toHaveLength(3);
+	});
 }

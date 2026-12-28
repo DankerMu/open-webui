@@ -121,7 +121,6 @@ export function createRequestQueues<File extends { status?: string }>(
 			owner ??= bindViewer();
 			if (owner()) replace(chat, [...entries, item]);
 		},
-		retryingFailure: (chat: string) => current(chat).some((item) => item.immediate === 'retry'),
 		prioritize(chat: string, id: string, retryFailed = false) {
 			const entries = current(chat);
 			const chosen = entries.find((item) => item.id === id);
@@ -135,9 +134,12 @@ export function createRequestQueues<File extends { status?: string }>(
 			);
 			return true;
 		},
-		take(chat: string) {
+		take(chat: string, failedReply = false) {
 			const entries = current(chat);
 			const selected = entries.find((item) => item.immediate);
+			// Re-entry after a failed send, upload completion and navigation all
+			// use this same gate. Only the explicit retry leaves the queue.
+			if (failedReply && (!chat || selected?.immediate !== 'retry')) return null;
 			const batch = selected ? [selected] : entries;
 			if (!batch.length || batch.some(blocked) || needsStop(chat)) return null;
 			const active = owner;

@@ -369,17 +369,33 @@ describe('deferred direct sends in a saved chat', () => {
 		expect(queues.current('A').map((entry) => entry.id)).toEqual(['A', 'B', 'waiting']);
 	});
 
-	it('an explicit retry after a saved failure can reuse a prior priority', () => {
+	it('a priority selected before a failure waits for an explicit retry in the saved chat', () => {
 		const { queues, add } = fixture();
+		add('retained');
 		add('chosen');
 		expect(queues.prioritize('A', 'chosen')).toBe(true);
 		expect(queues.prioritize('A', 'chosen')).toBe(false);
-		expect(queues.retryingFailure('A')).toBe(false);
+		expect(queues.take('A', true)).toBeNull();
 		expect(queues.prioritize('A', 'chosen', true)).toBe(true);
-		expect(queues.retryingFailure('A')).toBe(true);
-		expect(queues.take('A')?.prompt).toBe('chosen');
-		expect(queues.retryingFailure('A')).toBe(false);
-		expect(queues.take('A')).toBeNull();
+		expect(queues.take('A', true)?.prompt).toBe('chosen');
+		expect(queues.take('A', true)).toBeNull();
+		expect(queues.current('A').map((entry) => entry.id)).toEqual(['retained']);
+		expect(queues.take('A', false)?.prompt).toBe('retained');
+	});
+
+	it('a failed explicit retry does not authorize draining any other message', () => {
+		const { queues, add } = fixture();
+		add('retained');
+		add('chosen');
+		expect(queues.prioritize('A', 'chosen', true)).toBe(true);
+		queues.requireStop('A', true);
+		expect(queues.take('A', true)).toBeNull();
+		queues.requireStop('A', false);
+		expect(queues.take('A', true)?.prompt).toBe('chosen');
+		expect(queues.take('A', true)).toBeNull();
+		expect(queues.prioritize('A', 'retained', true)).toBe(true);
+		expect(queues.take('A', true)?.prompt).toBe('retained');
+		expect(queues.take('A', true)).toBeNull();
 	});
 
 	it('does not send or reinsert a prior login’s requests after a switch', () => {

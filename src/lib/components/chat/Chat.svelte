@@ -166,7 +166,7 @@
 	let loading = true;
 	let destroyed = false; // a left page's setDefaults never starts the OAuth redirect (#1234)
 	const setupGate = createSetupGate();
-	const earlyStop = createEarlyStop((id) => !loading && id === $chatId && drainAfterStop(id)); // a Stop pressed before the answer (#1229)
+	const earlyStop = createEarlyStop((id) => !loading && id === $chatId && processNextInQueue(id)); // a Stop pressed before the answer (#1229)
 	const workspaceChat = createWorkspaceChatPersistence(() => {
 		chatRequestQueues.update((q) => ({ ...q, '': [] })); // a retired send's queue is dropped,
 		setupGate.cancelWaiters(); // and its wait no longer defers the OAuth redirect (#1228)
@@ -2479,7 +2479,7 @@
 			earlyStop.orphan(targetChatId, history, embedded || $temporaryChatEnabled)
 		)
 			return;
-		const batch = chatRequestQueues.take(targetChatId);
+		const batch = chatRequestQueues.take(targetChatId, earlyStop.failed(history));
 		if (!batch) return;
 		processingQueueChats.add(targetChatId);
 		try {
@@ -2498,9 +2498,6 @@
 	// The composer and "Send now" send nothing when `blocked`: shows the error, returns `blocked` (#1243)
 	const refuses = (blocked: boolean) =>
 		blocked && (toast.error($i18n.t(`Oops! There was an error in the previous response.`)), true);
-
-	const drainAfterStop = (id: string) =>
-		(!earlyStop.failed(history) || chatRequestQueues.retryingFailure(id)) && processNextInQueue(id);
 
 	const sendQueuedMessageNow = async (id) => {
 		if (earlyStop.unnamed($chatId, history)) return;
@@ -3773,7 +3770,7 @@
 			generationController = null;
 		}
 
-		await drainAfterStop(id);
+		await processNextInQueue(id);
 	};
 
 	const submitMessage = async (parentId, prompt) => {
