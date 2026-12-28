@@ -18,11 +18,12 @@
 	export let onPublish: (entry: MissingEntry) => Promise<void>;
 	// Repeats the refused request; called once, after every selected entry is public.
 	export let onRetry: () => void;
-	// Names from the agent's own data, by id, for an entry the refusal leaves without a name.
+	// Collection names belong only to knowledge entries, even if a package shares their key.
 	export let names: Record<string, string> = {};
 	// Own keys only: an id such as `constructor` would otherwise read Object.prototype.
 	$: named = (id: string) => (Object.hasOwn(names, id) ? names[id] : undefined);
-	$: shown = (entry: MissingEntry) => entry.name ?? named(entry.id) ?? entry.id;
+	$: shown = (entry: MissingEntry) =>
+		entry.name ?? (entry.kind === 'knowledge' ? named(entry.id) : undefined) ?? entry.id;
 
 	// Modal reports Escape and a backdrop mousedown only by setting the bound show to false.
 	let show = true;

@@ -1254,7 +1254,7 @@ Minimal mergeable slice: atomic: 选择控件必须与序列化、回显一起�
 
 ## 55. [webui] 保护不可用的存量绑定
 
-- [ ] 55.1 将缺失或失权统一标为不可用，与未添加、已关闭、暂时加载失败分开标示。保留未解除键，提供解除操作，不泄漏陌生记录，处理旧的无效数组。用 `make verify-ui-ocu`（隔离浏览器栈）验证。被删除或失权仅按存量键提示，可解除。筛选、失败和关闭 OCU 不抹除绑定，关闭时零包请求。保留无效依赖再公开仍触发 WP2 拒绝。
+- [x] 55.1 将缺失或失权统一标为不可用，与未添加、已关闭、暂时加载失败分开标示。保留未解除键，提供解除操作，不泄漏陌生记录，处理旧的无效数组。用 `make verify-ui-ocu`（隔离浏览器栈）验证。被删除或失权仅按存量键提示，可解除。筛选、失败和关闭 OCU 不抹除绑定，关闭时零包请求。保留无效依赖再公开仍触发 WP2 拒绝。
 
 归属：绑定兼容
 
@@ -1267,6 +1267,13 @@ Minimal mergeable slice: atomic: 选择控件必须与序列化、回显一起�
 Suggested fixture level: expanded - 跨会话状态、权限或文件交互
 
 Minimal mergeable slice: atomic: 存量回显与保存需要同一套保留规则才能避免丢数据。
+
+**#1337 验证范围**（任务 55.1）
+
+- 选用 API、Auth、Error handling。真实私有智能体保留已删除包和编辑者失权包，二者都只按键提示不可用，不取或显示私有详情。验证私有保存、重开、逐项解除；保留失效依赖时再发布，真实 400 含 `agent_publish_blocked`、`uploaded_skill` 及对应英文名，拒绝后存储和授权不变。
+- 选用 Schema、Legacy compatibility。存量数组中的重复、空字符串和非字符串不产生多余绑定，有效键按首次出现顺序保留；非数组不报错且不产生选择。保留同键原生绑定、其他元数据、大模型设置和已有个人状态。
+- 选用 Shared state、Resource limits。可读未添加、个人关闭、可用、不可用和暂时加载失败的提示能区分。检查默认可用项、后页、搜索、读取失败与重试，旧应答不恢复私有详情。工作区关闭时零包请求、无包选择控件，其他编辑不清空绑定。复用 54.1 已有浏览器对照。
+- 选用 Documentation。同步验证矩阵、决策及相关翻译。执行格式检查、`make test-frontend`、`make typecheck`、`make lint-scoped`、`make coverage-gate PART=frontend`、`make anti-drift`、`make doc-gate`、`make decisions-verify` 和 `make verify-ui`（含 OCU，可按 CI 分片）。交付桌面截图，无意外控制台或页面错误，清理测试数据。不选 Config、File IO、Release，沿用现有配置、测试 ZIP 和发布接口，不改存储、依赖或部署。
 
 ## 56. [webui] 一并发布原生技能时只提交发布意图
 

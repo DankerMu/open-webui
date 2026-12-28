@@ -468,3 +468,11 @@ WebUI 的技能表、授权、接口、聊天与工作空间界面、测试和�
 - Blast radius: 用展示名或当前页代替存量键会损坏绑定，混用两类同名技能会误改原生选择或个人偏好。
 - Selected risk packs: API, Auth, Schema, Shared state, Resource limits, Error handling, Legacy compatibility, Documentation
 - Evidence floor: [任务 54.1](tasks.md) 及对应门禁。
+
+### #1337 · 保护不可用的存量脚本包绑定
+
+- Issue type: feature
+- Fixture level: expanded（与上游建议一致，涉及绑定兼容、读权限及发布拒绝）
+- Blast radius: 把加载失败当作失权会误导编辑者，按清单重建键会丢失绑定，使用私有详情或其他类型的同名记录会泄露或错报依赖。
+- Selected risk packs: API, Auth, Schema, Shared state, Resource limits, Error handling, Legacy compatibility, Documentation
+- Evidence floor: [任务 55.1](tasks.md) 及对应门禁。

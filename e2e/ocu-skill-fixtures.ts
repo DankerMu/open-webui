@@ -1,11 +1,27 @@
 import JSZip from 'jszip';
 import { readFileSync } from 'node:fs';
 import * as path from 'node:path';
-import { expect, type BrowserContext, type Locator, type Page } from '@playwright/test';
-import { openAuthenticatedPage, post, type Admin } from './ocu-auth';
+import {
+	expect,
+	type Response,
+	type Browser,
+	type BrowserContext,
+	type Locator,
+	type Page
+} from '@playwright/test';
+import { admin, openAuthenticatedPage, post, type Admin } from './ocu-auth';
 import { context, evidence } from './ocu-fixtures';
 import { hold } from './chat-send-fixtures';
-import { collectErrors } from './agent-fixtures';
+import {
+	addMember,
+	cleanUp,
+	collectErrors,
+	createAgent,
+	offerLlms,
+	openMemberContext,
+	publishLlm,
+	runPrefix
+} from './agent-fixtures';
 
 // smoke/fixtures/ocu-invoice-builder.zip (sha256 d421e2f8c090b3cf6b43784077603066e39462964a6ef193b92fec7a2333080c)
 // holds one SKILL.md named invoice-builder; it was built from the repo root with:
@@ -239,4 +255,163 @@ export async function enableStubProvider(api: Admin): Promise<unknown> {
 		OPENAI_API_CONFIGS: {}
 	});
 	return previous;
+}
+
+export const checked = (page: Page, name: string) =>
+	page.getByRole('checkbox', { name, exact: true, checked: true });
+
+type Choice = { key: string; added: boolean; enabled: boolean };
+export type BindingRows = {
+	native: Choice & { name: string; is_active: boolean };
+	uploaded: Choice & { owned: boolean; disabled: boolean };
+};
+export const centerPath = '/api/v1/skill-center/';
+export async function bindingPages<K extends keyof BindingRows>(page: Page, kind: K) {
+	const result: BindingRows[K][][] = [];
+	for (const number of [1, 2]) {
+		const answer = await page.request.get(centerPath + '?kind=' + kind + '&page=' + number);
+		expect(answer.status()).toBe(200);
+		result.push((await answer.json()).items);
+	}
+	return result;
+}
+
+export async function disableWorkspace(page: Page) {
+	await page.route('**/api/config', async (route) => {
+		const response = await route.fetch();
+		const body = await response.json();
+		body.features.enable_ocu_workspace = false;
+		await route.fulfill({ response, json: body });
+	});
+}
+
+export const packagePicker = (page: Page) =>
+	page.getByRole('button', { name: '选择脚本包', exact: true });
+
+export async function pickPackage(page: Page, key: string, status: string, label?: string) {
+	await packagePicker(page).click();
+	const input = page.locator('#model-packages-selector-input');
+	const name = status + ' · ' + (label ? label + ' · ' + key : key);
+	const button = page.getByRole('button', { name, exact: true });
+	if (label) {
+		await input.fill(label);
+		await expect(button).toBeVisible();
+	}
+	await input.fill(key);
+	await button.click();
+	await expect(checked(page, name)).toBeVisible();
+}
+
+// A private agent starts with three readable dependencies. One is then
+// deleted and another loses its grant. Only the administrator knows the new label.
+export async function withLostPackages(
+	page: Page,
+	browser: Browser,
+	run: (author: Page, owner: Admin, id: string, keys: string[]) => Promise<void>
+) {
+	const check = collectErrors(page);
+	await openInChinese(page);
+	const api = await admin(page);
+	const id = runPrefix('lost');
+	const model = id + '-base';
+	const member = await addMember(api, id);
+	const keys = ['removed', 'revoked', 'public'].map((suffix) => id + '-' + suffix);
+	const [removed, revoked, available] = keys;
+	const path = (key: string) => SKILLS_PATH + '/' + key;
+	const agents: string[] = [],
+		llms: string[] = [],
+		packages: string[] = [];
+	try {
+		await publishLlm(api, model);
+		llms.push(model);
+		for (const key of keys) {
+			await uploadRaw(api, await archive(key, '原脚本说明'));
+			packages.push(key);
+			await post(api, path(key) + '/access', {
+				access_grants: [
+					{
+						principal_type: 'user',
+						principal_id: key === available ? '*' : member.id,
+						permission: 'read'
+					}
+				]
+			});
+		}
+		const session = await openMemberContext(browser, member);
+		try {
+			const author = await session.newPage();
+			author.setDefaultTimeout(15_000);
+			const errors = collectErrors(author, [
+				{ status: 400, path: '/api/v1/models/model/update', times: 1 }
+			]);
+			await offerLlms(author, [model]);
+			await openInChinese(author);
+			const owner = await admin(author);
+			await createAgent(owner, {
+				id,
+				name: id,
+				baseModelId: model,
+				meta: { ocuSkills: keys, note: 'retained' }
+			});
+			agents.push(id);
+			const deleted = await api.request.delete(path(removed), { headers: api.headers });
+			expect(deleted.status()).toBe(200);
+			expect(await deleted.json()).toBe(true);
+			await post(api, path(revoked) + '/access', { access_grants: [] });
+			await post(api, path(revoked) + '/display-name', { display_name: '撤权后私有标签' });
+			await run(author, owner, id, keys);
+			errors();
+		} finally {
+			try {
+				// Saving returns to the list, which can still be reading the offered models.
+				await Promise.all(session.pages().map((tab) => tab.unrouteAll({ behavior: 'wait' })));
+			} finally {
+				await session.close();
+			}
+		}
+	} finally {
+		try {
+			const results = await Promise.allSettled(
+				packages.map((key) => removeQuietly(api, path(key)))
+			);
+			expect(results.filter((result) => result.status === 'rejected')).toEqual([]);
+		} finally {
+			await cleanUp(api, { agents, llms, userId: member.id });
+		}
+	}
+	check(0);
+}
+
+export async function checkPackageRefusal(
+	author: Page,
+	response: Response,
+	id: string,
+	[removed, revoked]: string[]
+) {
+	expect(response.status()).toBe(400);
+	expect((await response.json()).detail).toEqual({
+		code: 'agent_publish_blocked',
+		message: expect.any(String),
+		missing: [
+			{ agent_id: id, kind: 'uploaded_skill', id: removed, owned: false, reason: 'not_found' },
+			{ agent_id: id, kind: 'uploaded_skill', id: revoked, owned: false, reason: 'unpublished' }
+		]
+	});
+	await expect(author.locator('[data-cy=publish-blocked-name]')).toHaveText([removed, revoked]);
+}
+
+export async function checkLostPackages(author: Page, [removed, revoked, available]: string[]) {
+	await expect(checked(author, '可用 · ' + available)).toBeVisible();
+	await expect(checked(author, '不可用 · ' + removed)).toBeVisible();
+	await expect(checked(author, '不可用 · ' + revoked)).toBeVisible();
+	await expect(author.getByText('撤权后私有标签', { exact: false })).toHaveCount(0);
+	await packagePicker(author).click();
+	await author.locator('#model-packages-selector-input').fill(revoked);
+	await expect(author.getByText('未找到脚本包', { exact: true })).toBeVisible();
+	await author.keyboard.press('Escape');
+	await checked(author, '不可用 · ' + revoked).scrollIntoViewIfNeeded();
+	await author.screenshot({
+		path: evidence + '/agent-unavailable-packages.png',
+		animations: 'disabled'
+	});
 }
