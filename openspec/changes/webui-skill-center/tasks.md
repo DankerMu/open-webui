@@ -1119,7 +1119,7 @@ Minimal mergeable slice: atomic: 同一选择跨默认值、草稿和发送传�
 
 ## 49. [webui] 将管理员旧页签操作的浏览器验收切到中心
 
-- [ ] 49.1 将管理员旧操作流程的浏览器断言改走中心，复用新入口覆盖并保留独立旧入口存在性对照直至撤除。用 `make verify-ui-ocu` 验证。上传错误原因、授权重开、删除确认、显示名和时效提示均在中心有实测，旧页签仍能进入，截图和清理有效。
+- [x] 49.1 将管理员旧操作流程的浏览器断言改走中心，复用新入口覆盖并保留独立旧入口存在性对照直至撤除。用 `make verify-ui-ocu` 验证。上传错误原因、授权重开、删除确认、显示名和时效提示均在中心有实测，旧页签仍能进入，截图和清理有效。
 
 归属：管理员浏览器用例
 
@@ -1132,6 +1132,13 @@ Minimal mergeable slice: atomic: 同一选择跨默认值、草稿和发送传�
 Suggested fixture level: compact - 仅迁移现有浏览器操作场景
 
 Minimal mergeable slice: atomic: 同一管理链的上传、维护与清理必须指向同一个可用入口。
+
+**#1331 验证范围**（任务 49.1）
+
+- 选用 API、Auth。管理员从 `/workspace/skills` 的卡片或管理清单上传真实 ZIP，核对私有授权、说明、无重载及总数变化。重开定向授权显示原组和私有状态，关闭不产生写入。保留员工、管理可见但个人不可读、同名两类技能和替换的对照，复用现有中心用例。
+- 选用 Shared state、Error handling。错误文件展示后端 400 原因且原包仍在。显示名保存后重读，33 字拒绝保留输入且存储不变。保留保存期间关闭重开、延迟授权写与卡片或管理清单读取重叠的顺序及写入次数。撤销删除零请求，确认只删一次，核对列表和总数恢复。脚本包与测试组在失败时也要清理。
+- 选用 Legacy compatibility。核对 `ocu-skills`、`ocu-skill-display-name`、`ocu-skill-choices` 及 `ocu-skill-fixtures` 的管理员操作路径。旧管理员深链接和搜索只做独立可达性对照，保留个人页签、工作区关闭时隐藏且无请求、斜杠菜单及历史用例。撤除入口留给 51.1。
+- 选用 Documentation。同步验证矩阵。执行 `make verify-ui-ocu`（可按 CI 分片），核对撤权和替换两类时效提示、桌面截图及无意外控制台或页面错误，不推断真实沙箱的生效时间。执行改动格式检查、`make lint-scoped`、`make anti-drift`、`make doc-gate`、`make decisions-verify`。不选 Config、File IO、Schema、Resource limits、Release，沿用已有 ZIP、接口和隔离环境，不改生产代码、格式、限制或部署。
 
 ## 50. [webui] 将个人旧页签操作的浏览器验收切到中心
 

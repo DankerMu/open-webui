@@ -420,3 +420,11 @@ WebUI 的技能表、授权、接口、聊天与工作空间界面、测试和�
 - Blast radius: 默认、草稿和发送状态不同步会重新携带已移除、失权或停用的手选技能，也可能意外取消智能体独立绑定。
 - Selected risk packs: API, Auth, Schema, Shared state, Resource limits, Error handling, Legacy compatibility, Documentation
 - Evidence floor: [任务 48.1](tasks.md) 及对应门禁。
+
+### #1331 · 管理员在技能中心验收脚本包操作
+
+- Issue type: test
+- Fixture level: compact（与上游建议一致。只迁移现有浏览器验收，沿用共享设计和 `ocu-uploaded-skill-ui` 规格，不新增设计）
+- Blast radius: 旧页签可能掩盖中心入口缺失、授权回显不准、失败写入误报成功或清理遗漏。
+- Selected risk packs: API, Auth, Shared state, Error handling, Legacy compatibility, Documentation
+- Evidence floor: [任务 49.1](tasks.md) 及对应门禁。
