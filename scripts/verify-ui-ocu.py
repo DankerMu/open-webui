@@ -100,6 +100,7 @@ REQUIRED_SPECS = (
     'ocu-skill-display-name.e2e.ts',
     'ocu-selector-kinds.e2e.ts',
     'ocu-agent-editor-bindings.e2e.ts',
+    'ocu-agent-publication.e2e.ts',
     'ocu-agent-editor-wording.e2e.ts',
     'ocu-admin-model-list.e2e.ts',
 )

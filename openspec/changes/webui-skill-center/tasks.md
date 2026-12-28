@@ -1322,7 +1322,7 @@ Minimal mergeable slice: atomic: 选择资格、逐项发布与重试是同一�
 
 ## 58. [webui] 验证智能体编辑器和卡片的真实发布链
 
-- [ ] 58.1 用本地员工测试账号在两种发布入口经历 400、选择本人脚本包、重试和重新读取授权。用 `make verify-ui-ocu`（隔离浏览器栈）验证。创建、编辑及卡片重试后均能核对通配和具名授权；他人私有包不泄名、不可勾选，关闭 OCU 无包请求，团队依赖确认仍有效。原生一并发布只用意图，在打开对话框后增撤的具名授权不受影响。
+- [x] 58.1 用本地员工测试账号在两种发布入口经历 400、选择本人脚本包、重试和重新读取授权。用 `make verify-ui-ocu`（隔离浏览器栈）验证。创建、编辑及卡片重试后均能核对通配和具名授权；他人私有包不泄名、不可勾选，关闭 OCU 无包请求，团队依赖确认仍有效。原生一并发布只用意图，在打开对话框后增撤的具名授权不受影响。
 
 归属：智能体发布联调
 
@@ -1335,6 +1335,12 @@ Minimal mergeable slice: atomic: 选择资格、逐项发布与重试是同一�
 Suggested fixture level: expanded - 跨会话状态、权限或文件交互
 
 Minimal mergeable slice: atomic: 同一依赖拒绝在两个入口复用，需要对照真实授权而非仅验证对话框。
+
+**#1340 验证范围**（任务 58.1）
+
+- 选用 API、Auth、Schema。在 `make verify-ui-ocu` 中用本地员工账号分别操作创建、编辑、卡片。先核对真实 400、`agent_publish_blocked`、依赖类别和英文键、拒绝时无创建或原记录未变，再仅选本人符合条件的包，确认发布请求、回执及原智能体请求只重试一次。独立读回每条链的脚本包通配读和具名授权、智能体公开读与原有绑定及授权。
+- 选用 Shared state、Error handling、Legacy compatibility。拒绝弹窗打开后增撤原生技能定向授权，确认发布仅发 `{published:true}`，最终授权含新名单和公开读，不复活撤销项。验证他人私有包仅显示键、不可选、不获取详情；工作区关闭无包请求。保留团队依赖 409 确认与知识库对照，验证失败后清理和无意外控制台或页面错误。
+- 选用 Config、Documentation。核对默认浏览器发现及定向入口，变更清单时同步 Playwright 和验收脚本及其测试。更新验证矩阵，交付桌面截图。执行 `make verify-ui`（含 OCU，可按 CI 分片）、相关入口测试、改动格式检查、`make lint-scoped`、`make anti-drift`、`make doc-gate`、`make decisions-verify`。不选 File IO、Resource limits、Release，使用现有测试 ZIP、隔离服务和权限规则，不改生产配置或依赖。
 
 ## 59. [webui] 验证智能体绑定从保存到模型请求
 
