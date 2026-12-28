@@ -1,14 +1,15 @@
 <script lang="ts">
 	import { toast } from 'svelte-sonner';
 
-	import { onMount, getContext, tick } from 'svelte';
+	import { onMount, getContext, tick, type ComponentProps } from 'svelte';
 	import type { Writable } from 'svelte/store';
 	import type { i18n as i18nType } from 'i18next';
-	import { models, tools, functions, user } from '$lib/stores';
+	import { models, tools, functions, user, skills } from '$lib/stores';
 	import { WEBUI_BASE_URL, DEFAULT_CAPABILITIES } from '$lib/constants';
 
 	import { getTools } from '$lib/apis/tools';
 	import { getSkills } from '$lib/apis/skills';
+	import { skillCandidates } from '$lib/utils/default-skill-ids';
 	import { getFunctions } from '$lib/apis/functions';
 	import { getModelsDefaults } from '$lib/apis/configs';
 	import { getBaseModelTags, getModelTags } from '$lib/apis/models';
@@ -101,8 +102,9 @@
 
 	let knowledge: Array<Record<string, unknown>> = [];
 	let toolIds = [];
-	let skillIds = [];
-	let skillsList = [];
+	const author = preset && skills.bindViewer();
+	let skillIds: string[] = [];
+	let skillsList: ComponentProps<typeof AgentBindings>['skills'] = [];
 
 	let filterIds = [];
 	let defaultFilterIds = [];
@@ -290,13 +292,8 @@
 			}
 		}
 
-		if (skillIds.length > 0) {
-			info.meta.skillIds = skillIds;
-		} else {
-			if (info.meta.skillIds) {
-				delete info.meta.skillIds;
-			}
-		}
+		if (skillIds.length) info.meta.skillIds = skillIds;
+		else if (info.meta.skillIds) delete info.meta.skillIds;
 
 		if (filterIds.length > 0) {
 			info.meta.filterIds = filterIds;
@@ -370,7 +367,14 @@
 			}
 		});
 
-		await publishFlow.run((confirm: boolean) => onSubmit(info, confirm), knowledge, keepPublished);
+		await publishFlow.run(
+			async (confirm: boolean) => {
+				if (author && !author()) return window.location.reload();
+				return onSubmit(info, confirm);
+			},
+			knowledge,
+			keepPublished
+		);
 
 		loading = false;
 		success = false;
@@ -378,7 +382,7 @@
 
 	onMount(async () => {
 		await tools.set((await getTools(localStorage.token).catch(() => null)) ?? []);
-		skillsList = (await getSkills(localStorage.token).catch(() => null)) ?? [];
+		if (!preset) skillsList = (await getSkills(localStorage.token).catch(() => null)) ?? [];
 		if (!$functions) {
 			await functions.set(await getFunctions(localStorage.token));
 		}
@@ -458,7 +462,8 @@
 			});
 
 			toolIds = model?.meta?.toolIds ?? [];
-			skillIds = model?.meta?.skillIds ?? [];
+			const savedSkills = model?.meta?.skillIds ?? [];
+			skillIds = preset ? skillCandidates(savedSkills) : savedSkills;
 			filterIds = model?.meta?.filterIds ?? [];
 			defaultFilterIds = model?.meta?.defaultFilterIds ?? [];
 			actionIds = model?.meta?.actionIds ?? [];
@@ -472,23 +477,10 @@
 
 			accessGrants = model?.access_grants ?? [];
 
-			info = {
-				...info,
-				...JSON.parse(
-					JSON.stringify(
-						model
-							? model
-							: {
-									id: model.id,
-									name: model.name
-								}
-					)
-				)
-			};
-
-			console.log(model);
+			info = { ...info, ...JSON.parse(JSON.stringify(model)) };
 		}
 
+		if (author && !author()) return;
 		loaded = true;
 	});
 </script>

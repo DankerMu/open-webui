@@ -32,7 +32,7 @@
 </div>
 
 <div class="my-3">
-	<SkillsSelector bind:selectedSkillIds={skillIds} {skills} />
+	<SkillsSelector bind:selectedSkillIds={skillIds} {skills} {agent} />
 </div>
 
 {#if ($functions ?? []).filter((func) => func.type === 'filter').length > 0 || ($functions ?? []).filter((func) => func.type === 'action').length > 0}

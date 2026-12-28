@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { flushSync, mount, unmount } from 'svelte';
 import type { Writable } from 'svelte/store';
-import { functions, tools } from '$lib/stores';
+import { functions, tools, user, type SessionUser } from '$lib/stores';
 import { i18n } from '../../../../../test/ocu-workspace-fixtures';
 import AgentBindings from './AgentBindings.svelte';
 
@@ -129,6 +129,9 @@ afterEach(async () => {
 	document.body.replaceChildren();
 	fill(tools, null);
 	fill(functions, null);
+	user.set(undefined);
+	localStorage.removeItem('token');
+	vi.unstubAllGlobals();
 });
 
 describe('agent bindings', () => {
@@ -215,5 +218,119 @@ describe('agent bindings', () => {
 		expect(section('Filters')).toBeNull();
 		expect(checkedNames('Actions')).toEqual(['Action A']);
 		expect(document.querySelectorAll('hr')).toHaveLength(1);
+	});
+});
+
+describe('native skills in the agent editor', () => {
+	const readable = {
+		kind: 'native',
+		key: 'skill_a',
+		name: 'Unadded',
+		is_active: true,
+		description: null,
+		display_name: null,
+		owner: null,
+		owned: false,
+		added: false,
+		published: false,
+		enabled: false,
+		write_access: false,
+		updated_at: 1,
+		default_enabled: false
+	};
+	const inactive = { ...readable, key: 'skill_b', name: 'Archived', is_active: false };
+	const login = () => user.set({ id: 'author', role: 'user' } as SessionUser);
+	function open(fetch: ReturnType<typeof vi.fn>, ids = ['skill_b', 'missing', 'skill_a']) {
+		localStorage.token = 'session';
+		login();
+		vi.stubGlobal('fetch', fetch);
+		return render({ ...given(), skillIds: ids }, null, true);
+	}
+	const complete = () => Response.json({ items: [readable, inactive], total: 2 });
+
+	it('keeps saved order and lets the author remove just the inaccessible key', async () => {
+		const fetch = vi.fn().mockResolvedValue(complete());
+		const state = open(fetch);
+		await vi.waitFor(() =>
+			expect(checkedNames('Skills')).toEqual([
+				'Inactive (cannot run) · Archived',
+				'Unavailable · missing',
+				'Unadded'
+			])
+		);
+		expect(fetch).toHaveBeenCalledOnce();
+		expect(section('Skills')!.textContent).not.toContain('Skill B');
+		checkbox('Skills', 'Unavailable · missing')!.click();
+		flushSync();
+		expect(state.skillIds).toEqual(['skill_b', 'skill_a']);
+		expect(state.toolIds).toEqual(given().toolIds);
+	});
+
+	it('keeps a missing id removable even when there are no choices', async () => {
+		const state = open(vi.fn().mockResolvedValue(Response.json({ items: [], total: 0 })), [
+			'orphan'
+		]);
+		await vi.waitFor(() => expect(section('Skills')!.textContent).toContain('No skills found'));
+		checkbox('Skills', 'Unavailable · orphan')!.click();
+		flushSync();
+		expect(state.skillIds).toEqual([]);
+	});
+
+	it('discards a partial listing without discarding saved ids and retries from page one', async () => {
+		const items = Array.from({ length: 30 }, (_, i) => ({ ...readable, key: 'item-' + i }));
+		const fetch = vi
+			.fn()
+			.mockResolvedValueOnce(Response.json({ items, total: 31 }))
+			.mockResolvedValueOnce(new Response('denied', { status: 403 }))
+			.mockResolvedValueOnce(complete());
+		const state = open(fetch, ['item-0', 'skill_a']);
+		const retry = () =>
+			[...section('Skills')!.querySelectorAll('button')].find(
+				(b) => b.textContent?.trim() === 'Retry'
+			);
+		await vi.waitFor(() => expect(retry()).toBeDefined());
+		expect(section('Skills')!.textContent).not.toContain('Unadded');
+		expect(state.skillIds).toEqual(['item-0', 'skill_a']);
+		retry()!.click();
+		await vi.waitFor(() =>
+			expect(checkedNames('Skills')).toEqual(['Unavailable · item-0', 'Unadded'])
+		);
+		expect(
+			fetch.mock.calls.map(([url]) => new URL(url, 'http://localhost').searchParams.get('page'))
+		).toEqual(['1', '2', '1']);
+		expect(state.skillIds).toEqual(['item-0', 'skill_a']);
+	});
+
+	it('does not reintroduce a revoked name after a newer profile read', async () => {
+		const old = Promise.withResolvers<Response>();
+		const fetch = vi
+			.fn()
+			.mockReturnValueOnce(old.promise)
+			.mockResolvedValueOnce(Response.json({ items: [], total: 0 }));
+		const state = open(fetch, ['skill_a']);
+		await vi.waitFor(() => expect(fetch).toHaveBeenCalledOnce());
+		login();
+		await vi.waitFor(() => expect(checkedNames('Skills')).toEqual(['Unavailable · skill_a']));
+		expect(fetch.mock.calls[0][1].signal.aborted).toBe(true);
+		old.resolve(complete());
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		expect(checkedNames('Skills')).toEqual(['Unavailable · skill_a']);
+		expect(state.skillIds).toEqual(['skill_a']);
+	});
+
+	it.each(['viewer', 'credential'])('retires the old choices on a change of %s', async (change) => {
+		const fetch = vi.fn().mockResolvedValueOnce(complete());
+		const state = open(fetch, ['skill_a']);
+		await vi.waitFor(() => expect(checkedNames('Skills')).toEqual(['Unadded']));
+		if (change === 'viewer') user.set({ id: 'other', role: 'user' } as SessionUser);
+		else {
+			localStorage.removeItem('token');
+			window.dispatchEvent(new Event('storage'));
+		}
+		flushSync();
+		expect(checkedNames('Skills')).toEqual([]);
+		expect(section('Skills')!.textContent).not.toContain('Unadded');
+		expect(fetch).toHaveBeenCalledOnce();
+		expect(state.skillIds).toEqual(['skill_a']);
 	});
 });
