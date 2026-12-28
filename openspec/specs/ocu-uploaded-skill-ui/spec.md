@@ -6,62 +6,11 @@ Expose uploaded skills in three places: an administrator management tab, a perso
 
 ## Requirements
 
-### Requirement: Administrator tab
-
-When OCU workspace is enabled, Admin Settings SHALL show a 「工作区 Skills」 tab to administrators. The tab SHALL support:
-
-- uploading a ZIP, showing the server's rejection reason on failure;
-- listing every uploaded skill;
-- editing each skill's access with the existing access-control component;
-- deleting a skill only after a confirmation dialog.
-
-The tab SHALL state both effect timings:
-
-- revocation and deletion reach running sandboxes only after they are rebuilt;
-- a replaced ZIP reaches running sandboxes that already mount the skill within minutes (the next system-prompt render for any granted user re-downloads it, roughly 60–420 s), while new sandboxes read the cache.
-
-The tab content SHALL live in a new component; `SettingsModal.svelte` SHALL only register the tab and render it.
-
-#### Scenario: Upload and list
-
-- **WHEN** an administrator uploads a valid ZIP from the tab
-- **THEN** the skill appears in the tab's list without a page reload
-
-#### Scenario: Timing notice shown
-
-- **WHEN** an administrator opens the tab
-- **THEN** the tab shows the revocation notice and the replacement notice
-
-#### Scenario: Delete needs confirmation
-
-- **WHEN** an administrator clicks delete and then cancels the dialog
-- **THEN** no delete request is sent and the skill remains listed
-
-### Requirement: Personal preferences tab
-
-When OCU workspace is enabled, personal Settings SHALL show a 「工作区 Skills」 tab. The tab SHALL list the uploaded skills the user can read (design.md Decision 6), each with a switch reflecting whether the skill is in the user's enabled set. The tab content SHALL live in a new component. Changing a switch SHALL persist it, so the state survives a reload.
-
-#### Scenario: Switch persists
-
-- **WHEN** a user turns off `invoice-builder` and reloads the page
-- **THEN** the switch is still off
-
 ### Requirement: Slash menu group
 
-When OCU workspace is enabled, typing `/` in the chat input SHALL show a 「工作区 Skills」 group. The group SHALL list the user's enabled set of uploaded skills (design.md Decision 6 of change `ocu-uploaded-skills`), whether or not the chat has a sandbox and whatever filters the selected model has. Built-in OCU skills SHALL NOT appear in the group.
+When OCU workspace is enabled, typing `/` in the chat input SHALL show a 工作区 Skills group whenever at least one uploaded skill matches. The group SHALL use the caller's enabled uploaded set defined by `ocu-uploaded-skill-preferences`, independent of sandbox presence or model filters. Built-ins SHALL NOT appear in this group. Search SHALL match English or display names case-insensitively. Entries SHALL sort by shown name and show the display name first with secondary English name if present, otherwise the English name once.
 
-Display and matching:
-
-- Each entry SHALL show its shown name: the display name when one is set, the English name otherwise.
-- An entry with a display name SHALL also show its English name as secondary text.
-- A query SHALL match either name, case-insensitively.
-- Entries SHALL sort by shown name.
-
-Selection:
-
-- Selecting an entry SHALL insert a mention with id `ocu--{name}|{shown name}` and label `{shown name}`, as the native skill branch does (`CommandSuggestionList.svelte:144-148`).
-- The mention SHALL use `mentionSuggestionChar: '/'`, because the chat input's `/` command sets no trigger char.
-- The existing editor serializes only the id, with `/` written as `$` (`RichTextInput.svelte:117-125`, unchanged). The sent message therefore carries `<$ocu--{name}|{shown name}>`.
+Selecting a package SHALL insert a mention with id `ocu--{name}|{shown name}`, label `{shown name}` and `mentionSuggestionChar` of `/`. The sent message SHALL serialize it as `<$ocu--{name}|{shown name}>`. Historical labels and tool-call summaries SHALL continue using readable metadata even when a package has not been added or is personally disabled.
 
 #### Scenario: Disabled skill absent
 
@@ -86,9 +35,15 @@ Selection:
 - **WHEN** `invoice-builder` has display name `发票生成` and a user types `/invoice`
 - **THEN** the entry is listed
 
+#### Scenario: Readable but not added
+
+- **WHEN** an employee can read another employee's package but has not added it
+- **THEN** neither a search nor the unfiltered slash group offers it, but a historical matching tool call still uses its readable display name
+- **AND** after adding it, the next menu offers it if it is not personally disabled
+
 ### Requirement: Hidden without workspace
 
-When OCU workspace is disabled, none of the three entry points SHALL render, and the frontend SHALL NOT call any uploaded-skill endpoint. Each entry point SHALL be checked separately with `/api/config` intercepted to set `features.enable_ocu_workspace=false`.
+With `features.enable_ocu_workspace=false`, the UI SHALL hide package creation, management, personal controls, binding selection, co-publication actions and the uploaded slash group. It SHALL make no calls to uploaded-skill endpoints. The skill center SHALL remain available for native skills. Stored uploaded agent bindings SHALL survive an unrelated save. Test each surface independently with the feature disabled.
 
 #### Scenario: Admin tab hidden
 
@@ -105,33 +60,11 @@ When OCU workspace is disabled, none of the three entry points SHALL render, and
 - **WHEN** `features.enable_ocu_workspace` is false and a user types `/` in the chat input
 - **THEN** no 「工作区 Skills」 group is shown and zero requests to `/api/v1/ocu/skills` are made
 
-### Requirement: Display name editing in the administrator tab
+#### Scenario: Native-only center and agent editor
 
-The administrator 「工作区 Skills」 tab SHALL show, for each listed skill, a display-name field holding the stored value and a save action. Saving SHALL update the row from the server response. A rejection SHALL show the server's reason and keep what the administrator typed in the field.
-
-#### Scenario: Save a display name
-
-- **WHEN** an administrator types `发票生成` into the field of `invoice-builder` and saves
-- **THEN** the field shows `发票生成` after a page reload
-
-#### Scenario: Rejected value
-
-- **WHEN** an administrator saves a 33-character name
-- **THEN** the server's reason is shown, the field keeps the typed text, and the stored name is unchanged
-
-### Requirement: Display name in the personal tab
-
-The personal 「工作区 Skills」 tab SHALL show each skill's shown name first and, when a display name is set, its English name as secondary text.
-
-#### Scenario: Personal list with a display name
-
-- **WHEN** `invoice-builder` has display name `发票生成` and a user opens the personal tab
-- **THEN** its row shows `发票生成` and `invoice-builder`
-
-#### Scenario: Personal list without a display name
-
-- **WHEN** `pdf-tools` has no display name
-- **THEN** its row shows `pdf-tools` once, with no secondary text
+- **WHEN** OCU workspace is disabled and a user opens the skill center or edits an agent
+- **THEN** the page offers only native skill controls, issues no package request and leaves stored package names intact
+- **AND** a refusal for an existing uploaded dependency can still be displayed without offering to publish that package
 
 ### Requirement: Sent message shows the mention label
 
@@ -225,3 +158,69 @@ When adjacent tool calls or reasoning blocks are collapsed into one group, the g
 
 - **WHEN** a message holds a done `view` call on `/mnt/skills/user/invoice-builder/SKILL.md` directly followed by a `bash_tool` call, and `invoice-builder` has display name `发票生成`
 - **THEN** the collapsed group summary reads `Explored 使用技能：发票生成, bash_tool` in its localized form, without expanding the group
+
+### Requirement: The skill center replaces both settings tabs
+
+Neither administrator nor personal Settings SHALL show 工作区 Skills. When OCU workspace is enabled, desktop users SHALL manage personal package choices at `/workspace/skills`. Administrators SHALL retain access to all packages for management, including the read-grant dialog for users and groups. Administration alone SHALL NOT put a package in the user's readable or enabled list. Only administrators and the owner with `workspace.skills` SHALL be offered replacement, deletion and display-name editing. Employees SHALL have no named-grant controls. Publishing and withdrawing SHALL preserve existing named grants.
+
+An authorized uploader SHALL be able to upload a ZIP and see the stored result without a page reload. The center SHALL show server rejection reasons, require confirmation before deletion and update its state only on successful writes. It SHALL explain that a new package starts private, eligible additions take effect on a newly created sandbox and user scripts run without review. It SHALL make both timing limits visible. Revocation or deletion can leave old files readable in a running sandbox until rebuilding. An in-place replacement can reach sandboxes already mounting the same package generation within minutes (roughly 60–420 seconds when a prompt refresh fetches the new archive). Deleting and recreating the name starts a new private generation whose files are isolated from those old mounts.
+
+#### Scenario: The old settings entries are gone
+
+- **WHEN** an administrator checks both settings menus or an employee opens personal Settings with OCU enabled
+- **THEN** neither old tab appears and the skill center provides the applicable controls
+
+#### Scenario: Upload and replace
+
+- **WHEN** an administrator or authorized employee uploads a new valid package
+- **THEN** its private card appears without reloading
+- **AND** a successful same-name replacement updates the package without changing ownership, display name, publication or personal choices
+
+#### Scenario: Rejected upload
+
+- **WHEN** an employee tries to replace someone else's package or submits an invalid ZIP
+- **THEN** the server's rejection reason is visible and no successful replacement is reported
+
+#### Scenario: Administrator limits access
+
+- **WHEN** an administrator opens package management with administrator read bypass disabled
+- **THEN** even a package outside the administrator's readable list is available for grant management without making it available for personal use
+- **AND** an employee cannot open the named-grant dialog
+
+#### Scenario: Timing notice shown
+
+- **WHEN** an owner or administrator opens package management
+- **THEN** the revocation and replacement notices are both visible and distinguish in-place replacement from private recreation after deletion
+
+#### Scenario: Delete needs confirmation
+
+- **WHEN** the caller cancels a deletion
+- **THEN** no delete request is sent and the package remains
+- **AND** after confirmation and a successful delete the package leaves the list
+
+### Requirement: Package labels and personal switches in the skill center
+
+A 脚本包 card SHALL show the display name first and English name second when a label exists, otherwise the English name once. A manager SHALL see the stored label in the editing field. Saving or clearing it SHALL reflect the server result. A rejected value SHALL stay in the field with the server reason and leave the stored value unchanged.
+
+A reader SHALL be able to change the personal switch independently of adding or removing the package. The switch SHALL reflect the stored personal choice, distinguish a package still requiring 添加 and persist across sessions. A failed change SHALL show an error and restore the previous state. The user SHALL see the effects of their own changes on subsequent menu opens without reloading the page.
+
+#### Scenario: Save and clear a display name
+
+- **WHEN** the owner saves `发票生成` for `invoice-builder` and reloads
+- **THEN** the field holds `发票生成` and the card shows both names
+- **AND** clearing the label restores just `invoice-builder`
+
+#### Scenario: Rejected value
+
+- **WHEN** an administrator saves a 33-character label
+- **THEN** the server's reason is shown, the field keeps the typed text and the stored name is unchanged
+
+#### Scenario: Switch persists
+
+- **WHEN** a reader disables an added package, removes it, adds it again and reloads
+- **THEN** the switch remains off and the package is absent from the uploaded slash group until the reader enables it
+
+#### Scenario: Failed toggle
+
+- **WHEN** a reader changes a switch and the server refuses the change
+- **THEN** the user sees an error, the old value returns and no other user's choice changes
