@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { getContext } from 'svelte';
+	import { getContext, onDestroy } from 'svelte';
 	import type { Writable } from 'svelte/store';
 	import type { i18n as i18nType } from 'i18next';
 
@@ -7,6 +7,7 @@
 	import Checkbox from '$lib/components/common/Checkbox.svelte';
 	import Modal from '$lib/components/common/Modal.svelte';
 	import { mayPublish, type MissingEntry } from '$lib/utils/agent-publish';
+	import { mayManageSkills } from '$lib/utils/skill-management';
 
 	const i18n = getContext<Writable<i18nType>>('i18n');
 
@@ -28,11 +29,12 @@
 	// Modal reports Escape and a backdrop mousedown only by setting the bound show to false.
 	let show = true;
 	$: if (!show) onClose();
+	onDestroy(() => (show = false));
 
 	// The caller's own knowledge bases and native Skills of a kind the caller may publish.
 	$: selectable = (entry: MissingEntry) =>
-		(entry.kind === 'knowledge' || entry.kind === 'skill') &&
-		entry.owned &&
+		(entry.kind === 'knowledge' || (entry.kind === 'skill' && mayManageSkills(user))) &&
+		entry.owned === true &&
 		entry.reason === 'unpublished' &&
 		mayPublish(user, entry.kind);
 	$: offered = missing.some(selectable);
@@ -41,7 +43,19 @@
 	let running = false;
 	let failed: string | undefined;
 
+	// A permission change while awaiting another step cancels the run. Regaining
+	// permission later cannot restore a hidden selection or trigger a retry.
+	$: {
+		const revoked = missing.filter((entry) => selected.has(key(entry)) && !selectable(entry));
+		if (revoked.length) {
+			if (running) failed = shown(revoked[0]);
+			selected = new Set(selected);
+			for (const entry of revoked) selected.delete(key(entry));
+		}
+	}
+
 	function select(entry: MissingEntry, on: boolean) {
+		if (running || !selectable(entry)) return;
 		selected = new Set(selected);
 		if (on) selected.add(key(entry));
 		else selected.delete(key(entry));
@@ -49,12 +63,14 @@
 
 	// A close during a run cannot be refused (Modal): the step under way finishes, nothing follows.
 	async function publishTogether() {
+		if (!show || running) return;
 		const chosen = missing.filter((entry) => selectable(entry) && selected.has(key(entry)));
+		if (!chosen.length) return;
 		failed = undefined;
 		running = true;
 		try {
 			for (const entry of chosen) {
-				if (!show) return;
+				if (!show || failed) return;
 				try {
 					await onPublish(entry);
 				} catch {
@@ -63,7 +79,7 @@
 					return;
 				}
 			}
-			if (show) onRetry();
+			if (show && !failed) onRetry();
 		} finally {
 			running = false;
 		}

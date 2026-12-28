@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { flushSync, mount, unmount } from 'svelte';
+import { fromStore, writable } from 'svelte/store';
 import type { SessionUser } from '$lib/stores';
 import type { MissingEntry } from '$lib/utils/agent-publish';
 import { i18n } from '../../../../../test/ocu-workspace-fixtures';
@@ -25,10 +26,19 @@ type Run = {
 
 function render(missing: MissingEntry[], names?: Record<string, string>, run: Run = {}) {
 	const onClose = vi.fn();
-	const { user, onPublish = vi.fn(async () => {}), onRetry = vi.fn() } = run;
+	const { onPublish = vi.fn(async () => {}), onRetry = vi.fn() } = run;
 	component = mount(PublishBlockedDialog, {
 		target: document.body,
-		props: { missing, onClose, user, onPublish, onRetry, ...(names ? { names } : {}) },
+		props: {
+			missing,
+			onClose,
+			get user() {
+				return run.user;
+			},
+			onPublish,
+			onRetry,
+			...(names ? { names } : {})
+		},
 		context: new Map<unknown, unknown>([['i18n', i18n]])
 	});
 	flushSync();
@@ -127,8 +137,8 @@ describe('publish blocked dialog', () => {
 });
 
 const admin = { role: 'admin', permissions: {} } as SessionUser;
-const member = (sharing: Record<string, boolean>) =>
-	({ role: 'user', permissions: { sharing } }) as SessionUser;
+const member = (sharing: Record<string, boolean>, skills = true) =>
+	({ role: 'user', permissions: { sharing, workspace: { skills } } }) as SessionUser;
 const own = (
 	kind: MissingEntry['kind'],
 	id: string,
@@ -167,11 +177,50 @@ describe('publish blocked dialog: publish together', () => {
 
 	it.each([
 		["another user's Skill", entry('skill', 's1', 'unpublished')],
+		['a missing Skill', own('skill', 's1', 'not_found')],
 		['a knowledge base not found', own('knowledge', 'k1', 'not_found')]
 	])('offers no checkbox for %s', (_case, refused) => {
 		render([refused], undefined, { user: admin });
 		expect(boxes()).toHaveLength(0);
 		expect(together()).toBeNull();
+	});
+
+	it.each([
+		['management', member({ skills: true, public_skills: true }, false)],
+		['sharing', member({ public_skills: true })],
+		['public sharing', member({ skills: true })]
+	] as const)('keeps an owned Skill visible but not selectable without %s', (_case, user) => {
+		render([own('skill', 's1')], undefined, { user });
+		expect(rows()).toEqual([['Skill', 's1 name', 'Unpublished']]);
+		expect(boxes()).toHaveLength(0);
+		expect(together()).toBeNull();
+	});
+
+	it('drops a revoked selection even when another dependency can still be published', async () => {
+		const missing = [own('skill', 's1'), own('knowledge', 'k1')];
+		const onPublish = vi.fn(async () => {});
+		const onRetry = vi.fn();
+		const store = writable(admin);
+		const viewer = fromStore(store);
+		render(missing, undefined, {
+			get user() {
+				return viewer.current;
+			},
+			onPublish,
+			onRetry
+		});
+		tick('s1 name');
+		store.set(member({ knowledge: true, public_knowledge: true }));
+		flushSync();
+		expect(boxes()).toHaveLength(1);
+		expect(together()?.disabled).toBe(true);
+		together()!.click();
+		await settle();
+		expect(onPublish).not.toHaveBeenCalled();
+		expect(onRetry).not.toHaveBeenCalled();
+		store.set(admin);
+		flushSync();
+		expect(box('s1 name').getAttribute('aria-checked')).toBe('false');
 	});
 
 	it('offers no checkbox for an own knowledge base without sharing.public_knowledge', () => {
@@ -249,6 +298,20 @@ describe('publish blocked dialog: publish together', () => {
 		expect(boxes().map((checkbox) => checkbox.disabled)).toEqual([true, true]);
 		step.resolve();
 		await vi.waitFor(() => expect(onRetry).toHaveBeenCalledTimes(1));
+	});
+
+	it('starts one step and one retry for two clicks before the next paint', async () => {
+		const step = deferred();
+		const onPublish = vi.fn(() => step.promise);
+		const onRetry = vi.fn();
+		render([own('skill', 's1')], undefined, { user: admin, onPublish, onRetry });
+		tick('s1 name');
+		together()!.click();
+		together()!.click();
+		step.resolve();
+		await settle();
+		expect(onPublish).toHaveBeenCalledOnce();
+		expect(onRetry).toHaveBeenCalledOnce();
 	});
 
 	it('stops at a step that throws, without onRetry, and names the entry', async () => {
