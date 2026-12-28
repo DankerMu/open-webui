@@ -28,3 +28,5 @@ references: docs/plans/2026-12-08-agent-platform.md, webui-skill-center, DankerM
 ## Consequences
 
 旧管理员书签不会自动打开管理清单。组件测试改在中心清单核对授权回执、失败重读与删除结果。工作区开启和关闭都检查旧书签、关键词和其他管理员设置。个人页签及设置文件的行数约束留到任务 52.1 一起处理。
+
+2026-12-28 [撤除个人页签](2026-12-28-retire-personal-skill-tab.md) 后，两个旧书签都回到「通用」。

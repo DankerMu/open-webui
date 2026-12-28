@@ -16,7 +16,6 @@ import { hold } from './chat-send-fixtures';
 import {
 	INVOICE,
 	INVOICE_FIXTURE,
-	PERSONAL_DEEP_LINK,
 	SKILLS_PATH,
 	STUB_MODEL,
 	STUB_REPLY,
@@ -26,7 +25,7 @@ import {
 	byCy,
 	packageCard,
 	skillRequests,
-	skillSettings,
+	checkRetiredSkillSettings,
 	enableStubProvider,
 	leaveChat,
 	openInChinese,
@@ -69,20 +68,11 @@ async function sendAs(page: Page, modelId: string) {
 	return { body: answer.request().postDataJSON(), chatId: (await answer.json()).chat_id as string };
 }
 
-test('admin tab: the retired link and search never open package management', async ({ page }) => {
+test('admin tab: neither retired link nor settings search opens a skill list', async ({ page }) => {
 	const requests = skillRequests(page);
 	const check = collectErrors(page);
 	await openInChinese(page);
-	const { retiredAdminLink, personal, search, tabs, admin: retired } = skillSettings(page);
-	await retiredAdminLink();
-	await expect(personal).toHaveAttribute('aria-selected', 'false');
-	await search.fill('skills');
-	await expect(tabs).toHaveCount(1);
-	await expect(page.getByRole('tab', { name: TAB, exact: true })).toHaveCount(1);
-	await expect(personal).toHaveAttribute('aria-selected', 'true');
-	await expect(byCy(page, 'ocu-skills-pref')).toBeVisible();
-	await expect(retired).toHaveCount(0);
-	await adminScreenshot(page, 'ocu-skills-admin-retired');
+	await checkRetiredSkillSettings(page, 'admin', true);
 	expect(requests).toEqual([]);
 	check(0);
 });
@@ -200,20 +190,30 @@ test('administrator: upload, rejection, grants and delete in the center', async 
 	checkErrors(1);
 });
 
-test('personal tab: deep link and search stay available', async ({ page }) => {
-	const requests = skillRequests(page);
+test('personal tab: an employee sees neither retired tab and cannot open admin settings', async ({
+	page,
+	browser
+}) => {
 	const check = collectErrors(page);
 	await openInChinese(page);
-	const { personal, admin: retired, search, tabs } = skillSettings(page);
-	await page.goto(PERSONAL_DEEP_LINK);
-	await expect(personal).toHaveAttribute('aria-selected', 'true');
-	await expect(retired).toHaveCount(0);
-	await expect(byCy(page, 'ocu-skills-pref')).toBeVisible();
-	await search.fill('skills');
-	await expect(tabs).toHaveCount(1);
-	await expect(personal).toBeVisible();
-	await expect(personal).toHaveAccessibleName(TAB);
-	expect(requests).toEqual([]);
+	const api = await admin(page);
+	const member = await addMember(api, runPrefix('retired'));
+	try {
+		const session = await openMemberContext(browser, member);
+		try {
+			const reader = await session.newPage();
+			const errors = collectErrors(reader);
+			const requests = skillRequests(reader);
+			await openInChinese(reader);
+			await checkRetiredSkillSettings(reader, 'user', true);
+			expect(requests).toEqual([]);
+			errors(0);
+		} finally {
+			await session.close();
+		}
+	} finally {
+		await cleanUp(api, { userId: member.id });
+	}
 	check(0);
 });
 
@@ -272,6 +272,24 @@ test('personal switch: owner changes persist on the center card after repeated i
 			expect(writes()).toEqual(Array(enabled ? 2 : 1).fill('POST ' + path));
 			if (!enabled) await adminScreenshot(page, 'ocu-skills-personal');
 		}
+
+		// A lost receipt cannot be trusted either way. Read back the committed disable.
+		await page.route(
+			'**' + path,
+			async (route) => {
+				const response = await route.fetch();
+				expect(response.status()).toBe(200);
+				await route.fulfill({ response, json: {} });
+			},
+			{ times: 1 }
+		);
+		await toggle.click();
+		await expect(
+			page.getByText('Invalid package preference receipt', { exact: true })
+		).toBeVisible();
+		await expect(card.getByText('已禁用', { exact: true })).toBeVisible();
+		await expect(toggle).not.toBeChecked();
+		expect(writes()).toEqual(Array(3).fill('POST ' + path));
 	} finally {
 		await removeQuietly(api, `${SKILLS_PATH}/${SKILL}`);
 	}
@@ -492,31 +510,7 @@ test('workspace off: no skills tab and no skill request, even on the deep links'
 	const checkErrors = collectErrors(page, UPLOAD_PATH);
 	await openInChinese(page);
 
-	const { search, database, retiredAdminLink } = skillSettings(page);
-	await page.goto('/?settings=general');
-	await expect(search).toBeVisible();
-	// Step 1, empty search: the admin section rendered, without the skills tab.
-	await expect(database).toBeVisible();
-	await expect(page.getByRole('tab', { name: TAB, exact: true })).toHaveCount(0);
-	// Step 2: `skills` is one of the tab's keywords; nothing matches it while the flag is off.
-	await search.fill('skills');
-	await expect(page.getByText('未找到匹配项')).toBeVisible();
-	await expect(page.getByRole('tab', { name: TAB, exact: true })).toHaveCount(0);
-	await page.screenshot({ path: `${evidence}/ocu-skills-workspace-off.png`, fullPage: true });
-
-	await retiredAdminLink();
-	await expect(page.getByRole('tab', { name: TAB, exact: true })).toHaveCount(0);
-	await page.screenshot({
-		path: `${evidence}/ocu-skills-workspace-off-deep-link.png`,
-		fullPage: true
-	});
-
-	// The personal deep link: the modal opens (positive control), without the tab or its content.
-	await page.goto(PERSONAL_DEEP_LINK);
-	await expect(search).toBeVisible();
-	await expect(database).toBeVisible();
-	await expect(page.locator('[data-cy^="ocu-skills-"]')).toHaveCount(0);
-	await expect(page.getByRole('tab', { name: TAB })).toHaveCount(0);
+	await checkRetiredSkillSettings(page, 'admin', false);
 
 	// Positive controls: commands, prompts and usable native skills still load.
 	const api = await admin(page);

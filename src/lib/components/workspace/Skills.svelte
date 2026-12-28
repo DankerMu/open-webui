@@ -250,7 +250,7 @@
 		}
 	};
 
-	// A write can finish after remounting, or in a settings overlay over this page.
+	// A write can finish after the center remounts.
 	// Local writes start their own read synchronously after finish(). Otherwise
 	// join the tab count's refresh, even when an access dialog is busy reading.
 	onMount(() =>

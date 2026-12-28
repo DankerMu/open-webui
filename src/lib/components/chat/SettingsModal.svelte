@@ -7,7 +7,6 @@
 	import type { SettingsModalRequest } from '$lib/stores';
 	import { getUserSettings, updateUserSettings } from '$lib/apis/users';
 	import { getBackendConfig, getModels as _getModels } from '$lib/apis';
-	import { workspaceFilesEnabled } from '$lib/apis/ocu';
 
 	import Modal from '../common/Modal.svelte';
 	import Account from './Settings/Account.svelte';
@@ -21,7 +20,6 @@
 	import Usage from './Settings/Usage.svelte';
 	import ArchivedChats from './Settings/ArchivedChats.svelte';
 	import Personalization from './Settings/Personalization.svelte';
-	import OcuSkillPreferences from './Settings/OcuSkillPreferences.svelte';
 	import Search from '../icons/Search.svelte';
 	import Connections from './Settings/Connections.svelte';
 	import Integrations from './Settings/Integrations.svelte';
@@ -145,7 +143,6 @@
 		tools: 'Services',
 		personalization: 'Preferences',
 		audio: 'Preferences',
-		ocu_skills: 'Preferences',
 		data_controls: 'Data',
 		usage: 'Data',
 		archived_chats: 'Data',
@@ -508,11 +505,6 @@
 			]
 		},
 		{
-			id: 'ocu_skills',
-			title: 'Workspace Skills',
-			keywords: ['workspace skills', 'skills', 'ocu', 'sandbox']
-		},
-		{
 			id: 'data_controls',
 			title: 'Data Controls',
 			keywords: [
@@ -826,10 +818,6 @@
 				);
 			}
 
-			if (tab.id === 'ocu_skills') {
-				return workspaceFilesEnabled($config);
-			}
-
 			return true;
 		});
 
@@ -918,10 +906,10 @@
 		tabElement?.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'start' });
 	};
 
-	// A bookmark can name a retired admin tab after the settings list has mounted.
+	// A bookmark can name a retired tab after the settings list has mounted.
 	$: if (
-		isAdminTab(selectedTab) &&
-		($user?.role !== 'admin' || !adminSettings.some((tab) => tab.id === selectedTab))
+		(isAdminTab(selectedTab) && $user?.role !== 'admin') ||
+		!(isAdminTab(selectedTab) ? adminSettings : allSettings).some((tab) => tab.id === selectedTab)
 	) {
 		selectedTab = 'general';
 	}
@@ -1104,19 +1092,6 @@
 							<SoundHigh className="size-3.5" strokeWidth="2" />
 							<span>{$i18n.t('Audio')}</span>
 						</button>
-					{:else if tabId === 'ocu_skills'}
-						<button
-							role="tab"
-							aria-controls="tab-ocu_skills"
-							aria-selected={selectedTab === 'ocu_skills'}
-							class={tabButtonClass(selectedTab === 'ocu_skills')}
-							on:click={() => {
-								selectedTab = 'ocu_skills';
-							}}
-						>
-							<WrenchAlt className="size-3.5" strokeWidth="2" />
-							<span>{$i18n.t('Workspace Skills')}</span>
-						</button>
 					{:else if tabId === 'data_controls'}
 						<button
 							role="tab"
@@ -1277,8 +1252,6 @@
 						toast.success($i18n.t('Settings saved successfully!'));
 					}}
 				/>
-			{:else if selectedTab === 'ocu_skills' && workspaceFilesEnabled($config)}
-				<OcuSkillPreferences />
 			{:else if selectedTab === 'data_controls'}
 				<DataControls {saveSettings} />
 			{:else if selectedTab === 'usage'}

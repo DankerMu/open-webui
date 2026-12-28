@@ -121,42 +121,32 @@ export async function getSkillCenter(
 }
 
 // Publish a list only once every page has arrived with the same scope and total.
-async function readPages<K extends SkillItem['kind']>(
-	token: string,
-	kind: K,
-	filters: Pick<SkillFilters, 'query' | 'usable' | 'signal'>
-) {
-	type Row = Extract<SkillItem, { kind: K }>;
-	const matches = (item: SkillItem): item is Row => item.kind === kind;
-	const rows = new Map<string, Row>();
-	const subject = kind === 'uploaded' ? 'package' : 'native skill';
+export async function getUsableNativeSkills(token: string, query = '', signal?: AbortSignal) {
+	const rows = new Map<string, Extract<SkillItem, { kind: 'native' }>>();
 	let total: number | undefined;
 	for (let page = 1; ; page++) {
-		const result = await getSkillCenter(token, { kind, page, ...filters });
+		const result = await getSkillCenter(token, {
+			kind: 'native',
+			page,
+			usable: true,
+			query,
+			signal
+		});
 		total ??= result.total;
 		if (
 			result.total !== total ||
 			result.items.length !== Math.min(SKILLS_PER_PAGE, total - rows.size)
 		)
-			throw new Error(`Incomplete ${subject} listing`);
+			throw new Error('Incomplete native skill listing');
 		for (const item of result.items) {
-			if (!matches(item) || rows.has(item.key)) throw new Error(`Invalid ${subject} listing`);
+			if (item.kind !== 'native' || rows.has(item.key))
+				throw new Error('Invalid native skill listing');
+			if (!item.enabled || !item.is_active || !(item.default_enabled || item.added))
+				throw new Error('Invalid usable native skill listing');
 			rows.set(item.key, item);
 		}
 		if (rows.size === total) return Array.from(rows.values());
 	}
-}
-
-// The preferences tab needs all readable packages, including disabled ones.
-export const getPackagePreferences = (token: string) => readPages(token, 'uploaded', {});
-
-export async function getUsableNativeSkills(token: string, query = '', signal?: AbortSignal) {
-	const items = await readPages(token, 'native', { usable: true, query, signal });
-	if (
-		!items.every((item) => item.enabled && item.is_active && (item.default_enabled || item.added))
-	)
-		throw new Error('Invalid usable native skill listing');
-	return items;
 }
 
 // Both suggestion triggers hand the editor the same native mention payload.

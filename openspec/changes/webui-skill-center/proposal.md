@@ -444,3 +444,11 @@ WebUI 的技能表、授权、接口、聊天与工作空间界面、测试和�
 - Blast radius: 遗留注册或深链接可能触发管理请求，误删共用控件会破坏技能中心或个人偏好。
 - Selected risk packs: API, Config, Auth, Shared state, Error handling, Legacy compatibility, Documentation
 - Evidence floor: [任务 51.1](tasks.md) 及对应门禁。
+
+### #1334 · 个人脚本包偏好只在技能中心设置
+
+- Issue type: refactor
+- Fixture level: expanded（与上游建议一致，设置是共享入口，涉及已批准的项目约束）
+- Blast radius: 旧链接或搜索可能误触发读取，删除个人容器也可能误删中心开关、聊天筛选或错误地放宽设置行数预算。
+- Selected risk packs: API, Config, Auth, Shared state, Error handling, Legacy compatibility, Documentation
+- Evidence floor: [任务 52.1](tasks.md) 及对应门禁。

@@ -28,3 +28,5 @@ references: docs/plans/2026-12-08-agent-platform.md, webui-skill-center, DankerM
 ## Consequences
 
 重新登录和移除后再添加都沿用本人选择。下次打开斜杠菜单时读取最新可用状态。[历史工具行](2026-12-26-skill-center-display-name.md)仍可显示已关闭包的可读名称。旧设置保留期间，超过一页的清单需要多次请求。
+
+2026-12-28 [撤除个人页签](../simplification/2026-12-28-retire-personal-skill-tab.md) 后，个人开关只保留在技能中心。

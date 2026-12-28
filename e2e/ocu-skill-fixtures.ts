@@ -13,7 +13,7 @@ import { collectErrors } from './agent-fixtures';
 export const INVOICE_FIXTURE = path.resolve('smoke/fixtures/ocu-invoice-builder.zip');
 export const INVOICE = 'invoice-builder';
 const DEEP_LINK = '/?settings=admin%3Aocu-skills';
-export const PERSONAL_DEEP_LINK = '/?settings=ocu_skills';
+const PERSONAL_DEEP_LINK = '/?settings=ocu_skills';
 export const SKILLS_PATH = '/api/v1/ocu/skills';
 export const UPLOAD_PATH = `${SKILLS_PATH}/upload`;
 // The OCU stub provider answers every completion with this reply (scripts/ocu_stub_model.py).
@@ -22,36 +22,55 @@ export const STUB_REPLY = 'Stub reply. Saw: no OCU system prompt.';
 
 export const byCy = (page: Page, cy: string) => page.locator(`[data-cy="${cy}"]`);
 
-export function skillSettings(page: Page) {
+export async function checkRetiredSkillSettings(
+	page: Page,
+	role: 'admin' | 'user',
+	workspace: boolean
+) {
 	const nav = page.locator('#settings-tabs-container');
 	const tabs = nav.getByRole('tab');
 	const database = nav.getByRole('tab', { name: '数据库', exact: true });
 	const search = page.locator('#search-input-settings-modal');
-	// Both tabs used the same title, so check their panel ids independently.
-	const admin = page.locator('[aria-controls="tab-admin-ocu-skills"]');
-	const personal = page.locator('[aria-controls="tab-ocu_skills"]');
-
-	async function retiredAdminLink() {
-		await page.goto(DEEP_LINK);
+	const general = nav.locator('[aria-controls="tab-general"]');
+	for (const path of ['/?settings=general', PERSONAL_DEEP_LINK, DEEP_LINK]) {
+		await page.goto(path);
 		await expect(search).toBeVisible();
-		await expect(admin).toHaveCount(0);
+		await expect(general).toHaveAttribute('aria-selected', 'true');
+		await expect(
+			nav.locator('[aria-controls="tab-admin-ocu-skills"], [aria-controls="tab-ocu_skills"]')
+		).toHaveCount(0);
+		await expect(nav.getByRole('tab', { name: '工作区 Skills', exact: true })).toHaveCount(0);
 		await expect(page.locator('[data-cy^="ocu-skills-"]')).toHaveCount(0);
-		await expect(page.locator('[aria-controls="tab-general"]')).toHaveAttribute(
-			'aria-selected',
-			'true'
-		);
-		await expect(database).toBeVisible();
-		await database.click();
-		await expect(page.getByRole('heading', { name: '数据库', exact: true })).toBeVisible();
-		// Only the retired administrator tab used this search keyword.
-		await search.fill('zip');
-		await expect(page.getByText('未找到匹配项')).toBeVisible();
-		await expect(tabs).toHaveCount(0);
-		await search.fill('');
-		await expect(database).toBeVisible();
+		if (role === 'admin') {
+			await expect(database).toBeVisible();
+			await database.click();
+			await expect(page.getByRole('heading', { name: '数据库', exact: true })).toBeVisible();
+		} else {
+			await expect(database).toHaveCount(0);
+			await nav.locator('[aria-controls="tab-about"]').click();
+			await expect(page.locator('#tab-about')).toBeVisible();
+		}
+		if (path === PERSONAL_DEEP_LINK && role === 'admin') {
+			await general.click();
+			await expect(general).toHaveAttribute('aria-selected', 'true');
+			await adminScreenshot(
+				page,
+				workspace ? 'ocu-skills-personal-retired' : 'ocu-skills-workspace-off-deep-link'
+			);
+		}
+		for (const term of ['skills', 'zip']) {
+			await search.fill(term);
+			await expect(page.getByText('未找到匹配项')).toBeVisible();
+			await expect(tabs).toHaveCount(0);
+			if (term === 'skills' && path === DEEP_LINK && role === 'admin')
+				await adminScreenshot(
+					page,
+					workspace ? 'ocu-skills-admin-retired' : 'ocu-skills-workspace-off'
+				);
+			await search.fill('');
+			await expect(general).toBeVisible();
+		}
 	}
-
-	return { tabs, database, search, admin, personal, retiredAdminLink };
 }
 
 export async function openReader(context: BrowserContext) {
@@ -71,8 +90,11 @@ export async function openReader(context: BrowserContext) {
 export function skillRequests(page: Page, native?: string) {
 	const seen: string[] = [];
 	page.on('request', (request) => {
-		const { pathname } = new URL(request.url());
-		if (pathname.startsWith(SKILLS_PATH) || (native && pathname.startsWith(native)))
+		const { pathname, searchParams } = new URL(request.url());
+		// Ignore normal native suggestions and the unfiltered skill total.
+		const preference =
+			pathname === '/api/v1/skill-center/' && searchParams.get('kind') === 'uploaded';
+		if (preference || pathname.startsWith(SKILLS_PATH) || (native && pathname.startsWith(native)))
 			seen.push(`${request.method()} ${pathname}`);
 	});
 	return seen;

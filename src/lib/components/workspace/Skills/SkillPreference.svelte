@@ -34,7 +34,7 @@
 		pending = enabled;
 		const finish = skills.beginWrite();
 		try {
-			// Both views re-read disabled when this write finishes.
+			// The center re-reads disabled when this write finishes.
 			await toggleSkill(token, item.key, enabled);
 		} catch (error) {
 			checked = !item.disabled;
@@ -52,7 +52,6 @@
 
 {#if allowed}
 	<fieldset
-		data-cy="ocu-skills-pref-switch-{item.key}"
 		disabled={busy || pending !== null}
 		class="order-first flex items-center gap-1.5 text-xs text-gray-500 disabled:opacity-50 dark:text-gray-400"
 	>
