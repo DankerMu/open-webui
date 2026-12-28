@@ -476,3 +476,11 @@ WebUI 的技能表、授权、接口、聊天与工作空间界面、测试和�
 - Blast radius: 把加载失败当作失权会误导编辑者，按清单重建键会丢失绑定，使用私有详情或其他类型的同名记录会泄露或错报依赖。
 - Selected risk packs: API, Auth, Schema, Shared state, Resource limits, Error handling, Legacy compatibility, Documentation
 - Evidence floor: [任务 55.1](tasks.md) 及对应门禁。
+
+### #1338 · 一并发布原生技能时只更新公开状态
+
+- Issue type: bugfix
+- Fixture level: expanded（与上游建议一致，发布步骤会改变共享授权）
+- Blast radius: 回写旧授权列表会恢复已撤销的访问权或丢弃新授权。错认回执会导致提前重试智能体。
+- Selected risk packs: API, Auth, Schema, Shared state, Error handling, Legacy compatibility, Documentation
+- Evidence floor: [任务 56.1](tasks.md) 及对应门禁。

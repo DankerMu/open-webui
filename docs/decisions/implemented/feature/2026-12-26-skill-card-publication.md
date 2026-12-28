@@ -27,4 +27,4 @@ references: docs/plans/2026-12-08-agent-platform.md, webui-skill-center, DankerM
 
 ## Consequences
 
-撤回后若失去写权限，下一次列表读取会收起管理操作。技能的全局启用、个人添加与关闭状态仍独立保存。智能体发布对话框沿用原有调用方式。
+撤回后若失去写权限，下一次列表读取会收起管理操作。技能的全局启用、个人添加与关闭状态仍独立保存。智能体发布对话框的[原生技能发布步骤](2026-12-28-agent-native-publication.md)也已复用公开状态写入和回执校验。

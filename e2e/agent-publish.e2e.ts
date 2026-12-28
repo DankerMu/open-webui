@@ -1,6 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import * as fs from 'node:fs';
-import { admin, openAuthenticatedPage, test, type Admin } from './ocu-auth';
+import { admin, openAuthenticatedPage, post, test, type Admin } from './ocu-auth';
 import {
 	addGroup,
 	addKnowledge,
@@ -119,6 +119,10 @@ async function refusedOnDependencies(run: Run) {
 	const foreign = { id: `${prefix}-foreign`, name: `${prefix} foreign` };
 	await addSkill(api, foreign);
 	rows.skills.push(foreign.id);
+	const detail = '/api/v1/skills/id/' + skill.id;
+	const access = detail + '/access/update';
+	const initial = await post(api, access, { access_grants: [groupRead] });
+	expect(grantTriples(initial.access_grants)).toEqual([`group:${run.groupId}:read`]);
 	const bound = { id: knowledgeId, name: `${prefix} kb bound`, type: 'collection' };
 	const together = {
 		id: `${prefix}-together`,
@@ -161,8 +165,32 @@ async function refusedOnDependencies(run: Run) {
 		path: `${evidence}/agent-publish-together.png`,
 		animations: 'disabled'
 	});
+	// Replace the group after the author has confirmed the selection but before
+	// their POST reaches the server. Replaying a grant snapshot would undo this.
+	const recipient = (await stored(api, '/api/v1/skills/id/' + foreign.id)).user_id;
+	const named = { principal_type: 'user', principal_id: recipient, permission: 'read' };
+	const requests: string[] = [];
+	memberPage.on('request', (request) => {
+		const path = new URL(request.url()).pathname;
+		if (path === detail || path === access) requests.push(request.method() + ' ' + path);
+	});
+	await memberPage.route(
+		'**' + access,
+		async (route) => {
+			try {
+				const latest = await post(api, access, { access_grants: [named] });
+				expect(grantTriples(latest.access_grants)).toEqual([`user:${recipient}:read`]);
+			} finally {
+				await route.continue();
+			}
+		},
+		{ times: 1 }
+	);
+	const published = memberPage.waitForResponse('**' + access);
 	const publish = refusal.getByRole('button', { name: '一并发布', exact: true });
 	expect(await updateStatus(memberPage, () => publish.click())).toBe(400);
+	expect((await published).request().postDataJSON()).toEqual({ published: true });
+	expect(requests).toEqual(['POST ' + access]);
 	await expectRefusal(memberPage, [['技能', foreign.id, '未发布']]);
 	await expect(refusal.getByRole('checkbox')).toHaveCount(0);
 	await expect(publish).toHaveCount(0);
@@ -176,7 +204,7 @@ async function refusedOnDependencies(run: Run) {
 	]);
 	const skillGrants = async (id: string) =>
 		grantTriples((await stored(api, `/api/v1/skills/id/${id}`)).access_grants);
-	expect(await skillGrants(skill.id)).toEqual(['user:*:read']);
+	expect(await skillGrants(skill.id)).toEqual(['user:*:read', `user:${recipient}:read`].sort());
 	expect(await skillGrants(foreign.id)).toEqual([]);
 	// Hard: a click on a disabled button waits out the test's timeout and the cleanup with it.
 	await expect(update).toBeEnabled();

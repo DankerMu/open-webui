@@ -1277,7 +1277,7 @@ Minimal mergeable slice: atomic: 存量回显与保存需要同一套保留规�
 
 ## 56. [webui] 一并发布原生技能时只提交发布意图
 
-- [ ] 56.1 让卡片和编辑器共用的原生依赖发布步骤只发送 `{published:true}`，校验本人、管理和两项分享资格，读取返回的实际授权再决定是否重试。用 `make test-frontend` 验证。已撤销的组或新加的个人授权不被旧快照写回，拒绝和无通配成功响应都停在提示中，知识库原有流程不变。
+- [x] 56.1 让卡片和编辑器共用的原生依赖发布步骤只发送 `{published:true}`，校验本人、管理和两项分享资格，读取返回的实际授权再决定是否重试。用 `make test-frontend` 验证。已撤销的组或新加的个人授权不被旧快照写回，拒绝和无通配成功响应都停在提示中，知识库原有流程不变。
 
 归属：原生依赖发布
 
@@ -1290,6 +1290,13 @@ Minimal mergeable slice: atomic: 存量回显与保存需要同一套保留规�
 Suggested fixture level: expanded - 智能体发布与资源授权并发更新
 
 Minimal mergeable slice: atomic: 同一发布步骤必须既发正确意图又验证结果，才能安全地重试智能体请求。
+
+**#1338 验证范围**（任务 56.1）
+
+- 选用 Auth、Shared state。原生技能只允许本人、`unpublished`、具备 `workspace.skills`、`sharing.skills` 和 `sharing.public_skills` 时一并发布。管理员也必须是所有者。对照他人、缺失、各权限缺一、弹窗打开或等待期间资格变化。未选项无写入。
+- 选用 API、Schema。验证共用流程发往对应 ID 的 `access/update` 仅有 `{published:true}`，不读旧技能详情或提交授权数组。弹窗打开后撤销的组不恢复、新增的个人或组授权不丢失。仅匹配 ID 且存在用户通配读的有效回执才算成功。
+- 选用 Error handling、Legacy compatibility。拒绝、空或格式错误的回执、错误 ID、缺通配读或仅通配写均在弹窗指出失败项，不显示服务端原文、不继续或重试。保留已完成步骤；关闭后不再推进，全部成功仅重试一次。对照知识库原流程、创建与编辑和卡片入口，脚本包保持不可选。
+- 选用 Documentation。同步验证说明和决策。执行 `make test-frontend`、`make typecheck`、`make lint-scoped`、`make coverage-gate PART=frontend`、`make anti-drift`、`make doc-gate`、`make decisions-verify`、改动格式检查和 `make verify-ui`（可按 CI 分片），核对截图及无意外控制台或页面错误。不选 Config、File IO、Resource limits、Release，沿用现有接口、配置和发布范围。
 
 ## 57. [webui] 让被拒的智能体一并发布本人的包
 

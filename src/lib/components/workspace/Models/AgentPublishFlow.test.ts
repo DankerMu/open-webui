@@ -2,7 +2,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushSync, mount, tick, unmount } from 'svelte';
 import { getKnowledgeById, updateKnowledgeAccessGrants } from '$lib/apis/knowledge';
-import { getSkillById, updateSkillAccessGrants } from '$lib/apis/skills';
 import { user, type SessionUser } from '$lib/stores';
 import type { MissingEntry } from '$lib/utils/agent-publish';
 import { i18n } from '../../../../../test/ocu-workspace-fixtures';
@@ -12,7 +11,6 @@ vi.mock('$lib/apis/knowledge', () => ({
 	getKnowledgeById: vi.fn(),
 	updateKnowledgeAccessGrants: vi.fn()
 }));
-vi.mock('$lib/apis/skills', () => ({ getSkillById: vi.fn(), updateSkillAccessGrants: vi.fn() }));
 
 vi.mock('focus-trap', () => import('../../../../../test/focus-trap-double'));
 
@@ -57,6 +55,7 @@ afterEach(async () => {
 	if (component) await unmount(component);
 	component = undefined;
 	document.body.replaceChildren();
+	vi.unstubAllGlobals();
 	vi.resetAllMocks();
 });
 
@@ -184,10 +183,38 @@ const foreign: MissingEntry = { ...writer, id: 's9', owned: false, name: undefin
 const refusal = (entries: MissingEntry[]) => ({
 	detail: { code: 'agent_publish_blocked', message, missing: entries }
 });
-const clients = {
-	knowledge: [getKnowledgeById, updateKnowledgeAccessGrants],
-	skill: [getSkillById, updateSkillAccessGrants]
-} as const;
+const skillPath = '/api/v1/skills/id/s1';
+const old = { id: writer.id, access_grants: [group] };
+const named = { principal_type: 'user', principal_id: 'new', permission: 'read' };
+const receipt = { id: writer.id, access_grants: [named, wildcard] };
+
+function serveSkill(answer: () => Promise<Response>) {
+	// A detail read, if attempted, reports the old grant. The author must send only an intent.
+	const http = vi.fn(async (_path: string, options: RequestInit) =>
+		options.method === 'GET' ? Response.json(old) : answer()
+	);
+	vi.stubGlobal('fetch', http);
+	return http;
+}
+
+function expectIntent(http: ReturnType<typeof serveSkill>) {
+	expect(http).toHaveBeenCalledOnce();
+	const [path, init] = http.mock.calls[0];
+	expect(path).toBe(skillPath + '/access/update');
+	expect(init.method).toBe('POST');
+	expect(JSON.parse(String(init.body))).toEqual({ published: true });
+}
+
+const author = (id = 'author', manage = true) =>
+	({
+		id,
+		role: 'user',
+		permissions: {
+			workspace: { skills: manage },
+			sharing: { skills: true, public_skills: true, knowledge: true, public_knowledge: true }
+		}
+	}) as SessionUser;
+
 const checkboxes = () => [...document.querySelectorAll<HTMLButtonElement>('[role="checkbox"]')];
 const alert = () => document.querySelector('[data-cy="publish-blocked-error"]');
 const together = () =>
@@ -197,67 +224,200 @@ async function publishTogether() {
 	flushSync();
 	together()!.click();
 }
+
 describe('agent publish flow: publish together', () => {
+	it('publishes a knowledge base with the token of the call, then returns the retry', async () => {
+		vi.mocked(getKnowledgeById).mockResolvedValue({ id: handbook.id, access_grants: [group] });
+		vi.mocked(updateKnowledgeAccessGrants).mockResolvedValue({
+			id: handbook.id,
+			access_grants: [group, wildcard]
+		});
+		const flow = render();
+		localStorage.token = 'token-2';
+		const request = vi
+			.fn<[], Promise<unknown>>()
+			.mockRejectedValueOnce(refusal([handbook]))
+			.mockResolvedValueOnce({ id: 'a1' });
+		const result = flow.run(request);
+		await vi.waitFor(() => expect(checkboxes()).toHaveLength(1));
+		await publishTogether();
+		await expect(result).resolves.toEqual({ id: 'a1' });
+		expect(getKnowledgeById).toHaveBeenCalledWith('token-2', handbook.id);
+		expect(updateKnowledgeAccessGrants).toHaveBeenCalledWith('token-2', handbook.id, [
+			group,
+			wildcard
+		]);
+		expect(request).toHaveBeenCalledTimes(2);
+		flushSync();
+		expect(list()).toBeNull();
+	});
+
 	it.each([
-		['knowledge', handbook],
-		['skill', writer]
+		'read throws',
+		'read resolves null',
+		'update throws',
+		'update resolves null',
+		'answer lacks the wildcard'
+	])('a knowledge step fails when the %s: named, no retry, pending until close', async (form) => {
+		const read = vi.mocked(getKnowledgeById);
+		const update = vi.mocked(updateKnowledgeAccessGrants);
+		read.mockResolvedValue({ access_grants: [group] });
+		update.mockResolvedValue({ access_grants: [group, wildcard] });
+		if (form === 'read throws') read.mockRejectedValue('Not found');
+		if (form === 'read resolves null') read.mockResolvedValue(null);
+		if (form === 'update throws') update.mockRejectedValue('Denied');
+		if (form === 'update resolves null') update.mockResolvedValue(null);
+		if (form === 'answer lacks the wildcard') update.mockResolvedValue({ access_grants: [group] });
+		const request = vi.fn<[], Promise<unknown>>().mockRejectedValue(refusal([handbook]));
+		let settled = false;
+		const result = render()
+			.run(request)
+			.finally(() => (settled = true));
+		await vi.waitFor(() => expect(checkboxes()).toHaveLength(1));
+		await publishTogether();
+		await vi.waitFor(() => expect(alert()).not.toBeNull());
+		await settle();
+		expect(alert()?.textContent?.trim()).toBe('Could not make Handbook public');
+		expect(request).toHaveBeenCalledTimes(1);
+		expect(settled).toBe(false);
+		close();
+		await expect(result).resolves.toBeUndefined();
+	});
+
+	it('only submits the publication intent, preserving concurrent named changes, then retries once', async () => {
+		user.set(author());
+		const http = serveSkill(async () => Response.json(receipt));
+		const flow = render();
+		localStorage.token = 'token-2';
+		const request = vi
+			.fn<[boolean], Promise<unknown>>()
+			.mockRejectedValueOnce(refusal([writer, foreign]))
+			.mockResolvedValueOnce({ id: 'a1' });
+		const result = flow.run(request);
+		await vi.waitFor(() => expect(checkboxes()).toHaveLength(1));
+		await publishTogether();
+		await expect(result).resolves.toEqual({ id: 'a1' });
+		expectIntent(http);
+		expect(new Headers(http.mock.calls[0][1].headers).get('authorization')).toBe('Bearer token-2');
+		expect(request.mock.calls).toEqual([[false], [false]]);
+		expect(list()).toBeNull();
+	});
+
+	it.each([
+		['forbidden', { detail: message }, 403],
+		['not found', { detail: message }, 404],
+		['null', null, 200],
+		['another skill', { ...receipt, id: 'other' }, 200],
+		['missing ID', { access_grants: [wildcard] }, 200],
+		['malformed grants', { ...receipt, access_grants: [wildcard, {}] }, 200],
+		['missing grants', { id: writer.id }, 200],
+		['named only', old, 200],
+		['write only', { ...receipt, access_grants: [{ ...wildcard, permission: 'write' }] }, 200],
+		['anyone only', { ...receipt, access_grants: [{ ...wildcard, principal_type: 'anyone' }] }, 200]
 	] as const)(
-		'publishes a %s with the token of the call, then returns the retry',
-		async (kind, entry) => {
-			const [read, update] = clients[kind];
-			vi.mocked(read).mockResolvedValue({ id: entry.id, access_grants: [group] });
-			vi.mocked(update).mockResolvedValue({ id: entry.id, access_grants: [group, wildcard] });
-			const flow = render();
-			localStorage.token = 'token-2';
-			const request = vi
-				.fn<[], Promise<unknown>>()
-				.mockRejectedValueOnce(refusal([entry]))
-				.mockResolvedValueOnce({ id: 'a1' });
-			const result = flow.run(request);
-			await vi.waitFor(() => expect(checkboxes()).toHaveLength(1));
+		'stops on a skill reply (%s), without another step or retry',
+		async (_form, body, status) => {
+			const http = serveSkill(async () => Response.json(body, { status }));
+			const request = vi.fn<[], Promise<unknown>>().mockRejectedValue(refusal([writer, handbook]));
+			let settled = false;
+			const result = render()
+				.run(request)
+				.finally(() => (settled = true));
+			await vi.waitFor(() => expect(checkboxes()).toHaveLength(2));
 			await publishTogether();
-			await expect(result).resolves.toEqual({ id: 'a1' });
-			expect(read).toHaveBeenCalledWith('token-2', entry.id);
-			expect(update).toHaveBeenCalledWith('token-2', entry.id, [group, wildcard]);
-			expect(request).toHaveBeenCalledTimes(2);
-			flushSync();
-			expect(list()).toBeNull();
+			await settle();
+			expectIntent(http);
+			expect(alert()?.textContent?.trim()).toBe('Could not make Writer public');
+			expect(document.body.textContent).not.toContain(message);
+			expect(getKnowledgeById).not.toHaveBeenCalled();
+			expect(request).toHaveBeenCalledOnce();
+			expect(settled).toBe(false);
+			close();
+			await expect(result).resolves.toBeUndefined();
 		}
 	);
 
-	const failures: Array<[string, (kind: 'knowledge' | 'skill') => void]> = [
-		['the read throws', (kind) => vi.mocked(clients[kind][0]).mockRejectedValue('Not found')],
-		['the read resolves null', (kind) => vi.mocked(clients[kind][0]).mockResolvedValue(null)],
-		['the update throws', (kind) => vi.mocked(clients[kind][1]).mockRejectedValue('Denied')],
-		['the update resolves null', (kind) => vi.mocked(clients[kind][1]).mockResolvedValue(null)],
-		[
-			'the answer lacks the wildcard',
-			(kind) => vi.mocked(clients[kind][1]).mockResolvedValue({ access_grants: [group] })
-		]
-	];
-	it.each(
-		failures.flatMap(([form, arrange]) =>
-			(['knowledge', 'skill'] as const).map((kind) => [kind, form, arrange] as const)
-		)
-	)(
-		'a %s step fails when %s: named, no retry, pending until the close',
-		async (kind, _form, arrange) => {
-			const [read, update] = clients[kind];
-			vi.mocked(read).mockResolvedValue({ access_grants: [group] });
-			vi.mocked(update).mockResolvedValue({ access_grants: [group, wildcard] });
-			arrange(kind);
-			const entry = kind === 'knowledge' ? handbook : writer;
-			const flow = render();
-			const request = vi.fn<[], Promise<unknown>>().mockRejectedValue(refusal([entry]));
-			let settled = false;
-			const result = flow.run(request).finally(() => (settled = true));
-			await vi.waitFor(() => expect(checkboxes()).toHaveLength(1));
+	it('does not act on a refusal received after the login changed', async () => {
+		user.set(author());
+		const pending = Promise.withResolvers<void>();
+		const result = render().run(() => pending.promise);
+		user.set(author('other'));
+		pending.reject(refusal([writer]));
+		await settle();
+		expect(list()).toBeNull();
+		await expect(result).resolves.toBeUndefined();
+	});
+
+	it('drops the refusal when another tab signs out before any action', async () => {
+		user.set(author());
+		const http = serveSkill(async () => Response.json(receipt));
+		const request = vi.fn<[], Promise<unknown>>().mockRejectedValue(refusal([writer]));
+		const result = render().run(request);
+		await vi.waitFor(() => expect(checkboxes()).toHaveLength(1));
+		localStorage.removeItem('token');
+		window.dispatchEvent(new Event('storage'));
+		await settle();
+		expect(list()).toBeNull();
+		expect(http).not.toHaveBeenCalled();
+		expect(request).toHaveBeenCalledOnce();
+		await expect(result).resolves.toBeUndefined();
+	});
+
+	it.each(['account', 'storage', 'unmount', 'permission'])(
+		'stops after a pending write when the author loses access via %s',
+		async (change) => {
+			user.set(author());
+			const pending = Promise.withResolvers<Response>();
+			const http = serveSkill(() => pending.promise);
+			const request = vi.fn<[], Promise<unknown>>().mockRejectedValue(refusal([writer, handbook]));
+			const result = render().run(request);
+			await vi.waitFor(() => expect(checkboxes()).toHaveLength(2));
 			await publishTogether();
-			await vi.waitFor(() => expect(alert()).not.toBeNull());
 			await settle();
-			expect(alert()?.textContent?.trim()).toBe(`Could not make ${entry.name} public`);
-			expect(request).toHaveBeenCalledTimes(1);
-			expect(settled).toBe(false);
+			if (change === 'account') user.set(author('other'));
+			if (change === 'storage') {
+				localStorage.removeItem('token');
+				window.dispatchEvent(new Event('storage'));
+			}
+			if (change === 'permission') user.set(author('author', false));
+			if (change === 'unmount') {
+				await unmount(component!);
+				component = undefined;
+			}
+			pending.resolve(Response.json(receipt));
+			await settle();
+			expect(getKnowledgeById).not.toHaveBeenCalled();
+			expect(request).toHaveBeenCalledOnce();
+			expectIntent(http);
+			if (change === 'permission') {
+				expect(alert()?.textContent).toContain('Writer');
+				close();
+			}
+			await expect(result).resolves.toBeUndefined();
+		}
+	);
+
+	it.each([false, true])(
+		'losing permission cancels a queued skill even if restored: %s',
+		async (restore) => {
+			user.set(author());
+			const http = serveSkill(async () => Response.json(receipt));
+			const held = Promise.withResolvers<{ access_grants: (typeof wildcard)[] }>();
+			vi.mocked(getKnowledgeById).mockResolvedValue({ access_grants: [group] });
+			vi.mocked(updateKnowledgeAccessGrants).mockReturnValueOnce(held.promise);
+			const request = vi.fn<[], Promise<unknown>>().mockRejectedValue(refusal([handbook, writer]));
+			const result = render().run(request);
+			await vi.waitFor(() => expect(checkboxes()).toHaveLength(2));
+			await publishTogether();
+			await vi.waitFor(() => expect(updateKnowledgeAccessGrants).toHaveBeenCalledOnce());
+			user.set(author('author', false));
+			await tick();
+			if (restore) user.set(author());
+			held.resolve({ access_grants: [group, wildcard] });
+			await settle();
+			expect(http).not.toHaveBeenCalled();
+			expect(request).toHaveBeenCalledOnce();
+			expect(alert()?.textContent).toContain('Writer');
 			close();
 			await expect(result).resolves.toBeUndefined();
 		}
@@ -273,7 +433,7 @@ describe('agent publish flow: publish together', () => {
 			.fn<[], Promise<unknown>>()
 			.mockRejectedValueOnce(refusal([handbook, writer, unnamed]))
 			.mockRejectedValueOnce(refusal([handbook, unnamed]));
-		vi.mocked(getSkillById).mockResolvedValue(null);
+		const http = serveSkill(async () => Response.json(null));
 		const flow = render();
 		let settled = false;
 		const result = flow.run(request, knowledge).finally(() => (settled = true));
@@ -300,7 +460,7 @@ describe('agent publish flow: publish together', () => {
 		expect(settled).toBe(false);
 		close();
 		await expect(result).resolves.toBeUndefined();
-		expect(getSkillById).not.toHaveBeenCalled();
+		expect(http).not.toHaveBeenCalled();
 	});
 
 	it('rethrows another error of the retry as the same object', async () => {
@@ -325,8 +485,9 @@ describe('agent publish flow: publish together', () => {
 	it('a step fails half way: the knowledge base stays public, the request is not repeated', async () => {
 		vi.mocked(getKnowledgeById).mockResolvedValue({ access_grants: [group] });
 		vi.mocked(updateKnowledgeAccessGrants).mockResolvedValue({ access_grants: [group, wildcard] });
-		vi.mocked(getSkillById).mockResolvedValue({ access_grants: [] });
-		vi.mocked(updateSkillAccessGrants).mockRejectedValue('server text 41aa');
+		const http = serveSkill(async () =>
+			Response.json({ detail: 'server text 41aa' }, { status: 403 })
+		);
 		const request = vi.fn<[], Promise<unknown>>().mockRejectedValue(refusal([handbook, writer]));
 		const flow = render();
 		let settled = false;
@@ -340,6 +501,7 @@ describe('agent publish flow: publish together', () => {
 		expect(request).toHaveBeenCalledTimes(1);
 		expect(alert()?.textContent?.trim()).toBe('Could not make Writer public');
 		expect(document.body.textContent).not.toContain('server text 41aa');
+		expectIntent(http);
 		expect(settled).toBe(false);
 		close();
 		await expect(result).resolves.toBeUndefined();

@@ -1,12 +1,12 @@
 <script lang="ts">
-	import { getContext, tick } from 'svelte';
+	import { getContext, onDestroy, tick } from 'svelte';
 	import type { Writable } from 'svelte/store';
 	import type { i18n as i18nType } from 'i18next';
 
 	import { getKnowledgeById, updateKnowledgeAccessGrants } from '$lib/apis/knowledge';
-	import { getSkillById, updateSkillAccessGrants } from '$lib/apis/skills';
+	import { setSkillPublication } from '$lib/apis/skill-center';
 	import ConfirmDialog from '$lib/components/common/ConfirmDialog.svelte';
-	import { user } from '$lib/stores';
+	import { skills, user } from '$lib/stores';
 	import {
 		dependentsOf,
 		isPublished,
@@ -21,28 +21,40 @@
 
 	type Outcome = 'close' | 'retry' | 'agree' | 'decline';
 
-	let missing: MissingEntry[] | null = null;
+	let missing: { entries: MissingEntry[]; current: () => boolean } | null = null;
 	let names: Record<string, string> = {};
 	let teams: Dependent[] | null = null;
 	// The texts of the open confirmation: a delete's, else an unpublish's.
 	let deleting = false;
 	let settle: (outcome: Outcome) => void = () => {};
 
-	// Per kind: the read and the access update; each throws the server's detail, or resolves null.
-	const CLIENTS = {
-		knowledge: [getKnowledgeById, updateKnowledgeAccessGrants],
-		skill: [getSkillById, updateSkillAccessGrants]
-	} as const;
+	// Ownership in the refusal belongs to the login that sent the original request.
+	let disposed = false;
+	onDestroy(() => {
+		disposed = true;
+		settle('close');
+	});
+	function checkLogin() {
+		if (missing && !missing.current()) settle('close');
+	}
+	onDestroy(user.subscribe(checkLogin));
 
 	// One step of 一并发布: fails unless the stored grants hold `user:*:read` afterwards, since the
 	// grant filter removes the wildcard with status 200 from a caller who may not publish.
 	async function publish(entry: MissingEntry) {
-		// The dialog offers only these two kinds.
-		const [read, update] = CLIENTS[entry.kind as keyof typeof CLIENTS];
+		if (!missing?.current() || disposed) return settle('close');
 		const token = localStorage.token;
-		const row = await read(token, entry.id);
+		if (entry.kind === 'skill') {
+			return setSkillPublication(token, { kind: 'native', key: entry.id }, true);
+		}
+		if (entry.kind !== 'knowledge') throw new Error('Unsupported dependency');
+		const row = await getKnowledgeById(token, entry.id);
 		if (!row) throw new Error(`${entry.kind} ${entry.id}: no row`);
-		const stored = await update(token, entry.id, setPublished(row.access_grants ?? [], true));
+		const stored = await updateKnowledgeAccessGrants(
+			token,
+			entry.id,
+			setPublished(row.access_grants ?? [], true)
+		);
 		if (!stored) throw new Error(`${entry.kind} ${entry.id}: no answer`);
 		if (!isPublished(stored.access_grants ?? []))
 			throw new Error(`${entry.kind} ${entry.id}: not public`);
@@ -85,6 +97,7 @@
 		action: 'unpublish' | 'delete' = 'unpublish'
 	): Promise<T | undefined> {
 		const named = namesOf(knowledge);
+		const current = skills.bindViewer();
 		let confirm = false;
 		try {
 			for (;;) {
@@ -96,10 +109,12 @@
 				}
 				const entries = missingOf(error);
 				const dependents = confirm ? null : dependentsOf(error);
+				if (disposed) return undefined;
 				if (entries) {
+					if (!current()) return undefined;
 					const outcome = await ask(() => {
 						names = named;
-						missing = entries;
+						missing = { entries, current };
 					});
 					missing = null;
 					if (outcome === 'close') return undefined;
@@ -118,6 +133,7 @@
 				} else throw error;
 				// The old instance is gone before a new refusal mounts the next one.
 				await tick();
+				if (disposed || (entries && !current())) return undefined;
 			}
 		} finally {
 			names = {};
@@ -125,9 +141,11 @@
 	}
 </script>
 
+<svelte:window on:storage={checkLogin} />
+
 {#if missing}
 	<PublishBlockedDialog
-		{missing}
+		missing={missing.entries}
 		{names}
 		user={$user}
 		onPublish={publish}
