@@ -6,6 +6,7 @@ import {
 	FAILURE_TEXT,
 	fixtures,
 	hold,
+	inChat,
 	MODEL,
 	openNewChat,
 	prompt,
@@ -416,7 +417,7 @@ const stubTwo = (page: Page) =>
 		page,
 		MODELS.map((id) => ({ id, name: id }))
 	);
-const cursor = (page: Page, id: string) => page.locator(`#message-${id} .animate-pulse`);
+const cursor = (page: Page, id: string) => inChat(page, `#message-${id} .animate-pulse`);
 
 // P5's state, then a message from the composer: the page saves the chat with the send's two
 // replies not done, and the stub holds the completion, so the backend never processes it (the
@@ -506,15 +507,15 @@ async function afterRead(page: Page, path: string, resume: () => void) {
 async function checkY(page: Page, y: string, done: boolean) {
 	await expect(page, 'the page is on Y').toHaveURL(`/c/${y}`);
 	await expect(page).toHaveTitle(/^Load Y /);
-	await expect(page.locator('#message-u1')).toContainText('text of Load Y');
+	await expect(inChat(page, '#message-u1')).toContainText('text of Load Y');
 	if (done) {
-		await expect(page.locator('#message-a1')).toContainText('reply to Load Y');
+		await expect(inChat(page, '#message-a1')).toContainText('reply to Load Y');
 		await expect(stopButton(page)).toBeHidden();
 	} else {
 		await expect(cursor(page, 'a1'), "Y's reply shows its loading cursor").toBeVisible();
 		await expect(stopButton(page), 'Stop shows').toBeVisible();
 		await expect(
-			page.locator('#message-a1 button[aria-label="Regenerate"]'),
+			inChat(page, '#message-a1 button[aria-label="Regenerate"]'),
 			"Y's reply has no Regenerate"
 		).toHaveCount(0);
 	}
@@ -634,18 +635,20 @@ const listPath = '/api/v1/chats/';
 const tagsPath = listPath + 'all/tags';
 
 async function saveY(page: Page, y: string) {
-	await editUserMessage(page, '#message-u1', 'edited Y');
+	const row = await editUserMessage(page, '#message-u1', 'edited Y');
 	const response = page.waitForResponse(
 		(res) =>
 			new URL(res.url()).pathname === listPath + y &&
 			res.request().method() === 'POST' &&
 			res.request().postDataJSON().chat.history
 	);
-	await page.locator('#save-edit-message-button').click();
+	await row.locator('#save-edit-message-button').click();
 	const saved = await response;
 	expect(saved.ok()).toBe(true);
 	const sent = saved.request().postDataJSON().chat;
 	expect(Object.keys(sent.history.messages).sort()).toEqual(['a1', 'u1']);
+	const { u1, a1 } = sent.history.messages;
+	expect([u1.content, a1.content]).toEqual(['edited Y', 'reply to Load Y']);
 	expect(JSON.stringify(sent)).not.toContain('Load X');
 	const rows = await savedMessages(page, y);
 	expect(Object.keys(rows).sort()).toEqual(['a1', 'u1']);
@@ -672,7 +675,7 @@ for (const [id, type, messageId, mode] of [
 		const headers = { Authorization: `Bearer ${await token(page)}` };
 		try {
 			await openNewChat(page, `/c/${x}`);
-			await expect(page.locator('#message-' + messageId)).toContainText('reply to Load X');
+			await expect(inChat(page, '#message-' + messageId)).toContainText('reply to Load X');
 			await page.getByRole('button', { name: 'Open Sidebar' }).first().click();
 			const path =
 				type === 'chat:title' ? listPath : mode === 'reject tags' ? tagsPath : listPath + x;
@@ -692,6 +695,14 @@ for (const [id, type, messageId, mode] of [
 			// A successful tag row read starts another request. Await that last response too.
 			await afterRead(page, type === 'chat:tags' && !rejected ? tagsPath : path, request.release);
 			if (rejected) await rejected();
+			if (id === 'E3') {
+				await page.locator(`#sidebar a[href="/c/${x}"]`).hover();
+				const preview = page.locator(`#chat-hover-preview-messages-${x} #message-u1`);
+				await expect(preview).toContainText('text of Load X');
+				await expect(preview).toBeVisible();
+				await expect(inChat(page, '#message-u1')).toBeVisible();
+				await page.screenshot({ path: test.info().outputPath('chat-and-preview.png') });
+			}
 			await checkY(page, y, true);
 			await expect(page.locator('#chat-input'), 'Y still owns its editable row').toBeVisible();
 			await saveY(page, y);
