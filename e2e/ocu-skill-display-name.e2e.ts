@@ -13,7 +13,9 @@ import { hold } from './chat-send-fixtures';
 import {
 	archive,
 	UPLOAD_PATH,
-	DEEP_LINK,
+	adminScreenshot,
+	packageCard,
+	packageManager,
 	INVOICE,
 	INVOICE_FIXTURE,
 	PERSONAL_DEEP_LINK,
@@ -42,7 +44,7 @@ const displayNameSaved = (page: Page) =>
 	);
 
 const labelButton = (page: Page, key: string) =>
-	page.locator('#skill-item-uploaded-' + key).getByRole('button', { name: '显示名', exact: true });
+	packageCard(page, key).getByRole('button', { name: '显示名', exact: true });
 
 // A label editor can be destroyed while the server is still processing its save.
 async function reopenDuringSave(page: Page, key: string, open: Locator, label: string) {
@@ -69,7 +71,7 @@ async function reopenDuringSave(page: Page, key: string, open: Locator, label: s
 		pending.release();
 	}
 	expect((await reply).status()).toBe(200);
-	const card = page.locator('#skill-item-uploaded-' + key);
+	const card = packageCard(page, key);
 	await expect(card.getByText(label || key, { exact: true })).toBeVisible();
 	await open.click();
 	await expect(field).toBeEnabled();
@@ -106,7 +108,7 @@ test('center: an owner saves, corrects and clears a package label without changi
 			};
 			const before = await stored();
 			await editor.goto('/workspace/skills');
-			const card = editor.locator('#skill-item-uploaded-' + key);
+			const card = packageCard(editor, key);
 			const edit = labelButton(editor, key);
 			const field = editor.getByRole('textbox', { name: '显示名', exact: true });
 			const setLabel = async (label: string, status: number) => {
@@ -175,7 +177,7 @@ test('center: an owner saves, corrects and clears a package label without changi
 	checks(0);
 });
 
-test('admin tab: a saved display name survives a reload; a rejected one keeps the typed text', async ({
+test('administrator at the center: a saved display name survives a reload; a rejected one keeps the typed text', async ({
 	page
 }) => {
 	const checkErrors = collectErrors(page, DISPLAY_NAME_PATH);
@@ -185,7 +187,11 @@ test('admin tab: a saved display name survives a reload; a rejected one keeps th
 	try {
 		await uploadRaw(api, INVOICE_FIXTURE);
 
-		await page.goto(DEEP_LINK);
+		await page.goto('/workspace/skills');
+		const manage = packageManager(page);
+		const edit = labelButton(page, INVOICE);
+		await manage.click();
+		expect(new URL(page.url()).pathname).toBe('/workspace/skills');
 		const field = byCy(page, `ocu-skills-display-name-input-${INVOICE}`);
 		const save = byCy(page, `ocu-skills-display-name-save-${INVOICE}`);
 		await expect(field).toHaveValue('');
@@ -194,14 +200,11 @@ test('admin tab: a saved display name survives a reload; a rejected one keeps th
 		await save.click();
 		expect((await saved).status()).toBe(200);
 
+		await expect(packageCard(page, INVOICE)).toContainText(DISPLAY_NAME);
 		await page.reload();
-		await expect(page.locator('#chat-input')).toBeVisible();
-		await page.goto(DEEP_LINK);
+		await manage.click();
 		await expect(field).toHaveValue(DISPLAY_NAME);
-		await page.screenshot({
-			path: `${evidence}/ocu-skill-display-name-admin.png`,
-			fullPage: true
-		});
+		await adminScreenshot(page, 'ocu-skill-display-name-admin');
 
 		await field.fill(TOO_LONG);
 		const rejected = displayNameSaved(page);
@@ -217,12 +220,8 @@ test('admin tab: a saved display name survives a reload; a rejected one keeps th
 			expect.objectContaining({ name: INVOICE, display_name: DISPLAY_NAME })
 		);
 
-		await page.goto('/workspace/skills' + new URL(DEEP_LINK, page.url()).search);
-		await reopenDuringSave(page, INVOICE, labelButton(page, INVOICE), '从设置保存');
-		await page.keyboard.press('Escape');
-		const manage = page.getByRole('button', { name: '管理 · 脚本包', exact: true });
-		await manage.click();
-		await reopenDuringSave(page, INVOICE, manage, '管理清单修改');
+		await reopenDuringSave(page, INVOICE, edit, '从管理清单保存');
+		await reopenDuringSave(page, INVOICE, manage, '从卡片保存');
 		await page.keyboard.press('Escape');
 	} finally {
 		await removeQuietly(api, `${SKILLS_PATH}/${INVOICE}`);

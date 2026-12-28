@@ -3,8 +3,9 @@ import { readFileSync } from 'node:fs';
 import * as path from 'node:path';
 import { expect, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import { openAuthenticatedPage, post, type Admin } from './ocu-auth';
-import { context } from './ocu-fixtures';
+import { context, evidence } from './ocu-fixtures';
 import { hold } from './chat-send-fixtures';
+import { collectErrors } from './agent-fixtures';
 
 // smoke/fixtures/ocu-invoice-builder.zip (sha256 d421e2f8c090b3cf6b43784077603066e39462964a6ef193b92fec7a2333080c)
 // holds one SKILL.md named invoice-builder; it was built from the repo root with:
@@ -34,58 +35,103 @@ export async function openReader(context: BrowserContext) {
 	return reader;
 }
 
-// Return a committed settings write while a different access read occupies the center.
-export async function overlapPackageAccess(
-	page: Page,
-	open: Locator,
-	published: Locator,
-	makePublic: boolean
-) {
-	await page.goto('/workspace/skills' + new URL(DEEP_LINK, page.url()).search);
-	await expect(published).toBeChecked({ checked: !makePublic });
-	await byCy(page, 'ocu-skills-access-' + INVOICE).click();
-	const dialog = page.getByRole('dialog');
+/** Browser requests to the skill routes; page.request API calls never pass through the page. */
+export function skillRequests(page: Page, native?: string) {
+	const seen: string[] = [];
+	page.on('request', (request) => {
+		const { pathname } = new URL(request.url());
+		if (pathname.startsWith(SKILLS_PATH) || (native && pathname.startsWith(native)))
+			seen.push(`${request.method()} ${pathname}`);
+	});
+	return seen;
+}
+
+export async function adminScreenshot(page: Page, name: string) {
+	// Svelte animates the modal's inner panel, or the dialog itself for confirmation.
+	const panel = page.locator('[role="dialog"].modal > div, [role="dialog"]:not(.modal)');
+	if (await panel.count()) await expect(panel).toHaveCSS('opacity', '1');
+	await page.screenshot({
+		path: `${evidence}/${name}.png`,
+		fullPage: true,
+		animations: 'disabled'
+	});
+}
+
+export const packageCard = (page: Page, key: string) => page.locator('#skill-item-uploaded-' + key);
+export const packageManager = (page: Page) =>
+	page.getByRole('button', { name: '管理 · 脚本包', exact: true });
+export const accessButton = (row: Locator) =>
+	row.getByRole('button', { name: '访问', exact: true });
+
+// A grant save disables both entry points in its own center. A second tab of
+// the same administrator can read while the committed response is in flight.
+export async function overlapPackageAccess(page: Page, published: Locator, makePublic: boolean) {
+	const reader = await page.context().newPage();
+	const check = collectErrors(reader);
+	const requests = skillRequests(reader);
 	const committed = Promise.withResolvers<void>();
 	const reply = Promise.withResolvers<void>();
-	const path = SKILLS_PATH + '/' + INVOICE + '/access';
-	await page.route(
-		'**' + path,
-		async (route) => {
-			const response = await route.fetch();
-			expect(response.status()).toBe(200);
-			committed.resolve();
-			await reply.promise;
-			await route.fulfill({ response });
-		},
-		{ times: 1 }
-	);
+	const path = SKILLS_PATH + '/' + INVOICE;
+	const card = packageCard(page, INVOICE);
+	const other = packageCard(reader, INVOICE);
+	const otherPublished = other.getByRole('switch', { name: '发布', exact: true });
+	const open = makePublic ? packageManager(reader) : accessButton(other);
+	const origin = (tab: Page) => tab.evaluate(() => performance.timeOrigin);
 	try {
-		await dialog
-			.last()
-			.locator('select#models')
-			.selectOption(makePublic ? 'public' : 'private');
+		await reader.goto('/workspace/skills');
+		await expect(otherPublished).toBeChecked({ checked: !makePublic });
+		await expect(published).toBeChecked({ checked: !makePublic });
+		const origins = await Promise.all([origin(page), origin(reader)]);
+		await page.route(
+			'**' + path + '/access',
+			async (route) => {
+				const response = await route.fetch();
+				expect(response.status()).toBe(200);
+				committed.resolve();
+				await reply.promise;
+				await route.fulfill({ response });
+			},
+			{ times: 1 }
+		);
+		await accessButton(card).click();
+		const dialog = page.getByRole('dialog');
+		await dialog.locator('select#models').selectOption(makePublic ? 'public' : 'private');
 		await committed.promise;
-		await dialog.last().getByRole('button').first().click();
-		await expect(dialog.locator('select#models')).toHaveCount(0);
-		await page.keyboard.press('Escape');
+		await dialog.getByRole('button').first().click();
 		await expect(dialog).toHaveCount(0);
-		await expect(byCy(page, 'ocu-skills-access-' + INVOICE)).toHaveCount(0);
-		const read = await hold(page, SKILLS_PATH + '/admin', 'GET');
+		await expect(accessButton(card)).toBeDisabled();
+		await expect(packageManager(page)).toBeDisabled();
+
+		// A real personal write wakes the reader's mounted center while its
+		// management list or card access request is still waiting.
+		const toggle = await hold(reader, path + '/toggle', 'POST');
+		const read = await hold(reader, SKILLS_PATH + '/admin', 'GET');
 		try {
+			await other.getByRole('switch', { name: INVOICE, exact: true }).click();
+			await toggle.reached;
 			await open.click();
 			await read.reached;
-			const refreshed = page.waitForResponse(
+			const refreshed = reader.waitForResponse(
 				(response) => new URL(response.url()).pathname === '/api/v1/skill-center/'
 			);
 			reply.resolve();
+			await expect(published).toBeChecked({ checked: makePublic });
+			toggle.release();
 			expect((await refreshed).status()).toBe(200);
+			await expect(otherPublished).toBeChecked({ checked: makePublic });
 		} finally {
+			toggle.release();
 			read.release();
 		}
 		await expect(open).toBeEnabled();
-		await expect(published).toBeChecked({ checked: makePublic });
+		expect(requests.filter((request) => request.startsWith('POST'))).toEqual([
+			'POST ' + path + '/toggle'
+		]);
+		expect(await Promise.all([origin(page), origin(reader)])).toEqual(origins);
+		check(0);
 	} finally {
 		reply.resolve();
+		await reader.close();
 	}
 }
 

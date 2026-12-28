@@ -15,7 +15,10 @@ import { admin, post, test } from './ocu-auth';
 import { evidence } from './ocu-fixtures';
 import { hold } from './chat-send-fixtures';
 import {
-	DEEP_LINK,
+	accessButton as access,
+	packageCard,
+	packageManager,
+	skillRequests,
 	INVOICE,
 	INVOICE_FIXTURE,
 	SKILLS_PATH,
@@ -609,8 +612,7 @@ test('administrator grants separate access to same-key skills and a management-o
 		const userGrant = { principal_type: 'user', principal_id: member.id, permission: 'read' };
 		const groupGrant = { principal_type: 'group', principal_id: groups[0], permission: 'read' };
 		const manual = page.locator('#skill-item-native-' + INVOICE);
-		const pack = page.locator('#skill-item-uploaded-' + INVOICE);
-		const access = (row: Locator) => row.getByRole('button', { name: '访问', exact: true });
+		const pack = packageCard(page, INVOICE);
 		const published = (row: Locator) => row.getByRole('switch', { name: '发布', exact: true });
 		const dialog = page.getByRole('dialog').last();
 		const visibility = dialog.locator('select#models');
@@ -637,12 +639,7 @@ test('administrator grants separate access to same-key skills and a management-o
 				.getByRole('button')
 				.click();
 		};
-		const requests: string[] = [];
-		page.on('request', (req) => {
-			const pathname = new URL(req.url()).pathname;
-			if (pathname.startsWith(SKILLS_PATH) || pathname.startsWith(native))
-				requests.push(req.method() + ' ' + pathname);
-		});
+		const requests = skillRequests(page, native);
 		await page.goto('/workspace/skills');
 		await expect(access(manual)).toBeEnabled();
 		await expect(access(pack)).toBeEnabled();
@@ -693,27 +690,31 @@ test('administrator grants separate access to same-key skills and a management-o
 		await expect.poll(packageGrants).toEqual([groupGrant]);
 		await page.keyboard.press('Escape');
 
-		// The old settings overlay can still edit the same package over a mounted center.
-		await page.goto('/workspace/skills' + new URL(DEEP_LINK, page.url()).search);
-		await expect(published(pack)).not.toBeChecked();
-		await page.locator('[data-cy="ocu-skills-access-' + INVOICE + '"]').click();
+		// Grant edits in the management list update the mounted card.
+		await expect(page.getByRole('dialog')).toHaveCount(0);
+		const manage = packageManager(page);
+		await manage.click();
+		await access(dialog).click();
 		await expect(visibility).toHaveValue('private');
 		await visibility.selectOption('public');
 		await expect(published(pack)).toBeChecked();
 		await visibility.selectOption('private');
 		await expect.poll(packageGrants).toEqual([groupGrant]);
 		await expect(published(pack)).not.toBeChecked();
-		const manage = page.getByRole('button', { name: '管理 · 脚本包', exact: true });
+		await page.keyboard.press('Escape');
+		await expect(page.getByRole('dialog')).toHaveCount(1);
+		await page.keyboard.press('Escape');
+		await expect(dialog).toHaveCount(0);
 		const writes = () => requests.filter((req) => req === 'POST ' + path + '/access').length;
 		const before = writes();
-		await overlapPackageAccess(page, manage, published(pack), true);
+		await overlapPackageAccess(page, published(pack), true);
 		expect(writes()).toBe(before + 1);
 		expect(await packageGrants()).toContainEqual({
 			...groupGrant,
 			principal_type: 'user',
 			principal_id: '*'
 		});
-		await overlapPackageAccess(page, access(pack), published(pack), false);
+		await overlapPackageAccess(page, published(pack), false);
 		expect(writes()).toBe(before + 2);
 		expect(await packageGrants()).toEqual([groupGrant]);
 		await page.goto('/workspace/skills');

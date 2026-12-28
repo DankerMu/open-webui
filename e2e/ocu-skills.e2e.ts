@@ -2,6 +2,7 @@ import * as path from 'node:path';
 import { expect, type Page } from '@playwright/test';
 import { admin, openAuthenticatedPage, post, test } from './ocu-auth';
 import {
+	addGroup,
 	addMember,
 	addSkill,
 	cleanUp,
@@ -20,7 +21,11 @@ import {
 	STUB_MODEL,
 	STUB_REPLY,
 	UPLOAD_PATH,
+	accessButton,
+	adminScreenshot,
 	byCy,
+	packageCard,
+	skillRequests,
 	enableStubProvider,
 	leaveChat,
 	openInChinese,
@@ -45,16 +50,6 @@ const settingsSearch = (page: Page) => page.locator('#search-input-settings-moda
 // Both tabs carry the title TAB; their panel ids tell them apart.
 const adminTab = (page: Page) => page.locator('[aria-controls="tab-admin-ocu-skills"]');
 const personalTab = (page: Page) => page.locator('[aria-controls="tab-ocu_skills"]');
-
-/** Browser requests to the skill routes; page.request API calls never pass through the page. */
-function skillRequests(page: Page) {
-	const seen: string[] = [];
-	page.on('request', (request) => {
-		const { pathname } = new URL(request.url());
-		if (pathname.startsWith(SKILLS_PATH)) seen.push(`${request.method()} ${pathname}`);
-	});
-	return seen;
-}
 
 async function search(page: Page, query: string) {
 	await settingsSearch(page).fill(query);
@@ -85,9 +80,25 @@ async function sendAs(page: Page, modelId: string) {
 	return { body: answer.request().postDataJSON(), chatId: (await answer.json()).chat_id as string };
 }
 
-test('admin tab: upload, reason, stored access, cancelled and confirmed delete', async ({
-	page
-}) => {
+test('admin tab: deep link and search stay available', async ({ page }) => {
+	const check = collectErrors(page);
+	await openInChinese(page);
+	await page.goto(DEEP_LINK);
+	await expect(adminTab(page)).toHaveAttribute('aria-selected', 'true');
+	await expect(personalTab(page)).toHaveAttribute('aria-selected', 'false');
+	await expect(byCy(page, 'ocu-skills-notice-revocation')).toBeVisible();
+	await search(page, 'skills');
+	await expect(settingsTabs(page)).toHaveCount(2);
+	await expect(tabNamed(page, TAB)).toHaveCount(2);
+	await expect(personalTab(page)).toHaveCount(1);
+	await expect(adminTab(page)).toHaveCount(1);
+	await search(page, '');
+	await expect(tabNamed(page, '数据库')).toBeVisible();
+	await adminScreenshot(page, 'ocu-skills-admin-tab');
+	check(0);
+});
+
+test('administrator: upload, rejection, grants and delete in the center', async ({ page }) => {
 	const requests = skillRequests(page);
 	const checkErrors = collectErrors(page, UPLOAD_PATH);
 	await openInChinese(page);
@@ -95,42 +106,31 @@ test('admin tab: upload, reason, stored access, cancelled and confirmed delete',
 	await removeQuietly(api, `${SKILLS_PATH}/${SKILL}`);
 	let groupId: string | null = null;
 	try {
-		// Editing packs from an overlay must refresh the workspace underneath it.
-		const workspace = '/workspace/models' + new URL(DEEP_LINK, page.url()).search;
 		const total = page.locator('[data-workspace-tab="skills"] span').nth(1);
 		const all = await api.request.get('/api/v1/skill-center/?view=all&page=1', {
 			headers: api.headers
 		});
 		const beforeUpload = (await all.json()).total;
-		await page.goto(workspace);
-		await expect(adminTab(page)).toHaveAttribute('aria-selected', 'true');
+		await page.goto('/workspace/skills');
 		await expect(total).toHaveText(String(beforeUpload));
-		await expect(personalTab(page)).toHaveAttribute('aria-selected', 'false');
-		await expect(byCy(page, 'ocu-skills-notice-revocation')).toBeVisible();
-		await expect(byCy(page, 'ocu-skills-notice-replacement')).toBeVisible();
-
-		// Positive control for the workspace-off search: with the flag on, `skills` finds both tabs.
-		await search(page, 'skills');
-		await expect(settingsTabs(page)).toHaveCount(2);
-		await expect(tabNamed(page, TAB)).toHaveCount(2);
-		await expect(personalTab(page)).toHaveCount(1);
-		await expect(adminTab(page)).toHaveCount(1);
-		await search(page, '');
-		await expect(tabNamed(page, '数据库')).toBeVisible();
-
-		// A marker set before the upload survives it: the list refreshed without a reload.
-		await page.evaluate(() => Object.assign(window, { ocuSkillsMarker: 'before-upload' }));
+		expect(new URL(page.url()).pathname).toBe('/workspace/skills');
+		const origin = await page.evaluate(() => performance.timeOrigin);
+		const card = packageCard(page, SKILL);
+		const start = page.getByRole('button', { name: '上传脚本包', exact: true });
 		const upload = byCy(page, 'ocu-skills-upload');
+		await start.click();
+		const revoke = byCy(page, 'ocu-skills-notice-revocation');
+		const replace = byCy(page, 'ocu-skills-notice-replacement');
+		await expect(revoke).toBeVisible();
+		await expect(revoke).toContainText(/撤权或删除.*重建.*默认私有.*隔离/);
+		await expect(replace).toBeVisible();
+		await expect(replace).toContainText(/同名.*已挂载.*60–420/);
 		await upload.setInputFiles(FIXTURE);
-		await expect(byCy(page, `ocu-skills-row-${SKILL}`)).toBeVisible();
+		await expect(card).toBeVisible();
 		await expect(total).toHaveText(String(beforeUpload + 1));
-		await expect(byCy(page, `ocu-skills-row-${SKILL}`)).toContainText(
-			'Harness smoke skill, uploaded and deleted by make smoke.'
-		);
-		expect(
-			await page.evaluate(() => (window as unknown as { ocuSkillsMarker?: string }).ocuSkillsMarker)
-		).toBe('before-upload');
-		await page.screenshot({ path: `${evidence}/ocu-skills-admin-tab.png`, fullPage: true });
+		await expect(card).toContainText('Harness smoke skill, uploaded and deleted by make smoke.');
+		await expect(card).toContainText('未发布');
+		expect(await page.evaluate(() => performance.timeOrigin)).toBe(origin);
 
 		const listing = await api.request.get(`${SKILLS_PATH}/admin`, { headers: api.headers });
 		expect(listing.status()).toBe(200);
@@ -138,72 +138,75 @@ test('admin tab: upload, reason, stored access, cancelled and confirmed delete',
 			expect.objectContaining({ name: SKILL, access_grants: [] })
 		);
 
-		// The server's 400 reason is shown verbatim.
-		const rejection = page.waitForResponse(
-			(response) =>
-				new URL(response.url()).pathname === UPLOAD_PATH && response.request().method() === 'POST'
-		);
+		// The receipt can cover the upload button until it disappears.
+		await card.hover();
+		await expect(page.locator('[data-sonner-toast]').filter({ hasText: SKILL })).toBeHidden();
+		await adminScreenshot(page, 'ocu-skills-admin-center');
+		await start.click();
+		const rejection = page.waitForResponse('**' + UPLOAD_PATH);
 		await upload.setInputFiles({
 			name: 'not-a-zip.txt',
 			mimeType: 'text/plain',
 			buffer: Buffer.from('not a zip')
 		});
 		const rejected = await rejection;
+		expect(rejected.request().method()).toBe('POST');
 		expect(rejected.status()).toBe(400);
 		const detail = (await rejected.json()).detail;
 		expect(typeof detail).toBe('string');
 		expect(detail).not.toBe('');
 		await expect(byCy(page, 'ocu-skills-upload-error')).toHaveText(detail);
-		await expect(byCy(page, `ocu-skills-row-${SKILL}`)).toBeVisible();
-		await page.screenshot({ path: `${evidence}/ocu-skills-upload-error.png`, fullPage: true });
+		await expect(card).toBeVisible();
+		await adminScreenshot(page, 'ocu-skills-upload-error');
+		await page.keyboard.press('Escape');
 
-		// SA-1: narrowed to a group through the API, the reopened editor starts from that grant.
-		const groupName = `ocu-skills-e2e-${Date.now()}`;
-		groupId = (await post(api, '/api/v1/groups/create', { name: groupName, description: '' })).id;
-		const narrowed = await post(api, `${SKILLS_PATH}/${SKILL}/access`, {
-			access_grants: [{ principal_type: 'group', principal_id: groupId, permission: 'read' }]
-		});
-		expect(narrowed.access_grants).toEqual([
-			{ principal_type: 'group', principal_id: groupId, permission: 'read' }
-		]);
-		await page.goto(workspace);
-		await expect(adminTab(page)).toHaveAttribute('aria-selected', 'true');
+		// SA-1: the card opens the stored group grant, including after closing and reopening.
+		const prefix = runPrefix('access');
+		groupId = await addGroup(api, prefix);
+		const grant = { principal_type: 'group', principal_id: groupId, permission: 'read' };
+		const grantPath = `${SKILLS_PATH}/${SKILL}/access`;
+		const narrowed = await post(api, grantPath, { access_grants: [grant] });
+		expect(narrowed.access_grants).toEqual([grant]);
+		await page.reload();
 		await expect(total).toHaveText(String(beforeUpload + 1));
-		await expect(personalTab(page)).toHaveAttribute('aria-selected', 'false');
 		const before = requests.length;
-		await byCy(page, `ocu-skills-access-${SKILL}`).click();
-		const editor = page.locator('.modal').filter({ hasText: groupName });
-		await expect(editor).toBeVisible();
-		await expect(editor.locator('select').first()).toHaveValue('private');
-		await page.screenshot({ path: `${evidence}/ocu-skills-access.png`, fullPage: true });
-		await editor.locator('button').first().click();
-		await expect(editor).toBeHidden();
-		// Opening and closing the editor is not a change.
+		const editor = page.getByRole('dialog');
+		for (const reopen of [false, true]) {
+			await accessButton(card).click();
+			await expect(editor.getByText(prefix + '-group')).toBeVisible();
+			await expect(editor.getByText('只读', { exact: true })).toBeVisible();
+			await expect(editor.locator('select#models')).toHaveValue('private');
+			if (reopen) await adminScreenshot(page, 'ocu-skills-access');
+			await page.keyboard.press('Escape');
+			await expect(editor).toBeHidden();
+		}
 		expect(requests.slice(before).filter((request) => request.startsWith('POST'))).toEqual([]);
-		const published = await post(api, `${SKILLS_PATH}/${SKILL}/access`, {
-			access_grants: PUBLIC_GRANTS
-		});
+		const published = await post(api, grantPath, { access_grants: PUBLIC_GRANTS });
 		expect(published.access_grants).toEqual(PUBLIC_GRANTS);
 
 		const deletes = () => requests.filter((request) => request.startsWith('DELETE'));
-		const confirm = page.getByRole('dialog', { name: '删除 skill' });
-		await byCy(page, `ocu-skills-delete-${SKILL}`).click();
+		const confirm = page.getByRole('dialog', { name: '要删除此技能吗？' });
+		const remove = card.getByRole('button', { name: '删除', exact: true });
+		await remove.click();
 		await expect(confirm).toContainText(SKILL);
-		await page.screenshot({ path: `${evidence}/ocu-skills-delete-confirm.png`, fullPage: true });
+		await adminScreenshot(page, 'ocu-skills-delete-confirm');
 		await confirm.getByRole('button', { name: '取消', exact: true }).click();
 		await expect(confirm).toBeHidden();
 		expect(deletes()).toEqual([]);
-		await expect(byCy(page, `ocu-skills-row-${SKILL}`)).toBeVisible();
+		await expect(card).toBeVisible();
 
-		await byCy(page, `ocu-skills-delete-${SKILL}`).click();
-		await confirm.getByRole('button', { name: '删除', exact: true }).click();
-		await expect(byCy(page, `ocu-skills-row-${SKILL}`)).toHaveCount(0);
+		await remove.click();
+		await confirm.getByRole('button', { name: '确认', exact: true }).click();
+		await expect(card).toHaveCount(0);
 		await expect(total).toHaveText(String(beforeUpload));
 		expect(deletes()).toEqual([`DELETE ${SKILLS_PATH}/${SKILL}`]);
-		await page.screenshot({ path: `${evidence}/ocu-skills-deleted.png`, fullPage: true });
+		await adminScreenshot(page, 'ocu-skills-deleted');
 	} finally {
-		await removeQuietly(api, `${SKILLS_PATH}/${SKILL}`);
-		if (groupId) await removeQuietly(api, `/api/v1/groups/id/${groupId}/delete`);
+		try {
+			await removeQuietly(api, `${SKILLS_PATH}/${SKILL}`);
+		} finally {
+			if (groupId) await cleanUp(api, { groups: [groupId] });
+		}
 	}
 	checkErrors(1);
 });
