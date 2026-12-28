@@ -1231,7 +1231,7 @@ Minimal mergeable slice: atomic: 原生技能选择器须分别识别智能体�
 
 ## 54. [webui] 在智能体编辑器绑定可读脚本包
 
-- [ ] 54.1 让创建与编辑模式的 AgentBindings 选择所有可读脚本包，按英文名有序去重并写入 meta.ocuSkills，清空时移除。保持原生与大模型设置分离。首版即保留所有已存但未明确取消的键，检索失败不得丢失。用 `make verify-ui-ocu`（隔离浏览器栈）验证。私有智能体可绑定未添加或个人关闭的包，翻页搜索、保存、重开、同键跨类及清空不改其他元数据和个人状态。大模型设置不显示此项。工作区关闭不发上传请求且保存不清空旧键。
+- [x] 54.1 让创建与编辑模式的 AgentBindings 选择所有可读脚本包，按英文名有序去重并写入 meta.ocuSkills，清空时移除。保持原生与大模型设置分离。首版即保留所有已存但未明确取消的键，检索失败不得丢失。用 `make verify-ui-ocu`（隔离浏览器栈）验证。私有智能体可绑定未添加或个人关闭的包，翻页搜索、保存、重开、同键跨类及清空不改其他元数据和个人状态。大模型设置不显示此项。工作区关闭不发上传请求且保存不清空旧键。
 
 归属：智能体绑定
 
@@ -1244,6 +1244,13 @@ Minimal mergeable slice: atomic: 原生技能选择器须分别识别智能体�
 Suggested fixture level: expanded - 跨会话状态、权限或文件交互
 
 Minimal mergeable slice: atomic: 选择控件必须与序列化、回显一起交付，否则保存会丢值。
+
+**#1336 验证范围**（任务 54.1）
+
+- 选用 API、Auth、Resource limits。智能体创建和编辑均可从可读集合搜索并选择本人私有、未添加、个人关闭以及第 30 条之后的脚本包。核对显示名和英文名同显与检索，不取管理清单、不可读详情或 ZIP，不发添加或启用写入。
+- 选用 Schema、Legacy compatibility。对照真实创建、更新、存储及重开的 `meta.ocuSkills`，数组仅保留非空字符串，按首次出现顺序去重。改显示名后仍按英文名回显。原生 ID 和脚本包英文名相同时各自独立，解除最后一项只清空相应字段。无关编辑保留其他绑定、元数据及授权。大模型设置保留原有控件，不发脚本包请求。
+- 选用 Shared state、Error handling。已选项独立于筛选、分页、空清单与读取状态。失败或缺页保留已有键，能重试，旧会话及迟到应答不能覆盖新结果。关闭工作区时无脚本包控件和请求，保存其他字段仍保留原绑定。不得暴露未授权的显示名。
+- 选用 Documentation。更新决策、验证矩阵和相关翻译。执行 `make test-frontend`、`make typecheck`、`make lint-scoped`、`make coverage-gate PART=frontend`、`make anti-drift`、`make doc-gate`、`make decisions-verify`、格式及 `make verify-ui`（含 OCU，可按 CI 分片）。交付桌面截图，核对清理和无意外控制台或页面错误。不选 Config、File IO、Release，沿用现有功能开关与脚本包夹具，不改文件读写、依赖或部署。
 
 ## 55. [webui] 保护不可用的存量绑定
 

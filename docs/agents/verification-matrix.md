@@ -44,6 +44,12 @@ The administrator's LLM editor still reads the original list, omits the inactive
 
 The same browser spec removes a local test login while the editor waits for model defaults. The old form and its saved binding must stay hidden. Separate cases retire the login after selecting a skill on the create and edit pages, and before confirming an unpublish after a real team dependency refusal (409). The browser must reload without posting a create, update or retry. The test compares stored rows before and after, or checks that the new ID remains absent. The offered base model and the sign-in on reload are local fixtures. These cases do not test server-side credential expiry.
 
+### Agent editor bindings — readable script packages
+
+`make verify-ui-ocu` runs `ocu-agent-editor-bindings.e2e.ts` with real ZIP uploads and an employee author. The author searches by display name and English name and binds an unadded package, a second-page private package and a personally disabled package. The test compares the create request with the stored model, reopens after a rename, then clears the packages without losing a same-key native skill. It also checks the personal choices, unrelated metadata, base model and a group read grant. Screenshot in `.run/ui-evidence/agent-package-bindings.png`, no unexpected console or page errors.
+
+The browser supplies an incomplete second page to check that saving preserves the stored names in order, even with duplicates and invalid entries in the original array. The LLM editor and the agent editor with the workspace flag projected off make no package requests. A name change with the flag off leaves the binding intact. `AgentBindings.test.ts` checks retry, late replies, login changes and disabling the workspace during a read. These cases verify editor behavior and storage only.
+
 ### Web page / UI — native skill editor
 
 `make verify-ui` includes `e2e/skill-editor.e2e.ts`. A local administrator and a collaborating employee create, edit, publish and withdraw native skills. The test compares requests with stored grants, ownership and activation after concurrent administrative changes. Only the administrator can edit named grants. Playback includes one simulated 403 and a browser session projected without public sharing permission. Those checks establish draft retention and the withdrawal-only UI. Backend permission enforcement is covered separately by the skill router tests. Desktop evidence is in `.run/ui-evidence/skill-editor-{access,publish}.png` with no unexpected page or console errors.

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
 	getSkillCenter,
 	getReadableNativeSkills,
+	getReadablePackages,
 	getUsableNativeSkills,
 	setSkillAddition,
 	setSkillPublication
@@ -270,4 +271,39 @@ describe('native skills for agent authors', () => {
 		fetch.mockResolvedValueOnce(Response.json({ items, total: 31 }));
 		await expect(getReadableNativeSkills('author')).rejects.toThrow(/native skill/);
 	});
+});
+
+describe('readable packages for agent authors', () => {
+	it('reads the complete package catalog without a personal availability filter', async () => {
+		const items = Array.from({ length: 30 }, (_, i) => ({ ...uploaded, key: 'pack-' + i }));
+		const last = { ...uploaded, disabled: true, added: true };
+		const fetch = serve({ items: [last], total: 31 });
+		fetch.mockResolvedValueOnce(Response.json({ items, total: 31 }));
+		const { signal } = new AbortController();
+		expect(await getReadablePackages('author', signal)).toEqual([...items, last]);
+		expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+			'/api/v1/skill-center/?view=all&page=1&kind=uploaded',
+			'/api/v1/skill-center/?view=all&page=2&kind=uploaded'
+		]);
+		for (const [, options] of fetch.mock.calls) {
+			expect(options.method).toBe('GET');
+			expect(options.signal).toBe(signal);
+		}
+	});
+
+	it.each(['missing', 'duplicate', 'changed', 'wrong kind'])(
+		'rejects a %s second page without exposing a partial package list',
+		async (failure) => {
+			const items = Array.from({ length: 30 }, (_, i) => ({ ...uploaded, key: 'pack-' + i }));
+			const last =
+				failure === 'duplicate' ? items[0] : failure === 'wrong kind' ? native : uploaded;
+			const fetch = serve({
+				items: failure === 'missing' ? [] : [last],
+				total: failure === 'changed' ? 32 : 31
+			});
+			fetch.mockResolvedValueOnce(Response.json({ items, total: 31 }));
+			await expect(getReadablePackages('author')).rejects.toThrow(/package/);
+			expect(fetch).toHaveBeenCalledTimes(2);
+		}
+	);
 });

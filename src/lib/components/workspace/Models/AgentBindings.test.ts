@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { flushSync, mount, unmount } from 'svelte';
 import type { Writable } from 'svelte/store';
-import { functions, tools, user, type SessionUser } from '$lib/stores';
+import { config, functions, tools, user, type SessionUser } from '$lib/stores';
 import { i18n } from '../../../../../test/ocu-workspace-fixtures';
 import AgentBindings from './AgentBindings.svelte';
 
@@ -17,6 +17,7 @@ type Bindings = {
 	knowledge: Item[];
 	toolIds: string[];
 	skillIds: string[];
+	ocuSkills: string[];
 	filterIds: string[];
 	defaultFilterIds: string[];
 	actionIds: string[];
@@ -41,6 +42,7 @@ const given = (): Bindings => ({
 	knowledge: [kbA, kbB],
 	toolIds: ['tool_a', 'tool_b'],
 	skillIds: ['skill_a', 'skill_b'],
+	ocuSkills: ['skill_a', 'weekly'],
 	filterIds: ['filter_plain', 'filter_a', 'filter_b'],
 	defaultFilterIds: ['filter_a', 'filter_b'],
 	actionIds: ['action_a', 'action_b']
@@ -78,6 +80,12 @@ function render(bindings: Bindings, functionList: Item[] | null = allFunctions, 
 			},
 			set skillIds(value: string[]) {
 				state.skillIds = value;
+			},
+			get ocuSkills() {
+				return state.ocuSkills;
+			},
+			set ocuSkills(value: string[]) {
+				state.ocuSkills = value;
 			},
 			get filterIds() {
 				return state.filterIds;
@@ -130,6 +138,7 @@ afterEach(async () => {
 	fill(tools, null);
 	fill(functions, null);
 	user.set(undefined);
+	config.set(undefined);
 	localStorage.removeItem('token');
 	vi.unstubAllGlobals();
 });
@@ -221,7 +230,7 @@ describe('agent bindings', () => {
 	});
 });
 
-describe('native skills in the agent editor', () => {
+describe('readable skills in the agent editor', () => {
 	const readable = {
 		kind: 'native',
 		key: 'skill_a',
@@ -240,13 +249,128 @@ describe('native skills in the agent editor', () => {
 	};
 	const inactive = { ...readable, key: 'skill_b', name: 'Archived', is_active: false };
 	const login = () => user.set({ id: 'author', role: 'user' } as SessionUser);
-	function open(fetch: ReturnType<typeof vi.fn>, ids = ['skill_b', 'missing', 'skill_a']) {
+	function open(fetch: (url: string) => unknown, ids = ['skill_b', 'missing', 'skill_a']) {
 		localStorage.token = 'session';
 		login();
 		vi.stubGlobal('fetch', fetch);
 		return render({ ...given(), skillIds: ids }, null, true);
 	}
 	const complete = () => Response.json({ items: [readable, inactive], total: 2 });
+	const workspace = (enabled: boolean) =>
+		config.set({ features: { enable_ocu_workspace: enabled } } as never);
+	const pack = {
+		...readable,
+		kind: 'uploaded',
+		name: 'skill_a',
+		display_name: 'Invoice',
+		disabled: true
+	};
+	const packages = () =>
+		Response.json({
+			items: [pack, { ...pack, key: 'weekly', name: 'weekly', display_name: null }],
+			total: 2
+		});
+	function withPackages(reply: () => Response | Promise<Response>, enabled = true) {
+		workspace(enabled);
+		const fetch = vi.fn((url: string) => (url.includes('kind=uploaded') ? reply() : complete()));
+		const state = open(fetch, ['skill_a']);
+		return { state, fetch };
+	}
+
+	it('keeps English keys and native IDs separate, including a shared key', async () => {
+		const { state } = withPackages(packages);
+		await vi.waitFor(() =>
+			expect(checkedNames('Script package')).toEqual(['Invoice · skill_a', 'weekly'])
+		);
+		expect(checkedNames('Skills')).toEqual(['Unadded']);
+		checkbox('Script package', 'Invoice · skill_a')!.click();
+		flushSync();
+		expect(state.ocuSkills).toEqual(['weekly']);
+		expect(state.skillIds).toEqual(['skill_a']);
+		checkbox('Skills', 'Unadded')!.click();
+		flushSync();
+		expect(state.ocuSkills).toEqual(['weekly']);
+		expect(state.skillIds).toEqual([]);
+	});
+
+	it('retains package keys on a failed listing, then retries only packages', async () => {
+		const reply = vi
+			.fn()
+			.mockResolvedValueOnce(new Response(null, { status: 403 }))
+			.mockResolvedValueOnce(packages());
+		const { state, fetch } = withPackages(reply);
+		await vi.waitFor(() =>
+			expect(section('Script package')?.querySelector('[role="alert"]')).toBeTruthy()
+		);
+		expect(checkedNames('Script package')).toEqual(['skill_a', 'weekly']);
+		expect(checkedNames('Skills')).toEqual(['Unadded']);
+		[...section('Script package')!.querySelectorAll('button')]
+			.find((button) => button.textContent?.trim() === 'Retry')!
+			.click();
+		await vi.waitFor(() =>
+			expect(checkedNames('Script package')).toEqual(['Invoice · skill_a', 'weekly'])
+		);
+		expect(state.ocuSkills).toEqual(['skill_a', 'weekly']);
+		expect(fetch).toHaveBeenCalledTimes(3);
+	});
+
+	it('does not expose package choices from a superseded list or a replaced login', async () => {
+		const old = Promise.withResolvers<Response>();
+		const reply = vi
+			.fn()
+			.mockReturnValueOnce(old.promise)
+			.mockResolvedValueOnce(Response.json({ items: [], total: 0 }));
+		const { state } = withPackages(reply);
+		await vi.waitFor(() => expect(reply).toHaveBeenCalledOnce());
+		login();
+		await vi.waitFor(() =>
+			expect(checkedNames('Script package')).toEqual([
+				'Unavailable · skill_a',
+				'Unavailable · weekly'
+			])
+		);
+		old.resolve(packages());
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		expect(section('Script package')?.textContent).not.toContain('Invoice');
+		user.set({ id: 'other', role: 'user' } as SessionUser);
+		flushSync();
+		expect(checkedNames('Script package')).toEqual([]);
+		expect(reply).toHaveBeenCalledTimes(2);
+		expect(state.ocuSkills).toEqual(['skill_a', 'weekly']);
+	});
+
+	it('hides the picker while workspace is off, including across a pending read', async () => {
+		const old = Promise.withResolvers<Response>();
+		const reply = vi.fn().mockReturnValueOnce(old.promise).mockResolvedValueOnce(packages());
+		const { state } = withPackages(reply, false);
+		await vi.waitFor(() => expect(checkedNames('Skills')).toEqual(['Unadded']));
+		expect(section('Script package')).toBeNull();
+		expect(reply).not.toHaveBeenCalled();
+		workspace(true);
+		await vi.waitFor(() => expect(reply).toHaveBeenCalledOnce());
+		workspace(false);
+		flushSync();
+		old.resolve(Response.json({ items: [], total: 0 }));
+		expect(section('Script package')).toBeNull();
+		expect(state.ocuSkills).toEqual(['skill_a', 'weekly']);
+		workspace(true);
+		await vi.waitFor(() =>
+			expect(checkedNames('Script package')).toEqual(['Invoice · skill_a', 'weekly'])
+		);
+		expect(reply).toHaveBeenCalledTimes(2);
+	});
+
+	it('does not remount a retired form’s package keys in a later login', async () => {
+		const reply = vi.fn(packages);
+		const { state } = withPackages(reply, false);
+		await vi.waitFor(() => expect(checkedNames('Skills')).toEqual(['Unadded']));
+		user.set({ id: 'other', role: 'user' } as SessionUser);
+		workspace(true);
+		flushSync();
+		expect(reply).not.toHaveBeenCalled();
+		expect(checkedNames('Script package')).toEqual([]);
+		expect(state.ocuSkills).toEqual(['skill_a', 'weekly']);
+	});
 
 	it('keeps saved order and lets the author remove just the inaccessible key', async () => {
 		const fetch = vi.fn().mockResolvedValue(complete());
