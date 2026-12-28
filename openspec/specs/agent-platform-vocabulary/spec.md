@@ -48,11 +48,16 @@ The definition text of glossary entries that existed before this change SHALL NO
 - **WHEN** the definition text of the entries that existed before this change is searched, case-sensitively and without their `_Avoid_` lines, for the standalone word "Agent"
 - **THEN** there is no hit outside an identifier or a product name
 
-### Requirement: The uploaded-skill entry is left for the Skill work package
+### Requirement: Skill terminology identifies the owner and the user's choice
 
-This change SHALL NOT edit the 上传 skill entry. Its statement that an administrator uploads the ZIP stays true until the Skill work package changes the behaviour.
+The glossary SHALL distinguish the WebUI native skill (说明型, identified by native ID), the uploaded skill (脚本包, identified by the ZIP's English skill name) and built-in OCU skills. It SHALL describe the 技能中心 under 工作空间, employee uploads with management permission, ownership by `created_by`, private first upload and the read-only mount at `/mnt/skills/user/{name}`. It SHALL distinguish 发布 (a public read grant), 添加 (one user's recorded choice), and personal availability.
 
-#### Scenario: The entry is unchanged
+#### Scenario: An employee publishes a script package
 
-- **WHEN** the glossary diff of this change is read
-- **THEN** the 上传 skill entry has no changed line
+- **WHEN** a reader looks up 上传 skill after an employee publishes a package
+- **THEN** the entry explains that another employee can read and download it before adding it, and that a package they have switched off remains unavailable after adding it
+
+#### Scenario: An administrator owns the skill
+
+- **WHEN** a reader compares a publicly readable skill owned by a current administrator with one shared privately to a group by the same administrator
+- **THEN** the glossary explains that only the public one qualifies by default for another group member, subject to global native activation or the personal package switch

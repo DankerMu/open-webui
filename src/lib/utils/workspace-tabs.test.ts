@@ -8,7 +8,7 @@ import {
 } from './workspace-tabs';
 
 // Expected order, addresses, visibility and landing:
-// openspec/changes/webui-skill-center/specs/webui-workspace-tabs/spec.md.
+// openspec/specs/webui-workspace-tabs/spec.md.
 const ADMIN = { role: 'admin', permissions: {} };
 const PLUGINS_ON = { features: { enable_plugins: true } };
 const PLUGINS_OFF = { features: { enable_plugins: false } };
