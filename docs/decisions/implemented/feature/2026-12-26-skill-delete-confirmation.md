@@ -28,3 +28,5 @@ references: docs/plans/2026-12-08-agent-platform.md, webui-skill-center, DankerM
 ## Consequences
 
 确认后关闭弹窗不会中止请求。管理入口重新打开时等待未完成的删除和改名。若已确认成功但管理清单读取失败，先移除已删除的行并提示读取错误。删除接口仍按类别和键寻址，无法检测其他会话在确认前删除后又重建同名条目的情形。
+
+2026-12-28 起，[旧管理员设置页签已撤除](../simplification/2026-12-28-retire-admin-skill-tab.md)。技能中心沿用本决定的操作规则。

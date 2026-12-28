@@ -29,7 +29,7 @@
 	const i18n = getContext<Writable<I18n>>('i18n');
 	type Target = Pick<SkillItem, 'kind' | 'key'>;
 	export let busy = false;
-	export let refresh: (() => Promise<void>) | undefined = undefined;
+	export let refresh: () => Promise<void>;
 	const token = localStorage.token;
 	const currentViewer = skills.bindViewer();
 	const itemWrites = skills.itemWrites;
@@ -44,7 +44,7 @@
 	let draft: AccessGrant[] = [];
 	$: packagesEnabled = workspaceFilesEnabled($config);
 
-	// An accepted change outlives the dialog and even the settings overlay.
+	// An accepted change outlives the dialog and even the mounted skill center.
 	// Read current privileges directly, including after component subscriptions end.
 	function canSave(item?: Target) {
 		return (
@@ -148,7 +148,7 @@
 			const warm = finish();
 			if (warm !== null) {
 				skillTotal.refresh();
-				if (authorized(item)) await refresh?.();
+				if (authorized(item)) await refresh();
 				if (warm && (await skills.load()) === 'failed' && authorized(item)) report();
 			}
 			if (!authorized(item)) editing = managing = false;

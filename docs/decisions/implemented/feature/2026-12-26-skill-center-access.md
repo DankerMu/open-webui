@@ -30,3 +30,5 @@ references: docs/plans/2026-12-08-agent-platform.md, webui-skill-center, DankerM
 ## Consequences
 
 显式授权仍使用现有整表替换接口。提交前的检查能发现已发生的变更，无法排除最后一次读取与提交之间的并发写入。单独发布或撤回继续只发送发布意图。
+
+2026-12-28 起，[旧管理员设置页签已撤除](../simplification/2026-12-28-retire-admin-skill-tab.md)。技能中心沿用本决定的操作规则。

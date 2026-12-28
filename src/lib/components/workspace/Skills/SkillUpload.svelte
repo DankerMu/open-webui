@@ -11,7 +11,6 @@
 	import XMark from '$lib/components/icons/XMark.svelte';
 
 	const i18n = getContext<Writable<I18n>>('i18n');
-	export let inline = false;
 	export let busy = false;
 	export let uploaded: () => void | Promise<void>;
 
@@ -43,18 +42,16 @@
 			if (current()) {
 				show = false;
 				// The personal list can omit a private package replaced by an administrator.
-				if (!inline) {
-					toast.success($i18n.t('File uploaded successfully'), {
-						description: `${stored.name}.zip · SHA-256 ${stored.zip_sha256.slice(0, 12)}…`
-					});
-				}
+				toast.success($i18n.t('File uploaded successfully'), {
+					description: `${stored.name}.zip · SHA-256 ${stored.zip_sha256.slice(0, 12)}…`
+				});
 				await uploaded();
 			}
 		} catch (reason) {
 			if (current()) {
 				error =
 					reason instanceof Error && reason.message ? reason.message : $i18n.t('Upload failed');
-				if (!inline && !show) toast.error(error);
+				if (!show) toast.error(error);
 			}
 		} finally {
 			// Even a lost reply can hide a commit. The mounted center also observes write completion.
@@ -112,37 +109,33 @@
 {/snippet}
 
 {#if allowed}
-	{#if inline}
-		{@render picker()}
-	{:else}
-		<button
-			type="button"
-			class="focus-ring shrink-0 rounded-lg px-2 py-1 text-sm hover:bg-gray-100 disabled:opacity-50 dark:hover:bg-gray-800"
-			disabled={busy || !!$writes}
-			on:click={() => {
-				if (canChoose()) {
-					error = '';
-					show = true;
-				}
-			}}
-		>
-			{$i18n.t('Upload package')}
-		</button>
-		<Modal size="sm" bind:show>
-			<div class="space-y-4 p-5">
-				<div class="flex items-center justify-between font-medium">
-					{$i18n.t('Upload package')}
-					<button
-						type="button"
-						aria-label={$i18n.t('Close')}
-						class="focus-ring rounded-lg p-1"
-						on:click={() => (show = false)}
-					>
-						<XMark className="size-4" />
-					</button>
-				</div>
-				{@render picker()}
+	<button
+		type="button"
+		class="focus-ring shrink-0 rounded-lg px-2 py-1 text-sm hover:bg-gray-100 disabled:opacity-50 dark:hover:bg-gray-800"
+		disabled={busy || !!$writes}
+		on:click={() => {
+			if (canChoose()) {
+				error = '';
+				show = true;
+			}
+		}}
+	>
+		{$i18n.t('Upload package')}
+	</button>
+	<Modal size="sm" bind:show>
+		<div class="space-y-4 p-5">
+			<div class="flex items-center justify-between font-medium">
+				{$i18n.t('Upload package')}
+				<button
+					type="button"
+					aria-label={$i18n.t('Close')}
+					class="focus-ring rounded-lg p-1"
+					on:click={() => (show = false)}
+				>
+					<XMark className="size-4" />
+				</button>
 			</div>
-		</Modal>
-	{/if}
+			{@render picker()}
+		</div>
+	</Modal>
 {/if}

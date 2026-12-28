@@ -7,7 +7,7 @@ import { i18n } from '../../../../../test/ocu-workspace-fixtures';
 import SkillAccess from './SkillAccess.svelte';
 
 vi.mock('focus-trap', () => import('../../../../../test/focus-trap-double'));
-vi.mock('svelte-sonner', () => ({ toast: { error: vi.fn() } }));
+vi.mock('svelte-sonner', () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 
 const native = { kind: 'native', key: 'weekly' } as const;
 const pack = { kind: 'uploaded', key: 'weekly' } as const;
@@ -25,6 +25,7 @@ function render(reply: (path: string, data: unknown) => unknown, role = 'admin',
 	config.set({ features: { enable_ocu_workspace: enabled } } as never);
 	vi.stubGlobal('fetch', async (path: string, init: RequestInit) => {
 		if (path.startsWith('/api/v1/groups/')) return Response.json([{ id: 'g', name: 'Staff' }]);
+		if (path === '/api/v1/users/u/info') return Response.json({ id: 'u', name: 'Ursula' });
 		requests.push(path);
 		const result = await reply(path, init.body && JSON.parse(String(init.body)));
 		return Response.json(result);
@@ -72,9 +73,60 @@ describe('administrator skill access', () => {
 		expect(dialog()?.textContent).not.toMatch(/Download|Add|Remove/);
 		expect(dialog()?.querySelectorAll('button')).toHaveLength(7);
 		expect(dialog()?.querySelectorAll('button[aria-label="Delete"]')).toHaveLength(2);
-		expect(dialog()?.querySelectorAll('input[aria-label="Display name"]')).toHaveLength(2);
+		const inputs = dialog()!.querySelectorAll<HTMLInputElement>('input[aria-label="Display name"]');
+		expect([...inputs].map((field) => [field.placeholder, field.value])).toEqual([
+			['weekly', 'Schedule'],
+			['other', '']
+		]);
 		expect(requests).toEqual([admin]);
 	});
+
+	it('reports a failed management listing without opening an empty list', async () => {
+		const access = render(() => {
+			throw new Error('Offline');
+		});
+		await access.open();
+		await tick();
+		expect(requests).toEqual([admin]);
+		expect(dialog()).toBeNull();
+		expect(toast.error).toHaveBeenCalledOnce();
+	});
+
+	it.each([
+		{ confirmed: true, listFails: true, retained: false },
+		{ confirmed: false, listFails: true, retained: true },
+		{ confirmed: false, listFails: false, retained: false }
+	])(
+		'reconciles a management delete without replaying it %#',
+		async ({ confirmed, listFails, retained }) => {
+			const access = render((path) => {
+				if (path === admin) {
+					if (requests.length === 1) return [row];
+					if (listFails) throw new Error('Listing failed');
+					return [];
+				}
+				if (path === '/api/v1/ocu/skills/weekly') {
+					if (!listFails) throw new Error('Lost response');
+					return confirmed;
+				}
+				return [];
+			});
+			await access.open();
+			await tick();
+			const remove = () =>
+				dialog()?.querySelector<HTMLButtonElement>('button[aria-label="Delete"]');
+			remove()!.click();
+			await tick();
+			const confirm = document.querySelector('[role=dialog][aria-label="Delete skill?"]')!;
+			confirm.querySelectorAll('button')[1].click();
+			await vi.waitFor(() =>
+				expect(requests).toEqual([admin, '/api/v1/ocu/skills/weekly', admin, '/api/v1/ocu/skills/'])
+			);
+			expect(!!remove()).toBe(retained);
+			expect(toast.success).toHaveBeenCalledTimes(confirmed ? 1 : 0);
+			expect(toast.error).toHaveBeenCalledWith(listFails ? 'Listing failed' : 'Lost response');
+		}
+	);
 
 	it('blocks employees even when the caller tries both kinds and management', async () => {
 		const access = render(() => [row], 'user');
@@ -136,6 +188,32 @@ describe('administrator skill access', () => {
 		pending.resolve([row]);
 		await new Promise((resolve) => setTimeout(resolve, 0));
 		expect(dialog()).toBeNull();
+	});
+
+	it('keeps named read grants on publish and reloads only the grants actually stored', async () => {
+		const named = { ...published, principal_id: 'u' };
+		const stored = { ...row, access_grants: [group, named] };
+		const bodies: unknown[] = [];
+		const access = render((path, data) => {
+			if (path === admin) return [stored];
+			bodies.push(data);
+			stored.access_grants = [published];
+			return stored;
+		});
+		await access.open(pack);
+		await vi.waitFor(() => expect(dialog()?.textContent).toContain('Ursula'));
+		expect(dialog()?.textContent).toContain('Staff');
+		expect(visibility().value).toBe('private');
+		expect(dialog()?.querySelectorAll('select')).toHaveLength(1);
+		expect([...visibility().options].map((option) => option.value)).toEqual(['private', 'public']);
+		expect(bodies).toEqual([]);
+		await publish();
+		await vi.waitFor(() => expect(refresh).toHaveBeenCalledOnce());
+		expect(bodies).toEqual([{ access_grants: [group, named, published] }]);
+		expect(toast.error).toHaveBeenCalledOnce();
+		expect(requests).toEqual([admin, admin, '/api/v1/ocu/skills/weekly/access', admin]);
+		expect(visibility().value).toBe('public');
+		expect(dialog()?.textContent).not.toMatch(/Staff|Ursula/);
 	});
 
 	it('closes after an unreadable recovery instead of allowing another replacement', async () => {
@@ -214,13 +292,13 @@ describe('administrator skill access', () => {
 	});
 
 	it.each([
-		{ item: native, closeSettings: false, fail: false },
-		{ item: pack, closeSettings: false, fail: false },
-		{ item: pack, closeSettings: true, fail: false },
-		{ item: pack, closeSettings: true, fail: true }
+		{ item: native, leaveCenter: false, fail: false },
+		{ item: pack, leaveCenter: false, fail: false },
+		{ item: pack, leaveCenter: true, fail: false },
+		{ item: pack, leaveCenter: true, fail: true }
 	])(
 		'finishes an accepted removal after closing during the grant check %#',
-		async ({ item, closeSettings, fail }) => {
+		async ({ item, leaveCenter, fail }) => {
 			const gate = Promise.withResolvers<void>();
 			const bodies: unknown[] = [];
 			const stored = { ...row, id: item.key };
@@ -240,7 +318,7 @@ describe('administrator skill access', () => {
 			dialog()!.querySelector('button')!.click();
 			await tick();
 			expect(dialog()).toBeNull();
-			if (closeSettings) {
+			if (leaveCenter) {
 				await unmount(component!);
 				component = undefined;
 			}
@@ -248,7 +326,7 @@ describe('administrator skill access', () => {
 			await vi.waitFor(() => expect(bodies).toEqual([{ access_grants: [] }]));
 			expect(stored.access_grants).toEqual(fail ? [group] : []);
 			expect(toast.error).toHaveBeenCalledTimes(fail ? 1 : 0);
-			expect(refresh).toHaveBeenCalledTimes(closeSettings ? 0 : 1);
+			expect(refresh).toHaveBeenCalledTimes(leaveCenter ? 0 : 1);
 			expect(dialog()).toBeNull();
 		}
 	);

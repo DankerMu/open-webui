@@ -30,3 +30,5 @@ references: docs/plans/2026-12-08-agent-platform.md, webui-skill-center, DankerM
 ## Consequences
 
 服务器拒绝时显示原因为用户提供重试依据。回执丢失也可能已经提交，所以完成写入后仍刷新当前会话的可读列表。浏览器验证提示与存储结果，沙箱实际重建和缓存刷新时效仍取决于 OCU。
+
+2026-12-28 起，[旧管理员设置页签已撤除](../simplification/2026-12-28-retire-admin-skill-tab.md)。技能中心沿用本决定的操作规则。

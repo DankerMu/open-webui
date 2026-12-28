@@ -56,7 +56,6 @@
 	import AdminImages from '$lib/components/admin/Settings/Images.svelte';
 	import AdminPipelines from '$lib/components/admin/Settings/Pipelines.svelte';
 	import AdminDatabase from '$lib/components/admin/Settings/Database.svelte';
-	import OcuSkills from '$lib/components/admin/Settings/OcuSkills.svelte';
 
 	const i18n: Writable<any> = getContext('i18n');
 
@@ -166,7 +165,6 @@
 		'admin:web': 'Tools',
 		'admin:code-execution': 'Tools',
 		'admin:pipelines': 'Tools',
-		'admin:ocu-skills': 'Tools',
 		'admin:interface': 'Experience',
 		'admin:audio': 'Experience',
 		'admin:images': 'Experience',
@@ -791,12 +789,6 @@
 			keywords: ['pipelines', 'workflows', 'filters', 'valves', 'middleware']
 		},
 		{
-			id: 'admin:ocu-skills',
-			title: 'Workspace Skills',
-			keywords: ['workspace skills', 'skills', 'ocu', 'zip', 'sandbox']
-		},
-
-		{
 			id: 'admin:db',
 			title: 'Database',
 			keywords: ['database', 'export', 'import', 'backup', 'chats', 'users']
@@ -841,9 +833,7 @@
 			return true;
 		});
 
-		const ocuSkills = workspaceFilesEnabled($config);
-		const adminTabs = adminSettings.filter((tab) => tab.id !== 'admin:ocu-skills' || ocuSkills);
-		return $user?.role === 'admin' ? [...personalSettings, ...adminTabs] : personalSettings;
+		return $user?.role === 'admin' ? [...personalSettings, ...adminSettings] : personalSettings;
 	};
 
 	const setFilteredSettings = () => {
@@ -928,7 +918,11 @@
 		tabElement?.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'start' });
 	};
 
-	$: if ($user?.role !== 'admin' && isAdminTab(selectedTab)) {
+	// A bookmark can name a retired admin tab after the settings list has mounted.
+	$: if (
+		isAdminTab(selectedTab) &&
+		($user?.role !== 'admin' || !adminSettings.some((tab) => tab.id === selectedTab))
+	) {
 		selectedTab = 'general';
 	}
 
@@ -1349,8 +1343,6 @@
 						toast.success($i18n.t('Settings saved successfully!'));
 					}}
 				/>
-			{:else if selectedTab === 'admin:ocu-skills' && workspaceFilesEnabled($config)}
-				<OcuSkills />
 			{:else if selectedTab === 'admin:pipelines'}
 				<AdminPipelines
 					saveHandler={() => {
