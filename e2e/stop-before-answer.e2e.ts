@@ -7,6 +7,7 @@ import {
 	FAILURE_TEXT,
 	fixtures,
 	hold,
+	inChat,
 	MODEL,
 	openNewChat,
 	prompt,
@@ -406,7 +407,7 @@ async function openSavedChat(page: Page, patch?: (messages: Messages) => void) {
 		}
 	);
 	await openNewChat(page, `/c/${id}`);
-	await expect(page.locator('#message-u1')).toBeVisible();
+	await expect(inChat(page, '#message-u1')).toBeVisible();
 	return id;
 }
 
@@ -450,16 +451,17 @@ test('(D1) Edit then Send after an early Stop in a saved chat waits for the answ
 	const chatId = await openSavedChat(page);
 	await sendAndStop(page, 'd1 first');
 	await expect(stopButton(page), 'Stop is hidden at once').toBeHidden({ timeout: 3000 });
-	const users = await page.locator('.user-message').count();
-	const editor = page.locator('#message-edit-u1');
-	const confirm = page.locator('#confirm-edit-message-button');
-	await editUserMessage(page, '#message-u1', 'd1 edited');
-	await confirm.click();
+	const users = inChat(page, '.user-message');
+	const count = await users.count();
+	const row = await editUserMessage(page, '#message-u1', 'd1 edited');
+	await row.locator('#confirm-edit-message-button').click();
 	await page.waitForTimeout(1000);
 	expect(fx.bodies.slice(1), 'no completion goes out during the hold').toEqual([]);
-	soft(await page.locator('.user-message').count(), 'no user message is added').toBe(users);
-	await soft(page.getByText('d1 first', { exact: true }), 'S1 stays shown').toBeVisible();
-	await soft(editor, 'the editor keeps the typed text').toHaveValue('d1 edited');
+	soft(await users.count(), 'no user message is added').toBe(count);
+	await soft(users.getByText('d1 first', { exact: true }), 'S1 stays shown').toBeVisible();
+	await soft(row.locator('#message-edit-u1'), 'the editor keeps the typed text').toHaveValue(
+		'd1 edited'
+	);
 	await editSentAfterAnswer(page, 'd1 edited', chatId);
 });
 
@@ -470,9 +472,9 @@ test("(D2) Edit then Send before a new chat's first answer waits for the answer"
 	await openNewChat(page);
 	await sendText(page, 'd2 first');
 	await expect.poll(() => fx.bodies.length).toBe(1);
-	const editor = page.locator('textarea[id^="message-edit-"]');
-	await editUserMessage(page, '.user-message', 'd2 edited');
-	await page.locator('#confirm-edit-message-button').click();
+	const row = await editUserMessage(page, '.user-message', 'd2 edited');
+	const editor = row.locator('textarea[id^="message-edit-"]');
+	await row.locator('#confirm-edit-message-button').click();
 	await page.waitForTimeout(1000);
 	expect(fx.bodies.slice(1), "no second completion goes out before S1's answer").toEqual([]);
 	soft(fx.created, 'exactly one chat row is created').toHaveLength(1);
@@ -544,11 +546,12 @@ for (const chatBubble of [true, false]) {
 // Releases S1's answer, confirms the edit of u1 again until it goes out, and checks it went out once.
 async function editSentAfterAnswer(page: Page, text: string, chatId: string) {
 	const fx = fixtures.get(page)!;
-	const confirm = page.locator('#confirm-edit-message-button');
+	const row = inChat(page, '#message-u1');
+	const confirm = row.locator('#confirm-edit-message-button');
 	await answerStopped(page);
 	await expect(async () => {
 		if (await confirm.isVisible()) await confirm.click({ timeout: 1000 });
-		await expect(page.locator('#message-edit-u1')).toBeHidden({ timeout: 1000 });
+		await expect(row.locator('#message-edit-u1')).toBeHidden({ timeout: 1000 });
 	}, 'Send goes through after the answer').toPass({ timeout: 10_000 });
 	await expect.poll(() => carrying(fx.bodies, text).length).toBeGreaterThan(0);
 	await sentOnce(page, text, chatId);
@@ -598,17 +601,17 @@ async function remount(page: Page, text: string, chatId: string) {
 	await page.locator('a[href="/"][aria-label="New Chat"]:visible').first().click();
 	await expect(page.getByText(text, { exact: true }), 'New Chat is shown').toBeHidden();
 	await sidebarLink(page, chatId);
-	await expect(page.locator('#message-a1'), 'C shows its finished turn').toBeVisible();
+	await expect(inChat(page, '#message-a1'), 'C shows its finished turn').toBeVisible();
 	const answered = fixtures.get(page)!.log.some((entry) => entry.kind === 'answer');
 	expect(answered, "S1's completion is still unanswered").toBe(false);
 }
 
 // Edit then Send on u1 waits during the hold and keeps its text, then goes out once.
 async function editWaits(page: Page, text: string, chatId: string) {
-	await editUserMessage(page, '#message-u1', text);
-	await page.locator('#confirm-edit-message-button').click();
+	const row = await editUserMessage(page, '#message-u1', text);
+	await row.locator('#confirm-edit-message-button').click();
 	await holds(page);
-	await soft(page.locator('#message-edit-u1'), 'the editor keeps the typed text').toHaveValue(text);
+	await soft(row.locator('#message-edit-u1'), 'the editor keeps the typed text').toHaveValue(text);
 	await editSentAfterAnswer(page, text, chatId);
 }
 

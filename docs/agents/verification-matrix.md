@@ -36,6 +36,10 @@ Add or rename a surface in both files in the same change.
 | Admin model list                                         | Playwright `ocu-admin-model-list.e2e.ts`, zh-CN: stub LLM, API-made public LLM row and published, shared, private agents on it; the admin LLM page; editor           | Screenshot in `.run/ui-evidence/`, zero console/page errors; agents: 智能体, 公共/已分享/私有, views, 编辑 opens editor, no 设为公开/隐藏模型; LLM, arena keep 设为公开; not toasts     |
 | Local real-editor Office round trip (not PR CI)          | Pinned DocumentServer + production broker keyboard edit/save/fresh reopen; published OOXML and LibreOffice                                                           | Three-format content checks, independent reopening, unjudged fidelity record under `.run/`, owned-resource cleanup; paired controls via `make test-verify-office`                       |
 
+### Web page / UI — editing with a sidebar preview
+
+`make verify-ui` runs the [chat event ownership cases](../decisions/implemented/bug-fix/2026-12-24-chat-event-ownership.md) in `unnamed-chat-send.e2e.ts`. In E3 the browser opens X's real sidebar preview over Y. Both messages have ID `u1`. The test captures `chat-and-preview.png` in the Playwright case output, edits only Y's message in the conversation and checks that the outgoing save and the stored history contain `edited Y` and Y's original reply. The edit helper also handles the ID and class selectors in D1, D2, F1 and F2 of `stop-before-answer.e2e.ts`. These cases check page and console errors. They do not change how previews render.
+
 ### Skill permission evidence
 
 Apply the [critical-path checks](../../AGENTS.md#critical-paths) to the affected code. The employee permissions smoke test checks nine defaults in the harness. It cannot establish the effective grants of an existing account, access to a particular skill, or the ability to publish it. Check the [employee guide](../agent-platform-permissions.md) for those distinctions.

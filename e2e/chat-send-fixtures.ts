@@ -320,11 +320,17 @@ export async function sendLog(page: Page, testInfo: TestInfo) {
 	expect(fx.errors, 'console and page errors').toEqual([]);
 }
 
-// Opens the editor of a user message (its Edit shows on hover) and types `text` into it.
+// The sidebar preview can render a second copy of the same message ID.
+export const inChat = (page: Page, selector: string) =>
+	page.locator('#messages-container').locator(selector);
+
+// Return the same row for the caller's Save or Send action.
 export async function editUserMessage(page: Page, message: string, text: string) {
-	await page.locator(message).hover();
-	await page.locator(`${message} .edit-user-message-button`).click();
-	await page.locator(`${message} textarea`).fill(text);
+	const row = inChat(page, message);
+	await row.hover();
+	await row.locator('.edit-user-message-button').click();
+	await row.locator('textarea').fill(text);
+	return row;
 }
 
 // Reject a chat GET and account for its HTTP, API and component errors exactly once.
