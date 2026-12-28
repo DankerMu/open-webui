@@ -18,7 +18,6 @@ import {
 	packageManager,
 	INVOICE,
 	INVOICE_FIXTURE,
-	PERSONAL_DEEP_LINK,
 	SKILLS_PATH,
 	STUB_MODEL,
 	STUB_REPLY,
@@ -229,9 +228,7 @@ test('administrator at the center: a saved display name survives a reload; a rej
 	checkErrors(1);
 });
 
-test('personal tab: a display name set through the API shows first, the English name second', async ({
-	page
-}) => {
+test('personal card: a stored label precedes the English name in the center', async ({ page }) => {
 	const checkErrors = collectErrors(page, DISPLAY_NAME_PATH);
 	await openInChinese(page);
 	const api = await admin(page);
@@ -241,9 +238,15 @@ test('personal tab: a display name set through the API shows first, the English 
 		await uploadRaw(api, INVOICE_FIXTURE);
 		await post(api, DISPLAY_NAME_PATH, { display_name: DISPLAY_NAME });
 
-		await page.goto(PERSONAL_DEEP_LINK);
-		await expect(byCy(page, `ocu-skills-pref-name-${INVOICE}`)).toHaveText(DISPLAY_NAME);
-		await expect(byCy(page, `ocu-skills-pref-slug-${INVOICE}`)).toHaveText(INVOICE);
+		await page.goto('/workspace/skills');
+		expect(new URL(page.url()).pathname).toBe('/workspace/skills');
+		const card = packageCard(page, INVOICE);
+		const label = card.getByText(DISPLAY_NAME, { exact: true });
+		const slug = card.getByText('/' + INVOICE, { exact: true });
+		await expect(card).toHaveAccessibleName(DISPLAY_NAME);
+		await expect(label).toBeVisible();
+		await expect(slug).toBeVisible();
+		await expect(label.or(slug)).toHaveText([DISPLAY_NAME, '/' + INVOICE]);
 		await page.screenshot({
 			path: `${evidence}/ocu-skill-display-name-personal.png`,
 			fullPage: true,

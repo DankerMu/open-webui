@@ -1142,7 +1142,7 @@ Minimal mergeable slice: atomic: 同一管理链的上传、维护与清理必�
 
 ## 50. [webui] 将个人旧页签操作的浏览器验收切到中心
 
-- [ ] 50.1 把个人开关、标签与重开的浏览器断言切到中心，保留旧页签尚可进入的独立对照。用 `make verify-ui-ocu` 验证。键盘与鼠标重复操作只提交一次，刷新和重新登录读回有效状态，斜杠菜单及工具标签仍覆盖，保存截图且清理成功。
+- [x] 50.1 把个人开关、标签与重开的浏览器断言切到中心，保留旧页签尚可进入的独立对照。用 `make verify-ui-ocu` 验证。键盘与鼠标重复操作只提交一次，刷新和重新登录读回有效状态，斜杠菜单及工具标签仍覆盖，保存截图且清理成功。
 
 归属：个人偏好浏览器用例
 
@@ -1155,6 +1155,13 @@ Minimal mergeable slice: atomic: 同一管理链的上传、维护与清理必�
 Suggested fixture level: compact - 仅切换已有个人流程的验收入口
 
 Minimal mergeable slice: atomic: 开关持久性与再次打开的检查不能跨两个入口各验一半。
+
+**#1332 验证范围**（任务 50.1）
+
+- 选用 API、Shared state。把 `ocu-skills.e2e.ts` 的个人开关操作移到 `/workspace/skills` 的脚本包卡片。本人拥有的私有包默认开启，说明可见。以键盘和鼠标操作并在写入期间重复触发，核对每次切换只有一条 POST、布尔值、成功应答和刷新后实际读回值。保留重新打开时的状态核对。
+- 选用 Auth、Error handling。复用 `ocu-skill-preference.e2e.ts` 对员工拒绝回退、添加和个人禁用相互独立、重新登录、所有者状态不变及同页斜杠菜单的验证。保留删除后测试数据清理和失败分支清理。
+- 选用 Legacy compatibility。将 `ocu-skill-display-name.e2e.ts` 的主显示名和次英文名验收迁到中心，保留无显示名、斜杠标记、草稿及历史工具标签对照。旧个人页签深链接和搜索独立可达，保留管理员对照及工作区关闭时隐藏且无脚本包请求。撤除个人入口留给 52.1。
+- 选用 Documentation。更新验证矩阵。用 `make verify-ui-ocu`（允许 CI 分片）核对桌面截图和控制台、页面错误，仅允许明确预期的拒绝。执行改动格式检查、`make lint-scoped`、`make anti-drift`、`make doc-gate` 和 `make decisions-verify`。不选 Config、File IO、Schema、Resource limits、Release，沿用原夹具和接口，无生产、格式、限制或部署变化。
 
 ## 51. [webui] 撤除旧管理员设置页签
 

@@ -428,3 +428,11 @@ WebUI 的技能表、授权、接口、聊天与工作空间界面、测试和�
 - Blast radius: 旧页签可能掩盖中心入口缺失、授权回显不准、失败写入误报成功或清理遗漏。
 - Selected risk packs: API, Auth, Shared state, Error handling, Legacy compatibility, Documentation
 - Evidence floor: [任务 49.1](tasks.md) 及对应门禁。
+
+### #1332 · 在技能中心验收个人开关和显示名
+
+- Issue type: test
+- Fixture level: compact（与上游建议一致。只迁移既有浏览器验收，沿用共享设计和两份脚本包规格，无新增设计）
+- Blast radius: 旧设置可能掩盖中心开关重复提交、重开状态与实际可用性不同或中英文名称显示不全。
+- Selected risk packs: API, Auth, Shared state, Error handling, Legacy compatibility, Documentation
+- Evidence floor: [任务 50.1](tasks.md) 及对应门禁。
