@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type Page, type Request } from '@playwright/test';
 import {
 	addMember,
 	addLlm,
@@ -97,67 +97,129 @@ async function beforeAdding(page: Page) {
 	check();
 }
 
-async function afterLogin(page: Page) {
+// Defer only the new-chat draft across both menu checks in the unsaved case.
+// Leaving the timer to race the click would make the missing-draft case nondeterministic.
+async function holdDraft(page: Page) {
+	return page.evaluateHandle(() => {
+		const write = Storage.prototype.setItem;
+		let pending: string | undefined;
+		Storage.prototype.setItem = function (key, value) {
+			if (this === sessionStorage && key === 'chat-input') pending = value;
+			else write.call(this, key, value);
+		};
+		return () => {
+			Storage.prototype.setItem = write;
+			if (pending !== undefined) sessionStorage.setItem('chat-input', pending);
+		};
+	});
+}
+
+async function openSlash(page: Page, restored: boolean) {
+	await page.locator('a[href="/"][aria-label="新对话"]:visible').first().click();
+	const input = page.locator('#chat-input');
+	await expect(input).toHaveText(restored ? '/' : '');
+	await input.click();
+	if (!restored) await page.keyboard.type('/');
+	await expect(input).toHaveText('/');
+}
+
+async function checkMenu(page: Page, enabled: boolean, restored: boolean) {
+	// A restored slash can fetch before the input is clickable. Reject late responses
+	// from requests that began before this navigation.
+	const reads = new Set<Request>();
+	const observe = (request: Request) => {
+		if (request.method() === 'GET' && new URL(request.url()).pathname === SKILLS_PATH + '/')
+			reads.add(request);
+	};
+	page.on('request', observe);
+	try {
+		const [list] = await Promise.all([
+			page.waitForResponse((response) => reads.has(response.request())),
+			openSlash(page, restored)
+		]);
+		expect(list.status()).toBe(200);
+		expect(await list.json()).toContainEqual(expect.objectContaining({ name: INVOICE, enabled }));
+		await expect(page.locator('#suggestions-container')).toBeVisible();
+		const row = byCy(page, 'ocu-skills-slash-' + INVOICE);
+		await expect(row).toHaveCount(enabled ? 1 : 0);
+		if (enabled) await expect(row).toBeVisible();
+		expect(reads.size).toBe(1);
+		await page.keyboard.press('Escape');
+	} finally {
+		page.off('request', observe);
+	}
+}
+
+async function afterLogin(page: Page, saved: boolean) {
 	const check = collectErrors(page);
 	await page.goto('/workspace/skills');
 	const control = preference(page);
 	await expect(control).not.toBeChecked();
 	await expect(card(page).getByText('已禁用', { exact: true })).toBeVisible();
 	const origin = await page.evaluate(() => performance.timeOrigin);
-	for (const enabled of [false, true]) {
-		if (enabled) {
-			await control.click();
-			await expect(card(page).getByText('可用', { exact: true })).toBeVisible();
+	const draft = () =>
+		page.evaluate(() => JSON.parse(sessionStorage.getItem('chat-input') ?? '{}').prompt ?? '');
+	const held = saved ? undefined : await holdDraft(page);
+	try {
+		for (const enabled of [false, true]) {
+			if (enabled) {
+				await control.click();
+				await expect(card(page).getByText('可用', { exact: true })).toBeVisible();
+			}
+			const restored = enabled && saved;
+			expect(await draft()).toBe(restored ? '/' : '');
+			await checkMenu(page, enabled, restored);
+			if (!enabled && saved) await expect.poll(draft).toBe('/');
+			await page.locator('a[href="/workspace"]:visible').first().click();
+			await expect(control).toBeChecked({ checked: enabled });
+			await expect(page.locator('#suggestions-container')).toHaveCount(0);
 		}
-		await page.locator('a[href="/"][aria-label="新对话"]:visible').first().click();
-		await page.locator('#chat-input').click();
-		const list = page.waitForResponse('**' + SKILLS_PATH + '/');
-		await page.keyboard.type('/');
-		expect(await (await list).json()).toContainEqual(
-			expect.objectContaining({ name: INVOICE, enabled })
-		);
-		await expect(byCy(page, 'ocu-skills-slash-' + INVOICE)).toHaveCount(enabled ? 1 : 0);
-		await page.keyboard.press('Escape');
-		await page.locator('a[href="/workspace"]:visible').first().click();
-		await expect(control).toBeChecked({ checked: enabled });
+	} finally {
+		await held?.evaluate((release) => release());
 	}
 	expect(await page.evaluate(() => performance.timeOrigin)).toBe(origin);
 	check(0);
 }
 
-test('a reader sets the personal switch independently of adding, then signs in again', async ({
-	page,
-	browser
-}) => {
-	test.setTimeout(120_000);
-	const check = collectErrors(page);
-	await openInChinese(page);
-	const api = await admin(page);
-	const member = await addMember(api, runPrefix('switch'), '技能读者');
-	try {
-		await uploadRaw(api, INVOICE_FIXTURE);
-		await post(api, path + '/display-name', { display_name: '发票助手' });
-		await post(api, path + '/access', {
-			access_grants: [{ principal_type: 'user', principal_id: member.id, permission: 'read' }]
-		});
-		for (const exercise of [beforeAdding, afterLogin]) {
-			const session = await openMemberContext(browser, member);
+for (const saved of [true, false]) {
+	test(`a reader sets the personal switch independently of adding, then signs in again (${saved ? 'saved' : 'unsaved'} slash)`, async ({
+		page,
+		browser
+	}) => {
+		test.setTimeout(120_000);
+		const check = collectErrors(page);
+		await openInChinese(page);
+		const api = await admin(page);
+		const member = await addMember(api, runPrefix('switch'), '技能读者');
+		try {
+			await uploadRaw(api, INVOICE_FIXTURE);
+			await post(api, path + '/display-name', { display_name: '发票助手' });
+			await post(api, path + '/access', {
+				access_grants: [{ principal_type: 'user', principal_id: member.id, permission: 'read' }]
+			});
+			for (const exercise of [beforeAdding, (reader: Page) => afterLogin(reader, saved)]) {
+				const session = await openMemberContext(browser, member);
+				try {
+					await exercise(await openReader(session));
+					expect(await stored(page)).toMatchObject({
+						added: false,
+						disabled: false,
+						enabled: true
+					});
+				} finally {
+					await session.close();
+				}
+			}
+		} finally {
 			try {
-				await exercise(await openReader(session));
-				expect(await stored(page)).toMatchObject({ added: false, disabled: false, enabled: true });
+				await removeQuietly(api, path);
 			} finally {
-				await session.close();
+				await cleanUp(api, { userId: member.id });
 			}
 		}
-	} finally {
-		try {
-			await removeQuietly(api, path);
-		} finally {
-			await cleanUp(api, { userId: member.id });
-		}
-	}
-	check(0);
-});
+		check(0);
+	});
+}
 
 test('manual defaults, drafts and sends follow personal access independently of agent bindings', async ({
 	page,
