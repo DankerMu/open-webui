@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type Page, type Request } from '@playwright/test';
 import { admin, openAuthenticatedPage, post, test, type Admin } from './ocu-auth';
 import {
 	addGroup,
@@ -256,6 +256,75 @@ test('route /workspace/skills/editor preserves concurrent grants, inactive state
 	check(0);
 });
 
+async function retrySkillDetail(editor: Page, id: string, draft: string) {
+	const path = resource(id);
+	const detail = new URL(path, editor.url()).href;
+	const retry = editor.getByRole('button', { name: '重试', exact: true });
+	const save = editor.getByRole('button', { name: '保存', exact: true });
+	const reads: Request[] = [];
+	const writes: string[] = [];
+	const finished = new Set<Request>();
+	editor.on('request', (request) => {
+		if (request.url() === detail && request.method() === 'GET') reads.push(request);
+		if (request.url().endsWith(path + '/update')) writes.push(request.method());
+	});
+	editor.on('requestfinished', (request) => {
+		if (reads.includes(request)) finished.add(request);
+	});
+	// The moving toast can take the pointer release after Retry received the press.
+	await editor.mouse.move(0, 0);
+	await expect(editor.getByText('发生错误', { exact: true })).toBeHidden();
+	const held = Promise.withResolvers<void>();
+	let refused: Request | undefined;
+	await editor.route(detail, async (route) => {
+		if (refused || route.request().method() !== 'GET') return route.fallback();
+		refused = route.request();
+		await held.promise;
+		return route.fulfill({ contentType: 'application/json', body: 'null' });
+	});
+	for (const attempt of [1, 2]) {
+		await expect(retry).toBeEnabled();
+		expect(reads.length, 'no detail read before Retry').toBe(attempt - 1);
+		try {
+			await retry.click();
+			await expect.poll(() => reads.length, { message: 'Retry starts a detail GET' }).toBe(attempt);
+			if (attempt === 1) await expect(retry).toBeDisabled();
+		} finally {
+			if (attempt === 1) held.resolve();
+		}
+		const read = reads[attempt - 1];
+		await expect
+			.poll(() => (read.failure() ? 'failed' : finished.has(read) ? 'complete' : 'pending'), {
+				message: 'Retry completes the detail GET'
+			})
+			.toBe('complete');
+		const response = read.existingResponse()!;
+		expect(response.status(), 'Retry detail status').toBe(200);
+		const current = await response.json().catch(() => {
+			// A JSON parse error can include part of the skill content.
+			throw new Error('Retry returned unreadable skill details');
+		});
+		if (attempt === 1) {
+			expect(read === refused && current === null, 'first retry has no receipt').toBe(true);
+			await expect(retry).toBeEnabled();
+			await expect(save).toHaveCount(0);
+			await expect(publish(editor)).toHaveCount(0);
+			await expect(text(editor)).toHaveCount(0);
+		} else {
+			expect(
+				current?.id === id && current.write_access === true,
+				'retry confirms write access'
+			).toBe(true);
+			await expect(text(editor), 'Retry restores the editable draft').toBeEditable();
+			expect((await text(editor).inputValue()) === draft, 'Retry preserves the draft').toBe(true);
+			await expect(publish(editor)).not.toBeChecked();
+			await expect(save).toBeEnabled();
+		}
+		expect(reads.length, 'one detail GET per Retry').toBe(attempt);
+		expect(writes).toEqual([]);
+	}
+}
+
 test('route /workspace/skills/editor rechecks the writer after withdrawing public write', async ({
 	page,
 	browser
@@ -287,6 +356,7 @@ test('route /workspace/skills/editor rechecks the writer after withdrawing publi
 			const editor = await context.newPage();
 			editor.setDefaultTimeout(20_000);
 			const errors = collectErrors(editor);
+			const draft = '重试读取时保留';
 			for (const [retained, invalidReply] of [
 				[groupAccess, false],
 				[[named], false],
@@ -301,7 +371,7 @@ test('route /workspace/skills/editor rechecks the writer after withdrawing publi
 				await publish(editor).click();
 				if (invalidReply) {
 					if (retained === groupAccess) {
-						await text(editor).fill('重试读取时保留');
+						await text(editor).fill(draft);
 						await editor.route(
 							'**' + path,
 							(route) => route.fulfill({ contentType: 'application/json', body: 'null' }),
@@ -330,14 +400,7 @@ test('route /workspace/skills/editor rechecks the writer after withdrawing publi
 					if (invalidReply) {
 						await expect(save).toHaveCount(0);
 						await expect(publish(editor)).toHaveCount(0);
-						const writes: string[] = [];
-						editor.on('request', (request) => {
-							if (request.url().endsWith(path + '/update')) writes.push(request.method());
-						});
-						await editor.getByRole('button', { name: '重试', exact: true }).click();
-						await expect(text(editor)).toHaveValue('重试读取时保留');
-						await expect(publish(editor)).not.toBeChecked();
-						expect(writes).toEqual([]);
+						await retrySkillDetail(editor, id, draft);
 					}
 					await expect(save).toBeEnabled();
 					await text(editor).fill('仍有组写权');

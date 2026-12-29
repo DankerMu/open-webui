@@ -107,6 +107,10 @@ The browser supplies an incomplete second page to check that saving preserves th
 
 Withdrawal also exercises real group write, named read and loss of all access. A collaborator who loses read access receives a 401 on the next detail request and leaves the editor. The test replaces successful publication responses with invalid receipts after the server commits, then verifies the opposite choice survives a reload. Accepting refreshed grants clears the unresolved choice, so a subsequent content edit preserves another administrator's withdrawal. A failed permission read offers a read-only retry without resubmitting content.
 
+In the group writer's [retry check](../decisions/implemented/testing/2026-12-29-skill-detail-retry.md), the test verifies the error notice and waits for it to clear. The first click starts one detail GET. The button is disabled during the held request. A second null receipt leaves Retry available and keeps Save and Publish hidden. Another click reads the same skill once and confirms write access. The original draft is editable, Publish is off and Save is enabled. Neither click submits an update.
+
+To reproduce the obstruction locally, hold the mouse down for 400 ms during the retry click. Compare the press and release targets with the notice present and after it clears. Record only target categories, request counts, status and whether the response confirms write access. Distinguish a missing GET, a failed read and a valid response without an editable draft.
+
 For administrator replacements, the editor test grants write access to a group, to a named user alongside publication, or to everyone. After a real commit with an invalid receipt, reverting the draft first checks stored access. An unreadable or conflicting result sends no update. After review, saving and reopening confirms that the requested write grant is gone and the named read grants remain.
 
 ### Web page / UI — merged skill center
