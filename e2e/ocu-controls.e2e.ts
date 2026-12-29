@@ -1,6 +1,7 @@
 import { expect, type Page } from '@playwright/test';
 import { openAuthenticatedPage, test } from './ocu-auth';
 import { context, createScenarioChat, evidence, records, setScenario } from './ocu-fixtures';
+import { openWorkspacePanel } from './ocu-workspace-panel';
 import { expectHeaderRow, measureHeaderThreshold, visibleLabels } from './ocu-workspace-header';
 
 const completionModelTests = new Set([
@@ -105,17 +106,6 @@ test.afterEach(async ({ page }) => {
 	});
 	expect(unexpected).toEqual([]);
 });
-
-async function openWorkspace(page: Page, chatId: string, label = 'Workspace Files') {
-	await page.goto(`/c/${chatId}`);
-	await expect(page.locator('#chat-pane')).toBeVisible();
-	const panel = page.getByRole('region', { name: label });
-	if (!(await panel.isVisible())) {
-		await page.getByRole('button', { name: label, exact: true }).click();
-	}
-	await expect(panel).toBeVisible();
-	return panel;
-}
 
 async function prepareCompletionBoundary(page: Page) {
 	await expect(page.locator('#chat-input')).toBeVisible();
@@ -409,7 +399,7 @@ test('A-T10 delayed A describe cannot replace B; empty runtime and explicit stop
 		await page.goto(`/c/${a}`);
 		await page.getByRole('button', { name: 'Workspace Files', exact: true }).click();
 		await observed;
-		const panel = await openWorkspace(page, b);
+		const panel = await openWorkspacePanel(page, b);
 		release();
 		await expect(panel.getByText('No workspace files yet.')).toBeVisible();
 		await panel.getByRole('button', { name: 'Browser', exact: true }).click();
@@ -442,7 +432,7 @@ test('A-T10 stopped runtime automatically returns to Files and re-arms the selec
 	page
 }) => {
 	const id = await createScenarioChat(page, 'valid');
-	const panel = await openWorkspace(page, id);
+	const panel = await openWorkspacePanel(page, id);
 	await panel.getByRole('button', { name: 'valid.docx' }).click();
 	const office = page.frameLocator('iframe[title="Office preview: valid.docx"]');
 	await expect(office.getByText('Verified Office document')).toBeVisible({ timeout: 30_000 });
@@ -480,7 +470,7 @@ test('A-T10 runtime iframe identity, selected Files, native Artifacts, and twent
 	page.on('console', (message) => {
 		if (message.type() === 'error') errors.push(message.text());
 	});
-	const panel = await openWorkspace(page, id);
+	const panel = await openWorkspacePanel(page, id);
 	await panel.getByRole('button', { name: 'page.html' }).click();
 	await panel.getByRole('button', { name: 'Browser', exact: true }).click();
 	const frame = panel.locator('iframe[title="Workspace Browser"]');
@@ -659,8 +649,15 @@ test('workspace chrome fits Files themes and remaining-height runtime views', as
 		await route.continue();
 	});
 	const desktop = page.viewportSize()!;
-	const panel = await openWorkspace(page, id);
+	const panel = page.getByRole('region', { name: 'Workspace Files' });
 	try {
+		// This check holds the first description to exercise opening during loading.
+		await page.goto(`/c/${id}`);
+		await expect(page.locator('#chat-pane')).toBeVisible();
+		await page
+			.getByRole('button', { name: 'Workspace Files', exact: true, pressed: false })
+			.click();
+		await expect(panel).toBeVisible();
 		await expect(panel.getByRole('status')).toHaveText('Loading workspace files');
 		await panel.screenshot({ path: `${evidence}/workspace-chrome-loading.png` });
 	} finally {
@@ -760,13 +757,13 @@ test('workspace chrome fits Files themes and remaining-height runtime views', as
 
 	await page.evaluate(() => localStorage.removeItem('chatControlsSize'));
 	await page.setViewportSize({ width: 390, height: 844 });
-	await openWorkspace(page, id);
+	await openWorkspacePanel(page, id);
 	await expectHeaderRow(panel, 390);
 	await page.screenshot({ path: `${evidence}/workspace-header-390.png`, fullPage: true });
 
 	await page.setViewportSize(desktop);
 	await page.evaluate(() => localStorage.setItem('locale', 'zh-CN'));
-	const zhPanel = await openWorkspace(page, id, '工作区');
+	const zhPanel = await openWorkspacePanel(page, id, '工作区');
 	await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN');
 	await expectHeaderRow(zhPanel, 350);
 	await zhPanel

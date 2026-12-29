@@ -1,6 +1,7 @@
 import { expect, type Locator, type Page, type Route } from '@playwright/test';
 import { openAuthenticatedPage, test } from './ocu-auth';
 import { context, createScenarioChat, evidence, setScenario } from './ocu-fixtures';
+import { openWorkspacePanel } from './ocu-workspace-panel';
 import type { WorkspaceListing } from '../src/lib/apis/ocu';
 
 type Diagnostic = { kind: 'console' | 'pageerror'; text: string; url: string; value?: unknown };
@@ -44,17 +45,6 @@ test.afterEach(async ({ page }) => {
 	expect(record.diagnostics).toEqual([]);
 });
 
-async function openWorkspace(page: Page, chatId = context.chats.nested) {
-	await page.goto(`/c/${chatId}`);
-	await expect(page.locator('#chat-pane')).toBeVisible();
-	const panel = page.getByRole('region', { name: 'Workspace Files' });
-	if (!(await panel.isVisible())) {
-		await page.getByRole('button', { name: 'Workspace Files', exact: true }).click();
-	}
-	await expect(panel).toBeVisible();
-	return panel;
-}
-
 async function selectedPreviewFit(panel: Locator) {
 	return panel.evaluate(() => {
 		const selected = document.querySelector(
@@ -81,7 +71,7 @@ async function selectedPreviewFit(panel: Locator) {
 test('nested Files tree shows folders, indentation, collapse and selection geometry', async ({
 	page
 }) => {
-	const panel = await openWorkspace(page);
+	const panel = await openWorkspacePanel(page, context.chats.nested);
 	const list = panel.locator('ul[aria-label="Workspace file list"]');
 	const folder = (path: string) =>
 		panel.getByRole('button', { name: `Folder ${path}`, exact: true });
@@ -176,7 +166,7 @@ test('nested Files tree shows folders, indentation, collapse and selection geome
 		await page.evaluate((value) => localStorage.setItem('theme', value), theme);
 		await page.reload();
 		await expect(page.locator('html')).toHaveClass(new RegExp(theme));
-		const themed = await openWorkspace(page);
+		const themed = await openWorkspacePanel(page, context.chats.nested);
 		const themedFolder = (path: string) =>
 			themed.getByRole('button', { name: `Folder ${path}`, exact: true });
 		const topHeader = themedFolder('packages');
@@ -313,7 +303,7 @@ test('refresh updates the selected file row glyph without replacing its selectab
 		const initialListingResponse = page.waitForResponse(
 			(response) => new URL(response.url()).pathname === listingPath && response.status() === 200
 		);
-		const panel = await openWorkspace(page, chatId);
+		const panel = await openWorkspacePanel(page, chatId);
 		const initialResponse = await initialListingResponse;
 		const initialListing: WorkspaceListing = await initialResponse.json();
 		expect(initialListing.revision).toBe(1);
@@ -457,7 +447,7 @@ test('broker TSV metadata shows sheet icons without granting Office capabilities
 				response.request().headers()['if-none-match'] !== undefined,
 			{ timeout: 10_000 }
 		);
-		const panel = await openWorkspace(page);
+		const panel = await openWorkspacePanel(page, context.chats.nested);
 		const initialEtag = (await initialListing).headers()['etag'];
 		const row = panel.getByRole('button', { name: 'notes.bin', exact: true });
 
@@ -525,7 +515,7 @@ test('unsupported-name files list with a marker and offer no action', async ({ p
 		const address = new URL(request.url());
 		if (address.pathname.startsWith('/ocu/')) fetched.push(address.pathname + address.search);
 	});
-	const panel = await openWorkspace(page, chatId);
+	const panel = await openWorkspacePanel(page, chatId);
 	await expect(panel.locator('ul[aria-label="Workspace file list"] > li')).toHaveCount(4);
 	const row = (name: string) => panel.getByRole('button', { name, exact: true });
 	// OCU display forms: b'\xb1\xa8\xb8\xe6.docx' decoded with backslashreplace, and a backslash name.
@@ -592,7 +582,7 @@ test('opened files split beside the tree with tabs, a splitter and a hideable tr
 		await page.evaluate((value) => localStorage.setItem('theme', value), theme);
 		await page.reload();
 		await expect(page.locator('html')).toHaveClass(new RegExp(theme));
-		const panel = await openWorkspace(page, chatId);
+		const panel = await openWorkspacePanel(page, chatId);
 		await expect(panel.getByRole('tab')).toHaveCount(0);
 		await expect(panel.getByRole('separator', { name: 'Resize file tree' })).toHaveCount(0);
 		await expect(panel.getByRole('button', { name: 'Files', exact: true })).toBeVisible();
@@ -678,7 +668,7 @@ test('a 390 px viewport keeps the opened-file column at least 200 px wide', asyn
 	await page.setViewportSize({ width: 390, height: 844 });
 	for (const theme of ['light', 'dark']) {
 		await page.evaluate((value) => localStorage.setItem('theme', value), theme);
-		const panel = await openWorkspace(page, chatId);
+		const panel = await openWorkspacePanel(page, chatId);
 		await expect(page.locator('html')).toHaveClass(new RegExp(theme));
 		const row = panel.getByRole('button', { name: 'page.html', exact: true });
 		if ((await row.getAttribute('aria-pressed')) !== 'true') await row.click();
@@ -700,7 +690,7 @@ test('image, PDF and text files preview in the sidebar from their revision URLs'
 	page
 }) => {
 	const chatId = await createScenarioChat(page, 'nested');
-	const panel = await openWorkspace(page, chatId);
+	const panel = await openWorkspacePanel(page, chatId);
 	const selected = panel.locator('[aria-label="Selected workspace file"]');
 	const preview = selected.locator('[data-selected-preview]');
 	const files = `/ocu/files/${chatId}/reports`;

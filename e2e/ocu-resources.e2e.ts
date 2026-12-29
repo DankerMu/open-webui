@@ -8,6 +8,7 @@ import {
 	records,
 	type GrantedDocument
 } from './ocu-fixtures';
+import { workspaceFilesPanel } from './ocu-workspace-panel';
 import {
 	ResourceObserver,
 	expectResources,
@@ -20,14 +21,7 @@ import {
 
 async function openFiles(page: Page, scenario: string) {
 	await openAuthenticatedPage(page, `/c/${context.chats[scenario]}`);
-	const panel = page.getByRole('region', { name: 'Workspace Files' });
-	if (!(await panel.isVisible())) {
-		if (!(await page.locator('#controls-container').isVisible()))
-			await page.locator('button[aria-label="Controls"]').click();
-		await page.getByRole('button', { name: 'Workspace Files', exact: true }).click();
-	}
-	await expect(panel).toBeVisible();
-	return panel;
+	return workspaceFilesPanel(page, context.chats[scenario]);
 }
 
 // One frame element shows every generated file: a click changes its title at once, its

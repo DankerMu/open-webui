@@ -7,6 +7,7 @@ import {
 	type Route
 } from '@playwright/test';
 import { context, evidence, recordsSince } from './ocu-fixtures';
+import { openWorkspacePanel, workspaceFilesPanel } from './ocu-workspace-panel';
 import type { OfficeVersions } from '../src/lib/apis/ocu/office';
 import type { OcuOfficeState } from '../src/lib/stores/ocu-office';
 
@@ -17,22 +18,6 @@ export type OfficeRecord = {
 	identity?: { 'x-chat-id'?: string };
 };
 
-export async function workspaceFilesPanel(page: Page) {
-	await expect(page.locator('#chat-pane')).toBeVisible();
-	const panel = page.getByRole('region', { name: 'Workspace Files' });
-	const entry = page.getByRole('button', { name: 'Workspace Files', exact: true });
-	// The navbar entry stays visible beside a shown panel, so only the panel decides.
-	await expect(panel.or(entry).first()).toBeVisible();
-	if (await panel.isVisible()) return panel;
-	await entry.click();
-	await expect(panel).toBeVisible();
-	return panel;
-}
-
-export async function openWorkspacePanel(page: Page, chatId: string) {
-	await page.goto(`/c/${chatId}`);
-	return workspaceFilesPanel(page);
-}
 export const readOfficeParent = (page: Page, chatId: string) =>
 	page.evaluate(async (id) => {
 		// Static imports in the Node runner cannot observe the browser's Vite store instance.
@@ -593,7 +578,7 @@ export async function restoreUnpublishedOffice(page: Page, chatId: string, recor
 		await heldRestore.dispose();
 	}
 	await page.reload();
-	const readonlyPanel = await workspaceFilesPanel(page);
+	const readonlyPanel = await workspaceFilesPanel(page, chatId);
 	await listedReport(page, readonlyPanel, chatId);
 	await expect(editor).toHaveCount(0);
 	await expectOfficePreviewContent(page, 'Verified Office autosave (unpublished)');
