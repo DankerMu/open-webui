@@ -475,10 +475,14 @@ test("(D2) Edit then Send before a new chat's first answer waits for the answer"
 	const row = await editUserMessage(page, '.user-message', 'd2 edited');
 	const editor = row.locator('textarea[id^="message-edit-"]');
 	await row.locator('#confirm-edit-message-button').click();
-	await page.waitForTimeout(1000);
+	// Keep the observation window for a second send. S1's chat may take longer to create.
+	await Promise.all([
+		page.waitForTimeout(1000),
+		expect.poll(() => fx.created[0], { message: 'S1 has created a chat' }).toBeTruthy()
+	]);
+	await soft(editor, 'the editor keeps the typed text').toHaveValue('d2 edited');
 	expect(fx.bodies.slice(1), "no second completion goes out before S1's answer").toEqual([]);
 	soft(fx.created, 'exactly one chat row is created').toHaveLength(1);
-	await soft(editor, 'the editor keeps the typed text').toHaveValue('d2 edited');
 	await fx.release(0);
 	await soft(page, 'the new chat is adopted').toHaveURL(`/c/${fx.created[0]}`);
 });
