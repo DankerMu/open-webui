@@ -8,6 +8,7 @@ import {
 	watchContextLifecycle,
 	type OcuClickProbe
 } from './ocu-fixtures';
+import { openWorkspacePanel, workspaceFilesPanel } from './ocu-workspace-panel';
 import { sanitizedLocation, waitForGrantedFile, redactOcu, records } from './ocu-fixtures';
 import {
 	ResourceObserver,
@@ -153,21 +154,6 @@ function observeFileNetwork(browser: BrowserContext, active: Page): FileNetworkE
 	return record;
 }
 
-async function openWorkspace(page: Page, scenario: string, navigate = true) {
-	if (navigate) await page.goto(`/c/${context.chats[scenario]}`);
-	await expect(page.locator('#chat-pane')).toBeVisible();
-	const panel = page.getByRole('region', { name: 'Workspace Files' });
-	if (!(await panel.isVisible())) {
-		const entry = page.getByRole('button', { name: 'Workspace Files', exact: true });
-		if (!(await page.locator('#controls-container').isVisible())) {
-			await page.locator('button[aria-label="Controls"]').click();
-		}
-		await entry.click();
-	}
-	await expect(panel).toBeVisible();
-	return panel;
-}
-
 function setScenario(scenario: string, state: string) {
 	const rows = JSON.parse(fs.readFileSync(context.fixtures, 'utf8'));
 	rows[context.chats[scenario]] = state;
@@ -308,7 +294,7 @@ test('A-T01 generated HTML keeps opaque origin in sidebar, message link and dire
 		}
 		const parent = observe(page);
 		await browser.addInitScript(FIXTURE_COLLECTOR_SOURCE);
-		const panel = await openWorkspace(page, 'normal');
+		const panel = await openWorkspacePanel(page, context.chats.normal);
 		const sidebarOffset = records().length;
 		await panel.getByRole('button', { name: 'page.html' }).click();
 		const frame = page.frameLocator('iframe[title="page.html"]');
@@ -373,7 +359,7 @@ test('A-T01 generated HTML keeps opaque origin in sidebar, message link and dire
 		await page.reload();
 		await expect(page.locator('button[aria-label="Controls"]')).toBeVisible();
 		await finishOnboarding(page);
-		await openWorkspace(page, 'normal', false);
+		await workspaceFilesPanel(page, context.chats.normal);
 		await page
 			.getByRole('region', { name: 'Workspace Files' })
 			.getByRole('button', { name: 'page.html' })
@@ -545,10 +531,10 @@ test('A-T10 empty, large, stopped, unavailable and coherent identity transitions
 		expect(response.status()).toBe(200);
 	}
 	const seen = observe(page, context.chats.partial);
-	let panel = await openWorkspace(page, 'empty');
+	let panel = await openWorkspacePanel(page, context.chats.empty);
 	await expect(panel.getByText('No workspace files yet.')).toBeVisible();
 	await page.screenshot({ path: `${evidence}/workspace-empty.png`, fullPage: true });
-	panel = await openWorkspace(page, 'large');
+	panel = await openWorkspacePanel(page, context.chats.large);
 	await expect(panel.getByRole('button', { name: 'More files' })).toBeVisible();
 	await expect(panel.locator('ul[aria-label="Workspace file list"] li')).toHaveCount(100);
 	await expect(panel.getByRole('button', { name: 'item-099.txt' })).toHaveCount(0);
@@ -557,19 +543,19 @@ test('A-T10 empty, large, stopped, unavailable and coherent identity transitions
 	await expect(panel.locator('ul[aria-label="Workspace file list"] li')).toHaveCount(101);
 	await expect(panel.getByRole('button', { name: 'item-099.txt' })).toHaveCount(1);
 	await page.screenshot({ path: `${evidence}/workspace-large.png`, fullPage: true });
-	panel = await openWorkspace(page, 'stopped');
+	panel = await openWorkspacePanel(page, context.chats.stopped);
 	await expect(
 		panel.getByText('Workspace is stopped; saved files remain available.')
 	).toBeVisible();
 	await expect(panel.getByRole('button', { name: 'Launch' })).toBeVisible();
 	await expect(panel.getByRole('button', { name: 'page.html' })).toBeVisible();
 	await page.screenshot({ path: `${evidence}/workspace-stopped.png`, fullPage: true });
-	panel = await openWorkspace(page, 'unreachable');
+	panel = await openWorkspacePanel(page, context.chats.unreachable);
 	await expect(panel.getByText('Workspace service is unreachable.')).toBeVisible();
 	await expect(panel.getByRole('button', { name: 'Reconnect' })).toBeVisible();
 	await page.screenshot({ path: `${evidence}/workspace-unreachable.png`, fullPage: true });
 
-	panel = await openWorkspace(page, 'deleted');
+	panel = await openWorkspacePanel(page, context.chats.deleted);
 	const initialReport = waitForGrantedFile(
 		page,
 		`/ocu/files/${context.chats.deleted}/report.html?revision=1`
@@ -611,7 +597,7 @@ test('A-T10 empty, large, stopped, unavailable and coherent identity transitions
 	await expect(panel.getByText('Selected file was removed')).toHaveCount(0);
 	await expect(panel.getByRole('button', { name: 'Refresh workspace files' })).toBeFocused();
 
-	panel = await openWorkspace(page, 'partial');
+	panel = await openWorkspacePanel(page, context.chats.partial);
 	const retainedReport = waitForGrantedFile(
 		page,
 		`/ocu/files/${context.chats.partial}/report.html?revision=1`
@@ -634,7 +620,7 @@ test('A-T10 real Office renderer succeeds and corrupt Office preserves parent do
 	page
 }) => {
 	const seen = observe(page);
-	let panel = await openWorkspace(page, 'valid');
+	let panel = await openWorkspacePanel(page, context.chats.valid);
 	await panel.getByRole('button', { name: 'valid.docx' }).click();
 	const office = page.frameLocator('iframe[title="Office preview: valid.docx"]');
 	await expect(office.getByText('Verified Office document')).toBeVisible({ timeout: 30_000 });
@@ -643,7 +629,7 @@ test('A-T10 real Office renderer succeeds and corrupt Office preserves parent do
 		'allow-scripts allow-same-origin allow-forms'
 	);
 	await page.screenshot({ path: `${evidence}/workspace-valid-office.png`, fullPage: true });
-	panel = await openWorkspace(page, 'corrupt');
+	panel = await openWorkspacePanel(page, context.chats.corrupt);
 	await panel.getByRole('button', { name: 'corrupt.docx' }).click();
 	await expect(panel.getByText('Office preview error')).toBeVisible({ timeout: 30_000 });
 	const downloadLink = panel.getByRole('link', { name: 'Download corrupt.docx' });
@@ -670,7 +656,7 @@ test('oversized files list as too-large rows that offer only download', async ({
 		const address = new URL(request.url());
 		if (address.pathname.startsWith('/ocu/')) fetched.push(address.pathname + address.search);
 	});
-	const panel = await openWorkspace(page, 'oversized');
+	const panel = await openWorkspacePanel(page, context.chats.oversized);
 	const list = panel.locator('ul[aria-label="Workspace file list"]');
 	await expect(list.locator('> li')).toHaveCount(4);
 	const row = (name: string) => panel.getByRole('button', { name, exact: true });
@@ -728,7 +714,7 @@ test('B0 owner upload through the gateway appears in Files', async ({ page }) =>
 	const seen = observe(page);
 	const chatId = await createScenarioChat(page, 'empty');
 	context.chats.upload = chatId;
-	const panel = await openWorkspace(page, 'upload');
+	const panel = await openWorkspacePanel(page, context.chats.upload);
 	const name = 'gateway-upload.html';
 	await expect(panel.getByRole('button', { name, exact: true })).toHaveCount(0);
 	const uploaded = await page.evaluate(

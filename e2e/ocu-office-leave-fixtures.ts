@@ -10,6 +10,7 @@ import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import type { OfficeSessionStatus, OfficeVersions } from '../src/lib/apis/ocu/office';
 import { context, evidence, recordsSince } from './ocu-fixtures';
+import { openWorkspacePanel, workspaceFilesPanel } from './ocu-workspace-panel';
 import {
 	bindOfficeEditorTracking,
 	chatOfficeRecords,
@@ -19,10 +20,8 @@ import {
 	officeEditorIdentity,
 	officeStatusPath,
 	openOfficeEditor,
-	openWorkspacePanel,
 	readOfficeParent,
 	waitOriginResponse,
-	workspaceFilesPanel,
 	type OfficeFrameIdentity,
 	type OfficeRecord
 } from './ocu-office-fixtures';
@@ -455,14 +454,14 @@ export async function walkOfficeRefresh(page: Page, chatId: string) {
 		fullPage: true
 	});
 	await expectNoNativeUnloadPrompt(page, () => page.reload());
-	await workspaceFilesPanel(page);
+	await workspaceFilesPanel(page, chatId);
 	await expect(page.locator(FRAME_SELECTOR)).toHaveCount(0);
 	await page.screenshot({
 		path: `${evidence}/office-leave-refresh-after-clean.png`,
 		fullPage: true
 	});
 	await expectNoNativeUnloadPrompt(page, () => page.reload());
-	const reopenedPanel = await workspaceFilesPanel(page);
+	const reopenedPanel = await workspaceFilesPanel(page, chatId);
 	await expect(page.locator(FRAME_SELECTOR)).toHaveCount(0);
 	await page.screenshot({ path: `${evidence}/office-leave-refresh-absent.png`, fullPage: true });
 	const reopenPath = officeCreatePath(chatId, original.file_id);
@@ -582,7 +581,7 @@ export async function walkDirtyChatSwitch(
 	await expect(page.locator('[data-sonner-toast]').filter({ hasText: SAVED_REPORT })).toHaveCount(
 		0
 	);
-	const panelB = await workspaceFilesPanel(page);
+	const panelB = await workspaceFilesPanel(page, chatB);
 	await expect(panelB.getByText('No workspace files yet.', { exact: true })).toBeVisible();
 	const isolated = await snapshotWorkspaceOfficeSurface(page, panelB);
 	expect(isolated).toEqual(baseline);
@@ -591,7 +590,7 @@ export async function walkDirtyChatSwitch(
 	await page.screenshot({ path: `${evidence}/office-leave-switch-b.png`, fullPage: true });
 	const returnOffset = fs.statSync(context.record).size;
 	await clickSidebarChat(page, chatA);
-	const returnedPanel = await workspaceFilesPanel(page);
+	const returnedPanel = await workspaceFilesPanel(page, chatA);
 	await expect(page.locator(FRAME_SELECTOR)).toHaveCount(0);
 	await expect(page.locator('[data-sonner-toast]').filter({ hasText: SAVED_REPORT })).toBeVisible();
 	await expect(
@@ -666,7 +665,7 @@ export async function walkAutomaticSaveAs(page: Page, chatId: string, recordOffs
 	await expectSavedCopyListed(
 		page,
 		chatId,
-		await workspaceFilesPanel(page),
+		await workspaceFilesPanel(page, chatId),
 		terminalStatus,
 		prepared.original,
 		'office-leave-save-as-listing.png'

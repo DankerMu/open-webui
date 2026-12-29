@@ -1,27 +1,12 @@
-import { expect, type Page, type Request } from '@playwright/test';
+import { expect, type Request } from '@playwright/test';
 import { openAuthenticatedPage, test } from './ocu-auth';
 import { context, evidence, waitForGrantedFile } from './ocu-fixtures';
+import { openWorkspacePanel } from './ocu-workspace-panel';
 
 const CELLPHONE = '/ocu/static/drawio/img/telecommunication/Cellphone_128x128.png';
 const AND_STENCIL = '/ocu/static/drawio/stencils/electrical/logic_gates.xml';
 const VIEWER = '/ocu/static/drawio/js/viewer-static.min.js';
 const MATH = '/ocu/static/drawio/math4/';
-
-function openWorkspace(page: Page, scenario: string) {
-	return page.goto(`/c/${context.chats[scenario]}`).then(async () => {
-		await expect(page.locator('#chat-pane')).toBeVisible();
-		const panel = page.getByRole('region', { name: 'Workspace Files' });
-		if (!(await panel.isVisible())) {
-			const entry = page.getByRole('button', { name: 'Workspace Files', exact: true });
-			if (!(await page.locator('#controls-container').isVisible())) {
-				await page.locator('button[aria-label="Controls"]').click();
-			}
-			await entry.click();
-		}
-		await expect(panel).toBeVisible();
-		return panel;
-	});
-}
 
 test.beforeEach(async ({ page }) => {
 	await openAuthenticatedPage(page);
@@ -173,20 +158,21 @@ test('workspace Files keeps Drawio as opaque XML without fetching the viewer', a
 			viewerFetches.push(request);
 		}
 	});
-	const panel = await openWorkspace(page, 'drawio_embedded');
-	const loaded = waitForGrantedFile(
-		page,
-		`/ocu/files/${context.chats.drawio_embedded}/diagram.drawio?revision=1`
-	);
-	await panel.getByRole('button', { name: 'diagram.drawio' }).click();
-	expect((await loaded).status()).toBe(200);
+	const chatId = context.chats.drawio_embedded;
+	const file = `/ocu/files/${chatId}/diagram.drawio?revision=1`;
+	// Restoring the previous selection can load the frame during navigation.
+	const [loaded, panel] = await Promise.all([
+		waitForGrantedFile(page, file),
+		openWorkspacePanel(page, chatId).then(async (panel) => {
+			await panel.getByRole('button', { name: 'diagram.drawio' }).click();
+			return panel;
+		})
+	]);
+	expect(loaded.status()).toBe(200);
 	const frame = panel.locator('iframe[title="diagram.drawio"]');
 	await expect(frame).toBeVisible();
 	await expect(frame).toHaveAttribute('sandbox', 'allow-scripts allow-forms');
-	await expect(frame).toHaveAttribute(
-		'src',
-		`/ocu/files/${context.chats.drawio_embedded}/diagram.drawio?revision=1`
-	);
+	await expect(frame).toHaveAttribute('src', file);
 	await expect(panel.getByRole('link', { name: 'Download diagram.drawio' })).toHaveAttribute(
 		'href',
 		`/ocu/files/${context.chats.drawio_embedded}/diagram.drawio?download=1`

@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import { openAuthenticatedPage, test } from './ocu-auth';
 import { context, createScenarioChat, evidence, records } from './ocu-fixtures';
+import { openWorkspacePanel, workspaceFilesPanel } from './ocu-workspace-panel';
 import {
 	bindOfficeEditorTracking,
 	chatOfficeRecords,
@@ -18,7 +19,6 @@ import {
 	officeLayoutGeometry,
 	officeStatusPath,
 	openOfficeEditor,
-	openWorkspacePanel,
 	readOfficeParent,
 	restoreOfficeEditor,
 	simulateModificationAndSave,
@@ -27,7 +27,6 @@ import {
 	startOfficeStateCapture,
 	stopOfficeStateCapture,
 	waitOriginResponse,
-	workspaceFilesPanel,
 	type OfficeRecord
 } from './ocu-office-fixtures';
 import {
@@ -63,7 +62,7 @@ test('Office first open reaches parent-accepted editing through the gateway', as
 	const observed = collectDiagnostics(page);
 	try {
 		await openAuthenticatedPage(page, `/c/${chatId}`);
-		const panel = await workspaceFilesPanel(page);
+		const panel = await workspaceFilesPanel(page, chatId);
 		const file = await listedReport(page, panel, chatId);
 		const sessionPath = officeCreatePath(chatId, file.file_id);
 		const response = await clickEditAwaitCreate(page, panel, sessionPath);
