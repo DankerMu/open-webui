@@ -5,6 +5,7 @@ import {
 	createChat,
 	fixtures,
 	hold,
+	inChat,
 	routeSocket,
 	MODEL,
 	openNewChat,
@@ -305,7 +306,7 @@ async function visit(page: Page, id: string, title: string) {
 		.first()
 		.click();
 	await expect(page).toHaveURL('/c/' + id);
-	await expect(page.locator('#message-a1')).toContainText('reply to ' + title);
+	await expect(inChat(page, '#message-a1')).toContainText('reply to ' + title);
 }
 
 async function stoppedReview(page: Page, continuation: boolean) {
@@ -520,7 +521,7 @@ for (const failed of [false, true]) {
 				message_id: 'a1',
 				data: { type: 'chat:completion', data: { done: true, content: 'Natural finish' } }
 			});
-			await expect(page.locator('#message-a1')).toContainText('Natural finish');
+			await expect(inChat(page, '#message-a1')).toContainText('Natural finish');
 			try {
 				await visit(page, b, 'Elsewhere');
 				await expect(sendNow(page)).toBeHidden();
