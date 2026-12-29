@@ -230,17 +230,20 @@ test('manual defaults, drafts and sends follow personal access independently of 
 	await openInChinese(page);
 	const api = await admin(page);
 	const agent = runPrefix('selections');
-	const member = await addMember(api, agent);
-	const grants = [{ principal_type: 'user', principal_id: member.id, permission: 'read' }];
 	const bound = agent + '-bound';
 	const removable = agent + '-remove';
 	const disabled = agent + '-disable';
 	const skills: string[] = [],
 		agents: string[] = [],
+		llms: string[] = [],
 		chats: string[] = [];
-	const previous = await enableStubProvider(api);
-	const llms: string[] = [];
+	const failures: unknown[] = [];
+	const record = (error: unknown) => failures.push(error);
+	let previous: Awaited<ReturnType<typeof enableStubProvider>>;
+	const member = await addMember(api, agent);
 	try {
+		previous = await enableStubProvider(api);
+		const grants = [{ principal_type: 'user', principal_id: member.id, permission: 'read' }];
 		// A shared agent still requires a direct grant on its base model.
 		expect(
 			(
@@ -359,12 +362,14 @@ test('manual defaults, drafts and sends follow personal access independently of 
 			await session.close();
 			for (const id of chats) await removeQuietly(api, '/api/v1/chats/' + id);
 		}
+	} catch (error) {
+		record(error);
 	} finally {
-		try {
-			await cleanUp(api, { skills, agents, llms, userId: member.id });
-		} finally {
-			await post(api, '/openai/config/update', previous);
-		}
+		await cleanUp(api, { skills, agents, llms, userId: member.id }).catch(record);
+		// If the update receipt is lost, setup restores the provider before it throws.
+		if (previous !== undefined) await post(api, '/openai/config/update', previous).catch(record);
 	}
+	if (failures.length === 1) throw failures[0];
+	if (failures.length > 1) throw new AggregateError(failures, 'Manual selection fixture failed');
 	check(0);
 });
