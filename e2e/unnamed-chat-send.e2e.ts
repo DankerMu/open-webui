@@ -521,25 +521,20 @@ async function checkY(page: Page, y: string, done: boolean) {
 	}
 }
 
-for (const [id, stage] of [
+for (const [id, stage, done = false] of [
 	['R3', 'task read before Y finishes'],
 	['S1', 'task read after Y finishes'],
-	['S2', 'chat read'],
+	['S2', 'chat read', true],
 	['S3', 'tags read'],
 	['S4', 'rejected chat read']
-]) {
+] as const) {
 	test(`(${id}) X's late ${stage} cannot change Y or complete its navigation`, async ({ page }) => {
 		await stubSend(page);
 		const x = await savedTurn(page, 'Load X');
-		const done = id === 'S2';
 		const y = await savedTurn(page, 'Load Y', done);
 		const row = `/api/v1/chats/${x}`;
-		const path = stage.startsWith('task')
-			? `/api/tasks/chat/${x}`
-			: id === 'S3'
-				? row + '/tags'
-				: row;
-		const rejected = id === 'S4' ? await rejectRead(page, path) : null;
+		const task = stage.startsWith('task');
+		const path = task ? `/api/tasks/chat/${x}` : row + (id === 'S3' ? '/tags' : '');
 		let taskReads = 0;
 		await page.route('**/api/tasks/chat/*', (route) => {
 			if (route.request().method() !== 'GET') return route.fallback();
@@ -547,11 +542,16 @@ for (const [id, stage] of [
 			const active = route.request().url().endsWith(`/${y}`) && !done;
 			return route.fulfill({ json: { task_ids: active ? ['fixture-task-held'] : [] } });
 		});
-		const held = await hold(page, path, 'GET');
 		const tasksY = await hold(page, `/api/tasks/chat/${y}`, 'GET');
 		const readY = lastReadFrames(page, y);
 		await openNewChat(page);
 		await page.getByRole('button', { name: 'Open Sidebar' }).first().click();
+		if (path === row) {
+			await page.locator(`#sidebar a[href="/c/${x}"]`).hover();
+			await expect(page.locator(`#chat-hover-preview-messages-${x} #message-u1`)).toBeVisible();
+		}
+		const rejected = id === 'S4' ? await rejectRead(page, path) : null;
+		const held = await hold(page, path, 'GET');
 		await page.locator(`a[href="/c/${x}"]`).first().click();
 		await held.reached;
 		await page.locator(`a[href="/c/${y}"]`).first().click();
@@ -567,7 +567,7 @@ for (const [id, stage] of [
 		if (rejected) await rejected();
 		await checkY(page, y, done);
 		expect(readY.count).toBe(1);
-		expect(taskReads, 'no new task read on behalf of X').toBe(stage.startsWith('task') ? 2 : 1);
+		expect(taskReads, 'no new task read on behalf of X').toBe(task ? 2 : 1);
 	});
 }
 

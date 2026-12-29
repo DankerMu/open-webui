@@ -345,14 +345,18 @@ export async function rejectRead(page: Page, path: string, diagnostic = 'getChat
 	);
 	return async () => {
 		const { errors } = fixtures.get(page)!;
-		for (const expected of [
-			({ text, url }: PageError) =>
-				url.split('?')[0].endsWith(path) && text.includes('status of 404'),
-			({ text, url }: PageError) =>
+		const diagnostics: Record<string, (error: PageError) => boolean> = {
+			HTTP: ({ text, url }) => url.split('?')[0].endsWith(path) && text.includes('status of 404'),
+			'chat API': ({ text, url }) =>
 				url.includes('/apis/chats/index.ts') && text.includes('Fixture missing chat'),
-			({ text, url }: PageError) => url.includes('/chat/Chat.svelte') && text.includes(diagnostic)
-		]) {
-			await expect.poll(() => errors.filter(expected).length).toBe(1);
+			component: ({ text, url }) => url.includes('/chat/Chat.svelte') && text.includes(diagnostic)
+		};
+		for (const [kind, expected] of Object.entries(diagnostics)) {
+			await expect
+				.poll(() => errors.filter(expected).length, {
+					message: `rejected read ${kind} diagnostic count`
+				})
+				.toBe(1);
 			errors.splice(errors.findIndex(expected), 1);
 		}
 	};
