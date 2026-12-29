@@ -40,6 +40,8 @@ Add or rename a surface in both files in the same change.
 
 `make verify-ui` runs the [chat event ownership cases](../decisions/implemented/bug-fix/2026-12-24-chat-event-ownership.md) in `unnamed-chat-send.e2e.ts`. In E3 the browser opens X's real sidebar preview over Y. Both messages have ID `u1`. The test captures `chat-and-preview.png` in the Playwright case output, edits only Y's message in the conversation and checks that the outgoing save and the stored history contain `edited Y` and Y's original reply. The edit helper also handles the ID and class selectors in D1, D2, F1 and F2 of `stop-before-answer.e2e.ts`. These cases check page and console errors. They do not change how previews render.
 
+In D2 the user edits and confirms while the first completion is on hold. The test waits for the fixture to record the new chat ID, then checks that the editor still contains the edit and that only one request and one chat exist. After releasing the answer it checks that the URL uses that ID.
+
 ### Skill permission evidence
 
 Apply the [critical-path checks](../../AGENTS.md#critical-paths) to the affected code. The employee permissions smoke test checks nine defaults in the harness. It cannot establish the effective grants of an existing account, access to a particular skill, or the ability to publish it. Check the [employee guide](../agent-platform-permissions.md) for those distinctions.
