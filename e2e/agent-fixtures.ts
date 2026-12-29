@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { expect, type Browser, type Page } from '@playwright/test';
+import { expect, type Browser, type Page, type Request } from '@playwright/test';
 import type { Admin } from './ocu-auth';
 
 // Shared rows and checks of the agent specs (openspec/changes/archive/2026-12-18-webui-agent-center, task 14.1).
@@ -61,6 +61,25 @@ export function collectErrors(page: Page, rejected?: string | DeclaredRefusal[])
 		expect(errors.filter(isRejected)).toHaveLength(expectedRejections);
 		expect(errors.filter((error) => !isRejected(error))).toEqual([]);
 	};
+}
+
+// Keep routing until the page closes. Retiring the last route after the 400 can stall the
+// immediate list refresh before it reaches the server.
+export async function refuseFirstWrite(
+	page: Page,
+	method: 'POST' | 'DELETE',
+	path: string,
+	message: string,
+	held?: Promise<void>
+) {
+	let first: Request | undefined;
+	await page.route(new URL(path, BASE_URL).href, async (route) => {
+		if (first || route.request().method() !== method) return route.fallback();
+		first = route.request();
+		await held;
+		await route.fulfill({ status: 400, json: { detail: { message } } });
+	});
+	return (request: Request) => request === first;
 }
 
 /**

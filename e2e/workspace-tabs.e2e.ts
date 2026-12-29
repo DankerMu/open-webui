@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type Page, type Request } from '@playwright/test';
 import * as fs from 'node:fs';
 import { admin, openAuthenticatedPage, post, test, type Admin } from './ocu-auth';
 import {
@@ -11,6 +11,7 @@ import {
 	expectListed,
 	offerLlms,
 	openMemberContext,
+	refuseFirstWrite,
 	runPrefix
 } from './agent-fixtures';
 
@@ -190,25 +191,44 @@ test('route /workspace/skills gates management and confirms deletion even with S
 			await row.click({ modifiers: ['Shift'] });
 			await expect(editor).toHaveURL(`${BASE_URL}/workspace/skills`);
 
-			// Hold the first toggle at the HTTP boundary while checking the busy state.
-			let release!: () => void;
-			const held = new Promise<void>((resolve) => (release = resolve));
-			await editor.route(
-				`**${path}/toggle`,
-				async (route) => {
-					await held;
-					await route.fulfill({ status: 400, json: { detail: { message: '切换失败' } } });
-				},
-				{ times: 1 }
+			const held = Promise.withResolvers<void>();
+			const refused = await refuseFirstWrite(
+				editor,
+				'POST',
+				`${path}/toggle`,
+				'切换失败',
+				held.promise
 			);
+			let refresh: Request | undefined;
+			let stage = 'waiting for toggle 400';
+			editor.on('response', (response) => {
+				if (refused(response.request()) && response.status() === 400)
+					stage = 'waiting for list GET';
+				if (response.request() === refresh) stage = `list HTTP ${response.status()}`;
+			});
+			editor.on('request', (request) => {
+				if (stage !== 'waiting for list GET' || request.method() !== 'GET') return;
+				const url = new URL(request.url());
+				url.searchParams.sort();
+				if (url.href !== `${BASE_URL}${listPath}?page=1&view=all`) return;
+				refresh = request;
+				stage = 'waiting for list response';
+			});
+			editor.on('requestfinished', (request) => {
+				if (request === refresh && stage === 'list HTTP 200') stage = 'list complete';
+			});
+			editor.on('requestfailed', (request) => {
+				if (request === refresh) stage = 'list request failed';
+			});
 			try {
 				await active.click();
 				await expect(active).toBeDisabled();
 			} finally {
-				release();
+				held.resolve();
 			}
 			await expect(editor.getByText('切换失败', { exact: true })).toBeVisible();
-			await expect(active).toBeChecked();
+			await expect.poll(() => stage, { message: 'rejected toggle refresh' }).toBe('list complete');
+			await expect(active, 'rejected toggle restores the checked switch').toBeChecked();
 			for (const enabled of [false, true]) {
 				const response = editor.waitForResponse(`**${path}/toggle`);
 				await active.click();
@@ -248,11 +268,7 @@ test('route /workspace/skills gates management and confirms deletion even with S
 			expect((await mine.json()).items).toContainEqual(
 				expect.objectContaining({ key: write, added: true })
 			);
-			await editor.route(
-				`**${path}/delete`,
-				(route) => route.fulfill({ status: 400, json: { detail: { message: '删除失败' } } }),
-				{ times: 1 }
-			);
+			await refuseFirstWrite(editor, 'DELETE', `${path}/delete`, '删除失败');
 			await remove.click();
 			await dialog.getByRole('button', { name: '确认' }).click();
 			await expect(editor.getByText('删除失败', { exact: true })).toBeVisible();
