@@ -42,6 +42,12 @@ Add or rename a surface in both files in the same change.
 
 To check request ownership locally, vary the time the pointer stays on X before the click. Record only request order, caller, status and diagnostic counts. Expect a successful preview and a held main read that gets the 404 after Y loads. In separate runs, drop or duplicate each diagnostic at collection. Each failure must identify the category and actual count.
 
+### Web page / UI — note chat history and cleanup
+
+`make verify-ui` runs N1–N10 in `note-chat-draft.e2e.ts`. [N8](../decisions/implemented/testing/2026-12-28-note-history-cleanup.md) opens history, starts a draft and closes the panel during chat creation. On reopening, the menu must show Full access, the outgoing request must carry `full` and shared settings must receive no writes. All ten cases check for unexpected page and console errors through page close.
+
+For a separate local check, deliver a completed reply for another chat over the test socket after opening the panel. Confirm that a real notification covers History under the pointer. The normal click must succeed once it clears. Separately, keep History blocked through the test deadline, then fail the cleanup list or drop a deletion receipt after the write. Check the original click failure and each cleanup failure separately. Read back the case's note and chat IDs and an unrelated control pair before shutting down the stack. Only the control pair should remain. Omit credentials and content from the evidence.
+
 ### Web page / UI — editing with a sidebar preview
 
 `make verify-ui` runs the [chat event ownership cases](../decisions/implemented/bug-fix/2026-12-24-chat-event-ownership.md) in `unnamed-chat-send.e2e.ts`. In E3 the browser opens X's real sidebar preview over Y. Both messages have ID `u1`. The test captures `chat-and-preview.png` in the Playwright case output, edits only Y's message in the conversation and checks that the outgoing save and the stored history contain `edited Y` and Y's original reply. The edit helper also handles the ID and class selectors in D1, D2, F1 and F2 of `stop-before-answer.e2e.ts`. These cases check page and console errors. They do not change how previews render.
