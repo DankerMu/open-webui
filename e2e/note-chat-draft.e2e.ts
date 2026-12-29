@@ -41,11 +41,25 @@ test.beforeEach(async ({ page }) => {
 	await stubSend(page);
 });
 
-type Note = { id: string; chatId: string; headers: { Authorization: string } };
+type NoteChat = { id: string; meta: { note_id: string } };
+type OwnedNote = {
+	id: string;
+	headers: { Authorization: string };
+	chatIds: Set<string>;
+	receipts: Promise<NoteChat | null>[];
+};
+type Note = OwnedNote & { chatId: string };
+const ownedNotes = new WeakMap<Page, OwnedNote>();
+
+function rememberChat(note: OwnedNote, chat: NoteChat) {
+	if (chat.meta?.note_id !== note.id || !chat.id) throw new Error('Unexpected note chat');
+	note.chatIds.add(chat.id);
+	return chat.id;
+}
 
 // A note and its note chat C with one finished turn on the stubbed model. New Chat is offered only
 // with messages, and the draft keeps C's selected model (C is created with `models: ['']`).
-async function createNote(page: Page): Promise<Note> {
+async function withNote(page: Page, body: (note: Note) => Promise<void>) {
 	const headers = { Authorization: `Bearer ${await token(page)}` };
 	const note = await page.request.post('/api/v1/notes/create', {
 		headers,
@@ -53,49 +67,70 @@ async function createNote(page: Page): Promise<Note> {
 	});
 	expect(note.ok(), 'the note is created').toBe(true);
 	const id = (await note.json()).id as string;
+	const owned: OwnedNote = { id, headers, chatIds: new Set(), receipts: [] };
+	ownedNotes.set(page, owned);
 	const chat = await page.request.get(`/api/v1/notes/${id}/chat`, { headers });
 	expect(chat.ok(), 'the note chat is created').toBe(true);
-	const chatId = (await chat.json()).id as string;
+	const chatId = rememberChat(owned, await chat.json());
 	const seeded = await page.request.post(`/api/v1/chats/${chatId}`, {
 		headers,
 		data: { chat: { models: [MODEL], ...finishedTurn(MODEL) } }
 	});
 	expect(seeded.ok(), 'the note chat is seeded').toBe(true);
-	return { id, chatId, headers };
+	// Keep creation receipts in case the final list fails. Closing the page can cancel a
+	// response body, in which case the backend list is the only source of that chat ID.
+	page.on('response', (response) => {
+		if (
+			response.request().method() === 'POST' &&
+			new URL(response.url()).pathname === `/api/v1/notes/${id}/chat` &&
+			response.ok()
+		)
+			owned.receipts.push(response.json().catch(() => null));
+	});
+	await body({ ...owned, chatId });
 }
 
 // The ids of the note's chats, C and every chat the case created.
-async function noteChats(page: Page, note: Note) {
+async function noteChats(page: Page, note: OwnedNote, timeout?: number) {
 	const response = await page.request.get(`/api/v1/notes/${note.id}/chats`, {
-		headers: note.headers
+		headers: note.headers,
+		timeout
 	});
 	expect(response.ok(), 'the note chats are listed').toBe(true);
-	return ((await response.json()) as { id: string }[]).map((chat) => chat.id);
+	return ((await response.json()) as NoteChat[]).map((chat) => rememberChat(note, chat));
 }
 
-// Runs `body` on a fresh note, then closes the page and deletes the note's chats and the note,
-// also when the case fails. The error check counts everything raised before the close.
-async function withNote(page: Page, body: (note: Note) => Promise<void>) {
-	const note = await createNote(page);
-	let failure: unknown = null;
-	try {
-		await body(note);
-	} catch (error) {
-		failure = error;
+// Playwright gives afterEach a fresh budget even when the interaction timed out.
+test.afterEach(async ({ page }) => {
+	const note = ownedNotes.get(page);
+	if (!note) return;
+	const failures: Error[] = [];
+	const attempt = async (action: string, run: () => Promise<unknown>) => {
+		try {
+			await run();
+		} catch {
+			// Request errors can contain headers. Identify each failed operation without them.
+			failures.push(new Error(`Note cleanup failed to ${action}`));
+		}
+	};
+	await attempt('close the page', () => page.close());
+	soft(fixtures.get(page)!.errors.length, 'console and page errors').toBe(0);
+	for (const chat of await Promise.all(note.receipts)) {
+		if (chat) await attempt('identify the created chat', async () => rememberChat(note, chat));
 	}
-	const closed = await Promise.allSettled([page.close()]);
-	for (const id of await noteChats(page, note)) {
-		const deleted = await page.request.delete(`/api/v1/chats/${id}`, { headers: note.headers });
-		soft(deleted.ok(), `note chat ${id} is deleted`).toBe(true);
+	// Bound each request so a stalled list or delete leaves time for the other resources.
+	const timeout = 4000;
+	await attempt('list chats', () => noteChats(page, note, timeout));
+	const remove = async (path: string) => {
+		const response = await page.request.delete(path, { headers: note.headers, timeout });
+		if (!response.ok() || (await response.json()) !== true) throw new Error('Deletion failed');
+	};
+	for (const [index, id] of [...note.chatIds].entries()) {
+		await attempt(`delete chat ${index + 1}`, () => remove(`/api/v1/chats/${id}`));
 	}
-	const deleted = await page.request.delete(`/api/v1/notes/${note.id}/delete`, {
-		headers: note.headers
-	});
-	soft(deleted.ok(), 'the note is deleted').toBe(true);
-	if (failure) throw failure;
-	if (closed[0].status === 'rejected') throw closed[0].reason;
-	expect(fixtures.get(page)!.errors, 'console and page errors').toEqual([]);
-}
+	await attempt('delete the note', () => remove(`/api/v1/notes/${note.id}/delete`));
+	if (failures.length) throw new AggregateError(failures, 'Note cleanup failed');
+});
 
 // Every `POST /api/v1/notes/{id}/chat` the page makes: a note chat created for a draft.
 function noteChatCreations(page: Page, note: Note) {
@@ -127,8 +162,11 @@ async function openDraft(page: Page, note: Note) {
 }
 
 // The note chat panel's history dropdown.
-const historyMenu = (page: Page) =>
-	page.locator('#note-chat-container button[aria-label="Chat history"]').click();
+async function historyMenu(page: Page) {
+	// A completion toast under the pointer pauses its own timer and can cover History.
+	await page.mouse.move(0, 0);
+	await page.locator('#note-chat-container button[aria-label="Chat history"]').click();
+}
 
 // The note chat panel's New Chat, in its history dropdown.
 async function newChat(page: Page) {
