@@ -1,4 +1,4 @@
-import { expect, type Page, type Request } from '@playwright/test';
+import { expect, type Page, type Request, type Route } from '@playwright/test';
 import { admin, openAuthenticatedPage, post, test, type Admin } from './ocu-auth';
 import {
 	addGroup,
@@ -325,6 +325,130 @@ async function retrySkillDetail(editor: Page, id: string, draft: string) {
 	}
 }
 
+// A success notice can disappear before the error assertion finishes.
+function watchWithdrawalNotices(editor: Page) {
+	return editor.evaluateHandle(() => {
+		const seen = { error: false, success: false };
+		const observer = new MutationObserver(() => {
+			for (const toast of document.querySelectorAll('[data-sonner-toast]')) {
+				if (!toast.getClientRects().length) continue;
+				if (toast.textContent?.includes('发生错误')) seen.error = true;
+				if (toast.textContent?.includes('技能更新成功')) seen.success = true;
+			}
+		});
+		observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+		return { seen, observer };
+	});
+}
+
+async function withdrawWithoutReceipt(editor: Page, id: string, groupWriter: boolean) {
+	const round = groupWriter ? 'group writer' : 'named reader';
+	const detail = new URL(resource(id), editor.url()).href;
+	const update = detail + '/update';
+	const error = editor.getByText('发生错误', { exact: true });
+	const success = editor.getByText('技能更新成功', { exact: true });
+	await expect(error.or(success), `${round}: no earlier notice`).toHaveCount(0);
+	const saves: Request[] = [];
+	const reads: Request[] = [];
+	const finished = new Set<Request>();
+	let earlyRead = false;
+	const started = (request: Request) => {
+		if (request.url() === update && request.method() === 'POST') saves.push(request);
+		if (request.url() === detail && request.method() === 'GET') {
+			if (!saves[0]?.existingResponse()) earlyRead = true;
+			reads.push(request);
+		}
+	};
+	const completed = (request: Request) => {
+		if (reads.includes(request) || saves.includes(request)) finished.add(request);
+	};
+	const progress = (request?: Request) => {
+		if (!request) return 'not started';
+		if (request.failure()) return 'failed';
+		const response = request.existingResponse();
+		if (!response) return 'waiting for response';
+		return `${response.status()} ${finished.has(request) ? 'complete' : 'pending'}`;
+	};
+	// Keep routing through the recheck. Removing the last route after the POST can strand its GET.
+	const notices = await watchWithdrawalNotices(editor);
+	let replaced: Request | undefined;
+	let invalid: Request | undefined;
+	let earlyError = false;
+	const emptySave = async (route: Route) => {
+		if (replaced || route.request().method() !== 'POST') return route.fallback();
+		replaced = route.request();
+		const response = await route.fetch();
+		if (response.status() !== 200) return route.fulfill({ response });
+		earlyError = await notices.evaluate(({ seen }) => seen.error);
+		await route.fulfill({ response, json: {} });
+	};
+	const emptyDetail = async (route: Route) => {
+		if (invalid || !replaced || route.request().method() !== 'GET') return route.fallback();
+		invalid = route.request();
+		await route.fulfill({ contentType: 'application/json', body: 'null' });
+	};
+	editor.on('request', started);
+	editor.on('requestfinished', completed);
+	try {
+		await editor.route(update, emptySave);
+		if (groupWriter) await editor.route(detail, emptyDetail);
+		const [sent] = await Promise.all([
+			test.step(`${round}: withdraw public write`, () => saveSkill(editor, id)),
+			expect
+				.poll(
+					async () => ({
+						save: progress(saves[0]),
+						detail: progress(reads[0]),
+						...(await notices.evaluate(({ seen }) => seen)),
+						visible: await error.isVisible()
+					}),
+					{ message: `${round}: empty save receipt, detail recheck and notice` }
+				)
+				.toEqual({
+					save: '200 complete',
+					detail: '200 complete',
+					error: true,
+					success: false,
+					visible: true
+				})
+		]);
+		expect(earlyRead || earlyError, `${round}: nothing predates the receipt`).toBe(false);
+		expect(replaced === saves[0], `${round}: replaced this update`).toBe(true);
+		const [receipt, current] = await Promise.all(
+			[saves[0], reads[0]].map((request) => request.existingResponse()!.json())
+		).catch(() => {
+			// A parse error can include part of the skill content.
+			throw new Error(`${round}: unreadable skill receipt`);
+		});
+		expect(
+			receipt !== null &&
+				typeof receipt === 'object' &&
+				!Array.isArray(receipt) &&
+				!Object.keys(receipt).length,
+			`${round}: empty update receipt`
+		).toBe(true);
+		expect(
+			groupWriter
+				? invalid === reads[0] && current === null
+				: current?.id === id && current.write_access === false,
+			`${round}: expected detail receipt`
+		).toBe(true);
+		await expect(error, `${round}: error after the detail recheck`).toBeVisible();
+		expect(await success.count(), `${round}: no success for an empty receipt`).toBe(0);
+		expect(saves.length, `${round}: one update`).toBe(1);
+		expect(reads.length, `${round}: one recheck`).toBe(1);
+		return sent;
+	} finally {
+		editor.off('request', started);
+		editor.off('requestfinished', completed);
+		await Promise.all([
+			editor.unroute(update, emptySave),
+			groupWriter && editor.unroute(detail, emptyDetail),
+			notices.evaluate(({ observer }) => observer.disconnect()).finally(() => notices.dispose())
+		]);
+	}
+}
+
 test('route /workspace/skills/editor rechecks the writer after withdrawing public write', async ({
 	page,
 	browser
@@ -369,31 +493,14 @@ test('route /workspace/skills/editor rechecks the writer after withdrawing publi
 				await editor.goto('/workspace/skills/edit?id=' + id);
 				await expect(publish(editor)).toBeChecked();
 				await publish(editor).click();
-				if (invalidReply) {
-					if (retained === groupAccess) {
-						await text(editor).fill(draft);
-						await editor.route(
-							'**' + path,
-							(route) => route.fulfill({ contentType: 'application/json', body: 'null' }),
-							{ times: 1 }
-						);
-					}
-					await editor.route(
-						'**' + path + '/update',
-						async (route) => {
-							const response = await route.fetch();
-							expect(response.status()).toBe(200);
-							await route.fulfill({ response, json: {} });
-						},
-						{ times: 1 }
-					);
-				}
-				const sent = await saveSkill(editor, id);
+				if (invalidReply && retained === groupAccess) await text(editor).fill(draft);
+				const sent = invalidReply
+					? await withdrawWithoutReceipt(editor, id, retained === groupAccess)
+					: await saveSkill(editor, id);
 				expect(sent.published).toBe(false);
 				expect(sent).not.toHaveProperty('access_grants');
-				await expect(
-					editor.getByText(invalidReply ? '发生错误' : '技能更新成功', { exact: true })
-				).toBeVisible();
+				if (!invalidReply)
+					await expect(editor.getByText('技能更新成功', { exact: true })).toBeVisible();
 				expect((await storedSkill(api, id)).access_grants).toHaveLength(retained.length);
 				const save = editor.getByRole('button', { name: '保存', exact: true });
 				if (retained === groupAccess) {
