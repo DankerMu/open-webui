@@ -113,6 +113,10 @@ For administrator replacements, the editor test grants write access to a group, 
 
 `make verify-ui` exercises `/workspace/skills` in Chinese. `workspace-tabs.e2e.ts` checks native actions and paging against the center API. `skill-center.e2e.ts` delays a search across a view change, then verifies the empty result, a failed read and a successful retry. The failure cases inject HTTP 400 and check the expected resource errors separately from unexpected console and page errors.
 
+The [management check](../decisions/implemented/testing/2026-12-29-rejected-skill-refresh.md) holds the first toggle until the switch is disabled. After the 400 it checks the error message, follows the next unfiltered first-page GET through completion with status 200 and verifies the checked switch. Two real toggles and an edit follow. Cancelling deletion sends no DELETE. The first confirmation gets a 400 and leaves the record unchanged. The next confirmation deletes it. Screenshots are `.run/ui-evidence/skill-management.png` and `.run/ui-evidence/skill-delete.png`.
+
+To distinguish a stalled browser request from a slow server, record only the times of receipt and completion for list GETs at the local Vite proxy. Compare those times with browser request, response and render checkpoints. The browser alone cannot establish server receipt.
+
 The isolated `ocu-skills.e2e.ts` case uses a real ZIP and a native skill with the same key and label. It checks separate management controls, individual availability, both origins on one card, and 31 results across two pages. Desktop screenshots are `.run/ui-evidence/skill-center-all.png` and `.run/ui-evidence/skill-center-mine.png`.
 
 ### Workspace tabs — employee access
