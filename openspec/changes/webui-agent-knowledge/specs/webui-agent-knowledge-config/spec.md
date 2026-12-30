@@ -122,3 +122,18 @@ PUT SHALL 只接受 `{"knowledge":[{"type":"collection","id":"…"}]}` 形式的
 
 - **WHEN** 删除用户的事务成功或回滚
 - **THEN** 成功时清除该用户的选择，回滚则保留，其他用户的选择不受影响
+
+### Requirement: Store independent selections without changing existing business data
+
+迁移 SHALL 从既有版本建立空的 `agent_knowledge_config`。每对 `(user_id, agent_id)` 只有一行，允许按智能体查找多位使用者的配置，保留资料引用顺序和更新时间。升级、降级和再次升级 SHALL 保留原有业务数据。
+
+#### Scenario: Independent keys and ordered choices
+
+- **WHEN** 甲为 A 保存有序资料，乙也为 A 保存资料，甲为 B 保存空列表
+- **THEN** 三行互相独立，可按 A 查到两行，原样读回顺序及时间，重复插入甲和 A 的组合被拒绝
+
+#### Scenario: Reversible schema change
+
+- **WHEN** 在带用户、智能体和授权的旧库升级、降级并重新升级
+- **THEN** 原有业务行不变，降级只移除新增结构，重升得到空表及索引
+- **AND** SQLite 迁移中途失败时，结构与版本都留在原状态且可重试
