@@ -28,3 +28,14 @@
 ## Impact
 
 [Plan 3 §2、§4、数据迁移和验收](../../../docs/plans/2026-12-08-agent-platform.md) 点名的 `add_agent_knowledge_config`、`/api/v1/agents`、智能体写路径、模型解析、检索和内置工具、文件上传与清理、智能体编辑页及召唤入口。复用 WP3 技能服务与现有存储，无新依赖、OCU 协议或生产部署。本变更规划后续实现，当前不修改应用和数据库。
+
+## 分项实施与验证
+
+### #1440 · 个人配置表
+
+- Issue type: feature
+- Fixture level: expanded
+- Upstream suggested level: expanded (agree)
+- Blast radius: 主键错序会混淆个人选择，迁移中断可能使版本号与表结构不一致。
+- Selected risk packs: Schema, Shared state, Legacy compatibility, Rollback, Migration notes
+- Evidence floor: [任务 1.1](tasks.md) 的真实存量迁移测试、空库往返、后端和文档检查。

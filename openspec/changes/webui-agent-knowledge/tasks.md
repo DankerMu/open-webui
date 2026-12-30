@@ -12,13 +12,20 @@
 - 当前：没有个人选择的存储位置。
 - 排除：配置接口。
 
-- [ ] 1.1 交付计划指定的 add_agent_knowledge_config 正逆迁移及真实迁移测试，另执行 make db-verify 往返门禁。用 `make test-backend` 验证。
+- [x] 1.1 交付计划指定的 add_agent_knowledge_config 正逆迁移及真实迁移测试，另执行 make db-verify 往返门禁。用 `make test-backend` 验证。
 
 验收：在隔离库升到前一版本写入业务哨兵行，再升级检查列、复合主键、反查索引、同组合重复插入被拒和不同组合独立；降级重升后哨兵行值不变。
 
 Suggested fixture level: expanded - 迁移和逆向验证构成同一版本。
 
 Minimal mergeable slice: atomic: 迁移和逆向验证构成同一版本。
+
+**#1440 验证范围**（仅 1.1）
+
+- 选用 Schema、Shared state。真实迁移后反射 D2 的四列、类型、非空、主键顺序和智能体非唯一索引。检查空数组与多项顺序、时间、空值拒绝、重复组合拒绝、同用户不同智能体及同智能体不同用户并存。
+- 选用 Legacy compatibility、Rollback。父版本写入用户、模型和授权，比较往返前后的行值、表集合和版本号。对 SQLite 建索引和降级中断注入故障，验证没有部分提交且重试成功。使用隔离库执行 `make test-backend`，另以 `make db-verify` 验证空库往返。
+- 选用 Migration notes。决策记录说明降级数据损失和恢复条件。执行 `make doc-gate`、`make decisions-verify`；后端另跑 `make lint-scoped`、`make coverage-gate PART=backend`、`make smoke`。
+- 未选 Public API / CLI、Auth、Config、File IO、Resource limits、Release。没有新入口、授权判断、文件操作、存量扫描、依赖或部署改动。仅验证授权行保持原样。并发写入和生命周期由后续任务处理。
 
 ## 2. [webui] 隔离智能体模式与全局默认值
 
