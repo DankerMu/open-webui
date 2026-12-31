@@ -39,3 +39,12 @@
 - Blast radius: 主键错序会混淆个人选择，迁移中断可能使版本号与表结构不一致。
 - Selected risk packs: Schema, Shared state, Legacy compatibility, Rollback, Migration notes
 - Evidence floor: [任务 1.1](tasks.md) 的真实存量迁移测试、空库往返、后端和文档检查。
+
+### #1441 · 智能体知识库模式默认值
+
+- Issue type: bugfix
+- Fixture level: expanded
+- Upstream suggested level: compact (override: 两个列表入口与聊天共用同一注册表，须验证兼容性)
+- Blast radius: 全局默认值可能使没有显式声明模式的智能体意外改用自配。
+- Selected risk packs: Public API, Shared state, Config, Legacy compatibility
+- Evidence floor: [任务 2.1](tasks.md) 的模型列表响应回归、后端测试及覆盖门禁。

@@ -35,13 +35,18 @@ Minimal mergeable slice: atomic: 迁移和逆向验证构成同一版本。
 - 当前：默认值排除名单缺少 knowledgeMode。
 - 排除：发布判定。
 
-- [ ] 2.1 在模型默认合并处排除该键，保留显式模式与其他默认项。用 `make test-backend` 验证。
+- [x] 2.1 在模型默认合并处排除该键，保留显式模式与其他默认项。用 `make test-backend` 验证。
 
 验收：默认 user 不能把未设模式的智能体变成自配，显式值不变，普通大模型兼容。
 
 Suggested fixture level: compact - 局部默认值合并规则。
 
 Minimal mergeable slice: atomic: 同一合并函数的正反例。
+
+**#1441 验证范围**（仅 2.1）
+
+- 选用 Public API、Shared state、Config、Legacy compatibility。分别以 GET /api/models 和 GET /api/v1/models 的真实响应及同次请求后的 app.state.MODELS 验证全局默认 user 不会填入未设模式的智能体，显式 bundled 和 user 遇到相反默认时均保留。普通大模型继续采用默认值，智能体已有绑定隔离和无关默认项保持不变。运行 `make test-backend`、`make lint-scoped`、`make coverage-gate PART=backend`。
+- 未选 Schema、Auth、File IO、Resource limits、Rollback、Release、Migration notes。只扩展现有键排除规则，沿用列表结构和配置来源，不改权限、持久化、缓存生命周期、文件、资源限制、依赖、发布判定或迁移。
 
 ## 3. [webui] 阻断残留作者绑定授予文件读权
 

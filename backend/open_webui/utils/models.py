@@ -29,9 +29,9 @@ from open_webui.utils.plugin import (
 logging.basicConfig(stream=sys.stdout, level=GLOBAL_LOG_LEVEL)
 log = logging.getLogger(__name__)
 
-# The bindings the publish rule reads (utils/agent_publish.py), plus ``hidden``: the defaults merge
-# leaves them out of an agent entry, so an agent runs and lists with what its row stores (#1116).
-AGENT_KEYS_WITHOUT_DEFAULTS = ('skillIds', 'ocuSkills', 'knowledge', 'team', 'hidden')
+# Only an agent's own metadata may opt it into personal knowledge or supply its bindings.
+# Global defaults must also leave agents visible (#1116, #1441).
+AGENT_KEYS_WITHOUT_DEFAULTS = ('skillIds', 'ocuSkills', 'knowledge', 'knowledgeMode', 'team', 'hidden')
 
 BASE_MODELS_CACHE_KEY = f'{REDIS_KEY_PREFIX}:models:base'
 
