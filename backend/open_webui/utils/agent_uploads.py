@@ -58,9 +58,10 @@ async def _require_unused(db, file_id, directory):
     embedded = [AgentKnowledgeConfig.knowledge, Model.meta, Knowledge.meta, Note.data, Note.meta]
     embedded += [Chat.chat, Chat.meta, ChatMessage.files, ChatMessage.sources, ChatMessage.meta]
     embedded += [Folder.data, Folder.items, Message.data, Message.meta]
-    checks = [select(col).where(col == file_id).exists() for col in direct]
-    checks.append(select(File.id).where(File.path.contains(directory.name)).exists())
-    checks.extend(select(col).where(cast(col, Text).contains(file_id)).exists() for col in embedded)
+    checks = [select(File.id).where(File.path.contains(directory.name)).exists()]
+    if file_id is not None:
+        checks.extend(select(col).where(col == file_id).exists() for col in direct)
+        checks.extend(select(col).where(cast(col, Text).contains(file_id)).exists() for col in embedded)
     if await db.scalar(select(or_(*checks))):
         raise HTTPException(409, 'Cannot cancel an upload in use')
 
@@ -153,10 +154,31 @@ class Upload:
             # No payload yet, or the previous cleanup stopped immediately before rmdir.
             folder.rmdir()
             return None
-        record = _Record.model_validate_json(manifest.read_bytes())
+        return self._verified_record(json.loads(manifest.read_bytes()))
+
+    def _verified_record(self, fields):
+        record = _Record.model_validate(fields)
         if record.receipt != self._receipt(record):
             raise ValueError('Invalid upload provenance')
         return record
+
+    def _pending_file_id(self, pending):
+        if pending.is_symlink() or not pending.is_file() or pending.stat().st_nlink != 1:
+            raise ValueError('Unexpected registration file')
+        data = pending.read_bytes()
+        try:
+            fields = json.loads(data)
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            # The first write can stop anywhere, even mid-character. Only accept a
+            # prefix of the registration format here, never arbitrary file bytes.
+            start = b'{"file_id":'
+            if start.startswith(data) or data.startswith(start):
+                return None
+            raise
+        record = self._verified_record(fields)
+        if record.index:
+            raise ValueError('Missing published record')
+        return str(record.file_id)
 
     def _write(self, record):
         record.receipt = self._receipt(record)
@@ -191,6 +213,16 @@ class Upload:
         self.work.rmdir()
 
     async def _discard_work(self, db):
+        # Called under the processing lock. A second interrupted replace always
+        # has a record beside it and takes the normal provenance checks below.
+        pending = self.work / 'record.pending'
+        if self.work.is_symlink():
+            raise ValueError('Unexpected working path')
+        if self.work.is_dir() and list(self.work.iterdir()) == [pending]:
+            await _require_unused(db, self._pending_file_id(pending), self.work)
+            pending.unlink()
+            self.work.rmdir()
+            return
         if record := self._read(self.work):
             await _require_unused(db, str(record.file_id), self.work)
             await asyncio.to_thread(self._remove_work, record)

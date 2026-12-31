@@ -188,11 +188,21 @@ async def _resolve(refs: list[Reference], user: UserModel, principals: dict, db:
     return PersonalKnowledge(knowledge=items, unavailable_count=len(refs) - len(items))
 
 
-async def _lock(id, user, db, *, cancelling=False):
-    if id not in await Models.lock_for_write(db, id) and not cancelling:
-        raise HTTPException(404, ERROR_MESSAGES.NOT_FOUND)
+async def _lock_rows(id, user, db):
+    present = id in await Models.lock_for_write(db, id)
     # Account removal deletes the user row before clearing its choices.
     role = await db.scalar(select(User.role).filter_by(id=user.id).with_for_update())
+    return present, role
+
+
+async def _lock(id, user, db, *, cancelling=False):
+    present, role = await _lock_rows(id, user, db)
+    _check_caller(present, role, user, cancelling)
+
+
+def _check_caller(present, role, user, cancelling):
+    if not present and not cancelling:
+        raise HTTPException(404, ERROR_MESSAGES.NOT_FOUND)
     if role != user.role:
         raise HTTPException(401, ERROR_MESSAGES.ACCESS_PROHIBITED)
 
@@ -268,7 +278,9 @@ async def upload_personal_file(
     async def authorized(*, cleanup=False):
         async with db.begin():
             if cleanup:
-                await _lock(id, user, db, cancelling=True)
+                # Only the process holding the upload lock can finish abandoned work.
+                # No client action or publication is authorized by this transaction.
+                await _lock_rows(id, user, db)
             else:
                 await _authorize_upload(id, user, db, if_match, file)
             yield db

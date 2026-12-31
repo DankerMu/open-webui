@@ -7,12 +7,21 @@ from typing import List, Optional
 import requests
 from fastapi import HTTPException, status
 from langchain_core.documents import Document
+from open_webui.retrieval.loaders.extraction_result import ExtractionResultMixin
 from open_webui.utils.json_codec import JSONCodec
 
 log = logging.getLogger(__name__)
 
 
-class DatalabMarkerLoader:
+def _has_json_text(value):
+    if isinstance(value, dict):
+        return any(_has_json_text(item) for item in value.values())
+    if isinstance(value, list):
+        return any(_has_json_text(item) for item in value)
+    return isinstance(value, str) and bool(value.strip())
+
+
+class DatalabMarkerLoader(ExtractionResultMixin):
     supported_extensions = {
         'pdf': 'application/pdf',
         'xls': 'application/vnd.ms-excel',
@@ -104,7 +113,7 @@ class DatalabMarkerLoader:
                     headers=headers,
                 )
                 response.raise_for_status()
-                result = response.json()
+                result = self.checked_result(response.json())
         except FileNotFoundError:
             raise HTTPException(status.HTTP_404_NOT_FOUND, detail=f'File not found: {self.file_path}')
         except requests.HTTPError as e:
@@ -134,7 +143,7 @@ class DatalabMarkerLoader:
                 try:
                     poll_response = requests.get(check_url, headers=headers)
                     poll_response.raise_for_status()
-                    poll_result = poll_response.json()
+                    poll_result = self.checked_result(poll_response.json())
                 except (requests.HTTPError, ValueError) as e:
                     raw_body = poll_response.text
                     log.error(f'Polling error: {e}, response body: {raw_body}')
@@ -198,9 +207,11 @@ class DatalabMarkerLoader:
         if not self.save_output and raw_content is None:
             return []
         if self.output_format.lower() == 'json':
+            if self.private and not _has_json_text(raw_content):
+                return []
             full_text = json.dumps(raw_content, indent=2)
         elif self.output_format.lower() in {'markdown', 'html'}:
-            full_text = str(raw_content).strip()
+            full_text = self.page_text(raw_content)
         else:
             raise HTTPException(
                 status.HTTP_400_BAD_REQUEST,

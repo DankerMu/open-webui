@@ -10,20 +10,29 @@ import sys
 import tempfile
 import wave
 import zipfile
+from asyncio import run
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from pathlib import Path
 from threading import Barrier
+from types import SimpleNamespace
 from uuid import uuid4
 
-import aiohttp
 import pytest
 import requests
+from open_webui.internal.db import engine as database
+from open_webui.models.agent_knowledge_config import AgentKnowledgeConfig
 from open_webui.models.config import Config
+from open_webui.models.files import File
+from open_webui.models.users import Users
+from open_webui.retrieval.loaders import datalab_marker
 from open_webui.retrieval.loaders.datalab_marker import DatalabMarkerLoader
+from open_webui.retrieval.utils import build_loader_from_config, get_loader_config
 from open_webui.routers import audio
 from open_webui.test.routers import test_agent_uploads as uploads
+from open_webui.utils import session_pool
 from PIL import Image
+from sqlalchemy import update
 
 made, denied, selection, upload = uploads.made, uploads.denied, uploads.selection, uploads.upload
 PDF = {'name': '../../private.pdf', 'mime': 'application/pdf', 'data': b'%PDF-1.4\n%%EOF'}
@@ -266,6 +275,7 @@ def test_mislabeled_video_uses_text_type(service, upload, tmp_path):
 
 
 def test_stt_receives_audio_and_only_transcript_is_indexed(service, upload, tmp_path, monkeypatch):
+    previous = session_pool._session
     raw = io.BytesIO()
     with wave.open(raw, 'wb') as wav:
         wav.setparams((1, 2, 8000, 0, 'NONE', ''))
@@ -281,11 +291,14 @@ def test_stt_receives_audio_and_only_transcript_is_indexed(service, upload, tmp_
         async def json(self):
             return {'results': {'channels': [{'alternatives': [{'transcript': 'spoken text'}]}]}}
 
-    async def post(session, url, **options):
+    async def post(url, **options):
         sent.append((options['headers']['Content-Type'], options['data']))
         return Response()
 
-    monkeypatch.setattr(aiohttp.ClientSession, 'post', post)
+    async def get_session():
+        return SimpleNamespace(post=post)
+
+    monkeypatch.setattr(audio, 'get_session', get_session)
     monkeypatch.setattr(audio, 'BYPASS_PYDUB_PREPROCESSING', True)
     monkeypatch.setitem(Config.DEFAULTS, 'audio.stt.supported_content_types', ['audio/wav'])
     monkeypatch.setitem(Config.DEFAULTS, 'audio.stt.engine', 'deepgram')
@@ -295,38 +308,51 @@ def test_stt_receives_audio_and_only_transcript_is_indexed(service, upload, tmp_
     assert _text(next(tmp_path.rglob('index'))) == [('spoken text',)]
     assert upload(response.json()['receipt']).status_code == 204
     _no_payload(tmp_path)
+    assert session_pool._session is previous
 
 
-def test_cancel_finds_work_after_process_exit(upload, selection, tmp_path):
+@pytest.mark.parametrize('phase', ['registration', 'indexed'])
+def test_cancel_finds_work_after_process_exit(upload, selection, tmp_path, phase):
     author, reader, target, *_ = selection
-    # Inherit backend/conftest.py's isolated static paths. The worker dies after the completed index hits disk.
+    # Inherit backend/conftest.py's isolated static paths. Die before either atomic move.
     worker = """
 import os, sys
 from pathlib import Path
 from open_webui.test.ocu_harness import session_test_client, _session_headers
 from open_webui import env
+from open_webui.internal.db import engine as database
+from open_webui.models.agent_knowledge_config import AgentKnowledgeConfig
 from open_webui.models.config import Config
-user_id, url, root = sys.argv[1:]
+from open_webui.models.files import File
+user_id, url, root, phase = sys.argv[1:]
 env.DATA_DIR = Path(root)
 Config.PERSISTENT_ENABLED = False
 with session_test_client() as client:
     headers = _session_headers(user_id)
     headers['If-Match'] = client.get(url, headers=headers).headers['etag']
     headers['Idempotency-Key'] = '../key'
-    rename = os.rename
+    operation = 'replace' if phase == 'registration' else 'rename'
+    move = getattr(os, operation)
     def interrupt(src, dst, *args, **kw):
+        if phase == 'registration' and Path(src).name == 'record.pending':
+            os._exit(73)
         if Path(src).is_dir() and (Path(src) / 'index').is_file():
             os._exit(73)
-        return rename(src, dst, *args, **kw)
-    os.rename = interrupt
+        return move(src, dst, *args, **kw)
+    setattr(os, operation, interrupt)
     client.post(url + '/uploads', files={'file': ('a.txt', b'aborted', 'text/plain')}, headers=headers)
 """
-    args = [sys.executable, '-c', worker, reader.id, uploads.agents._url(target), str(tmp_path)]
+    args = [sys.executable, '-c', worker, reader.id, uploads.agents._url(target), str(tmp_path), phase]
     interrupted = subprocess.run(args, cwd=Path(__file__).resolve().parents[3], capture_output=True, timeout=120)
     assert interrupted.returncode == 73
-    assert _text(next(tmp_path.rglob('index'))) == [('aborted',)]
+    if phase == 'registration':
+        pending = next(tmp_path.rglob('record.pending'))
+        assert list(pending.parent.iterdir()) == [pending]
+    else:
+        assert _text(next(tmp_path.rglob('index'))) == [('aborted',)]
     assert upload(actor=author).status_code == 200
     assert upload('').status_code == 204
+    assert not list(tmp_path.rglob('*.work'))
     assert [p.read_bytes() for p in tmp_path.rglob('original')] == [b'private needle']
     assert [_text(p) for p in tmp_path.rglob('index')] == [[('private needle',)]]
     assert upload().status_code == 409
@@ -370,3 +396,228 @@ def test_retry_after_work_cleanup_failed(upload, tmp_path, monkeypatch, retry):
         _no_payload(tmp_path)
     assert upload('').status_code == 204 and upload().status_code == 409
     _no_payload(tmp_path)
+
+
+@pytest.mark.parametrize(
+    'engine,value',
+    [
+        ('paddleocr_vl', None),
+        ('paddleocr_vl', []),
+        ('paddleocr_vl', False),
+        ('mistral_ocr', {}),
+        ('mistral_ocr', ['invalid']),
+        ('mistral_ocr', 1),
+    ],
+)
+def test_raw_ocr_page_must_be_text_before_conversion(service, upload, tmp_path, engine, value):
+    def reply(text):
+        if engine == 'paddleocr_vl':
+            return {'result': {'layoutParsingResults': [{'markdown': {'text': text}}]}}
+        return {'pages': [{'index': 0, 'markdown': text}]}
+
+    service(engine, reply(value))
+    if value is None or value == 1:
+        # The ordinary loader still uses its historical coercion behavior.
+        path = tmp_path / 'ordinary.pdf'
+        path.write_bytes(PDF['data'])
+        ordinary = build_loader_from_config(None, run(get_loader_config()))
+        docs = ordinary.load(path.name, PDF['mime'], str(path))
+        assert docs[0].page_content == ('None' if value is None else '1')
+    failed = upload(**PDF)
+    assert failed.status_code in (400, 502) and 'receipt' not in failed.text
+    _no_payload(tmp_path)
+    service(engine, reply('None'))
+    assert upload(**PDF).status_code == 200
+    assert _text(next(tmp_path.rglob('index'))) == [('None',)]
+
+
+@pytest.mark.parametrize('poll', [False, True])
+@pytest.mark.parametrize(
+    'output,bad',
+    [('json', ''), ('json', '  '), ('json', []), ('json', {'pages': [None]}), ('html', False), ('markdown', {})],
+)
+def test_raw_marker_output_must_contain_text(service, upload, tmp_path, monkeypatch, output, bad, poll):
+    monkeypatch.setattr(datalab_marker, 'time', SimpleNamespace(sleep=lambda seconds: None))
+    monkeypatch.setitem(Config.DEFAULTS, 'rag.datalab_marker_output_format', output)
+
+    def reply(value):
+        def respond(options):
+            if not poll:
+                return {'success': True, 'output': value}
+            if 'files' in options:
+                return {'success': True, 'request_check_url': 'https://parser.invalid/poll'}
+            return {'success': True, 'status': 'complete', output: value}
+
+        return respond
+
+    service('datalab_marker', reply(bad))
+    if output == 'json' and bad == '' and not poll:
+        path = tmp_path / 'ordinary.pdf'
+        path.write_bytes(PDF['data'])
+        ordinary = build_loader_from_config(None, run(get_loader_config()))
+        assert ordinary.load(path.name, PDF['mime'], str(path))[0].page_content == '""'
+    failed = upload(**PDF)
+    assert failed.status_code in (400, 502) and 'receipt' not in failed.text
+    _no_payload(tmp_path)
+    valid = {'pages': [{'text': 'None'}]} if output == 'json' else 'None'
+    service('datalab_marker', reply(valid))
+    assert upload(**PDF).status_code == 200
+    expected = json.dumps(valid, indent=2) if output == 'json' else valid
+    assert _text(next(tmp_path.rglob('index'))) == [(expected,)]
+
+
+@pytest.mark.parametrize('obstacle', ['empty', 'partial', 'extra', 'symlink', 'hardlink', 'registered'])
+def test_interrupted_registration_recovers_only_with_no_payload(upload, tmp_path, selection, monkeypatch, obstacle):
+    _, _, _, ordinary, *_ = selection
+    replace = os.replace
+    interrupted = []
+    held = tmp_path / 'protected'
+    held.write_text('never touch')
+
+    def interrupt(source, target):
+        pending = Path(source)
+        if pending.name != 'record.pending' or interrupted:
+            return replace(source, target)
+        interrupted.append(pending)
+        written = 0 if obstacle == 'empty' else 24
+        pending.write_bytes(pending.read_bytes()[:written])
+        if obstacle == 'extra':
+            (pending.parent / 'original').write_text('unverifiable')
+        elif obstacle in ('symlink', 'hardlink'):
+            pending.unlink()
+            if obstacle == 'symlink':
+                pending.symlink_to(held)
+            else:
+                pending.hardlink_to(held)
+        elif obstacle == 'registered':
+            with database.begin() as db:
+                db.execute(update(File).filter_by(id=ordinary).values(path=str(pending)))
+        raise OSError('interrupted first registration')
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, 'replace', interrupt)
+        failed = upload()
+    assert failed.status_code in (409, 500) and 'receipt' not in failed.text
+    (pending,) = interrupted
+    if obstacle not in ('empty', 'partial'):
+        assert upload().status_code in (409, 500) and pending.exists()
+        assert held.read_text() == 'never touch'
+        if obstacle == 'extra':
+            original = pending.parent / 'original'
+            assert original.read_text() == 'unverifiable'
+            original.unlink()
+        elif obstacle == 'registered':
+            with database.begin() as db:
+                db.execute(update(File).filter_by(id=ordinary).values(path=None))
+        else:
+            pending.unlink()
+            pending.touch()
+    assert upload().status_code == 200 and not pending.exists()
+    assert _text(next(tmp_path.rglob('index'))) == [('private needle',)]
+
+
+@pytest.mark.parametrize('change', ['pending', 'deleted'])
+@pytest.mark.parametrize('failure', [False, True])
+def test_cancelled_work_is_cleaned_after_account_loss(upload, selection, tmp_path, monkeypatch, change, failure):
+    other, reader, *_ = selection
+    retained = upload(actor=other, data=b'other operation').json()
+    connect, observed = sqlite3.connect, []
+
+    def change_account(path, *args, **kwargs):
+        if Path(path).name == 'index':
+            observed.append(upload('').status_code)
+            if change == 'pending':
+                assert run(Users.update_user_role_by_id(reader.id, 'pending'))
+            else:
+                assert run(Users.delete_user_by_id(reader.id))
+            if failure:
+                raise sqlite3.OperationalError('interrupted extraction')
+        return connect(path, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(sqlite3, 'connect', change_account)
+        result = upload()
+    assert observed == [204]
+    assert result.status_code == (500 if failure else 401) and 'receipt' not in result.text
+    assert not list(tmp_path.rglob('*.work'))
+    assert [p.read_bytes() for p in tmp_path.rglob('original')] == [b'other operation']
+    for token in (None, '', retained['receipt']):
+        assert upload(token).status_code == 401
+    assert upload(actor=other, data=b'other operation').json() == retained
+    assert upload(retained['receipt'], actor=other).status_code == 204
+    _no_payload(tmp_path)
+
+
+@pytest.mark.parametrize(
+    'engine,body',
+    [
+        ('paddleocr_vl', dict(PAGES, errorCode=1)),
+        ('mistral_ocr', dict(MISTRAL, error='failed')),
+        ('datalab_marker', {'success': True, 'error': 'failed', 'output': 'not a result'}),
+        ('docling', {'status': 'failure', 'document': {'md_content': 'not a result'}}),
+        ('external', {'success': False, 'page_content': 'not a result', 'metadata': {}}),
+        ('mineru', {'results': {'item': {'md_content': 'not a result', 'error': 'failed'}}}),
+        ('tika', {'error': 'failed', 'X-TIKA:content': 'not a result'}),
+    ],
+)
+def test_explicit_failure_beats_nonempty_output(service, upload, tmp_path, monkeypatch, engine, body):
+    monkeypatch.setitem(Config.DEFAULTS, 'rag.mineru_api_mode', 'local')
+    service(engine, body)
+    refused = upload(**PDF)
+    assert refused.status_code in (400, 502) and 'receipt' not in refused.text
+    _no_payload(tmp_path)
+    service('paddleocr_vl', PAGES)
+    assert upload(**PDF).status_code == 200
+    assert _text(next(tmp_path.rglob('index'))) == [('recovered',)]
+
+
+@pytest.mark.parametrize('state', ['foreign', 'binary', 'referenced'])
+def test_cancel_does_not_discard_an_untrusted_or_referenced_pending_record(upload, selection, monkeypatch, state):
+    _, _, target, _, _, refs = selection
+    staged = []
+
+    def save_choice(items):
+        with database.begin() as db:
+            db.execute(update(AgentKnowledgeConfig).filter_by(agent_id=target).values(knowledge=items))
+
+    def interrupt(source, destination):
+        pending = Path(source)
+        original = pending.read_bytes()
+        staged.append((pending, original))
+        record = json.loads(original)
+        if state == 'referenced':
+            save_choice([{'type': 'file', 'id': record['file_id']}])
+        elif state == 'foreign':
+            pending.write_text(json.dumps(dict(record, receipt='other operation')))
+        else:
+            pending.write_bytes(b'\x00unidentified payload')
+        raise OSError('interrupted')
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, 'replace', interrupt)
+        assert upload().status_code in (409, 500)
+    ((pending, original),) = staged
+    assert pending.exists() and upload('').status_code in (409, 500) and pending.exists()
+    save_choice(refs)
+    pending.write_bytes(original)
+    assert upload('').status_code == 204 and not pending.exists()
+    assert upload().status_code == 409
+
+
+def test_second_registration_failure_uses_existing_record_for_cleanup(upload, tmp_path, monkeypatch):
+    replace = os.replace
+    indexed = []
+
+    def interrupt(source, target):
+        if Path(source).name == 'record.pending' and Path(target).exists():
+            indexed.extend(_text(Path(source).parent / 'index'))
+            raise OSError('interrupted second registration')
+        return replace(source, target)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, 'replace', interrupt)
+        assert upload().status_code == 500
+    assert indexed == [('private needle',)]
+    _no_payload(tmp_path)
+    assert upload().status_code == 200
+    assert upload('').status_code == 204 and upload().status_code == 409

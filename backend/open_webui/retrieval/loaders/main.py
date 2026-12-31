@@ -25,6 +25,7 @@ from open_webui.env import (
 )
 from open_webui.retrieval.loaders.datalab_marker import DatalabMarkerLoader
 from open_webui.retrieval.loaders.external_document import ExternalDocumentLoader
+from open_webui.retrieval.loaders.extraction_result import ExtractionResultMixin
 from open_webui.retrieval.loaders.mineru import MinerULoader
 from open_webui.retrieval.loaders.mistral import MistralLoader
 from open_webui.retrieval.loaders.paddleocr_vl import PADDLEOCR_VL_SUPPORTED_EXTENSIONS, PaddleOCRVLLoader
@@ -194,7 +195,7 @@ class PptxLoader:
         ]
 
 
-class TikaLoader:
+class TikaLoader(ExtractionResultMixin):
     empty_text = '<No text content found>'
 
     def __init__(self, url, file_path, mime_type=None, extract_images=None, server_version='3'):
@@ -224,7 +225,7 @@ class TikaLoader:
         r = requests.put(endpoint, data=data, headers=headers, verify=REQUESTS_VERIFY)
 
         if r.ok:
-            raw_metadata = r.json()
+            raw_metadata = self.checked_result(r.json())
             text = raw_metadata.get(content_key, self.empty_text).strip()
 
             if 'Content-Type' in raw_metadata:
@@ -237,7 +238,7 @@ class TikaLoader:
             raise Exception(f'Error calling Tika: {r.reason}')
 
 
-class DoclingLoader:
+class DoclingLoader(ExtractionResultMixin):
     empty_text = '<No text content found>'
 
     def __init__(self, url, api_key=None, file_path=None, mime_type=None, params=None):
@@ -276,8 +277,8 @@ class DoclingLoader:
                 verify=AIOHTTP_CLIENT_SESSION_SSL,
             )
         if r.ok:
-            result = r.json()
-            document_data = result.get('document', {})
+            result = self.checked_result(r.json())
+            document_data = self.checked_result(result.get('document', {}))
             md_content = document_data.get('md_content', '')
             text = md_content or self.empty_text
 
@@ -318,6 +319,8 @@ class Loader:
 
     def load(self, filename: str, file_content_type: str, file_path: str) -> list[Document]:
         loader = self._get_loader(filename, file_content_type, file_path)
+        if isinstance(loader, ExtractionResultMixin):
+            loader.private = self.private
         if self.private and isinstance(loader, (TikaLoader, DoclingLoader)):
             loader.empty_text = ''
         if (

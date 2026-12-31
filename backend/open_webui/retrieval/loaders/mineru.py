@@ -8,11 +8,12 @@ from typing import List, Optional
 import requests
 from fastapi import HTTPException, status
 from langchain_core.documents import Document
+from open_webui.retrieval.loaders.extraction_result import ExtractionResultMixin
 
 log = logging.getLogger(__name__)
 
 
-class MinerULoader:
+class MinerULoader(ExtractionResultMixin):
     """
     MinerU document parser loader supporting both Cloud API and Local API modes.
 
@@ -132,7 +133,7 @@ class MinerULoader:
 
         # Parse response
         try:
-            result = response.json()
+            result = self.checked_result(response.json())
         except ValueError as e:
             raise HTTPException(
                 status.HTTP_502_BAD_GATEWAY,
@@ -155,7 +156,7 @@ class MinerULoader:
 
         # Get the first (and typically only) result
         file_result = list(results.values())[0]
-        markdown_content = file_result.get('md_content', '')
+        markdown_content = self.checked_result(file_result).get('md_content', '')
 
         if not markdown_content:
             raise HTTPException(
@@ -259,7 +260,7 @@ class MinerULoader:
             )
 
         try:
-            result = response.json()
+            result = self.checked_result(response.json())
         except ValueError as e:
             raise HTTPException(
                 status.HTTP_502_BAD_GATEWAY,
@@ -360,7 +361,7 @@ class MinerULoader:
                 )
 
             try:
-                result = response.json()
+                result = self.checked_result(response.json())
             except ValueError as e:
                 raise HTTPException(
                     status.HTTP_502_BAD_GATEWAY,
@@ -381,7 +382,7 @@ class MinerULoader:
             file_result = None
             for item in extract_result:
                 if item.get('file_name') == filename:
-                    file_result = item
+                    file_result = self.checked_result(item)
                     break
 
             if not file_result:

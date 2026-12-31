@@ -7,6 +7,7 @@ from typing import List
 import requests
 from langchain_core.documents import Document
 from open_webui.env import GLOBAL_LOG_LEVEL
+from open_webui.retrieval.loaders.extraction_result import ExtractionResultMixin
 
 logging.basicConfig(stream=sys.stdout, level=GLOBAL_LOG_LEVEL)
 log = logging.getLogger(__name__)
@@ -15,7 +16,7 @@ PADDLEOCR_VL_IMAGE_EXTENSIONS = ['png', 'jpg', 'jpeg', 'bmp', 'tiff', 'webp']
 PADDLEOCR_VL_SUPPORTED_EXTENSIONS = ['pdf'] + PADDLEOCR_VL_IMAGE_EXTENSIONS
 
 
-class PaddleOCRVLLoader:
+class PaddleOCRVLLoader(ExtractionResultMixin):
     """Loader that uses PaddleOCR-vl API to extract text from PDF/images."""
 
     def __init__(
@@ -63,20 +64,17 @@ class PaddleOCRVLLoader:
             response = requests.post(f'{self.api_url}/layout-parsing', json=payload, headers=headers)
             response.raise_for_status()
 
-            result = response.json().get('result', {})
-            layout_results = result.get('layoutParsingResults', [])
+            result = self.checked_result(response.json()).get('result', {})
+            layout_results = self.checked_result(result).get('layoutParsingResults', [])
 
             documents = []
             total_pages = len(layout_results)
             skipped_pages = 0
 
             for i, res in enumerate(layout_results):
-                markdown_text = res.get('markdown', {}).get('text', '')
+                markdown = self.checked_result(res).get('markdown', {})
 
-                if isinstance(markdown_text, str):
-                    cleaned_content = markdown_text.strip()
-                else:
-                    cleaned_content = str(markdown_text).strip()
+                cleaned_content = self.page_text(self.checked_result(markdown).get('text', ''))
 
                 if not cleaned_content:
                     skipped_pages += 1
