@@ -137,3 +137,18 @@ PUT SHALL 只接受 `{"knowledge":[{"type":"collection","id":"…"}]}` 形式的
 - **WHEN** 在带用户、智能体和授权的旧库升级、降级并重新升级
 - **THEN** 原有业务行不变，降级只移除新增结构，重升得到空表及索引
 - **AND** SQLite 迁移中途失败时，结构与版本都留在原状态且可重试
+
+### Requirement: Keep agent generations under server control
+
+服务端 SHALL 为新建、同 ID 重建、换主及由普通大模型转成的智能体生成新的随机代际。缺少代际的既有智能体 SHALL 使用稳定初代标识。客户端不得指定、替换或复制代际。
+
+#### Scenario: Preserve the same agent
+
+- **WHEN** 同一所有者编辑智能体、更换其基础大模型、切换知识库模式、停用再启用、导入更新或同步同一智能体
+- **THEN** 身份保持不变，即使客户端省略或伪造代际，旧行也保持原身份
+
+#### Scenario: Replace the agent despite replayed metadata
+
+- **WHEN** 同秒以相同 ID 重建、同步换主，或智能体转为普通大模型后再转回，写入时带有原代际
+- **THEN** 新智能体的代际与旧值不同，复制定义到其他 ID 也不会继承原代际
+- **AND** 失败回滚保留原身份，并发编辑不得恢复被替换的代际

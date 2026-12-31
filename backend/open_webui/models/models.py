@@ -4,6 +4,7 @@ import logging
 import time
 from copy import deepcopy
 from typing import Any
+from uuid import uuid4
 
 from open_webui.internal.db import Base, JSONField, get_async_db_context
 from open_webui.models.access_grants import AccessGrantModel, AccessGrants
@@ -12,10 +13,11 @@ from open_webui.models.users import User, UserModel, UserResponse, Users
 from open_webui.utils.misc import json_text_variants
 from open_webui.utils.validate import validate_profile_image_url
 from pydantic import BaseModel, ConfigDict, Field, field_serializer, field_validator, model_validator
-from sqlalchemy import BigInteger, Boolean, Column, String, Text, cast, delete, func, or_, select, update
+from sqlalchemy import BigInteger, Boolean, Column, Row, String, Text, cast, delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 log = logging.getLogger(__name__)
+AGENT_GENERATION = '_agent_generation'
 
 # Track invalid profile_image_url values we've already warned about so we
 # don't flood the logs on every DB read (the validator fires per-row).
@@ -117,9 +119,13 @@ class ModelMeta(BaseModel):
 
     @model_validator(mode='before')
     @classmethod
-    def normalize_tags(cls, data):
-        if isinstance(data, dict) and 'tags' in data:
-            data['tags'] = normalize_model_tags(data['tags'])
+    def editable_meta(cls, data):
+        if isinstance(data, dict):
+            # Never expose or accept the server's generation. Keep the ORM row intact.
+            data = data.copy()
+            data.pop(AGENT_GENERATION, None)
+            if 'tags' in data:
+                data['tags'] = normalize_model_tags(data['tags'])
         return data
 
 
@@ -211,6 +217,34 @@ class ModelForm(BaseModel):
         return normalize_base_model_id(v)
 
 
+async def _models_for_write(db: AsyncSession, model_id: str | None = None) -> dict[str, Row]:
+    """Snapshot original identities once, even for a sync naming an existing ID twice."""
+    if db.get_bind().dialect.name == 'sqlite':
+        # Acquire the SQLite writer before reading. A zero-row UPDATE starts a write transaction.
+        await db.execute(update(Model).where(False).values(updated_at=Model.updated_at))
+    stmt = select(Model.id, Model.user_id, Model.base_model_id, Model.meta)
+    if model_id is not None:
+        stmt = stmt.where(Model.id == model_id)
+    rows = await db.execute(stmt.order_by(Model.id).with_for_update())
+    return {row.id: row for row in rows}
+
+
+def agent_generation(model_id: str, stored_meta: dict | None) -> str:
+    """Resolve the initial identity of an existing agent without a read-time backfill."""
+    generation = (stored_meta or {}).get(AGENT_GENERATION)
+    return generation if isinstance(generation, str) and generation else f'initial:{model_id}'
+
+
+def _set_agent_generation(data: dict, previous: Row | None = None) -> None:
+    meta = data['meta']
+    meta.pop(AGENT_GENERATION, None)
+    if data['base_model_id']:
+        if previous and previous.base_model_id and previous.user_id == data.get('user_id', previous.user_id):
+            meta[AGENT_GENERATION] = agent_generation(previous.id, previous.meta)
+        else:
+            meta[AGENT_GENERATION] = uuid4().hex
+
+
 class ModelsTable:
     async def _get_access_grants(self, model_id: str, db: AsyncSession | None = None) -> list[AccessGrantModel]:
         return await AccessGrants.get_grants_by_resource('model', model_id, db=db)
@@ -224,10 +258,12 @@ class ModelsTable:
         if isinstance(model.meta, dict) and not uses_personal_knowledge(model.base_model_id, model.meta):
             knowledge = model.meta.get('knowledge')
             stripped_knowledge = strip_extracted_content_from_model_knowledge(knowledge)
-            if stripped_knowledge != knowledge:
-                model.meta = {**model.meta, 'knowledge': stripped_knowledge}
-                if db is not None:
-                    await db.commit()
+            if stripped_knowledge != knowledge and db is not None:
+                # A delayed cleanup must not write an older definition over a replacement.
+                current = (await _models_for_write(db, model.id)).get(model.id)
+                if current and current.meta == model.meta and current.base_model_id == model.base_model_id:
+                    model.meta = {**model.meta, 'knowledge': stripped_knowledge}
+                await db.commit()
 
         model_model = ModelModel.model_validate(model)
         model_model.access_grants = (
@@ -240,14 +276,10 @@ class ModelsTable:
     ) -> ModelModel | None:
         async with get_async_db_context(db) as db:
             try:
-                result = Model(
-                    **{
-                        **form_data.model_dump(exclude={'access_grants'}),
-                        'user_id': user_id,
-                        'created_at': int(time.time()),
-                        'updated_at': int(time.time()),
-                    }
-                )
+                data = form_data.model_dump(exclude={'access_grants'})
+                _set_agent_generation(data)
+                now = int(time.time())
+                result = Model(**data, user_id=user_id, created_at=now, updated_at=now)
                 db.add(result)
                 await AccessGrants.set_access_grants('model', result.id, form_data.access_grants, db=db, commit=False)
                 await db.commit()
@@ -567,8 +599,12 @@ class ModelsTable:
     async def update_model_by_id(self, id: str, model: ModelForm, db: AsyncSession | None = None) -> ModelModel | None:
         async with get_async_db_context(db) as db:
             try:
-                # update only the fields that are present in the model
+                previous = (await _models_for_write(db, id)).get(id)
+                if previous is None:
+                    await db.rollback()
+                    return None
                 data = model.model_dump(exclude={'id', 'access_grants'})
+                _set_agent_generation(data, previous)
                 data['updated_at'] = int(time.time())
                 await db.execute(update(Model).filter_by(id=id).values(**data))
                 if model.access_grants is not None:
@@ -626,10 +662,7 @@ class ModelsTable:
         """Write the payload's rows and grants in one transaction; ``None`` when it was rolled back."""
         async with get_async_db_context(db) as db:
             try:
-                # Get existing models
-                result = await db.execute(select(Model))
-                existing_models = result.scalars().all()
-                existing_ids = {model.id for model in existing_models}
+                existing_models = await _models_for_write(db)
 
                 # Prepare a set of new model IDs
                 new_model_ids = {model.id for model in models}
@@ -642,21 +675,21 @@ class ModelsTable:
                         'updated_at': int(time.time()),
                     }
 
-                    if model.id in existing_ids:
+                    _set_agent_generation(model_data, existing_models.get(model.id))
+                    if model.id in existing_models:
                         await db.execute(update(Model).filter_by(id=model.id).values(**model_data))
                     else:
                         db.add(Model(**model_data))
                     await AccessGrants.set_access_grants('model', model.id, model.access_grants, db=db, commit=False)
 
                 # Remove models that are no longer present
-                for model in existing_models:
-                    if model.id not in new_model_ids:
-                        await AccessGrants.revoke_all_access('model', model.id, db=db, commit=False)
-                        await db.delete(model)
+                for model_id in existing_models.keys() - new_model_ids:
+                    await AccessGrants.revoke_all_access('model', model_id, db=db, commit=False)
+                    await db.execute(delete(Model).filter_by(id=model_id))
 
                 await db.commit()
 
-                result = await db.execute(select(Model))
+                result = await db.execute(select(Model).execution_options(populate_existing=True))
                 all_models = result.scalars().all()
                 model_ids = [model.id for model in all_models]
                 grants_map = await AccessGrants.get_grants_by_resources('model', model_ids, db=db)

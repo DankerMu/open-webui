@@ -14,7 +14,7 @@ from open_webui.models.access_grants import AccessGrants
 from open_webui.models.config import Config
 from open_webui.models.functions import Functions
 from open_webui.models.groups import Groups
-from open_webui.models.models import Models
+from open_webui.models.models import AGENT_GENERATION, Models
 from open_webui.utils.chat_variables import get_chat_variables_schema
 from open_webui.models.users import UserModel
 from open_webui.routers import ollama, openai
@@ -338,7 +338,8 @@ async def get_all_models(request, refresh: bool = False, user: UserModel = None)
 
     # Apply global model defaults to all models
     # Per-model overrides take precedence over global defaults
-    default_metadata = config.get('models.default_metadata') or {}
+    default_metadata = (config.get('models.default_metadata') or {}).copy()
+    default_metadata.pop(AGENT_GENERATION, None)
 
     if default_metadata:
         for model in models:

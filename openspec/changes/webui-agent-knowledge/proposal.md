@@ -66,3 +66,12 @@
 - Blast radius: 残留附件可能让智能体所有者或获分享者读写他人的文件，误过滤则会切断合法分享。
 - Selected risk packs: Auth, Public API, Shared state, Legacy compatibility, Error handling, Documentation
 - Evidence floor: [任务 3.1](tasks.md) 的真实文件授权、接口拒绝与独立授权对照，后端测试、覆盖及冒烟。
+
+### #1444 · 智能体身份代际
+
+- Issue type: feature
+- Fixture level: expanded
+- Upstream suggested level: expanded (agree)
+- Blast radius: 身份复用会让旧页面指向重建后的智能体，普通编辑换代则会误判现有页面过期。
+- Selected risk packs: Public API, Schema, Auth, Shared state, Legacy compatibility, Error handling, Documentation
+- Evidence floor: [任务 5.1](tasks.md) 的模型写入、重建、并发与回滚回归，后端测试、覆盖门禁和冒烟。

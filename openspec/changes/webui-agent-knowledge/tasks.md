@@ -102,13 +102,20 @@ Minimal mergeable slice: atomic: 去掉绑定会触发全库回退，读投影�
 - 当前：模型 ID 可复用且创建时间仅精确到秒。
 - 排除：配置内容。
 
-- [ ] 5.1 按 D6 维护服务端身份代际，保护新建、更新、导入和同步，拒绝客户端控制版本。用 `make test-backend` 验证。
+- [x] 5.1 按 D6 维护服务端身份代际，保护新建、更新、导入和同步，拒绝客户端控制版本。用 `make test-backend` 验证。
 
 验收：同秒同 ID 重建、换主和大模型转智能体产生新身份，旧行稳定，普通修改及同主同步保留，导入不能伪造。
 
 Suggested fixture level: expanded - 代际必须在所有模型写入者间一致。
 
 Minimal mergeable slice: atomic: 代际必须在所有模型写入者间一致。
+
+**#1444 验证范围**（仅 5.1）
+
+- 选用 Public API、Schema、Auth。通过模型创建、更新、导入新行和覆盖旧行、管理员同步提交伪造或复制的 meta 代际，核对真实存储与对外响应。新身份由服务端生成，同身份忽略外来值，客户端不能指定所有者或通过导出复制身份。保留未授权写入拒绝、授权与发布校验。
+- 选用 Shared state、Legacy compatibility。固定同秒删除再建、换主、普通大模型转智能体均换代。旧行重复读取、普通编辑、模式往返、启停及同主同步保持身份。核对并发或过期快照下的更新和同步，旧代际不能覆盖新值，其他字段沿用既有规则。
+- 选用 Error handling、Documentation。用隔离库验证同步及授权写入失败时行与代际一起回滚。记录代际来源、旧行兼容和回退风险。执行 `make test-backend`、`make lint-scoped`、`make coverage-gate PART=backend`、`make smoke`、`make doc-gate`、`make decisions-verify`。冒烟只证明原有流程。
+- 未选 Config、File IO、Resource limits、Release。沿用已有模型 JSON 和写入入口，不改部署配置、文件操作、资源上限、依赖或数据库结构。个人配置与条件请求由后续任务处理。
 
 ## 6. [webui] 随智能体身份清理个人选择
 
