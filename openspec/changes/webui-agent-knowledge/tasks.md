@@ -171,13 +171,21 @@ Minimal mergeable slice: atomic: 用户行与配置须一起提交。
 - 当前：现有模型列表只提供作者定义。
 - 排除：配置写入。
 
-- [ ] 8.1 在 agents 路由注册 GET，按 D2 和 D6 返回 ETag、三类可读名称及匿名失效计数，复用资源读权。用 `make test-backend` 验证。
+- [x] 8.1 在 agents 路由注册 GET，按 D2 和 D6 返回 ETag、三类可读名称及匿名失效计数，复用资源读权。用 `make test-backend` 验证。
 
 验收：真实会话验证 401/404/409、空值、特殊 ID、本人或组授权、管理员及笔记功能、撤权恢复、读取故障和隔离，不因读取改写配置。
 
 Suggested fixture level: expanded - 读接口必须同时约束身份、对象和响应脱敏。
 
 Minimal mergeable slice: atomic: 读接口必须同时约束身份、对象和响应脱敏。
+
+**#1447 验证范围**（仅 8.1，对应 D2、D6 的 GET）
+
+- 选用 Public API、Auth。真实会话请求 `GET /api/v1/agents/{id}/knowledge`，未登录及未验证返回 401，缺失、无权、停用及普通大模型返回 404，可读启用但随附、缺省或未知模式返回 409。目标仅有读权即可，验证所有者、按人、按组、公开及管理员路径。一次编码的斜杠、空格、百分号、中文和 256 字符 ID 命中原目标。
+- 选用 Schema、Legacy compatibility。无行和空数组均返回 200、空列表和零计数。三类同 ID 引用按保存顺序只返回 `type,id,name` 和总 `unavailable_count`，名称取自当前原件。成功均带不透明 ETag，旧行稳定，同身份编辑或模式往返不变，同 ID 重建后不同。
+- 选用 Shared state、Error handling。多人交替或并发读取同一目标、同人读取不同目标均独立，作者或管理员不能代读。撤销组授权、删除、文件未处理成功或失去笔记功能时，部分及全部失效只报数量，恢复后按原序重现。配置或授权读取故障明确失败，不返回空值、部分结果或缓存。独立查库确认行、引用和时间不变。
+- 选用 Documentation。记录读权、失效与回退边界。执行 `make test-backend`、`make lint-scoped`、`make coverage-gate PART=backend`、`make smoke`、`make doc-gate`、`make decisions-verify`。冒烟只验证既有流程。
+- 未选 Config、File IO、Resource limits、Release。沿用既有开关和 ID 边界，仅读取已选资料的元数据和权限，不接触文件字节、不新增搜索、配额、依赖或部署配置。
 
 ## 9. [webui] 原子替换或清空个人选择
 

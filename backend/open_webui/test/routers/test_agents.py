@@ -1,0 +1,239 @@
+"""Personal knowledge reads through real sessions and persisted grants (#1447)."""
+
+from asyncio import run
+from urllib.parse import quote
+from uuid import uuid4
+
+import pytest
+from open_webui import config
+from open_webui.constants import ERROR_MESSAGES
+from open_webui.internal.db import async_engine, engine
+from open_webui.models.access_grants import AccessGrants
+from open_webui.models.agent_knowledge_config import AgentKnowledgeConfig as Choice
+from open_webui.models.files import File
+from open_webui.models.knowledge import Knowledge
+from open_webui.models.models import Model, ModelForm, Models
+from open_webui.models.notes import Note
+from open_webui.test.ocu_harness import _session_headers, get_client
+from open_webui.test.routers import test_models_access_update as routes
+from sqlalchemy import delete, event, insert, select, update
+from sqlalchemy.exc import OperationalError
+
+made, denied = routes.made, routes.denied
+MODE = {'knowledgeMode': 'user'}
+
+
+def _get(user, target, **params):
+    headers = _session_headers(user.id) if user else {}
+    url = f'/api/v1/agents/{quote(target, safe="")}/knowledge'
+    return get_client().get(url, headers=headers, params=params)
+
+
+def _ok(response, items=(), count=0):
+    assert response.status_code == 200
+    assert response.json() == {'knowledge': list(items), 'unavailable_count': count}
+    assert 'no-store' in response.headers['cache-control']
+    tag = response.headers['etag']
+    assert tag.startswith('"') and tag.endswith('"') and len(tag) > 2
+    return tag
+
+
+def _save(user, target, items):
+    with engine.begin() as db:
+        db.execute(insert(Choice).values(user_id=user.id, agent_id=target, knowledge=items, updated_at=11))
+
+
+def _stored(target):
+    with engine.connect() as db:
+        return db.execute(select(Choice).filter_by(agent_id=target).order_by(Choice.user_id)).all()
+
+
+def test_global_caching_cannot_cache_personal_results_or_refusals(made, monkeypatch, client):
+    monkeypatch.setenv('CACHE_CONTROL', 'public, max-age=600')
+    monkeypatch.setenv('XCONTENT_TYPE', 'nosniff')
+    monkeypatch.setattr(client.app, 'middleware_stack', None)  # Rebuild with this process's test settings.
+    assert client.get('/health').headers['cache-control'] == 'public, max-age=600'
+    owner = routes._user(made)
+    target = routes._row(made, owner, base='llm', meta=MODE).id
+    bundled = routes._row(made, owner, base='llm').id
+    responses = [_get(owner, target), _get(None, target), _get(routes._user(made), target), _get(owner, bundled)]
+    assert [r.status_code for r in responses] == [200, 401, 404, 409]
+    assert all(r.headers['x-content-type-options'] == 'nosniff' for r in responses)
+    assert {r.headers['cache-control'] for r in responses} == {'private, no-store'}
+
+
+def test_identity_and_visibility_precede_mode(made, monkeypatch):
+    owner, admin, employee = (routes._user(made, role) for role in ('user', 'admin', 'user'))
+    target = routes._row(made, owner, base='llm', meta=MODE).id
+    assert _get(None, target).status_code == 401
+    assert _get(routes._user(made, 'pending'), target).status_code == 401
+    _ok(_get(owner, target))
+    monkeypatch.setattr(config, 'BYPASS_ADMIN_ACCESS_CONTROL', True)
+    _ok(_get(admin, target))
+    monkeypatch.setattr(config, 'BYPASS_ADMIN_ACCESS_CONTROL', False)
+    assert _get(admin, target).status_code == 404
+    assert _stored(target) == []
+    llm = routes._row(made, employee, meta=MODE).id
+    disabled = routes._row(made, employee, base=llm, meta=MODE).id
+    with engine.begin() as db:
+        db.execute(update(Model).filter_by(id=disabled).values(is_active=False))
+    hidden = routes._row(made, owner, base=llm).id
+    for key in (target, llm, disabled, hidden, str(uuid4())):
+        response = _get(employee, key)
+        assert (response.status_code, response.json()) == (404, {'detail': ERROR_MESSAGES.NOT_FOUND})
+        assert 'etag' not in response.headers
+    for meta in ({}, {'knowledgeMode': 'bundled'}, {'knowledgeMode': 'USER'}):
+        bundled = routes._row(made, owner, base=llm, grants=routes.PUBLIC, meta=meta)
+        assert _get(employee, bundled.id).status_code == 409
+
+
+def test_encoded_legacy_agent_keeps_its_tag_until_recreation(made):
+    owner, reader = routes._user(made), routes._user(made, publisher=True)
+    target = f'team/组 %/{uuid4()}'.ljust(256, 'a')
+    made['models'].append(target)
+    shares = [{**routes._read(made['groups'][0]), 'principal_type': 'group'}]
+    form = ModelForm(id=target, name='one', base_model_id='llm', meta=MODE, params={}, access_grants=shares)
+    assert run(Models.insert_new_model(form, owner.id))
+    with engine.begin() as db:
+        db.execute(update(Model).filter_by(id=target).values(meta=MODE))
+    _save(reader, target, [])
+    before = _stored(target)
+    tag = _ok(_get(reader, target))
+    assert all(value not in tag for value in (target, 'initial:', owner.id))
+    for mode in ('bundled', 'user'):
+        form.name = 'edited'
+        form.meta.knowledgeMode = mode
+        assert run(Models.update_model_by_id(target, form))
+        response = _get(reader, target)
+        if mode == 'bundled':
+            assert response.status_code == 409
+        else:
+            assert _ok(response) == tag
+    assert _stored(target) == before
+    assert run(Models.delete_model_by_id(target))
+    assert run(Models.insert_new_model(form, owner.id))
+    replacement = _ok(_get(reader, target))
+    assert replacement != tag and run(Models.get_model_meta_by_id(target))[0]['_agent_generation'] not in replacement
+
+
+@pytest.fixture
+def selection(made, denied):
+    author, reader = routes._user(made), routes._user(made, publisher=True)
+    target = routes._row(made, author, base='llm', grants=[routes._read(reader.id)], meta=MODE).id
+    key = str(uuid4())
+    details = dict(id=key, user_id=author.id, created_at=1, updated_at=1)
+    grant = {**routes._read(made['groups'][0]), 'principal_type': 'group'}
+    denied['features', 'notes'] = True
+    with engine.begin() as db:
+        db.execute(insert(Knowledge).values(**details, name='Library', description='private'))
+        db.execute(insert(Note).values(**details, title='Note', data={'content': 'private'}))
+        db.execute(insert(File).values(**details, filename='file.txt', data={'status': 'completed'}))
+    try:
+        run(AccessGrants.set_access_grants('knowledge', key, [grant]))
+        run(AccessGrants.set_access_grants('note', key, [routes._read(reader.id)]))
+        refs = [{'type': kind, 'id': key} for kind in ('collection', 'note', 'file')]
+        _save(reader, target, refs)
+        yield author, reader, target, key, grant, refs
+    finally:
+        for kind in ('knowledge', 'note'):
+            run(AccessGrants.revoke_all_access(kind, key))
+        with engine.begin() as db:
+            for model in (Note, File, Knowledge):
+                db.execute(delete(model).filter_by(id=key))
+
+
+def _named(refs):
+    return [{**ref, 'name': name} for ref, name in zip(refs, ('Library', 'Note', 'file.txt'), strict=True)]
+
+
+def test_only_current_names_survive_revocation_and_recovery_in_order(selection, denied):
+    _, reader, target, key, group, refs = selection
+    library, note, file = _named(refs)
+    before = _stored(target)
+    tag = _ok(_get(reader, target), [library, note], 1)
+    with engine.begin() as db:
+        db.execute(update(File).filter_by(id=key).values(meta={'collection_name': key}))
+    _ok(_get(reader, target), [library, note, file])
+    run(AccessGrants.revoke_all_access('knowledge', key))
+    _ok(_get(reader, target), [note], 2)
+    denied['features', 'notes'] = False
+    _ok(_get(reader, target), [], 3)
+    run(AccessGrants.set_access_grants('knowledge', key, [group]))
+    denied['features', 'notes'] = True
+    with engine.begin() as db:
+        db.execute(update(Knowledge).filter_by(id=key).values(name='Now'))
+    assert _ok(_get(reader, target), [{**library, 'name': 'Now'}, note, file]) == tag
+    run(AccessGrants.revoke_all_access('note', key))
+    with engine.begin() as db:
+        db.execute(delete(Knowledge).filter_by(id=key))
+    _ok(_get(reader, target), [], 3)
+    assert _stored(target) == before
+
+
+def test_users_and_agents_never_borrow_choices_or_permissions(selection, made, denied, monkeypatch):
+    author, reader, target, key, _, refs = selection
+    admin = routes._user(made, 'admin')
+    monkeypatch.setattr(config, 'BYPASS_ADMIN_ACCESS_CONTROL', True)
+    _ok(_get(author, target, user_id=reader.id))
+    _ok(_get(admin, target, user_id=reader.id))
+    other = routes._row(made, reader, base='llm', meta=MODE).id
+    _ok(_get(reader, other))
+    _save(author, target, [refs[2]])
+    _save(admin, target, refs)
+    _save(reader, other, [refs[0]])
+    before = _stored(target)
+    denied['features', 'notes'] = False
+    library, note, file = _named(refs)
+    _ok(_get(admin, target), [library, note, file])
+    _ok(_get(author, target), [file])
+    _ok(_get(reader, target), [library], 2)
+    _ok(_get(reader, other), [library])
+    for state in ('pending', 'failed', None):
+        with engine.begin() as db:
+            db.execute(update(File).filter_by(id=key).values(data={'status': state}))
+        _ok(_get(author, target), [], 1)
+        _ok(_get(admin, target), [library, note], 1)
+    with engine.begin() as db:
+        db.execute(delete(File).filter_by(id=key))
+    _ok(_get(admin, target), [library, note], 1)
+    assert _stored(target) == before
+
+
+@pytest.mark.parametrize(
+    'query,table',
+    [
+        ('JOIN agent_knowledge_config', 'agent_knowledge_config'),
+        ('SELECT access_grant.id,', 'access_grant'),
+        ('JOIN knowledge_file', 'knowledge_file'),
+        ('FROM note', 'note'),
+        ('WHERE knowledge.id =', 'knowledge'),
+    ],
+)
+def test_storage_fault_never_returns_stale_partial_or_empty_success(selection, query, table):
+    _, reader, target, key, _, refs = selection
+    before = _stored(target)
+    with engine.begin() as db:
+        db.execute(update(File).filter_by(id=key).values(meta={'collection_name': key}))
+    items = _named(refs)
+
+    hits = []
+
+    def fail(_conn, _cursor, sql, _params, context, _many):
+        if query in sql and (table != 'access_grant' or 'access_grant.permission =' in sql):
+            source = context.compiled.statement.get_final_froms()[0]
+            hits.append(getattr(source, 'right', source).name)
+            raise OperationalError(sql, (), RuntimeError('private failure'))
+
+    _ok(_get(reader, target), items)
+    event.listen(async_engine.sync_engine, 'before_cursor_execute', fail)
+    try:
+        response = _get(reader, target)
+        assert hits == [table]
+        assert 500 <= response.status_code < 600
+        assert response.headers.get('cache-control') == 'private, no-store'
+        assert 'private' not in response.text and 'knowledge' not in response.json()
+        assert 'etag' not in response.headers
+    finally:
+        event.remove(async_engine.sync_engine, 'before_cursor_execute', fail)
+    _ok(_get(reader, target), items)
+    assert _stored(target) == before

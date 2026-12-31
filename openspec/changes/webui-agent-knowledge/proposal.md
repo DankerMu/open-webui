@@ -93,3 +93,12 @@
 - Blast radius: 注销后可能遗留个人选择，按智能体清理会误删其他使用者的配置，提前提交则无法随用户行回滚。
 - Selected risk packs: Public API, Auth, Shared state, Legacy compatibility, Error handling, Documentation
 - Evidence floor: [任务 7.1](tasks.md) 的账号删除、隔离、回滚和重试回归，后端测试、覆盖门禁及冒烟。
+
+### #1447 · 本人配置读取
+
+- Issue type: feature
+- Fixture level: expanded
+- Upstream suggested level: expanded (agree)
+- Blast radius: 身份或读权判断错误会泄露他人选择与失效资料，误把故障当空值会误导后续重存。
+- Selected risk packs: Public API, Schema, Auth, Shared state, Legacy compatibility, Error handling, Documentation
+- Evidence floor: [任务 8.1](tasks.md) 的真实会话、身份版本、撤权恢复和故障回归，后端测试、覆盖门禁及冒烟。

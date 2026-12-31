@@ -137,6 +137,10 @@ class AppHTTPMiddleware:
                 headers = MutableHeaders(scope=message)
                 headers['X-Process-Time'] = f'{time.monotonic() - start_time:.6f}'
                 for key, value in self._security_headers:
+                    if key.lower() == 'cache-control' and any(
+                        part.strip().lower() == 'no-store' for raw in headers.getlist(key) for part in raw.split(',')
+                    ):
+                        continue
                     headers[key] = value
             await send(message)
 
