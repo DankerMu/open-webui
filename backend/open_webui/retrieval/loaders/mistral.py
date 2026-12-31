@@ -8,13 +8,14 @@ from typing import Any, Dict, List, Optional
 import requests
 from langchain_core.documents import Document
 from open_webui.env import ENABLE_FORWARD_USER_INFO_HEADERS, GLOBAL_LOG_LEVEL
+from open_webui.retrieval.loaders.extraction_result import ExtractionResultMixin
 from open_webui.utils.headers import include_user_info_headers
 
 logging.basicConfig(stream=sys.stdout, level=GLOBAL_LOG_LEVEL)
 log = logging.getLogger(__name__)
 
 
-class MistralLoader:
+class MistralLoader(ExtractionResultMixin):
     """
     Enhanced Mistral OCR loader.
     Loads documents by processing them through the Mistral OCR API.
@@ -152,9 +153,11 @@ class MistralLoader:
         on subsequent attempts.
         """
         for attempt in range(self.max_retries):
+            self.check_active()
             try:
                 return request_func(*args, **kwargs)
             except Exception as e:
+                self.check_active()
                 if attempt == self.max_retries - 1 or not self._is_retryable_error(e):
                     raise
 
@@ -282,7 +285,7 @@ class MistralLoader:
 
     def _process_results(self, ocr_response: Dict[str, Any]) -> List[Document]:
         """Process OCR results into Document objects with enhanced metadata and memory efficiency."""
-        pages_data = ocr_response.get('pages')
+        pages_data = self.checked_result(ocr_response).get('pages')
         if not pages_data:
             log.warning('No pages found in OCR response.')
             return [
@@ -298,7 +301,7 @@ class MistralLoader:
 
         # Process pages in a memory-efficient way
         for page_data in pages_data:
-            page_content = page_data.get('markdown')
+            page_content = self.checked_result(page_data).get('markdown')
             page_index = page_data.get('index')  # API uses 0-based index
 
             if page_content is None or page_index is None:
@@ -309,10 +312,7 @@ class MistralLoader:
                 continue
 
             # Clean up content efficiently with early exit for empty content
-            if isinstance(page_content, str):
-                cleaned_content = page_content.strip()
-            else:
-                cleaned_content = str(page_content).strip()
+            cleaned_content = self.page_text(page_content)
 
             if not cleaned_content:
                 skipped_pages += 1

@@ -220,13 +220,22 @@ Minimal mergeable slice: atomic: 整组授权与持久化不可拆开。
 - 当前：通用上传没有按准备操作隔离。
 - 排除：资料绑定。
 
-- [ ] 10.1 同批交付 D4 单文件 POST 与回执及无回执两种 DELETE，隔离私有暂存、处理索引，按聊天权限、原身份和幂等键串行处理取消、迟到与重放。用 `make test-backend` 验证。
+- [x] 10.1 同批交付 D4 单文件 POST 与回执及无回执两种 DELETE，隔离私有暂存、处理索引，按聊天权限、原身份和幂等键串行处理取消、迟到与重放。用 `make test-backend` 验证。
 
 验收：真实隔离存储验证格式大小、处理失败、跨人、权限和版本、同键重取与冲突；丢响应后撤权或重建仍能取消，取消先到不复活，孤立字节与索引消失，来源不明或被引用不删，重复取消安全。
 
 Suggested fixture level: expanded - 首次接受文件时就须能安全撤销，通用删除会移除已有引用。
 
 Minimal mergeable slice: atomic: 首次接受文件时就须能安全撤销，通用删除会移除已有引用。
+
+**#1449 验证范围**（仅 10.1，对应 D4、D6 的上传与撤销）
+
+- 选用 Public API、Auth、Schema。真实会话访问含斜杠等字符的目标，三个入口未验证均返回 401。POST 对不可见、停用、非智能体或缺失目标返回 404，非自配返回 409，之后才验 If-Match，缺少返回 428，过期返回 412。无聊天上传权限返回 403。POST 与无回执 DELETE 缺失或空白 Idempotency-Key 返回 422，后者缺少原 If-Match 返回 428。拒绝不改变资料与选择。
+- 选用 File IO、Resource limits、Legacy compatibility。真实隔离存储验证单文件、允许格式、大小上限及超限、空文件、非法格式、多文件和处理失败。成功仅回 `file_id,receipt`，实查原件与处理索引。路径输入不能越界。通用文件读取、搜索和已有 PUT 不接受暂存 ID，普通文件及已有配置保持原样。
+- 选用 Shared state。同人同目标同代同键同内容并发或重试只得一份和原回执，换内容返回 409。取消先到或处理中到达，迟到和重放 POST 均返回 409，未引用的字节和索引清除。上传期间换代不得向新身份发布。
+- 选用 Auth、Error handling。丢响应后即使撤权、停用、删除、换主或同 ID 重建，本人仍可用原版本和键撤销，持回执亦可撤销。交替重复取消安全。跨人、跨目标、伪造回执、仅给文件 ID 均不能泄密或误删，新身份同键不受影响。已转正、被引用或来源不明时保留，无法核实或处理失败不能冒充成功，失败后可重试。
+- 选用 Documentation。记录隔离、撤销和回退边界。执行 `make test-backend`、`make lint-scoped`、`make coverage-gate PART=backend`、`make smoke`、`make doc-gate`、`make decisions-verify`，冒烟只证明既有流程。
+- 未选 Config、Release。仅沿用现有权限和文件配置，不改部署、依赖或迁移。
 
 ## 11. [webui] 验证暂存清理失败后可恢复
 

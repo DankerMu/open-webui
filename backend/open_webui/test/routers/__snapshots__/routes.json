@@ -1758,6 +1758,24 @@
 		"tags": ["agents"]
 	},
 	{
+		"path": "/api/v1/agents/{id:path}/knowledge/uploads",
+		"methods": ["POST"],
+		"name": "upload_personal_file",
+		"tags": ["agents"]
+	},
+	{
+		"path": "/api/v1/agents/{id:path}/knowledge/uploads",
+		"methods": ["DELETE"],
+		"name": "cancel_personal_upload",
+		"tags": ["agents"]
+	},
+	{
+		"path": "/api/v1/agents/{id:path}/knowledge/uploads/{receipt}",
+		"methods": ["DELETE"],
+		"name": "cancel_personal_receipt",
+		"tags": ["agents"]
+	},
+	{
 		"path": "/api/v1/notifications/events",
 		"methods": ["GET"],
 		"name": "get_notification_events",

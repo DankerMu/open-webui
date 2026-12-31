@@ -6,12 +6,13 @@ from urllib.parse import quote
 import requests
 from langchain_core.document_loaders import BaseLoader
 from langchain_core.documents import Document
+from open_webui.retrieval.loaders.extraction_result import ExtractionResultMixin
 from open_webui.utils.headers import include_user_info_headers, parse_custom_headers
 
 log = logging.getLogger(__name__)
 
 
-class ExternalDocumentLoader(BaseLoader):
+class ExternalDocumentLoader(ExtractionResultMixin, BaseLoader):
     def __init__(
         self,
         file_path,
@@ -61,7 +62,7 @@ class ExternalDocumentLoader(BaseLoader):
             url = url[:-1]
 
         try:
-            response = requests.put(f'{url}/process', data=data, headers=headers)
+            response = requests.put(f'{url}/process', data=data, headers=headers, **self.request_options())
         except Exception as e:
             log.error(f'Error connecting to endpoint: {e}')
             raise Exception(f'Error connecting to endpoint: {e}')
@@ -72,7 +73,7 @@ class ExternalDocumentLoader(BaseLoader):
                 if isinstance(response_data, dict):
                     return [
                         Document(
-                            page_content=response_data.get('page_content'),
+                            page_content=self.checked_result(response_data).get('page_content'),
                             metadata=response_data.get('metadata'),
                         )
                     ]
@@ -81,7 +82,7 @@ class ExternalDocumentLoader(BaseLoader):
                     for document in response_data:
                         documents.append(
                             Document(
-                                page_content=document.get('page_content'),
+                                page_content=self.checked_result(document).get('page_content'),
                                 metadata=document.get('metadata'),
                             )
                         )

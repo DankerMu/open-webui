@@ -1,6 +1,6 @@
+import io
 import logging
 import os
-import tempfile
 import time
 import zipfile
 from typing import List, Optional
@@ -8,11 +8,12 @@ from typing import List, Optional
 import requests
 from fastapi import HTTPException, status
 from langchain_core.documents import Document
+from open_webui.retrieval.loaders.extraction_result import ExtractionResultMixin
 
 log = logging.getLogger(__name__)
 
 
-class MinerULoader:
+class MinerULoader(ExtractionResultMixin):
     """
     MinerU document parser loader supporting both Cloud API and Local API modes.
 
@@ -37,8 +38,8 @@ class MinerULoader:
         self.timeout = timeout
         self.max_markdown_bytes = max_markdown_bytes
 
-        # Parse params dict with defaults
-        self.params = params or {}
+        # Config may return shared defaults. Extract per-file page ranges only from our copy.
+        self.params = dict(params or {})
         self.enable_ocr = self.params.get('enable_ocr', False)
         self.enable_formula = self.params.get('enable_formula', True)
         self.enable_table = self.params.get('enable_table', True)
@@ -104,7 +105,7 @@ class MinerULoader:
                     f'{self.api_url}/file_parse',
                     data=form_data,
                     files=files,
-                    timeout=self.timeout,
+                    **self.request_options(self.timeout),
                 )
                 response.raise_for_status()
 
@@ -132,7 +133,7 @@ class MinerULoader:
 
         # Parse response
         try:
-            result = response.json()
+            result = self.checked_result(response.json())
         except ValueError as e:
             raise HTTPException(
                 status.HTTP_502_BAD_GATEWAY,
@@ -155,7 +156,7 @@ class MinerULoader:
 
         # Get the first (and typically only) result
         file_result = list(results.values())[0]
-        markdown_content = file_result.get('md_content', '')
+        markdown_content = self.checked_result(file_result).get('md_content', '')
 
         if not markdown_content:
             raise HTTPException(
@@ -240,7 +241,7 @@ class MinerULoader:
                 f'{self.api_url}/file-urls/batch',
                 headers=headers,
                 json=request_body,
-                timeout=30,
+                **self.request_options(30),
             )
             response.raise_for_status()
         except requests.HTTPError as e:
@@ -259,7 +260,7 @@ class MinerULoader:
             )
 
         try:
-            result = response.json()
+            result = self.checked_result(response.json())
         except ValueError as e:
             raise HTTPException(
                 status.HTTP_502_BAD_GATEWAY,
@@ -299,7 +300,7 @@ class MinerULoader:
                 response = requests.put(
                     upload_url,
                     data=f,
-                    timeout=self.timeout,
+                    **self.request_options(self.timeout),
                 )
                 response.raise_for_status()
         except FileNotFoundError:
@@ -341,7 +342,7 @@ class MinerULoader:
                 response = requests.get(
                     f'{self.api_url}/extract-results/batch/{batch_id}',
                     headers=headers,
-                    timeout=30,
+                    **self.request_options(30),
                 )
                 response.raise_for_status()
             except requests.HTTPError as e:
@@ -360,7 +361,7 @@ class MinerULoader:
                 )
 
             try:
-                result = response.json()
+                result = self.checked_result(response.json())
             except ValueError as e:
                 raise HTTPException(
                     status.HTTP_502_BAD_GATEWAY,
@@ -381,7 +382,7 @@ class MinerULoader:
             file_result = None
             for item in extract_result:
                 if item.get('file_name') == filename:
-                    file_result = item
+                    file_result = self.checked_result(item)
                     break
 
             if not file_result:
@@ -424,7 +425,7 @@ class MinerULoader:
         log.info('Downloading results from: %s', zip_url)
 
         try:
-            response = requests.get(zip_url, timeout=60)
+            response = requests.get(zip_url, **self.request_options(60))
             response.raise_for_status()
         except requests.HTTPError as e:
             raise HTTPException(
@@ -437,15 +438,10 @@ class MinerULoader:
                 detail=f'Error downloading results: {str(e)}',
             )
 
-        # Save ZIP to temporary file before reading.
-        tmp_zip_path = None
+        # Requests already buffered the ZIP. A shared temporary copy can outlive private uploads.
         markdown_content = None
         try:
-            with tempfile.NamedTemporaryFile(delete=False, suffix='.zip') as tmp_zip:
-                tmp_zip.write(response.content)
-                tmp_zip_path = tmp_zip.name
-
-            with zipfile.ZipFile(tmp_zip_path, 'r') as zip_ref:
+            with zipfile.ZipFile(io.BytesIO(response.content), 'r') as zip_ref:
                 members = zip_ref.infolist()
                 all_files = [member.filename for member in members]
                 md_members = [member for member in members if member.filename.endswith('.md')]
@@ -500,15 +496,6 @@ class MinerULoader:
                 status.HTTP_500_INTERNAL_SERVER_ERROR,
                 detail=f'Error extracting ZIP: {str(e)}',
             )
-        finally:
-            if tmp_zip_path:
-                try:
-                    os.unlink(tmp_zip_path)
-                except FileNotFoundError:
-                    pass
-                except Exception as e:
-                    log.warning(f'Failed to remove temporary ZIP file {tmp_zip_path}: {e}')
-
         if not markdown_content:
             raise HTTPException(
                 status.HTTP_400_BAD_REQUEST,
