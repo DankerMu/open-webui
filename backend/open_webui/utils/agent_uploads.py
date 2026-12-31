@@ -4,6 +4,7 @@ import asyncio
 import fcntl
 import hashlib
 import json
+import logging
 import mimetypes
 import re
 import shutil
@@ -34,7 +35,7 @@ from open_webui.retrieval.utils import build_loader_from_config, get_loader_conf
 from open_webui.routers import audio
 from open_webui.routers.files import upload_processing
 from open_webui.storage import provider
-from open_webui.storage.provider import LocalStorageProvider, Storage
+from open_webui.storage.provider import LocalStorageProvider
 from open_webui.utils.misc import calculate_sha256_string
 from pydantic import UUID4, BaseModel
 from sqlalchemy import Text, cast, or_, select
@@ -239,8 +240,13 @@ class Upload:
             if path.read_text() != value:
                 raise ValueError('Invalid upload locator')
         else:
-            with path.open('x') as stream:
-                stream.write(value)
+            pending = path.with_suffix(f'.ref.{uuid4()}')
+            try:
+                with pending.open('x') as stream:
+                    stream.write(value)
+                pending.replace(path)
+            finally:
+                pending.unlink(missing_ok=True)
 
     def _replay(self, digest):
         self._check_cancelled()
@@ -258,19 +264,24 @@ class Upload:
         async with self._processing():
             # Cancelling an asyncio.to_thread await does not stop its worker. Keep
             # the file lock and request resources until the actual owner finishes.
-            worker = asyncio.create_task(self._submit_locked(request, user, file, authorized))
-            try:
-                return await asyncio.shield(worker)
-            except asyncio.CancelledError:
-                self.interrupted.set()
-                with anyio.CancelScope(shield=True):
-                    finished = asyncio.gather(worker, return_exceptions=True)
-                    while not finished.done():
-                        try:
-                            await asyncio.shield(finished)
-                        except asyncio.CancelledError:
-                            continue  # Repeated cancellation cannot abandon an active writer.
-                raise
+            return await self._wait(self._submit_locked(request, user, file, authorized), self.interrupted)
+
+    @staticmethod
+    async def _wait(operation, interrupted=None):
+        worker = asyncio.create_task(operation)
+        try:
+            return await asyncio.shield(worker)
+        except asyncio.CancelledError:
+            if interrupted is not None:
+                interrupted.set()
+            with anyio.CancelScope(shield=True):
+                finished = asyncio.gather(worker, return_exceptions=True)
+                while not finished.done():
+                    try:
+                        await asyncio.shield(finished)
+                    except asyncio.CancelledError:
+                        continue  # Repeated cancellation cannot abandon an active writer.
+            raise
 
     async def _submit_locked(self, request, user, file, authorized):
         try:
@@ -372,13 +383,9 @@ class Upload:
 
 
 async def _settle(user_id, agent_id, hold=None):
-    # The database releases its locks before a failed COMMIT can restore the staging directory.
-    # Always take this lock second. A waiting writer already owns the database lock.
-    root = env.DATA_DIR / 'agent-uploads'
-    path = root / (_digest(user_id, agent_id) + '.publishing')
-    if root.is_symlink() or path.is_symlink():
-        raise ValueError('Unexpected publication lock')
-    if not root.exists():
+    # Keep the second lock through recovery after the database releases its writer.
+    path = _locator(user_id, agent_id, None)
+    if not path.parent.exists():
         return
     with ExitStack() as acquired:
         lock = acquired.enter_context(path.open('a'))
@@ -390,26 +397,36 @@ async def _settle(user_id, agent_id, hold=None):
 
 def _locator(user_id, agent_id, file_id):
     root = env.DATA_DIR / 'agent-uploads'
-    path = root / (_digest(user_id, agent_id, file_id) + '.ref')
-    if root.is_symlink() or path.is_symlink():
+    path = root / (_digest(user_id, agent_id, file_id) + ('.ref' if file_id else '.publishing'))
+    if root.is_symlink() or path.is_symlink() or (path.exists() and path.stat().st_nlink != 1):
         raise ValueError('Unexpected upload locator')
     return path
 
 
-def _pending(user_id, agent_id, tag, file_id):
+def _finish(upload, locator):
+    # Keep the lookup until all private payload is gone. Only a confirmed File can resume cleanup.
+    try:
+        for path in (upload.published / 'index', upload.published / 'original', locator):
+            path.unlink(missing_ok=True)
+    except OSError:
+        logging.getLogger(__name__).warning('Committed upload cleanup pending')
+
+
+def _pending(user_id, agent_id, tag, file_id, existing):
     path = _locator(user_id, agent_id, file_id)
     if not path.exists():
         return None
     value = path.read_text()
     upload = Upload(user_id, agent_id, receipt=value[:64])
-    if upload._cancelled() or upload.published.exists():
-        return None
-    record = upload._read(upload.path)
+    published = upload.published.exists()
+    record = upload._read(upload.published if published else upload.path)
     if not record or str(record.file_id) != file_id or not record.index:
         raise ValueError('Invalid upload registration')
-    if value[64:] != _digest(tag, record.receipt):
+    if upload._cancelled() or value[64:] != _digest(tag, record.receipt):
         return None
-    return upload, record, path
+    if published and file_id in existing:
+        _finish(upload, path)
+    return None if published or file_id in existing else (upload, record, path)
 
 
 def _copy_file(upload, record, user, rollback):
@@ -422,56 +439,50 @@ def _copy_file(upload, record, user, rollback):
     cache = provider.UPLOAD_DIR / record.source
     if cache.exists() or cache.is_symlink():
         raise ValueError('Occupied destination')
-    with (upload.path / 'original').open('rb') as stream:
+    original = upload.path / 'original'
+    with original.open('rb') as stream:
         try:
-            raw, destination = Storage.upload_file(stream, record.source, tags)
+            raw, destination = provider.Storage.upload_file(stream, record.source, tags)
         except Exception:
             cache.unlink(missing_ok=True)
             raise
-    rollback.callback(Storage.delete_file, destination)
-    now = int(time.time())
-    return File(
-        id=file_id,
-        user_id=user.id,
-        filename=record.filename,
-        path=destination,
-        hash=calculate_sha256_string(content),
-        data={'status': 'completed', 'content': content},
-        meta={
-            'name': record.filename,
-            'content_type': record.content_type,
-            'size': len(raw),
-            'file_hash': record.original,
-        },
-        created_at=now,
-        updated_at=now,
-    )
+
+    @rollback.callback
+    def retract():
+        if cache.is_symlink() or _hash(cache) != record.original:
+            raise ValueError('Replaced destination')
+        try:
+            provider.Storage.delete_file(destination)
+        except OSError:
+            if destination != str(cache) or original.is_symlink() or _hash(original) != record.original:
+                raise
+            cache.replace(original)
+
+    file = File(id=file_id, user_id=user.id, filename=record.filename, path=destination)
+    file.hash = calculate_sha256_string(content)
+    file.data = {'status': 'completed', 'content': content}
+    file.meta = dict(name=record.filename, content_type=record.content_type, size=len(raw), file_hash=record.original)
+    file.created_at = file.updated_at = int(time.time())
+    return file
 
 
 @asynccontextmanager
 async def publish_uploads(db, user, agent_id):
     """Register new files inside the caller's locked selection transaction."""
-    staged = []
-    rollback, guard = ExitStack(), ExitStack()
+    staged, rollback, guard = [], ExitStack(), ExitStack()
 
     async def register(tag, ids):
         if not ids:
             return
         existing = set(await db.scalars(select(File.id).where(File.id.in_(ids))))
-        if len(existing) < len(ids):
-            await _settle(user.id, agent_id, guard)
+        await _settle(user.id, agent_id, guard)
         for file_id in ids:
-            if file_id in existing:
-                continue
-            pending = _pending(user.id, agent_id, tag, file_id)
-            if pending:
+            if pending := _pending(user.id, agent_id, tag, file_id, existing):
                 upload, record, _ = pending
                 await _require_unused(db, file_id, upload.path)
-                file = await anyio.to_thread.run_sync(_copy_file, upload, record, user, rollback)
+                db.add(await Upload._wait(asyncio.to_thread(_copy_file, upload, record, user, rollback)))
                 staged.append(pending)
-                db.add(file)
-        if staged:
-            await db.flush()  # The normal resolver checks every file in this same snapshot.
+        await db.flush()  # The normal resolver checks every file in this same snapshot.
 
     async with _commit_uploads(db, staged, rollback, guard):
         yield register
@@ -482,8 +493,7 @@ async def _commit_uploads(db, staged, rollback, guard):
     try:
         async with db.begin():
             yield
-            if staged:
-                await db.flush()
+            await db.flush()
             for upload, _, _ in staged:
                 upload.path.rename(upload.published)
                 rollback.callback(upload.published.rename, upload.path)
@@ -494,11 +504,10 @@ async def _commit_uploads(db, staged, rollback, guard):
             async with db.begin():
                 if await db.scalar(select(File.id).where(File.id.in_(ids))):
                     raise
-        await anyio.to_thread.run_sync(rollback.close)
+        await Upload._wait(asyncio.to_thread(rollback.close))
         raise
+    else:
+        for upload, _, locator in staged:
+            _finish(upload, locator)
     finally:
         guard.close()
-    for upload, _, locator in staged:
-        locator.unlink()
-        for name in ('index', 'original'):
-            (upload.published / name).unlink()
