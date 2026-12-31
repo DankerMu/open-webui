@@ -129,3 +129,12 @@
 - Blast radius: 清理中断可能留下无人引用的原件或索引，重试若丢失原身份边界则会误删同键新文件。
 - Selected risk packs: Public API, Auth, File IO, Shared state, Error handling, Legacy compatibility, Documentation
 - Evidence floor: [任务 11.1](tasks.md) 的两处删除故障、两种撤销重试、同键重放与换代隔离测试，后端及文档门禁。
+
+### #1451 · 暂存文件随配置转正
+
+- Issue type: feature
+- Fixture level: expanded
+- Upstream suggested level: expanded (agree)
+- Blast radius: 提交与撤销次序错误会丢失个人文件，部分登记可能泄露他人或其他成员的暂存资料。
+- Selected risk packs: Public API, Auth, Schema, Shared state, File IO, Resource limits, Error handling, Legacy compatibility, Documentation
+- Evidence floor: [任务 12.1](tasks.md) 的真实 PUT、两种撤销、回滚重试和解绑保护测试，后端覆盖门禁及冒烟。

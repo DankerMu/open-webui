@@ -268,13 +268,21 @@ Minimal mergeable slice: atomic: 清理中断与重试需在同一暂存操作�
 - 当前：仅已有文件可进入配置。
 - 排除：普通文件上传。
 
-- [ ] 12.1 扩展 PUT 识别本人本目标已完成的暂存 ID，按 D4 串行协调绑定与撤销，原子发布个人文件和选择。用 `make test-backend` 验证。
+- [x] 12.1 扩展 PUT 识别本人本目标已完成的暂存 ID，按 D4 串行协调绑定与撤销，原子发布个人文件和选择。用 `make test-backend` 验证。
 
 验收：交错取消与保存两个胜序、失败重试、响应丢失、解绑后旧回执、跨成员 ID 混用均无误删或部分绑定。
 
 Suggested fixture level: expanded - 转正、事务和失效回执必须共用提交点。
 
 Minimal mergeable slice: atomic: 转正、事务和失效回执必须共用提交点。
+
+**#1451 验证范围**（仅 12.1）
+
+- 选用 Public API、Schema、Legacy compatibility。用真实 POST 得到的 file_id 和当前 If-Match 提交含重复暂存项及已有资料的 PUT。200 与 GET 均按首次顺序返回当前名称、零失效数，库中仅存有序引用。忽略 PUT 响应再读、重试，仍只有一份本人已完成的普通文件。解绑后可按既有读权在其他成员复用。
+- 选用 Auth、File IO、Resource limits。未提交时通用文件不可见。混入他人、其他成员、旧代、未完成或已取消的暂存 ID 整组 403，无私有详情，旧版本仍拒绝为 412。原件与处理结果按服务端来源核实，损坏或来源不明不得发布。重复引用不重复处理，保留既有上传限制与条件写入拒绝矩阵。
+- 选用 Shared state、Error handling。交错 PUT 与按回执、按原版本和键撤销。撤销先成功则不能绑定，保存先成功则两种旧凭据在解绑前后均不能删除已提交原件。多文件写入中途或提交失败要明确报错，查库和存储确认无部分发布、旧选择不变，原 ID 无须重传即可重试。
+- 选用 Documentation。记录提交、恢复与回退边界。执行 `make test-backend`、`make lint-scoped`、`make coverage-gate PART=backend`、`make smoke`、`make doc-gate`、`make decisions-verify`。冒烟只证明既有流程。
+- 未选 Config、Release。沿用现有配置、存储和依赖，不改部署或迁移。
 
 ## 13. [webui] 让自配请求先进入受限状态
 
