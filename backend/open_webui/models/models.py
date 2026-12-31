@@ -315,18 +315,19 @@ class ModelsTable:
             return models
 
     async def get_model_owners_attaching_file(self, file_id: str, db: AsyncSession | None = None) -> dict[str, str]:
-        """Map of model id to owner id for workspace models whose knowledge attaches this file."""
+        """Map bundled agents directly attaching this file to their owners."""
         async with get_async_db_context(db) as db:
             # File ids are server-generated uuids, so the text match can only over-match.
             result = await db.execute(
-                select(Model.id, Model.user_id, Model.meta).filter(
+                select(Model.id, Model.user_id, Model.base_model_id, Model.meta).filter(
                     Model.base_model_id.is_not(None), cast(Model.meta, String).like(f'%"{file_id}"%')
                 )
             )
             return {
                 model_id: user_id
-                for model_id, user_id, meta in result.all()
-                if any(
+                for model_id, user_id, base_model_id, meta in result.all()
+                if not uses_personal_knowledge(base_model_id, meta)
+                and any(
                     isinstance(item, dict) and item.get('type') == 'file' and item.get('id') == file_id
                     for item in meta.get('knowledge') or []
                 )
