@@ -2,6 +2,7 @@
 
 from asyncio import run
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from threading import Event
 from urllib.parse import quote
 from uuid import uuid4
@@ -12,6 +13,7 @@ from open_webui.constants import ERROR_MESSAGES
 from open_webui.internal.db import async_engine, engine
 from open_webui.models.access_grants import AccessGrants
 from open_webui.models.agent_knowledge_config import AgentKnowledgeConfig as Choice
+from open_webui.models.config import Config
 from open_webui.models.files import File
 from open_webui.models.groups import Groups
 from open_webui.models.knowledge import Knowledge
@@ -38,14 +40,12 @@ def _get(user, target, **params):
     return get_client().get(_url(target), headers=headers, params=params)
 
 
-def _saved(response, items=(), count=0):
+def _ok(response, items=(), count=0):
     assert response.status_code == 200
     assert response.json() == {'knowledge': list(items), 'unavailable_count': count}
     assert 'no-store' in response.headers['cache-control']
-
-
-def _ok(response, items=(), count=0):
-    _saved(response, items, count)
+    if response.request.method == 'PUT':
+        return
     tag = response.headers['etag']
     assert tag.startswith('"') and tag.endswith('"') and len(tag) > 2
     return tag
@@ -80,6 +80,7 @@ def test_identity_and_visibility_precede_mode(made, monkeypatch):
     target = routes._row(made, owner, base='llm', meta=MODE).id
     assert _get(None, target).status_code == 401
     assert _get(routes._user(made, 'pending'), target).status_code == 401
+    assert _put(None, target).status_code == _put(routes._user(made, 'pending'), target).status_code == 401
     _ok(_get(owner, target))
     monkeypatch.setattr(config, 'BYPASS_ADMIN_ACCESS_CONTROL', True)
     _ok(_get(admin, target))
@@ -95,38 +96,51 @@ def test_identity_and_visibility_precede_mode(made, monkeypatch):
         response = _get(employee, key)
         assert (response.status_code, response.json()) == (404, {'detail': ERROR_MESSAGES.NOT_FOUND})
         assert 'etag' not in response.headers
+        assert _put(employee, key).status_code == 404
     for meta in ({}, {'knowledgeMode': 'bundled'}, {'knowledgeMode': 'USER'}):
         bundled = routes._row(made, owner, base=llm, grants=routes.PUBLIC, meta=meta)
         assert _get(employee, bundled.id).status_code == 409
+        assert _put(employee, bundled.id).status_code == 409
 
 
-def test_encoded_legacy_agent_keeps_its_tag_until_recreation(made):
+@pytest.mark.parametrize('write', [False, True])
+def test_encoded_legacy_agent_keeps_its_tag_until_recreation(made, write):
     owner, reader = routes._user(made), routes._user(made, publisher=True)
     target = f'team/组 %/{uuid4()}'.ljust(256, 'a')
     made['models'].append(target)
     shares = [{**routes._read(made['groups'][0]), 'principal_type': 'group'}]
     form = ModelForm(id=target, name='one', base_model_id='llm', meta=MODE, params={}, access_grants=shares)
     assert run(Models.insert_new_model(form, owner.id))
-    with engine.begin() as db:
-        db.execute(update(Model).filter_by(id=target).values(meta=MODE))
+    if not write:
+        with engine.begin() as db:
+            db.execute(update(Model).filter_by(id=target).values(meta=MODE))
     _save(reader, target, [])
     before = _stored(target)
     tag = _ok(_get(reader, target))
     assert all(value not in tag for value in (target, 'initial:', owner.id))
+    if write:
+        tag = _ok(_get(owner, target))
+        _ok(_put(owner, target, tag))
     for mode in ('bundled', 'user'):
         form.name = 'edited'
         form.meta.knowledgeMode = mode
         assert run(Models.update_model_by_id(target, form))
-        response = _get(reader, target)
+        response = _put(owner, target, tag) if write else _get(reader, target)
         if mode == 'bundled':
             assert response.status_code == 409
         else:
+            if write:
+                _ok(response)
+                response = _get(owner, target)
             assert _ok(response) == tag
-    assert _stored(target) == before
+    if not write:
+        assert _stored(target) == before
     assert run(Models.delete_model_by_id(target))
     assert run(Models.insert_new_model(form, owner.id))
     replacement = _ok(_get(reader, target))
     assert replacement != tag and run(Models.get_model_meta_by_id(target))[0]['_agent_generation'] not in replacement
+    assert _put(owner, target, tag).status_code == 412
+    assert _stored(target) == []
 
 
 @pytest.fixture
@@ -252,6 +266,20 @@ def test_storage_fault_never_returns_stale_partial_or_empty_success(selection, q
     assert _stored(target) == before
 
 
+@pytest.fixture(params=[False, True])
+def sharing(request, monkeypatch):
+    monkeypatch.setattr('open_webui.internal.db.DATABASE_ENABLE_SESSION_SHARING', request.param)
+
+
+@contextmanager
+def _observe(callback, phase='before_cursor_execute'):
+    event.listen(async_engine.sync_engine, phase, callback)
+    try:
+        yield
+    finally:
+        event.remove(async_engine.sync_engine, phase, callback)
+
+
 def _put(user, target, tag=None, items=(), *, body=None):
     headers = _session_headers(user.id) if user else {}
     if tag is not None:
@@ -259,19 +287,9 @@ def _put(user, target, tag=None, items=(), *, body=None):
     return get_client().put(_url(target), json={'knowledge': list(items)} if body is None else body, headers=headers)
 
 
-def test_put_checks_identity_visibility_mode_then_version(made, selection):
-    author, reader, target, _, _, refs = selection
+def test_put_checks_version_before_resolving_references(selection):
+    _, reader, target, _, _, refs = selection
     before = _stored(target)
-    for actor in (None, routes._user(made, 'pending')):
-        assert _put(actor, target).status_code == 401
-    llm = routes._row(made, reader, meta=MODE).id
-    disabled = routes._row(made, reader, base=llm, meta=MODE).id
-    with engine.begin() as db:
-        db.execute(update(Model).filter_by(id=disabled).values(is_active=False))
-    for key in (routes._row(made, author, base=llm).id, llm, disabled, str(uuid4())):
-        assert _put(reader, key).status_code == 404
-    for mode in ({}, {'knowledgeMode': 'bundled'}, {'knowledgeMode': 'USER'}):
-        assert _put(reader, routes._row(made, reader, base=llm, meta=mode).id).status_code == 409
     assert _put(reader, target, items=refs).status_code == 428
     tag = _get(reader, target).headers['etag']
     for stale in ('*', 'W/' + tag, '"other"', ''):
@@ -295,30 +313,6 @@ def test_put_rejects_extra_fields_and_malformed_choices(selection):
     assert _stored(target) == before
 
 
-def test_put_accepts_only_the_original_agent_even_with_encoded_id(made):
-    owner = routes._user(made)
-    target = f'team/组 %/{uuid4()}'.ljust(256, 'a')
-    made['models'].append(target)
-    form = ModelForm(id=target, name='agent', base_model_id='llm', meta=MODE, params={})
-    assert run(Models.insert_new_model(form, owner.id))
-    tag = _ok(_get(owner, target))
-    _saved(_put(owner, target, tag))
-    for mode in ('bundled', 'user'):
-        form.name = 'edited'
-        form.meta.knowledgeMode = mode
-        assert run(Models.update_model_by_id(target, form))
-        response = _put(owner, target, tag)
-        if mode == 'bundled':
-            assert response.status_code == 409
-        else:
-            _saved(response)
-            assert _ok(_get(owner, target)) == tag
-    assert run(Models.delete_model_by_id(target))
-    assert run(Models.insert_new_model(form, owner.id))
-    assert _put(owner, target, tag).status_code == 412
-    assert _stored(target) == []
-
-
 def test_put_replaces_in_first_seen_order_and_drops_omitted_references(selection, made, monkeypatch):
     author, reader, target, key, grant, refs = selection
     admin = routes._user(made, 'admin')
@@ -332,28 +326,28 @@ def test_put_replaces_in_first_seen_order_and_drops_omitted_references(selection
     tag = _ok(_get(reader, target), [library, note, file])
     for actor in (admin, author):
         assert _put(actor, target, tag, body={'knowledge': [], 'user_id': reader.id}).status_code == 422
-        _saved(_put(actor, target, tag, refs), [library, note, file])
+        _ok(_put(actor, target, tag, refs), [library, note, file])
     _ok(_get(reader, target), [library, note, file])
     others = [row for row in _stored(target) if row.user_id != reader.id]
     for _ in range(2):
-        _saved(_put(reader, target, tag, [refs[2], *refs, refs[1]]), [file, library, note])
+        _ok(_put(reader, target, tag, [refs[2], *refs, refs[1]]), [file, library, note])
         assert _ok(_get(reader, target), [file, library, note]) == tag
         (row,) = [r for r in _stored(target) if r.user_id == reader.id]
         assert row.knowledge == [refs[2], *refs[:2]] and row.updated_at > 11
     run(AccessGrants.revoke_all_access('knowledge', key))
     _ok(_get(reader, target), [note], 2)
-    _saved(_put(reader, target, tag, [refs[1]]), [note])
+    _ok(_put(reader, target, tag, [refs[1]]), [note])
     run(AccessGrants.set_access_grants('knowledge', key, [grant]))
     _ok(_get(reader, target), [note])
     run(AccessGrants.revoke_all_access('note', key))
-    _saved(_put(reader, target, tag))
+    _ok(_put(reader, target, tag))
     run(AccessGrants.set_access_grants('note', key, [routes._read(reader.id)]))
     _ok(_get(reader, target))
     assert [row for row in _stored(target) if row.user_id != reader.id] == others
     assert _stored(other) == other_before
     _ok(_get(reader, other), [library])
     _ok(_get(author, target), [library, note, file])
-    _saved(_put(reader, target, tag, refs), [library, note, file])
+    _ok(_put(reader, target, tag, refs), [library, note, file])
 
 
 def test_put_refuses_the_whole_set_without_disclosing_which_item_failed(selection, denied):
@@ -378,13 +372,9 @@ def test_put_refuses_the_whole_set_without_disclosing_which_item_failed(selectio
 
 
 @pytest.mark.parametrize('statement', ['FROM note', 'UPDATE agent_knowledge_config', '40001', '23505'])
-@pytest.mark.parametrize('sharing', [False, True])
-def test_put_fault_rolls_back_and_allows_retry(selection, statement, sharing, monkeypatch):
-    monkeypatch.setattr('open_webui.internal.db.DATABASE_ENABLE_SESSION_SHARING', sharing)
+def test_put_fault_rolls_back_and_allows_retry(selection, statement, sharing):
     _, reader, target, _, _, refs = selection
-    tag, before = _get(reader, target).headers['etag'], _stored(target)
-
-    writes = []
+    tag, before, writes = _get(reader, target).headers['etag'], _stored(target), []
 
     def fail(conn, _cursor, sql, *_args):
         if statement.isdigit() and sql.startswith('UPDATE agent_knowledge_config'):
@@ -396,27 +386,21 @@ def test_put_fault_rolls_back_and_allows_retry(selection, statement, sharing, mo
         if statement in sql:
             raise OperationalError(sql, (), RuntimeError('private failure'))
 
-    event.listen(async_engine.sync_engine, 'after_cursor_execute', fail)
-    try:
+    with _observe(fail, 'after_cursor_execute'):
         response = _put(reader, target, tag, refs[:2])
         if statement.isdigit():
-            _saved(response, _named(refs)[:2])
+            _ok(response, _named(refs)[:2])
             assert len(set(writes)) == 2 and _stored(target)[0].knowledge == refs[:2]
             return
         assert response.status_code == 500 and 'private' not in response.text
-    finally:
-        event.remove(async_engine.sync_engine, 'after_cursor_execute', fail)
     assert _stored(target) == before
     _ok(_get(reader, target), _named(refs)[:2], 1)
-    _saved(_put(reader, target, tag, refs[:2]), _named(refs)[:2])
+    _ok(_put(reader, target, tag, refs[:2]), _named(refs)[:2])
 
 
-@pytest.mark.parametrize('sharing', [False, True])
-def test_membership_locks_belong_to_the_request_transaction(selection, sharing, monkeypatch):
-    monkeypatch.setattr('open_webui.internal.db.DATABASE_ENABLE_SESSION_SHARING', sharing)
+def test_membership_locks_belong_to_the_request_transaction(selection, sharing):
     _, reader, target, key, grant, refs = selection
-    tag = _get(reader, target).headers['etag']
-    statements = []
+    tag, statements = _get(reader, target).headers['etag'], []
 
     def observe(conn, _cursor, sql, _params, context, _many):
         if 'JOIN group_member' in sql or sql.startswith('UPDATE agent_knowledge_config'):
@@ -427,16 +411,13 @@ def test_membership_locks_belong_to_the_request_transaction(selection, sharing, 
             assert await_only(Groups.remove_users_from_group(grant['principal_id'], [reader.id]))
             assert await_only(AccessGrants.set_access_grants('knowledge', key, [grant]))
 
-    event.listen(async_engine.sync_engine, 'before_cursor_execute', observe)
-    try:
-        _saved(_put(reader, target, tag, refs[:1]), _named(refs)[:1])
+    with _observe(observe):
+        _ok(_put(reader, target, tag, refs[:1]), _named(refs)[:1])
         before = _stored(target)
         run(AccessGrants.revoke_all_access('knowledge', key))
         response = _put(reader, target, tag, refs[:1] * 2)
         assert response.status_code == 403 and 'Library' not in response.text and _stored(target) == before
         _ok(_get(reader, target), [], 1)
-    finally:
-        event.remove(async_engine.sync_engine, 'before_cursor_execute', observe)
     (membership, put), (write, _), (_, denied), (_, get) = statements
     assert membership is write and write is not None
     assert all('FOR SHARE OF group_member' in query for query in (put, denied, get))
@@ -460,7 +441,7 @@ def _while_waiting(change, reader, target, tag, refs):
             db.execute(delete(Choice).filter_by(agent_id=target))
         assert _ok(_get(reader, target)) != tag
     else:
-        _saved(_put(reader, target, tag, refs[:1]), _named(refs)[:1])
+        _ok(_put(reader, target, tag, refs[:1]), _named(refs)[:1])
 
 
 @pytest.mark.parametrize('change', ['delete', 'owner', 'account', 'save', 'delete_after_save', 'mode', 'recreate'])
@@ -478,28 +459,23 @@ def test_put_serializes_with_other_writers(selection, change):
             paused.set()
             assert _wait_in_sql_hook(release, 10)
 
-    event.listen(async_engine.sync_engine, 'before_cursor_execute', delay)
-    try:
-        with ThreadPoolExecutor(1) as pool:
-            if change == 'delete_after_save':
-                delayed = pool.submit(run, Models.delete_model_by_id(target))
-            else:
-                delayed = pool.submit(_put, reader, target, tag, refs[:2])
-            try:
-                assert paused.wait(10)
-                _while_waiting(change, reader, target, tag, refs)
-            finally:
-                release.set()
-    finally:
-        event.remove(async_engine.sync_engine, 'before_cursor_execute', delay)
+    with _observe(delay), ThreadPoolExecutor(1) as pool:
+        if change == 'delete_after_save':
+            delayed = pool.submit(run, Models.delete_model_by_id(target))
+        else:
+            delayed = pool.submit(_put, reader, target, tag, refs[:2])
+        try:
+            assert paused.wait(10)
+            _while_waiting(change, reader, target, tag, refs)
+        finally:
+            release.set()
     result = delayed.result()
     if change == 'save':
-        _saved(result, _named(refs)[:2])
+        _ok(result, _named(refs)[:2])
         _ok(_get(reader, target), _named(refs)[:2])
+    elif change == 'mode':
+        assert result.status_code == 409 and _stored(target)[0].knowledge == refs
     else:
-        if change == 'mode':
-            assert result.status_code == 409 and _stored(target)[0].knowledge == refs
-            return
         if change == 'delete_after_save':
             assert result is True
         else:
@@ -507,9 +483,7 @@ def test_put_serializes_with_other_writers(selection, change):
         assert _stored(target) == []
 
 
-@pytest.mark.parametrize('sharing', [False, True])
-def test_file_binding_and_grant_require_one_snapshot(made, selection, sharing, monkeypatch):
-    monkeypatch.setattr('open_webui.internal.db.DATABASE_ENABLE_SESSION_SHARING', sharing)
+def test_file_binding_and_grant_require_one_snapshot(made, selection, sharing):
     owner, reader, target, _, _, refs = selection
     other = routes._row(made, owner, base='llm', meta={'knowledge': refs[2:]}).id
     form = ModelForm(**routes._form(other, 'llm', access_grants=[routes._read(reader.id)]))
@@ -524,14 +498,40 @@ def test_file_binding_and_grant_require_one_snapshot(made, selection, sharing, m
             if len(snapshots) == 1:
                 assert await_only(Models.update_model_by_id(other, form))
 
-    event.listen(async_engine.sync_engine, 'before_cursor_execute', observe)
-    try:
+    with _observe(observe):
         _ok(_get(reader, target), _named(refs)[:2], 1)
         response = _put(reader, target, tag, refs[2:])
         assert response.status_code == 403 and 'file.txt' not in response.text and _stored(target) == before
         assert routes._stored(other) == ('llm', [('user', reader.id, 'read')])
         form.meta.knowledge = refs[2:]
         assert run(Models.update_model_by_id(other, form))
-        _saved(_put(reader, target, tag, refs[2:]), _named(refs)[2:])
-    finally:
-        event.remove(async_engine.sync_engine, 'before_cursor_execute', observe)
+        _ok(_put(reader, target, tag, refs[2:]), _named(refs)[2:])
+
+
+def test_note_permission_and_grant_share_the_snapshot(selection, sharing, monkeypatch, request):
+    _, reader, target, key, _, refs = selection
+    before, seen, read = _stored(target), {}, Config.get
+    # Use a private config key for real concurrent writes without changing harness permissions.
+    request.addfinalizer(lambda: run(Config.delete(key)))
+    monkeypatch.setitem(Config.DEFAULTS, key, {'features': {'notes': False}})
+    monkeypatch.setattr(Config, 'get', lambda k, *a, **kw: read(key if k == 'user.permissions' else k, *a, **kw))
+
+    def switch(_conn, _cursor, sql, *_args):
+        if 'JOIN agent_knowledge_config' in sql:
+            await_only(AccessGrants.revoke_all_access('note', key))
+            await_only(Config.upsert({key: {'features': {'notes': True}}}))
+
+    def observe(conn, _cursor, sql, *_args):
+        for part in ('FROM config', 'JOIN group_member', 'FROM note', 'UPDATE agent_knowledge_config'):
+            if part in sql:
+                seen[part] = conn.get_transaction()
+
+    with _observe(switch):
+        tag = _ok(_get(reader, target), _named(refs)[:1], 2)
+    assert _put(reader, target, tag, refs[1:2]).status_code == 403 and _stored(target) == before
+    run(AccessGrants.set_access_grants('note', key, [routes._read(reader.id)]))
+    with _observe(observe):
+        _ok(_put(reader, target, tag, refs[1:2]), _named(refs)[1:2])
+    assert len(seen) == 4 and len(set(seen.values())) == 1
+    monkeypatch.setattr(Config, 'PERSISTENT_ENABLED', False)
+    _ok(_get(reader, target), [], 1)

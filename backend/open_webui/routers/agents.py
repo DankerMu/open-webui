@@ -105,7 +105,7 @@ def _checked_selection(agent_id: str, row, principals: dict):
     return f'"{tag}"', choice, principals
 
 
-async def _resolve(refs: list[Reference], user: UserModel, principals: dict, db: AsyncSession):
+async def _names(refs: list[Reference], user: UserModel, principals: dict, db: AsyncSession):
     names = {}
     for kind, model, name, resource in (
         ('collection', Knowledge, Knowledge.name, 'knowledge'),
@@ -117,7 +117,7 @@ async def _resolve(refs: list[Reference], user: UserModel, principals: dict, db:
         query = select(model.id, name).where(model.id.in_(ids))
         if user.role != 'admin':
             if kind == 'note' and not await has_permission(
-                user.id, 'features.notes', await Config.get('user.permissions'), db=db
+                user.id, 'features.notes', await Config.get('user.permissions', db=db), db=db
             ):
                 continue
             query = AccessGrants.has_permission_filter(db, query, model, principals, resource)
@@ -134,12 +134,7 @@ async def _resolve(refs: list[Reference], user: UserModel, principals: dict, db:
                 file, 'read', user, db, principals['group_ids'], strict=True
             ):
                 names['file', file.id] = file.filename
-    items = [
-        NamedReference(type=ref.type, id=ref.id, name=names[ref.type, ref.id])
-        for ref in refs
-        if (ref.type, ref.id) in names
-    ]
-    return PersonalKnowledge(knowledge=items, unavailable_count=len(refs) - len(items))
+    return names
 
 
 async def _private_response(response: Response):
@@ -166,6 +161,16 @@ async def get_personal_knowledge(
         raise HTTPException(500, ERROR_MESSAGES.DEFAULT()) from exc
     response.headers['ETag'] = tag
     return result
+
+
+async def _resolve(refs: list[Reference], user: UserModel, principals: dict, db: AsyncSession) -> PersonalKnowledge:
+    names = await _names(refs, user, principals, db)
+    items = [
+        NamedReference(type=ref.type, id=ref.id, name=names[ref.type, ref.id])
+        for ref in refs
+        if (ref.type, ref.id) in names
+    ]
+    return PersonalKnowledge(knowledge=items, unavailable_count=len(refs) - len(items))
 
 
 @router.put('/{id:path}/knowledge', dependencies=[Depends(_private_response)])

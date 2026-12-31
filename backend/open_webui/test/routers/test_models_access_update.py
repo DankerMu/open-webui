@@ -115,8 +115,8 @@ def denied(monkeypatch):
 
     stored_get, overrides = Config.get, {}
 
-    async def get(key, default=None):
-        value = await stored_get(key, default)
+    async def get(key, default=None, **kwargs):
+        value = await stored_get(key, default, **kwargs)
         if key == 'user.permissions':
             value = dict(value)
             for (section, name), allowed in overrides.items():
