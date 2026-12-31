@@ -1752,6 +1752,12 @@
 		"tags": ["agents"]
 	},
 	{
+		"path": "/api/v1/agents/{id:path}/knowledge",
+		"methods": ["PUT"],
+		"name": "replace_personal_knowledge",
+		"tags": ["agents"]
+	},
+	{
 		"path": "/api/v1/notifications/events",
 		"methods": ["GET"],
 		"name": "get_notification_events",

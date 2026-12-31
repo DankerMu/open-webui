@@ -12,11 +12,13 @@ from __future__ import annotations
 
 import logging
 import time
+from contextlib import nullcontext
 from typing import Any, ClassVar
 
 from fastapi.encoders import jsonable_encoder
 from open_webui.internal.db import Base, get_async_db
 from sqlalchemy import JSON, BigInteger, Column, Text, delete, select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 log = logging.getLogger(__name__)
 
@@ -138,11 +140,11 @@ class Config(Base):
         return True
 
     @staticmethod
-    async def get(key: str, default: Any = None) -> Any:
+    async def get(key: str, default: Any = None, *, db: AsyncSession | None = None) -> Any:
         """Get a config value by key. Returns default if not set."""
         if not Config.persistent_enabled_for(key):
             return Config.default_value(key, default)
-        async with get_async_db() as db:
+        async with get_async_db() if db is None else nullcontext(db) as db:
             row = await db.get(Config, key)
             return row.value if row else Config.default_value(key, default)
 

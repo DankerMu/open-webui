@@ -268,6 +268,8 @@ async def _delete_models(db: AsyncSession | None, model_id: str | None) -> bool:
 
 
 class ModelsTable:
+    lock_for_write = staticmethod(_models_for_write)
+
     async def _get_access_grants(self, model_id: str, db: AsyncSession | None = None) -> list[AccessGrantModel]:
         return await AccessGrants.get_grants_by_resource('model', model_id, db=db)
 

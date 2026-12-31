@@ -195,13 +195,22 @@ Minimal mergeable slice: atomic: 读接口必须同时约束身份、对象和�
 - 当前：本人选择还不能写入。
 - 排除：上传新文件。
 
-- [ ] 9.1 提供严格 PUT，使用同一资格解析，事务内验证版本和完整选择，按类型与 ID 去重。用 `make test-backend` 验证。
+- [x] 9.1 提供严格 PUT，使用同一资格解析，事务内验证版本和完整选择，按类型与 ID 去重。用 `make test-backend` 验证。
 
 验收：验证 401/403/404/409/412/422/428 与成功回包，越权或未处理文件整组拒绝，重存和清空不复活旧项，失败回滚，并发删除或换主不串写。
 
 Suggested fixture level: expanded - 整组授权与持久化不可拆开。
 
 Minimal mergeable slice: atomic: 整组授权与持久化不可拆开。
+
+**#1448 验证范围**（仅 9.1，对应 D2、D6 的 PUT）
+
+- 选用 Public API、Auth。真实会话请求 `PUT /api/v1/agents/{id}/knowledge`，覆盖一次编码的斜杠、空格、百分号、中文及 256 字符 ID。未登录或未验证返回 401，缺失、无权、停用或大模型返回 404，非自配返回 409，之后才检查 If-Match，缺少返回 428，过期或不匹配返回 412。只有读权也可保存，作者与管理员不能代写。
+- 选用 Schema、Legacy compatibility。缺列表、null、非数组、非法类型、空或全空白及非字符串 ID、顶层或条目多余字段均返回 422。用 GET 的 ETag 提交同 ID 三类及重复项，200 按二元组首次顺序返回当前 `type,id,name` 与零失效数，库内仅存有序 `type,id` 和服务端更新时间。重试、普通编辑和模式往返不改变身份。
+- 选用 Auth、Error handling。混入不存在、失权、未处理成功文件或缺笔记功能的引用均统一 403，不回显私有信息。授权查询和写入故障须报错，独立读回旧值与时间不变，重试可成功。撤权后只重存有效项或提交空数组，恢复授权后旧项不复活，原件、授权和其他人、其他智能体的选择不变。
+- 选用 Shared state。以独立事务交错 PUT 与删除、同 ID 重建或换主，验证旧身份无残留、迟到的旧版本不能串写。并发保存同一身份只保留最后一次成功的完整选择，验证首次写入与覆盖。
+- 选用 Documentation。记录整组替换、身份条件和回退边界。执行 `make test-backend`、`make lint-scoped`、`make coverage-gate PART=backend`、`make smoke`、`make doc-gate`、`make decisions-verify`。冒烟仅覆盖既有流程。
+- 未选 Config、File IO、Resource limits、Release。沿用现有配置和 ID 边界，只核验所选原件的元数据和读权，不操作文件字节，不增加搜索、配额、依赖或部署配置。
 
 ## 10. [webui] 仅在可安全撤销时开放个人暂存上传
 
