@@ -48,6 +48,20 @@ def _stored(target):
         return db.execute(select(Choice).filter_by(agent_id=target).order_by(Choice.user_id)).all()
 
 
+def test_global_caching_cannot_cache_personal_results_or_refusals(made, monkeypatch, client):
+    monkeypatch.setenv('CACHE_CONTROL', 'public, max-age=600')
+    monkeypatch.setenv('XCONTENT_TYPE', 'nosniff')
+    monkeypatch.setattr(client.app, 'middleware_stack', None)  # Rebuild with this process's test settings.
+    assert client.get('/health').headers['cache-control'] == 'public, max-age=600'
+    owner = routes._user(made)
+    target = routes._row(made, owner, base='llm', meta=MODE).id
+    bundled = routes._row(made, owner, base='llm').id
+    responses = [_get(owner, target), _get(None, target), _get(routes._user(made), target), _get(owner, bundled)]
+    assert [r.status_code for r in responses] == [200, 401, 404, 409]
+    assert all(r.headers['x-content-type-options'] == 'nosniff' for r in responses)
+    assert {r.headers['cache-control'] for r in responses} == {'private, no-store'}
+
+
 def test_identity_and_visibility_precede_mode(made, monkeypatch):
     owner, admin, employee = (routes._user(made, role) for role in ('user', 'admin', 'user'))
     target = routes._row(made, owner, base='llm', meta=MODE).id
@@ -186,24 +200,37 @@ def test_users_and_agents_never_borrow_choices_or_permissions(selection, made, d
 
 
 @pytest.mark.parametrize(
-    'query', ['agent_knowledge_config', 'access_grant', 'knowledge_file', 'FROM note', 'knowledge.description']
+    'query,table',
+    [
+        ('JOIN agent_knowledge_config', 'agent_knowledge_config'),
+        ('SELECT access_grant.id,', 'access_grant'),
+        ('JOIN knowledge_file', 'knowledge_file'),
+        ('FROM note', 'note'),
+        ('WHERE knowledge.id =', 'knowledge'),
+    ],
 )
-def test_storage_fault_never_returns_stale_partial_or_empty_success(selection, query):
+def test_storage_fault_never_returns_stale_partial_or_empty_success(selection, query, table):
     _, reader, target, key, _, refs = selection
     before = _stored(target)
     with engine.begin() as db:
         db.execute(update(File).filter_by(id=key).values(meta={'collection_name': key}))
     items = _named(refs)
 
-    def fail(_conn, _cursor, sql, *_):
-        if query in sql:
+    hits = []
+
+    def fail(_conn, _cursor, sql, _params, context, _many):
+        if query in sql and (table != 'access_grant' or 'access_grant.permission =' in sql):
+            source = context.compiled.statement.get_final_froms()[0]
+            hits.append(getattr(source, 'right', source).name)
             raise OperationalError(sql, (), RuntimeError('private failure'))
 
     _ok(_get(reader, target), items)
     event.listen(async_engine.sync_engine, 'before_cursor_execute', fail)
     try:
         response = _get(reader, target)
+        assert hits == [table]
         assert 500 <= response.status_code < 600
+        assert response.headers.get('cache-control') == 'private, no-store'
         assert 'private' not in response.text and 'knowledge' not in response.json()
         assert 'etag' not in response.headers
     finally:

@@ -16,7 +16,7 @@ references: docs/plans/2026-12-08-agent-platform.md, webui-agent-knowledge D2/D6
 
 ## Decision
 
-`GET /api/v1/agents/{id}/knowledge` 用一条查询核对智能体的启用状态、读取授权、模式和当前会话用户的配置。智能体沿用中心列表的管理员开关。ETag 取自[智能体代际](../architecture/2026-12-30-agent-generation.md)的摘要，只标识目标身份。响应禁止缓存。
+`GET /api/v1/agents/{id}/knowledge` 用一条查询核对智能体的启用状态、读取授权、模式和当前会话用户的配置。智能体沿用中心列表的管理员开关。ETag 取自[智能体代际](../architecture/2026-12-30-agent-generation.md)的摘要，只标识目标身份。成功、拒绝和读取故障的响应均禁止缓存。发送响应时，全局缓存设置保留接口明确设置的 `no-store`，以免切换账号或撤权后复用旧响应。
 
 知识库和笔记按类型批量查询，文件只取处理成功的记录。三者沿用原件详情的读权，笔记另查功能资格。文件共用现有反查，在本入口向上传递知识库查询错误。按原顺序返回有效资料的当前名称、类型和 ID，其他引用只计数。
 

@@ -96,7 +96,17 @@ async def _names(refs: list[Reference], user: UserModel, principals: dict, db: A
     return names
 
 
-@router.get('/{id:path}/knowledge')
+async def _private_response(response: Response):
+    headers = {'Cache-Control': 'private, no-store'}
+    response.headers.update(headers)
+    try:
+        yield
+    except HTTPException as exc:
+        exc.headers = {**(exc.headers or {}), **headers}
+        raise
+
+
+@router.get('/{id:path}/knowledge', dependencies=[Depends(_private_response)])
 async def get_personal_knowledge(
     id: str, response: Response, user=Depends(get_verified_user), db: AsyncSession = Depends(get_async_session)
 ) -> PersonalKnowledge:
@@ -113,5 +123,4 @@ async def get_personal_knowledge(
     except (SQLAlchemyError, ValueError) as exc:
         raise HTTPException(500, ERROR_MESSAGES.DEFAULT()) from exc
     response.headers['ETag'] = tag
-    response.headers['Cache-Control'] = 'private, no-store'
     return PersonalKnowledge(knowledge=items, unavailable_count=len(refs) - len(items))
