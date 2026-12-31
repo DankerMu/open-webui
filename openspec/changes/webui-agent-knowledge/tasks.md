@@ -253,6 +253,13 @@ Suggested fixture level: expanded - 清理中断与重试需在同一暂存操�
 
 Minimal mergeable slice: atomic: 清理中断与重试需在同一暂存操作观测。
 
+**#1450 验证范围**（仅 11.1）
+
+- 选用 Public API、File IO、Error handling。本人成功上传后，分别在撤销标记已写入、即将删除原件或索引时注入存储错误。DELETE 返回 500，不泄露内部错误。两次分别验证原件与索引都在、只剩索引，原记录和标记均保留。原身份仍有效时重放同键同内容 POST 返回 409，残留不变。
+- 选用 Auth、Shared state、Legacy compatibility。对每处故障分别用原回执、原 If-Match 与 Idempotency-Key 重试，覆盖两种入口交替使用。同 ID 重建后先以新版本同键上传不同内容。重试旧操作返回 204，旧暂存目录消失，撤销标记仍在。重复取消安全，新原件、索引与记录保持原样，重放新操作仍返回原文件 ID 和回执。
+- 选用 Documentation。记录故障注入位置和证明边界。执行 `make test-backend`、`make lint-scoped`、`make coverage-gate PART=backend`、`make doc-gate`、`make decisions-verify`。
+- 未选 Config、Schema、Resource limits、Release。沿用既有配置、记录格式与上传限制，不改表、依赖或部署。
+
 ## 12. [webui] 让暂存文件随配置一起转正
 
 - 模块：文件提交

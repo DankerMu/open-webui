@@ -120,3 +120,12 @@
 - Blast radius: 上传重放或迟到可能复活已取消的文件，撤销若混淆归属或引用会误删其他人或已提交的资料。
 - Selected risk packs: Public API, Auth, Schema, Shared state, File IO, Resource limits, Error handling, Legacy compatibility, Documentation
 - Evidence floor: [任务 10.1](tasks.md) 的真实会话和隔离存储测试，含处理中取消、原身份撤销与引用保护，后端覆盖门禁及冒烟。
+
+### #1450 · 暂存清理中断与重试
+
+- Issue type: test
+- Fixture level: expanded
+- Upstream suggested level: expanded (agree)
+- Blast radius: 清理中断可能留下无人引用的原件或索引，重试若丢失原身份边界则会误删同键新文件。
+- Selected risk packs: Public API, Auth, File IO, Shared state, Error handling, Legacy compatibility, Documentation
+- Evidence floor: [任务 11.1](tasks.md) 的两处删除故障、两种撤销重试、同键重放与换代隔离测试，后端及文档门禁。
