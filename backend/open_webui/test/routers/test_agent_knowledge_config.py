@@ -1,16 +1,22 @@
-"""Personal selections follow the agent's identity and its model transaction (#1445)."""
+"""Personal selections follow the agent and account lifecycles (#1445, #1446)."""
 
 from asyncio import run
 from operator import itemgetter
 
 import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from open_webui.internal import db
 from open_webui.internal.db import engine
 from open_webui.models.files import Files
 from open_webui.models.models import Model, ModelForm, Models
+from open_webui.models.users import User, Users
+from open_webui.routers import scim
+from open_webui.test.ocu_harness import _session_headers, _unique, get_client
 from open_webui.test.routers import test_agent_file_access
 from open_webui.test.routers import test_models_access_update as routes
 from open_webui.test.routers import test_models_write_transaction as writes
-from sqlalchemy import select, text, update
+from sqlalchemy import event, select, text, update
 
 made, isolated, uploaded_file = routes.made, writes.isolated, test_agent_file_access.uploaded_file
 DELETE = '/api/v1/models/model/delete'
@@ -33,10 +39,10 @@ def choices(made, uploaded_file):
     rows = _rows([target, other], [admin.id, reader.id], original.id)
     where = table.c.agent_id.in_([target, other])
 
-    def check(remaining):
+    def check(remaining=True, *, removed_user=None):
         with engine.connect() as conn:
             actual = conn.execute(select(table).where(where)).mappings().all()
-        expected = [row for row in rows if row['agent_id'] == other or remaining]
+        expected = [row for row in rows if (row['agent_id'] == other or remaining) and row['user_id'] != removed_user]
         order = itemgetter('agent_id', 'user_id')
         assert sorted(actual, key=order) == sorted(expected, key=order)
         assert run(Files.get_file_by_id(original.id)) == original
@@ -48,6 +54,81 @@ def choices(made, uploaded_file):
     finally:
         with engine.begin() as conn:
             conn.execute(table.delete().where(where))
+
+
+def test_admin_deletion_clears_only_the_target_accounts_choices_even_after_recreation(choices):
+    admin, reader, _, check = choices
+    url = f'/api/v1/users/{reader.id}'
+    assert get_client().delete(url).status_code == 401
+    assert get_client().delete(url, headers=_session_headers(reader.id)).status_code == 401
+    headers = _session_headers(admin.id)
+    assert get_client().delete(f'/api/v1/users/{admin.id}', headers=headers).status_code == 403
+    assert run(Users.get_user_by_id(admin.id)) and run(Users.get_user_by_id(reader.id))
+    check()
+
+    response = get_client().delete(url, headers=headers)
+    assert response.status_code == 200 and response.json() is True
+    assert run(Users.get_user_by_id(reader.id)) is None
+    check(removed_user=reader.id)
+    assert run(Users.insert_new_user(reader.id, 'replacement', reader.email))
+    check(removed_user=reader.id)
+    assert run(Users.delete_user_by_id(reader.id)) is True
+    assert run(Users.get_user_by_id(reader.id)) is None
+    check(removed_user=reader.id)
+
+
+def test_scim_removing_an_author_keeps_other_users_choices_and_original_file(choices):
+    author, reader, agent, check = choices
+    # SCIM is optional in the main app. Mount its real router without changing that app's settings.
+    app = FastAPI()
+    app.include_router(scim.router, prefix='/api/v1/scim/v2')
+    app.state.ENABLE_SCIM = True
+    app.state.SCIM_TOKEN = _unique('scim')
+    headers = {'Authorization': f'Bearer {app.state.SCIM_TOKEN}'}
+    url = f'/api/v1/scim/v2/Users/{author.id}'
+    with engine.begin() as conn:
+        conn.execute(update(User).filter_by(id=author.id).values(scim={'test': {'external_id': author.id}}))
+    with TestClient(app) as client:
+        assert client.delete(url).status_code == 401
+        assert client.delete(f'/api/v1/scim/v2/Users/{reader.id}', headers=headers).status_code == 404
+        assert run(Users.get_user_by_id(author.id)) and run(Users.get_user_by_id(reader.id))
+        check()
+        assert client.delete(url, headers=headers).status_code == 204
+        assert client.delete(url, headers=headers).status_code == 404
+    assert run(Users.get_user_by_id(author.id)) is None
+    assert run(Users.get_user_by_id(reader.id)) and run(Models.get_model_by_id(agent))
+    check(removed_user=author.id)
+
+
+@pytest.mark.parametrize('table', ['chat', 'user', 'agent_knowledge_config'])
+def test_failed_account_deletion_retains_user_and_choices_until_retry(choices, monkeypatch, table):
+    admin, reader, _, check = choices
+    monkeypatch.setattr(db, 'DATABASE_ENABLE_SESSION_SHARING', True)
+
+    def interrupt(_conn, _cursor, _sql, params, context, _many):
+        if context.isdelete and context.compiled.statement.table.name == table and reader.id in params:
+            raise RuntimeError('account delete interrupted')
+
+    async def attempt():
+        async with db.get_async_db() as session:
+            if table == 'chat':
+                assert await Users.delete_user_by_id(reader.id, db=session) is False
+            else:
+                with pytest.raises(RuntimeError, match='account delete interrupted'):
+                    await Users.delete_user_by_id(reader.id, db=session)
+                assert not session.in_transaction()
+
+    event.listen(db.async_engine.sync_engine, 'after_cursor_execute', interrupt)
+    try:
+        run(attempt())
+    finally:
+        event.remove(db.async_engine.sync_engine, 'after_cursor_execute', interrupt)
+    assert run(Users.get_user_by_id(reader.id))
+    check()
+    assert run(Users.delete_user_by_id(reader.id)) is True
+    assert run(Users.get_user_by_id(reader.id)) is None
+    assert run(Users.get_user_by_id(admin.id))
+    check(removed_user=reader.id)
 
 
 def test_single_delete_and_import_recreation_start_without_prior_choices(choices):

@@ -84,3 +84,12 @@
 - Blast radius: 新身份可能继承原使用者的选择，普通编辑或写入失败可能误删选择。
 - Selected risk packs: Public API, Auth, Shared state, Legacy compatibility, Error handling, Documentation
 - Evidence floor: [任务 6.1](tasks.md) 的模型写入、删除和回滚回归，后端测试、覆盖门禁及冒烟。
+
+### #1446 · 账号注销与个人选择
+
+- Issue type: feature
+- Fixture level: expanded
+- Upstream suggested level: expanded (agree)
+- Blast radius: 注销后可能遗留个人选择，按智能体清理会误删其他使用者的配置，提前提交则无法随用户行回滚。
+- Selected risk packs: Public API, Auth, Shared state, Legacy compatibility, Error handling, Documentation
+- Evidence floor: [任务 7.1](tasks.md) 的账号删除、隔离、回滚和重试回归，后端测试、覆盖门禁及冒烟。

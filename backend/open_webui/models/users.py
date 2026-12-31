@@ -7,6 +7,7 @@ import time
 from typing import Optional
 from open_webui.env import DATABASE_USER_ACTIVE_STATUS_UPDATE_INTERVAL
 from open_webui.internal.db import Base, get_async_db_context
+from open_webui.models.agent_knowledge_config import AgentKnowledgeConfig
 from open_webui.utils.misc import throttle
 from open_webui.utils.validate import validate_profile_image_url
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -28,11 +29,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.ext.asyncio import AsyncSession
 
-####################
 # User DB Schema
-# Hallowed be the columns defined here, for they hold the
-# daily bread of every session. Let none go hungry.
-####################
 
 
 class UserSettings(BaseModel):
@@ -737,17 +734,18 @@ class UsersTable:
         from open_webui.models.groups import Groups
         from open_webui.utils.ocu_sandbox_cleanup import delete_user_chats
 
-        # Remove User from Groups
         await Groups.remove_user_from_all_groups(id)
-
-        # Delete User Chats
         async with get_async_db_context(db) as session:
-            deleted_chats = await delete_user_chats(id, db=session)
-            if not deleted_chats:
-                return False  # chats deletion failed
-            await session.execute(delete(User).where(User.id == id))
-            await session.commit()
-            return True
+            if not await delete_user_chats(id, db=session):
+                return False
+            try:
+                await session.execute(delete(User).where(User.id == id))
+                await session.execute(delete(AgentKnowledgeConfig).filter_by(user_id=id))
+                await session.commit()
+                return True
+            except Exception:
+                await session.rollback()
+                raise
 
     async def get_user_api_key_by_id(self, id: str, db: AsyncSession | None = None) -> str | None:
         async with get_async_db_context(db) as session:
