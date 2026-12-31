@@ -226,3 +226,69 @@ def test_cleanup_preserves_referenced_or_unverifiable_files(upload, selection, t
     finally:
         with engine.begin() as db:
             db.execute(delete(File).filter_by(id=registered, filename='used', user_id=reader.id))
+
+
+def _staged_contents(folder):
+    return {path.name: path.read_bytes() for path in folder.iterdir()}
+
+
+@pytest.mark.parametrize('failure', ['original', 'index'])
+@pytest.mark.parametrize('first', ['receipt', 'key'])
+@pytest.mark.parametrize('retry', ['receipt', 'key'])
+def test_interrupted_cancel_recovers_only_the_original_upload(
+    upload, selection, tmp_path, monkeypatch, failure, first, retry
+):
+    _, reader, target, *_ = selection
+    tag = agents._get(reader, target).headers['etag']
+    response = upload()
+    assert response.status_code == 200
+    old = response.json()
+    (folder,) = (path.parent for path in tmp_path.rglob('record'))
+    marker = folder.with_suffix('.cancelled')
+    remaining = _staged_contents(folder)
+    assert not marker.exists() and set(remaining) == {'original', 'index', 'record'}
+    if failure == 'index':
+        del remaining['original']
+
+    def cancel(method):
+        if method == 'receipt':
+            return upload(old['receipt'], version=None, key=None)
+        return upload('', version=tag)
+
+    unlink, interrupted = Path.unlink, []
+
+    def interrupt(path, *args, **kwargs):
+        if path == folder / failure:
+            interrupted.append((marker.is_file(), _staged_contents(folder)))
+            raise OSError(f'private disk failure at {path}')
+        return unlink(path, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, 'unlink', interrupt)
+        failed = cancel(first)
+    assert failed.status_code == 500
+    assert interrupted == [(True, remaining)]
+    assert 'private disk failure' not in failed.text and str(folder) not in failed.text
+    assert marker.is_file() and _staged_contents(folder) == remaining
+    assert upload().status_code == 409
+    assert marker.is_file() and _staged_contents(folder) == remaining
+
+    agents._while_waiting('recreate', reader, target, tag, [])
+    version = agents._get(reader, target).headers['etag']
+    assert version != tag
+    replacement = dict(version=version, data=b'replacement')
+    created = upload(**replacement)
+    assert created.status_code == 200
+    new = created.json()
+    assert new['file_id'] != old['file_id'] and new['receipt'] != old['receipt']
+    (current,) = (path.parent for path in tmp_path.rglob('record') if path.parent != folder)
+    expected = _staged_contents(current)
+    assert set(expected) == {'original', 'index', 'record'} and expected['original'] == b'replacement'
+    assert marker.is_file() and _staged_contents(folder) == remaining
+
+    for method in (retry, 'receipt', 'key'):
+        assert cancel(method).status_code == 204
+        assert marker.is_file() and not folder.exists()
+        assert _staged_contents(current) == expected
+        replay = upload(**replacement)
+        assert replay.status_code == 200 and replay.json() == new

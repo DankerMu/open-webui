@@ -245,13 +245,20 @@ Minimal mergeable slice: atomic: 首次接受文件时就须能安全撤销，�
 - 当前：正常取消用例无法证明半途故障恢复。
 - 排除：新增上传功能。
 
-- [ ] 11.1 通过隔离存储故障注入，验证撤销标记写入后存储和索引清理部分失败的恢复行为，不新增接口。用 `make test-backend` 验证。
+- [x] 11.1 通过隔离存储故障注入，验证撤销标记写入后存储和索引清理部分失败的恢复行为，不新增接口。用 `make test-backend` 验证。
 
 验收：分别在原件、索引清理时中断，错误可见；重新发起任一形式的取消仅补足原目标清理，不复活已取消操作，不动新身份同键文件。
 
 Suggested fixture level: expanded - 清理中断与重试需在同一暂存操作观测。
 
 Minimal mergeable slice: atomic: 清理中断与重试需在同一暂存操作观测。
+
+**#1450 验证范围**（仅 11.1）
+
+- 选用 Public API、File IO、Error handling。本人成功上传后，分别在撤销标记已写入、即将删除原件或索引时注入存储错误。DELETE 返回 500，不泄露内部错误。两次分别验证原件与索引都在、只剩索引，原记录和标记均保留。原身份仍有效时重放同键同内容 POST 返回 409，残留不变。
+- 选用 Auth、Shared state、Legacy compatibility。对每处故障分别用原回执、原 If-Match 与 Idempotency-Key 重试，覆盖两种入口交替使用。同 ID 重建后先以新版本同键上传不同内容。重试旧操作返回 204，旧暂存目录消失，撤销标记仍在。重复取消安全，新原件、索引与记录保持原样，重放新操作仍返回原文件 ID 和回执。
+- 选用 Documentation。记录故障注入位置和证明边界。执行 `make test-backend`、`make lint-scoped`、`make coverage-gate PART=backend`、`make doc-gate`、`make decisions-verify`。
+- 未选 Config、Schema、Resource limits、Release。沿用既有配置、记录格式与上传限制，不改表、依赖或部署。
 
 ## 12. [webui] 让暂存文件随配置一起转正
 
