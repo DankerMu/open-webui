@@ -111,3 +111,12 @@
 - Blast radius: 过期请求可能写入新智能体，部分保存可能丢失原选择或绑定无权读取的资料。
 - Selected risk packs: Public API, Schema, Auth, Shared state, Legacy compatibility, Error handling, Documentation
 - Evidence floor: [任务 9.1](tasks.md) 的真实条件写入、整组拒绝、回滚和身份并发测试，后端覆盖门禁及冒烟。
+
+### #1449 · 个人暂存上传与撤销
+
+- Issue type: feature
+- Fixture level: expanded
+- Upstream suggested level: expanded (agree)
+- Blast radius: 上传重放或迟到可能复活已取消的文件，撤销若混淆归属或引用会误删其他人或已提交的资料。
+- Selected risk packs: Public API, Auth, Schema, Shared state, File IO, Resource limits, Error handling, Legacy compatibility, Documentation
+- Evidence floor: [任务 10.1](tasks.md) 的真实会话和隔离存储测试，含处理中取消、原身份撤销与引用保护，后端覆盖门禁及冒烟。

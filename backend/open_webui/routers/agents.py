@@ -2,9 +2,12 @@
 
 import hashlib
 import time
+from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Literal
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response, UploadFile
+from fastapi.exceptions import RequestValidationError
 from open_webui import config
 from open_webui.constants import ERROR_MESSAGES
 from open_webui.internal.db import AsyncSessionLocal, async_engine
@@ -19,6 +22,7 @@ from open_webui.models.notes import Note
 from open_webui.models.users import User, UserModel
 from open_webui.utils.access_control import has_permission
 from open_webui.utils.access_control.files import has_access_to_stored_file
+from open_webui.utils.agent_uploads import Receipt, Upload
 from open_webui.utils.auth import get_verified_user
 from pydantic import BaseModel, Field, TypeAdapter
 from sqlalchemy import and_, select
@@ -37,12 +41,12 @@ class Reference(BaseModel, extra='forbid', frozen=True):
 class Selection(BaseModel, extra='forbid'):
     knowledge: list[Reference]
 
-    def for_identity(self, tag: str, if_match: list[str] | None) -> list[Reference]:
+    @staticmethod
+    def require_identity(tag: str, if_match: list[str] | None):
         if if_match is None:
             raise HTTPException(428, 'If-Match required')
         if if_match != [tag]:
             raise HTTPException(412, 'Reload the agent before saving')
-        return list(dict.fromkeys(self.knowledge))
 
 
 class NamedReference(Reference):
@@ -152,6 +156,10 @@ async def _private_response(response: Response):
     except HTTPException as exc:
         exc.headers = {**(exc.headers or {}), **headers}
         raise
+    except RequestValidationError:
+        raise
+    except Exception as exc:  # Loader, storage and SQL failures must not disclose private data.
+        raise HTTPException(500, ERROR_MESSAGES.DEFAULT(), headers=headers) from exc
 
 
 @router.get('/{id:path}/knowledge', dependencies=[Depends(_private_response)])
@@ -180,6 +188,15 @@ async def _resolve(refs: list[Reference], user: UserModel, principals: dict, db:
     return PersonalKnowledge(knowledge=items, unavailable_count=len(refs) - len(items))
 
 
+async def _lock(id, user, db, *, cancelling=False):
+    if id not in await Models.lock_for_write(db, id) and not cancelling:
+        raise HTTPException(404, ERROR_MESSAGES.NOT_FOUND)
+    # Account removal deletes the user row before clearing its choices.
+    role = await db.scalar(select(User.role).filter_by(id=user.id).with_for_update())
+    if role != user.role:
+        raise HTTPException(401, ERROR_MESSAGES.ACCESS_PROHIBITED)
+
+
 @router.put('/{id:path}/knowledge', dependencies=[Depends(_private_response)])
 async def replace_personal_knowledge(
     id: str,
@@ -191,17 +208,88 @@ async def replace_personal_knowledge(
     for attempt in range(3):  # A concurrent save can invalidate the snapshot or win the initial insert.
         try:
             async with db.begin():
-                if id not in await Models.lock_for_write(db, id):
-                    raise HTTPException(404, ERROR_MESSAGES.NOT_FOUND)
-                # Account removal deletes the user row before clearing its choices.
-                role = await db.scalar(select(User.role).filter_by(id=user.id).with_for_update())
-                if role != user.role:
-                    raise HTTPException(401, ERROR_MESSAGES.ACCESS_PROHIBITED)
+                await _lock(id, user, db)
                 tag, choice, principals = await _target(id, user, db)
-                refs = selection.for_identity(tag, if_match)
+                selection.require_identity(tag, if_match)
+                refs = list(dict.fromkeys(selection.knowledge))
                 result = await _resolve(refs, user, principals, db)
                 result.replace_choice(db, choice, user.id, id)
             return result
         except (SQLAlchemyError, ValueError) as exc:
             if attempt == 2 or getattr(getattr(exc, 'orig', None), 'sqlstate', None) not in ('40001', '23505'):
                 raise HTTPException(500, ERROR_MESSAGES.DEFAULT()) from exc
+
+
+async def _upload_allowed(user, db, previous):
+    defaults = await Config.get('user.permissions', db=db)
+    # In-memory writes replace the object. Only an independent group grant survives a change.
+    if previous is not Config.default_value('user.permissions'):
+        defaults = {'chat': {'file_upload': False}}
+    return user.role == 'admin' or await has_permission(user.id, 'chat.file_upload', defaults, db=db)
+
+
+async def _authorize_upload(id, user, db, if_match, file):
+    previous = Config.default_value('user.permissions')
+    await _lock(id, user, db)
+    tag, _, _ = await _target(id, user, db)
+    Selection.require_identity(tag, if_match)
+    allowed = await _upload_allowed(user, db, previous)
+    extensions = await Config.get('rag.file.allowed_extensions', db=db)
+    limit = await Config.get('rag.file.max_size', db=db)
+    _validate_upload(file, allowed, extensions, limit)
+
+
+def _validate_upload(file: UploadFile, allowed, extensions, limit):
+    if not allowed:
+        raise HTTPException(403, ERROR_MESSAGES.ACCESS_PROHIBITED)
+    if not file.size or (extensions and Path(file.filename).suffix[1:].lower() not in filter(None, extensions)):
+        raise HTTPException(400, 'Empty file or unsupported format')
+    if limit and file.size > int(limit) * 1024 * 1024:
+        raise HTTPException(413, ERROR_MESSAGES.FILE_TOO_LARGE(size=f'{limit} MB'))
+
+
+_UPLOADS = '/{id:path}/knowledge/uploads'
+
+
+@router.post(_UPLOADS, dependencies=[Depends(_private_response)])
+async def upload_personal_file(
+    id: str,
+    request: Request,
+    file: UploadFile,
+    if_match: list[str] | None = Header(default=None),
+    idempotency_key: list[str] | None = Header(default=None),
+    user=Depends(get_verified_user),
+    db=Depends(_snapshot),
+) -> Receipt:
+    if len((await request.form()).multi_items()) != 1:
+        raise HTTPException(422, 'Exactly one file required')
+
+    @asynccontextmanager
+    async def authorized():
+        async with db.begin():
+            await _authorize_upload(id, user, db, if_match, file)
+            yield
+
+    async with authorized():
+        upload = Upload(user.id, id, if_match, idempotency_key)
+    return await upload.submit(request, user, file, authorized)
+
+
+@router.delete(_UPLOADS, status_code=204, dependencies=[Depends(_private_response)])
+async def cancel_personal_upload(
+    id: str,
+    if_match: list[str] | None = Header(default=None),
+    idempotency_key: list[str] | None = Header(default=None),
+    user=Depends(get_verified_user),
+    db=Depends(_snapshot),
+):
+    async with db.begin():
+        await _lock(id, user, db, cancelling=True)
+        await Upload(user.id, id, if_match, idempotency_key).cancel(db, None)
+
+
+@router.delete(_UPLOADS + '/{receipt}', status_code=204, dependencies=[Depends(_private_response)])
+async def cancel_personal_receipt(id: str, receipt: str, user=Depends(get_verified_user), db=Depends(_snapshot)):
+    async with db.begin():
+        await _lock(id, user, db, cancelling=True)
+        await Upload(user.id, id, receipt=receipt).cancel(db, receipt)
