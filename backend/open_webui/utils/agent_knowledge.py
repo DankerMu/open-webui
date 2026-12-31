@@ -4,6 +4,12 @@ from open_webui.internal.db import get_async_db_context
 from open_webui.models.models import Model, ModelMeta, uses_personal_knowledge
 from sqlalchemy import select
 
+READERS = frozenset(
+    'edit_image kb_exec list_knowledge search_knowledge_files grep_knowledge_files query_knowledge_files '
+    'list_knowledge_bases search_knowledge_bases query_knowledge_bases view_knowledge_file '
+    'list_chat_files query_chat_files grep_chat_files view_file search_notes view_note replace_note_content'.split()
+)
+
 
 async def prepare_agent_knowledge(form_data: dict, metadata: dict, model: dict) -> tuple[dict, bool]:
     # Cache entries can predate a mode change. A DB error must propagate, not look like a provider-only model.
@@ -22,9 +28,7 @@ async def prepare_agent_knowledge(form_data: dict, metadata: dict, model: dict) 
     if not restricted and not uses_personal_knowledge(row.base_model_id, meta):
         return model, False
     meta.pop('knowledge', None)
-    meta.pop('knowledgeMode', None)
-    if 'knowledgeMode' in row.meta:
-        meta['knowledgeMode'] = row.meta['knowledgeMode']
+    meta['knowledgeMode'] = row.meta.get('knowledgeMode', 'bundled')
     model = {**model, 'info': {**info, 'base_model_id': row.base_model_id, 'meta': meta}}
     metadata['model'] = model
     if not restricted:
@@ -32,6 +36,7 @@ async def prepare_agent_knowledge(form_data: dict, metadata: dict, model: dict) 
         return model, False
 
     # Empty is restricted until individual readers implement the request scope.
+    metadata['knowledge_restricted'] = True
     metadata.pop('files', None)
     metadata.pop('folder_knowledge', None)
     if metadata.get('user_message'):
@@ -42,12 +47,17 @@ async def prepare_agent_knowledge(form_data: dict, metadata: dict, model: dict) 
 
 
 def without_attachments(message: dict) -> dict:
-    message = message.copy()
-    message.pop('files', None)
-    if isinstance(message.get('content'), list):
-        message['content'] = [
-            part
-            for part in message['content']
-            if not isinstance(part, dict) or part.get('type') not in ('image_url', 'file', 'input_file', 'input_image')
-        ]
+    message = {k: v for k, v in message.items() if k not in ('files', 'contextSummary', 'context_summary')}
+    if message.get('tool_calls'):
+        message['tool_calls'] = [c for c in message['tool_calls'] if c['function']['name'] not in READERS]
+    if message.get('role') == 'assistant' and message.get('output'):
+        output = message['output']
+        blocked = {item.get('call_id') for item in output if item.get('name') in READERS}
+        # Rendered content can contain the very results we removed. Replay the structured text only.
+        message['content'] = ''
+        message['output'] = [without_attachments(item) for item in output if item.get('call_id') not in blocked]
+    attachments = ('image_url', 'input_image', 'file', 'input_file')
+    for field in ('content', 'output'):
+        if isinstance(message.get(field), list):
+            message[field] = [part for part in message[field] if part.get('type') not in attachments]
     return message

@@ -1781,7 +1781,7 @@ async def chat_image_generation_handler(request: Request, form_data: dict, extra
         **({'channel_id': chat_id.removeprefix('channel:')} if is_channel_chat else {'chat_id': chat_id}),
     }
 
-    if not is_saved_chat_id(chat_id):
+    if metadata.get('knowledge_restricted') or not is_saved_chat_id(chat_id):
         message_list = form_data.get('messages', [])
     else:
         chat = await Chats.get_chat_by_id_and_user_id(chat_id, user.id)
@@ -1793,7 +1793,7 @@ async def chat_image_generation_handler(request: Request, form_data: dict, extra
     user_message = get_last_user_message(message_list)
 
     prompt = user_message
-    message_images = get_images_from_messages(message_list)
+    message_images = [] if metadata.get('knowledge_restricted') else get_images_from_messages(message_list)
 
     # Limit to first 2 sets of images
     # We may want to change this in the future to allow more images
@@ -2393,10 +2393,12 @@ async def process_chat_payload(request, form_data, user, metadata, model):
             selected_model_id = random.choice(arena_model_ids)
 
         selected_model = request.app.state.MODELS.get(selected_model_id)
-        if selected_model:
+        if selected_model and selected_model.get('owned_by') != 'arena':
             model = selected_model
             form_data['model'] = selected_model_id
             metadata['selected_model_id'] = selected_model_id
+        else:
+            raise ValueError('Unresolved arena model')
 
     model, restricted = await prepare_agent_knowledge(form_data, metadata, model)
     # Captured before apply_params_to_form_data pops 'params'; populates metadata['system_prompt'] below
@@ -2452,7 +2454,7 @@ async def process_chat_payload(request, form_data, user, metadata, model):
                 message.pop('files', None)
 
     if restricted:
-        form_data['messages'] = [without_attachments(m) for m in form_data.get('messages', [])]
+        form_data['messages'] = sanitize_tool_pairs([without_attachments(m) for m in form_data.get('messages', [])])
     if regeneration_prompt:
         form_data['messages'].append({'role': 'user', 'content': regeneration_prompt})
 
@@ -2644,6 +2646,8 @@ async def process_chat_payload(request, form_data, user, metadata, model):
         except Exception as e:
             raise Exception(f'{e}')
 
+    if restricted:
+        form_data.pop('files', None)  # Only this turn's server-side web search may add retrieval inputs.
     features = form_data.pop('features', None) or {}
     extra_params['__features__'] = features
     if features:
@@ -2816,9 +2820,7 @@ async def process_chat_payload(request, form_data, user, metadata, model):
             set_last_user_message_content(fallback, form_data['messages'])
             prompt = fallback
 
-    if restricted:
-        files = None
-    elif files:
+    if files:
         # Remove duplicate files based on their content
         files = list({json.dumps(f, sort_keys=True): f for f in files}.values())
 
@@ -2976,12 +2978,10 @@ async def process_chat_payload(request, form_data, user, metadata, model):
         # Inject builtin tools for native function calling based on enabled features and model capability.
         # Only inject when the request originates from the UI (identified by session_id).
         # API callers don't expect hidden tools; they can explicitly request tools via tool_ids.
-        if use_builtin_tools:
-            if not restricted:
-                form_data['messages'] = await add_file_context(form_data.get('messages', []), chat_id, user)
+        if use_builtin_tools and not restricted:
+            form_data['messages'] = await add_file_context(form_data.get('messages', []), chat_id, user)
 
-            builtin_tools_config = model.get('info', {}).get('meta', {}).get('builtinTools') or {}
-            if not restricted and builtin_tools_config.get('knowledge', True):
+            if (model.get('info', {}).get('meta', {}).get('builtinTools') or {}).get('knowledge', True):
                 from html import escape
 
                 knowledge_tags = []
@@ -3002,6 +3002,7 @@ async def process_chat_payload(request, form_data, user, metadata, model):
                         append=True,
                     )
 
+        if use_builtin_tools:
             builtin_tools = await get_builtin_tools(
                 request,
                 {
@@ -3012,7 +3013,6 @@ async def process_chat_payload(request, form_data, user, metadata, model):
                 features,
                 model,
                 is_note_chat=is_note_chat,
-                restricted=restricted,
             )
             for name, tool_dict in builtin_tools.items():
                 if name not in tools_dict:
@@ -3043,7 +3043,7 @@ async def process_chat_payload(request, form_data, user, metadata, model):
     # Check if file context extraction is enabled for this model (default True)
     file_context_enabled = (model.get('info', {}).get('meta', {}).get('capabilities') or {}).get('file_context', True)
 
-    if file_context_enabled and not restricted:
+    if file_context_enabled:
         try:
             form_data, flags = await chat_completion_files_handler(request, form_data, extra_params, user)
             sources.extend(flags.get('sources', []))
@@ -3381,6 +3381,8 @@ async def drain_approved_tool_calls(request, form_data, user, model, metadata) -
             assistant_message = await Chats.get_message_by_id_and_message_id(chat_id, message_id)
             if assistant_message:
                 db_messages.append({k: v for k, v in assistant_message.items() if k in MESSAGE_REPLAY_KEYS})
+            if metadata.get('knowledge_restricted'):
+                db_messages = [without_attachments(m) for m in db_messages]
             for message in db_messages:
                 output = message.get('output')
                 # reasoning_details can be model/provider-bound, so only replay them

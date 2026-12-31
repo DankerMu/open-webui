@@ -101,6 +101,7 @@ from open_webui.tools.builtin import (
     write_note,
 )
 from open_webui.utils.access_control import has_access, has_connection_access, has_permission
+from open_webui.utils.agent_knowledge import READERS
 from open_webui.utils.chat_id import is_saved_chat_id
 from open_webui.utils.headers import (
     bearer_auth_header,
@@ -520,13 +521,7 @@ def get_attached_knowledge(model: dict, metadata: dict) -> list[dict]:
 
 
 async def get_builtin_tools(
-    request: Request,
-    extra_params: dict,
-    features: dict = None,
-    model: dict = None,
-    is_note_chat: bool = False,
-    *,
-    restricted: bool,
+    request: Request, extra_params: dict, features: dict = None, model: dict = None, is_note_chat: bool = False
 ) -> dict[str, dict]:
     """
     Get built-in tools for native function calling.
@@ -537,13 +532,17 @@ async def get_builtin_tools(
     features = features or {}
     model = model or {}
 
+    # Helper to get model capabilities (defaults to True if not specified)
     def get_model_capability(name: str, default: bool = True) -> bool:
         return (model.get('info', {}).get('meta', {}).get('capabilities') or {}).get(name, default)
 
+    # Helper to check if a builtin tool category is enabled via meta.builtinTools
+    # Defaults to True if not specified (backward compatible)
     def is_builtin_tool_enabled(category: str, default: bool = True) -> bool:
         builtin_tools = model.get('info', {}).get('meta', {}).get('builtinTools', {})
         return builtin_tools.get(category, default)
 
+    # Helper to check user-level feature permission (admins always pass)
     user = extra_params.get('__user__', {})
     config = await Config.get_many(
         'web.search.enable',
@@ -577,6 +576,7 @@ async def get_builtin_tools(
             await Config.get('user.permissions'),
         )
 
+    # Time utilities - available for date calculations
     if is_builtin_tool_enabled('time'):
         builtin_functions.extend([get_current_timestamp, calculate_timestamp])
 
@@ -594,8 +594,7 @@ async def get_builtin_tools(
     )
 
     if (
-        not restricted
-        and is_builtin_tool_enabled('files')
+        is_builtin_tool_enabled('files')
         and get_model_capability('file_upload')
         and not get_model_capability('file_context')
         and has_chat_files
@@ -603,8 +602,8 @@ async def get_builtin_tools(
     ):
         builtin_functions.extend([list_chat_files, query_chat_files, grep_chat_files, view_file])
 
-    model_knowledge = [] if restricted else get_attached_knowledge(model, metadata)
-    if not restricted and is_builtin_tool_enabled('knowledge'):
+    model_knowledge = get_attached_knowledge(model, metadata)
+    if is_builtin_tool_enabled('knowledge'):
         from open_webui.env import ENABLE_KB_EXEC
 
         if ENABLE_KB_EXEC:
@@ -713,12 +712,11 @@ async def get_builtin_tools(
     ):
         builtin_functions.append(execute_code)
 
+    # Notes tools - search, view, create, and update user's notes
     if is_note_chat or (
         is_builtin_tool_enabled('notes') and config.get('notes.enable') and await has_user_permission('notes')
     ):
-        builtin_functions.extend(
-            [write_note] if restricted else [search_notes, view_note, write_note, replace_note_content]
-        )
+        builtin_functions.extend([search_notes, view_note, write_note, replace_note_content])
 
     # Channels tools - search channels and messages
     if is_builtin_tool_enabled('channels') and config.get('channels.enable') and await has_user_permission('channels'):
@@ -769,6 +767,8 @@ async def get_builtin_tools(
         builtin_functions = [func for func in builtin_functions if func.__name__ not in MUTATING_MEMORY_TOOLS]
 
     for func in builtin_functions:
+        if metadata.get('knowledge_restricted') and func.__name__ in READERS:
+            continue
         callable = await get_async_tool_function_and_apply_extra_params(
             func,
             {

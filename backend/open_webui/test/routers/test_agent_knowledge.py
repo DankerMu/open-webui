@@ -1,25 +1,28 @@
 """Self-configured agents must stay closed even when hiding bindings leaves an empty list (#1443)."""
 
 import asyncio
-import copy
 import json
+from unittest.mock import AsyncMock
 
 import pytest
+from open_webui.models.config import Config
 from open_webui.test.ocu_harness import _SelectRecorder, _unique, get_client
 from open_webui.test.routers import test_messages_model_access, test_models_access_update
 from open_webui.test.routers.test_models_access_update import PUBLIC, _blocked, _post, _row, _send, _user
 from open_webui.test.routers.test_resource_write_transaction import _all
-from sqlalchemy import event, select
+from open_webui.utils import middleware as mw
+from sqlalchemy import select
 from starlette.requests import Request
 
 world = test_messages_model_access.world
 made = test_models_access_update.made
 denied = test_models_access_update.denied
 READERS = set(
-    'kb_exec list_knowledge search_knowledge_files grep_knowledge_files query_knowledge_files '
+    'edit_image kb_exec list_knowledge search_knowledge_files grep_knowledge_files query_knowledge_files '
     'list_knowledge_bases search_knowledge_bases query_knowledge_bases view_knowledge_file '
     'list_chat_files query_chat_files grep_chat_files view_file search_notes view_note replace_note_content'.split()
 )
+PROMPT = {'role': 'user', 'content': 'again'}
 OLD = {'type': 'image', 'id': 'old-image', 'url': 'data:image/png;base64,YQ=='}
 FILE = {'type': 'file', 'id': 'old-file', 'url': '/old-url', 'name': 'old-name'}
 
@@ -41,10 +44,26 @@ def agent(world, made):
     return _row(made, world['caller'], base=world['ids']['convert_allowed'], meta=meta)
 
 
-def _get(world, path, **params):
+def _get(world, path='/api/models', **params):
     response = get_client().get(path, headers=world['headers'], params=params)
     assert response.status_code == 200
     return response.json()
+
+
+def _registry(world):
+    _get(world)
+    return world['app'].state.MODELS
+
+
+def _flags(monkeypatch, values):
+    enabled = Config.persistent_enabled_for
+    monkeypatch.setattr(Config, 'persistent_enabled_for', lambda key: key not in values and enabled(key))
+    monkeypatch.setattr(Config, 'DEFAULTS', {**Config.DEFAULTS, **values})
+
+
+@pytest.fixture(params=[False, True])
+def kb_exec(request, monkeypatch):
+    monkeypatch.setattr('open_webui.env.ENABLE_KB_EXEC', request.param)
 
 
 def _entry(items, row):
@@ -59,8 +78,8 @@ def test_no_author_binding_in_workspace_responses(world, agent, path, denied):
     response = _get(world, '/api/v1/models/' + path, id=agent.id)
     if path != 'model':
         response = _entry(response['items'] if path == 'list' else response, agent)
-    assert 'knowledge' not in response['meta']
-    assert response['meta']['knowledgeMode'] == 'user' and response['meta']['description'] == 'kept'
+    meta = response['meta']
+    assert 'knowledge' not in meta and meta['knowledgeMode'] == 'user' and meta['description'] == 'kept'
     assert _all(select(Model.meta).where(Model.id == agent.id))[0][0]['knowledge'] == agent.meta.knowledge
 
 
@@ -72,32 +91,16 @@ def test_projection_does_not_exempt_publish(made):
     _blocked(_post(admin, row.id, PUBLIC), row.id, kb['id'], 'knowledge')
 
 
-@pytest.mark.parametrize('kb_exec', [False, True])
 def test_cold_hot_and_refreshed_registry_never_open_all_tools(world, agent, monkeypatch, kb_exec):
-    from open_webui import env
-    from open_webui.models.config import Config
-
-    get_many = Config.get_many
-
-    async def cached(*keys):
-        values = await get_many(*keys)
-        return {**values, 'models.base_models_cache': True} if 'models.base_models_cache' in keys else values
-
-    monkeypatch.setattr(Config, 'get_many', staticmethod(cached))
-    monkeypatch.setattr(env, 'ENABLE_KB_EXEC', kb_exec)
+    _flags(monkeypatch, {'models.base_models_cache': True})
     for path, refresh in (('/api/models', False), ('/api/v1/models', False), ('/api/models', True)):
         previous = world['app'].state.BASE_MODELS
         item = _entry(_get(world, path, refresh=refresh)['data'], agent)
         assert (previous is world['app'].state.BASE_MODELS) == (path == '/api/v1/models')
         for entry in (item, world['app'].state.MODELS[agent.id]):
-            assert 'knowledge' not in entry['info']['meta']
-            assert entry['info']['meta']['knowledgeMode'] == 'user'
-        payload = {
-            'model': agent.id,
-            'model_item': {'info': {'meta': {'knowledgeMode': 'bundled'}}},
-            'messages': [{'role': 'user', 'content': 'hello'}],
-            'session_id': _unique('session'),
-        }
+            assert 'knowledge' not in entry['info']['meta'] and entry['info']['meta']['knowledgeMode'] == 'user'
+        forged = {'info': {'meta': {'knowledgeMode': 'bundled'}}}
+        payload = dict(model=agent.id, model_item=forged, messages=[PROMPT], session_id='session')
         assert _send(world['caller'], '/api/chat/completions', payload).status_code == 200
         sent = world['upstream'].completions[-1]
         names = {tool['function']['name'] for tool in sent['tools']}
@@ -118,96 +121,107 @@ def history(world, agent, request):
     note = asyncio.run(Notes.insert_new_note(uid, NoteForm(title='private', data=files)))
     request.addfinalizer(lambda: asyncio.run(Notes.delete_note_by_id(note.id)))
     prior = {'id': 'first', 'role': 'user', 'content': 'earlier', 'files': [OLD, FILE]}
-    last = {'id': 'next', 'role': 'user', 'content': 'again', 'parentId': 'first'}
-    form = ChatForm(
-        chat={'history': {'messages': {'first': prior, 'next': last}, 'currentId': 'next'}}, folder_id=folder.id
-    )
+    call = {'type': 'function_call', 'call_id': 'read', 'name': 'view_file', 'status': 'completed'}
+    result = dict(type='function_call_output', call_id='read', output=[dict(type='input_text', text='private-body')])
+    reply = {'type': 'message', 'content': [{'type': 'output_text', 'text': 'answer'}]}
+    turn = dict(id='turn', role='assistant', parentId='first', output=[call, result, reply], content='old-render')
+    last = {'id': 'next', 'role': 'user', 'content': 'again', 'parentId': 'turn'}
+    safe = dict(call, call_id='clock', name='get_current_timestamp')
+    images = [{'type': 'input_image', 'image_url': OLD['url']}, {'type': 'input_text', 'text': 'safe'}]
+    pending = dict(safe, call_id='new', status='queued', approved=True)
+    output = [safe, dict(result, call_id='clock', output=images), pending]
+    more = {'id': 'more', 'role': 'assistant', 'parentId': 'next', 'output': output, 'content': 'old-render'}
+    history = {m['id']: m for m in (prior, turn, last, more)}
+    form = ChatForm(chat={'history': {'messages': history, 'currentId': 'next'}}, folder_id=folder.id)
     meta = {'internal': True, 'type': 'note', 'note_id': note.id}
     chat = asyncio.run(Chats.insert_new_chat(_unique('saved'), uid, form, internal_meta=meta))
     request.addfinalizer(lambda: asyncio.run(Chats.delete_chat_by_id(chat.id)))
     return chat.id
 
 
-def _payload(world, model, chat_id='', mode='native'):
-    from open_webui.utils.middleware import process_chat_payload
-
+def _payload(world, model, chat_id='', mode='native', resume=False, **features):
     files = [world['other'], FILE] if chat_id else []
-    metadata = {
-        'model': model,
-        'user_id': world['caller'].id,
-        'chat_id': chat_id,
-        'message_id': None,
-        'session_id': 'session',
-        'params': {'function_calling': mode},
-        'files': files,
-        'user_message_id': 'next',
-        'user_message': {'files': files},
-    }
-    request = Request({'type': 'http', 'app': world['app'], 'headers': [], 'state': {'metadata': metadata}})
-    messages = [{'role': 'user', 'content': 'again'}]
-    form = {'model': model['id'], 'metadata': metadata, 'messages': messages, 'files': files}
-    return asyncio.run(process_chat_payload(request, form, world['caller'], metadata, model))
+    meta = dict(model=model, user_id=world['caller'].id, chat_id=chat_id, message_id=None, session_id='session')
+    meta.update(params=dict(function_calling=mode), files=files, user_message_id='next', user_message=dict(files=files))
+    request = Request({'type': 'http', 'app': world['app'], 'headers': [], 'state': {'metadata': meta}})
+    form = dict(model=model['id'], metadata=meta, messages=[PROMPT.copy()], files=files, features=features)
+    meta['assistant_message_id'] = 'more' if resume else None
+    world['request'] = request
+    return asyncio.run(mw.process_chat_payload(request, form, world['caller'], meta, model))
 
 
-@pytest.mark.parametrize('kb_exec', [False, True])
 @pytest.mark.parametrize('mode', ['legacy', 'native'])
 def test_stale_entry_selected_by_arena_cannot_replay_or_edit(world, agent, history, monkeypatch, kb_exec, mode):
-    from open_webui import env
+    cached = _registry(world)[agent.id]
+    caps = {'file_context': mode == 'legacy'}
+    cached['info']['meta'].update(knowledgeMode='bundled', knowledge=agent.meta.knowledge, capabilities=caps)
 
-    monkeypatch.setattr(env, 'ENABLE_KB_EXEC', kb_exec)
-    _get(world, '/api/models')
-    cached = world['app'].state.MODELS[agent.id]
-    cached['info']['meta'].update(
-        knowledgeMode='bundled', knowledge=agent.meta.knowledge, capabilities={'file_context': mode == 'legacy'}
-    )
-    before = copy.deepcopy(cached)
+    snapshots = []
+
+    async def pipeline(request, payload, user, models):
+        snapshots.append(json.dumps(payload))
+        return payload
+
+    async def plugin(form_data, extra_params, filter_type, **kwargs):
+        if filter_type == 'inlet':
+            snapshots.append(json.dumps([form_data, extra_params['__metadata__'], extra_params['__model__']]))
+        return form_data, {}
+
+    monkeypatch.setattr(mw, 'ENABLE_PLUGINS', True)
+    monkeypatch.setattr(mw, 'process_pipeline_inlet_filter', pipeline)
+    monkeypatch.setattr(mw, 'process_filter_functions', plugin)
+    before = json.dumps(cached)
     arena = {'id': 'arena', 'owned_by': 'arena', 'info': {'meta': {'model_ids': [agent.id]}}}
     with _SelectRecorder() as recorder:
-        form, metadata, events = _payload(world, arena, history, mode)
-    assert cached == before and form['model'] == agent.id
+        form, meta, events = _payload(world, arena, history, mode, resume=True)
+    assert len(snapshots) == 2
+    hidden = (world['other']['id'], agent.meta.knowledge[0]['id'], 'old-', OLD['url'], 'private-body')
+    for snapshot in snapshots:
+        assert all(key not in snapshot for key in hidden) and 'answer' in snapshot and 'safe' in snapshot
+    assert json.dumps(cached) == before and form['model'] == agent.id
     assert not any('note.data' in sql for sql in recorder.statements)
-    assert not metadata['files'] and not metadata.get('folder_knowledge') and not metadata['user_message'].get('files')
-    assert not metadata['sources'] and not events
-    assert 'knowledge' not in metadata['model']['info']['meta']
-    assert metadata['model']['info']['meta']['knowledgeMode'] == 'user'
-    assert 'get_current_timestamp' in metadata['tools'] and READERS.isdisjoint(metadata['tools'])
-    assert [m['content'] for m in form['messages']] == ['earlier', 'again']
+    assert not meta['files'] and not meta.get('folder_knowledge') and not meta['user_message'].get('files')
+    assert not meta['sources'] and not events
+    projected = meta['model']['info']['meta']
+    assert 'knowledge' not in projected and projected['knowledgeMode'] == 'user'
+    assert 'get_current_timestamp' in meta['tools'] and READERS.isdisjoint(meta['tools'])
+    assert [m['content'] for m in form['messages'] if m['role'] == 'user'] == ['earlier', 'again']
+    drain = mw.drain_approved_tool_calls(world['request'], form, world['caller'], meta['model'], meta)
+    assert not asyncio.run(drain)
+    replay = json.dumps(form['messages'])
+    assert 'safe' in replay and 'answer' in replay and 'new' in replay
+    assert all(k not in replay for k in ('private-body', OLD['url'], 'old-render', 'view_file'))
 
 
-@pytest.mark.parametrize('kb_exec', [False, True])
-def test_empty_scope_does_not_expose_discovery_or_replay_direct_images(world, made, monkeypatch, kb_exec):
-    from open_webui import env
-
-    monkeypatch.setattr(env, 'ENABLE_KB_EXEC', kb_exec)
+def test_empty_scope_does_not_expose_discovery_or_replay_direct_images(world, made, kb_exec):
     row = _row(made, world['caller'], base=world['ids']['convert_allowed'], meta={'knowledgeMode': 'user'})
+    call = dict(id='note', function=dict(name='view_note', arguments='{}'))
     messages = [
         {'role': 'user', 'content': [{'type': 'text', 'text': 'old'}, {'type': 'image_url', 'image_url': OLD}]},
-        {'role': 'assistant', 'content': 'reply'},
+        dict(role='assistant', content='reply', tool_calls=[call]),
+        {'role': 'tool', 'tool_call_id': 'note', 'content': 'private-body'},
         {'role': 'user', 'content': 'again'},
     ]
     payload = {'model': row.id, 'messages': messages, 'session_id': _unique('session')}
     assert _send(world['caller'], '/api/chat/completions', payload).status_code == 200
     sent = world['upstream'].completions[-1]
     assert READERS.isdisjoint(tool['function']['name'] for tool in sent['tools'])
-    assert 'old' in json.dumps(sent['messages']) and OLD['url'] not in json.dumps(sent['messages'])
+    replay = json.dumps(sent['messages'])
+    assert 'old' in replay and 'reply' in replay
+    assert all(k not in replay for k in (OLD['url'], 'private-body', 'view_note'))
 
 
 def test_cannot_confirm_agent_mode_never_enables_discovery(world, agent):
-    from open_webui.internal.db import async_engine
-
-    _get(world, '/api/models')
-    cached = world['app'].state.MODELS[agent.id]
+    cached = _registry(world)[agent.id]
 
     def refuse(_conn, _cursor, sql, *_):
         if 'FROM model ' in ' '.join(sql.split()) + ' ':
             raise RuntimeError('model unavailable')
 
-    event.listen(async_engine.sync_engine, 'before_cursor_execute', refuse)
-    try:
-        with pytest.raises(RuntimeError, match='model unavailable'):
-            _payload(world, cached)
-    finally:
-        event.remove(async_engine.sync_engine, 'before_cursor_execute', refuse)
+    recorder = _SelectRecorder()
+    recorder._record = refuse
+    with recorder, pytest.raises(RuntimeError, match='model unavailable'):
+        _payload(world, cached)
 
 
 @pytest.mark.parametrize('mode', ['bundled', 'USER', 1, None])
@@ -216,49 +230,91 @@ def test_other_modes_and_plain_models_keep_attachments_and_empty_discovery(world
     meta = {'knowledge': [FILE], **({'knowledgeMode': mode} if mode is not None else {})}
     row = _row(made, world['caller'], base=world['ids']['convert_allowed'], meta=meta)
     assert _get(world, '/api/v1/models/model', id=base.id)['meta']['knowledge'] == [FILE]
-    _get(world, '/api/models')
-    models = world['app'].state.MODELS
-    form, metadata, _ = _payload(world, models[row.id])
-    assert FILE['id'] in json.dumps(form['messages']) and 'query_knowledge_files' in metadata['tools']
-    _, metadata, _ = _payload(world, models[row.base_model_id])
-    assert 'query_knowledge_bases' in metadata['tools']
+    models = _registry(world)
+    form, meta, _ = _payload(world, models[row.id])
+    assert FILE['id'] in json.dumps(form['messages']) and 'query_knowledge_files' in meta['tools']
+    _, meta, _ = _payload(world, models[row.base_model_id])
+    assert 'query_knowledge_bases' in meta['tools']
 
 
 def test_fanout_keeps_attachments_out_of_personal_provider_context(world, agent, monkeypatch):
     from open_webui import main
     from open_webui.routers import openai
 
-    _get(world, '/api/models')
-    sent = []
-    original = openai.get_headers_and_cookies
-
-    async def observe(*args, **kwargs):
-        if len(args) >= 5 and args[4]:
-            sent.append((args[4]['model']['id'], args[4].get('files')))
-        return await original(*args, **kwargs)
-
+    observe = AsyncMock(wraps=openai.get_headers_and_cookies)
     monkeypatch.setattr(openai, 'get_headers_and_cookies', observe)
     request = Request({'type': 'http', 'app': world['app'], 'headers': [], 'state': {'internal': True}})
     base = agent.base_model_id
-    payload = {
-        'model': base,
-        'messages': [{'role': 'user', 'content': 'hello'}],
-        'session_id': 'session',
-        'chat_id': 'temporary:test',
-        'message_ids': {agent.id: 'personal', base: 'normal'},
-        'files': [{'type': 'filesystem', 'id': 'old-file'}],
-    }
+    payload = dict(model=base, messages=[PROMPT.copy()], session_id='session', chat_id='temporary:test')
+    payload.update(message_ids={agent.id: 'personal', base: 'normal'}, files=[{'type': 'filesystem', 'id': 'old-file'}])
     asyncio.run(main.chat_completion(request, payload, world['caller']))
+    sent = [(a[4]['model']['id'], a[4].get('files')) for a, _ in observe.await_args_list if len(a) >= 5 and a[4]]
     assert sent == [(agent.id, None), (base, [{'type': 'filesystem', 'id': 'old-file'}])]
 
 
 def test_bundled_agent_keeps_own_binding_after_personal_cache_hit(world, made):
     meta = {'knowledgeMode': 'bundled', 'knowledge': [FILE]}
     row = _row(made, world['caller'], base=world['ids']['convert_allowed'], meta=meta)
-    _get(world, '/api/models')
-    cached = world['app'].state.MODELS[row.id]
+    cached = _registry(world)[row.id]
     cached['info']['meta'] = {'knowledgeMode': 'user'}
-    form, metadata, _ = _payload(world, cached)
-    assert FILE['id'] in json.dumps(form['messages'])
-    assert 'query_knowledge_bases' not in metadata['tools']
+    form, meta, _ = _payload(world, cached)
+    assert FILE['id'] in json.dumps(form['messages']) and 'query_knowledge_bases' not in meta['tools']
     assert cached['info']['meta'] == {'knowledgeMode': 'user'}
+
+
+@pytest.mark.parametrize('invalid', ['missing', 'nested'])
+def test_unresolved_arena_is_rejected_before_assembly(world, agent, invalid, monkeypatch, kb_exec):
+    arena = {'id': 'nested', 'owned_by': 'arena', 'info': {'meta': {'model_ids': [invalid, agent.id]}}}
+    _registry(world)['nested'] = arena
+    monkeypatch.setattr(mw.random, 'choice', lambda values: values[0])
+    with pytest.raises(ValueError, match='arena'):
+        _payload(world, arena)
+    assert not world['upstream'].completions
+
+
+@pytest.mark.parametrize('mode', ['legacy', 'native'])
+def test_image_generation_without_historical_edit(world, made, agent, history, denied, mode, monkeypatch):
+    denied['features', 'image_generation'] = True
+    flags = {'image_generation.enable': True, 'images.edit.enable': True, 'image_generation.prompt.enable': False}
+    _flags(monkeypatch, flags)
+    monkeypatch.setattr(mw, 'image_edits', AsyncMock(return_value=[]))
+    monkeypatch.setattr(mw, 'image_generations', AsyncMock(return_value=[]))
+    bundled = _row(made, world['caller'], base=agent.base_model_id)
+    models = _registry(world)
+    for row in [agent.id, bundled.id]:
+        form, meta, _ = _payload(world, models[row], history, mode, image_generation=True)
+        assert ('private-body' in json.dumps(form['messages'])) == (row == bundled.id)
+        if mode == 'native':
+            assert 'generate_image' in meta['tools'] and ('edit_image' in meta['tools']) == (row != agent.id)
+        else:
+            assert mw.image_generations.await_count == 1 and mw.image_edits.await_count == int(row != agent.id)
+
+
+@pytest.mark.parametrize('source', ['docs', 'collection_names', None])
+def test_only_fresh_web_results_reach_retrieval(world, agent, source, monkeypatch, denied):
+    denied['features', 'web_search'] = True
+    _flags(monkeypatch, {'web.search.enable': bool(source)})
+    monkeypatch.setattr(world['app'].state, 'RERANKING_FUNCTION', None, raising=False)
+    result = {'filenames': ['url'], source: ['fresh']}
+    monkeypatch.setattr(mw, 'process_web_search', AsyncMock(return_value=result))
+    queries = {'choices': [{'message': {'content': 'query'}}]}
+    monkeypatch.setattr(mw, 'generate_queries', AsyncMock(return_value=queries))
+    sources = [{'source': {'name': 'url'}, 'document': ['real-result'], 'metadata': [{}]}]
+    monkeypatch.setattr(mw, 'get_sources_from_items', AsyncMock(return_value=sources))
+
+    async def inject(request, payload, *args):
+        payload.setdefault('files', []).append({'type': 'web_search', 'docs': ['fake']})
+        return payload
+
+    monkeypatch.setattr(mw, 'process_pipeline_inlet_filter', inject)
+    world['other'] = {'type': 'web_search', 'docs': ['forged']}
+    model = _registry(world)[agent.id]
+    form, meta, events = _payload(world, model, 'temporary:chat', 'legacy', web_search=True)
+    assert mw.process_web_search.await_count == int(bool(source))
+    if source:
+        assert mw.get_sources_from_items.await_count == 1
+        items = mw.get_sources_from_items.await_args.kwargs['items']
+        assert len(items) == 1 and (items[0].get('docs') == ['fresh'] or items[0].get('collection_name') == 'fresh')
+        assert 'real-result' in json.dumps(form['messages']) and events == [{'sources': sources}]
+    else:
+        assert not events and not meta['files']
