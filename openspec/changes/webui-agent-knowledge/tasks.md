@@ -72,13 +72,20 @@ Minimal mergeable slice: atomic: 反查谓词必须覆盖各授权分支。
 - 当前：普通模型转换可能带出作者资料。
 - 排除：改动已有授权。
 
-- [ ] 4.1 在自配读取投影去掉旧绑定的同一切片，按实际身份先限制空范围。统一模型详情、列表、导出、冷热缓存；自配未受控的全库工具、文件、笔记含编辑读取、历史标签和累计附件默认关闭。用 `make test-backend` 验证。
+- [x] 4.1 在自配读取投影去掉旧绑定的同一切片，按实际身份先限制空范围。统一模型详情、列表、导出、冷热缓存；自配未受控的全库工具、文件、笔记含编辑读取、历史标签和累计附件默认关闭。用 `make test-backend` 验证。
 
 验收：旧 user+A 仅用户还可读 B，两种 KB 开关、冷热缓存均不读 A 或 B、不注入历史附件，列表不泄露，随附和普通大模型不变。
 
 Suggested fixture level: expanded - 去掉绑定会触发全库回退，读投影与默认拒绝缺一不可。
 
 Minimal mergeable slice: atomic: 去掉绑定会触发全库回退，读投影与默认拒绝缺一不可。
+
+**#1443 验证范围**（仅 4.1）
+
+- 选用 Public API、Shared state。旧自配智能体残留作者资料 A，详情、工作空间列表、导出、两个聊天模型列表及注册表不带 A。首次加载、命中和刷新后均要验证，读后原记录和无关字段保留。
+- 选用 Auth、Error handling。用户另可读未选的 B。即使请求声称随附、缓存过期或经 arena 选中自配，传统检索、过滤器参数和原生提示均不得带回资料。核对两种 KB 开关下实际装配的工具，知识库、聊天文件、独立笔记及笔记聊天编辑读取均不可调用，不能读写 A 或 B。历史附件及累计 files 不生成标签、地址或正文，保留文字。模式核验失败不得开放读取。
+- 选用 Legacy compatibility。缺省、异常、随附及带 user 的普通大模型保留原绑定或原有空绑定行为。用 `make test-backend`、`make lint-scoped`、`make coverage-gate PART=backend`、`make smoke` 和文档门禁验证。
+- 未选 Config、File IO、Schema、Resource limits、Release、Migration notes。沿用现有开关和字段，不改文件操作、数据结构、配额、依赖、部署或迁移。
 
 ## 5. [webui] 区分智能体重建和普通编辑
 

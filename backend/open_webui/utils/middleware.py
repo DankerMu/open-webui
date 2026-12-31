@@ -81,6 +81,7 @@ from open_webui.tasks import clear_response_stream, save_response_stream
 from open_webui.utils.access_control import has_connection_access, has_permission
 from open_webui.utils.access_control.files import get_owner_accessible_folder_files
 from open_webui.utils.access_control.folders import has_folder_access
+from open_webui.utils.agent_knowledge import prepare_agent_knowledge, without_attachments
 from open_webui.utils.agent_publish import distinct_ids
 from open_webui.utils.ask_user import stage_ask_user_tool_calls
 from open_webui.utils.chat import generate_chat_completion
@@ -2368,10 +2369,6 @@ async def process_chat_payload(request, form_data, user, metadata, model):
     if not isinstance(metadata.get('chat_id'), str):
         metadata['chat_id'] = ''
 
-    # Pipeline Inlet -> Filter Inlet -> Chat Memory -> Chat Web Search -> Chat Image Generation
-    # -> Chat Code Interpreter (Form Data Update) -> (Default) Chat Tools Function Calling
-    # -> Chat Files
-
     # Arena model resolution — pick the sub-model now so all downstream
     # processing (knowledge, capabilities, tools, params) uses its settings
     # instead of the empty arena wrapper.
@@ -2401,6 +2398,7 @@ async def process_chat_payload(request, form_data, user, metadata, model):
             form_data['model'] = selected_model_id
             metadata['selected_model_id'] = selected_model_id
 
+    model, restricted = await prepare_agent_knowledge(form_data, metadata, model)
     # Captured before apply_params_to_form_data pops 'params'; populates metadata['system_prompt'] below
     model_system_prompt = (form_data.get('params') or {}).get('system')
 
@@ -2436,7 +2434,7 @@ async def process_chat_payload(request, form_data, user, metadata, model):
                     for f in message.get('files', [])
                     if f.get('type') == 'image' or (f.get('content_type') or '').startswith('image/')
                 ]
-                if message.get('role') == 'user' and image_files:
+                if not restricted and message.get('role') == 'user' and image_files:
                     text_content = message.get('content', '')
                     if isinstance(text_content, str):
                         message['content'] = [
@@ -2453,6 +2451,8 @@ async def process_chat_payload(request, form_data, user, metadata, model):
                 # Strip files field — it's been incorporated into content
                 message.pop('files', None)
 
+    if restricted:
+        form_data['messages'] = [without_attachments(m) for m in form_data.get('messages', [])]
     if regeneration_prompt:
         form_data['messages'].append({'role': 'user', 'content': regeneration_prompt})
 
@@ -2565,7 +2565,7 @@ async def process_chat_payload(request, form_data, user, metadata, model):
         if folder and folder.data:
             if 'system_prompt' in folder.data:
                 form_data = await apply_system_prompt_to_body(folder.data['system_prompt'], form_data, metadata, user)
-            if 'files' in folder.data:
+            if not restricted and 'files' in folder.data:
                 if metadata.get('params', {}).get('function_calling') == 'legacy':
                     form_data['files'] = [
                         {'type': 'folder', 'id': folder.id},
@@ -2741,7 +2741,7 @@ async def process_chat_payload(request, form_data, user, metadata, model):
 
     is_note_chat = bool(chat and (chat.meta or {}).get('internal') is True and (chat.meta or {}).get('type') == 'note')
 
-    if is_note_chat:
+    if is_note_chat and not restricted:
         note_id = (chat.meta or {}).get('note_id')
         note = await Notes.get_note_by_id(note_id) if note_id else None
         if note and (
@@ -2815,13 +2815,10 @@ async def process_chat_payload(request, form_data, user, metadata, model):
         if fallback:
             set_last_user_message_content(fallback, form_data['messages'])
             prompt = fallback
-    # TODO: re-enable URL extraction from prompt
-    # urls = []
-    # if prompt and len(prompt or "") < 500 and (not files or len(files) == 0):
-    #     urls = extract_urls(prompt)
 
-    if files:
-        # files = [*files, *[{"type": "url", "url": url, "name": url} for url in urls]]
+    if restricted:
+        files = None
+    elif files:
         # Remove duplicate files based on their content
         files = list({json.dumps(f, sort_keys=True): f for f in files}.values())
 
@@ -2917,7 +2914,7 @@ async def process_chat_payload(request, form_data, user, metadata, model):
                     user,
                     {
                         **extra_params,
-                        '__model__': models[task_model_id],
+                        '__model__': model if restricted else models[task_model_id],
                         '__messages__': form_data['messages'],
                         '__files__': metadata.get('files', []),
                     },
@@ -2980,11 +2977,11 @@ async def process_chat_payload(request, form_data, user, metadata, model):
         # Only inject when the request originates from the UI (identified by session_id).
         # API callers don't expect hidden tools; they can explicitly request tools via tool_ids.
         if use_builtin_tools:
-            # Add file context to user messages
-            chat_id = metadata.get('chat_id')
-            form_data['messages'] = await add_file_context(form_data.get('messages', []), chat_id, user)
+            if not restricted:
+                form_data['messages'] = await add_file_context(form_data.get('messages', []), chat_id, user)
 
-            if (model.get('info', {}).get('meta', {}).get('builtinTools') or {}).get('knowledge', True):
+            builtin_tools_config = model.get('info', {}).get('meta', {}).get('builtinTools') or {}
+            if not restricted and builtin_tools_config.get('knowledge', True):
                 from html import escape
 
                 knowledge_tags = []
@@ -3015,6 +3012,7 @@ async def process_chat_payload(request, form_data, user, metadata, model):
                 features,
                 model,
                 is_note_chat=is_note_chat,
+                restricted=restricted,
             )
             for name, tool_dict in builtin_tools.items():
                 if name not in tools_dict:
@@ -3045,7 +3043,7 @@ async def process_chat_payload(request, form_data, user, metadata, model):
     # Check if file context extraction is enabled for this model (default True)
     file_context_enabled = (model.get('info', {}).get('meta', {}).get('capabilities') or {}).get('file_context', True)
 
-    if file_context_enabled:
+    if file_context_enabled and not restricted:
         try:
             form_data, flags = await chat_completion_files_handler(request, form_data, extra_params, user)
             sources.extend(flags.get('sources', []))

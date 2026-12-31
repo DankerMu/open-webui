@@ -11,7 +11,7 @@ from open_webui.models.groups import Groups
 from open_webui.models.users import User, UserModel, UserResponse, Users
 from open_webui.utils.misc import json_text_variants
 from open_webui.utils.validate import validate_profile_image_url
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_serializer, field_validator, model_validator
 from sqlalchemy import BigInteger, Boolean, Column, String, Text, cast, delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -37,6 +37,10 @@ def normalize_model_tags(tags: Any) -> list[dict[str, str]]:
 def normalize_base_model_id(base_model_id: str | None) -> str | None:
     """An empty base model id is no base model: '' is stored and read as None, as SQL lists test NULL (#1109)."""
     return base_model_id or None
+
+
+def uses_personal_knowledge(base_model_id: str | None, meta: dict) -> bool:
+    return bool(base_model_id) and meta.get('knowledgeMode') == 'user'
 
 
 def strip_extracted_content_from_model_knowledge(knowledge: Any) -> Any:
@@ -159,6 +163,14 @@ class ModelModel(BaseModel):
     def empty_base_model_id_is_none(cls, v: str | None) -> str | None:
         return normalize_base_model_id(v)
 
+    @field_serializer('meta', mode='wrap', when_used='json')
+    def public_meta(self, meta, serialize):
+        # Internal writes and publication checks still need the unprojected definition.
+        result = serialize(meta)
+        if uses_personal_knowledge(self.base_model_id, meta.model_extra):
+            result.pop('knowledge', None)
+        return result
+
 
 class ModelUserResponse(ModelModel):
     user: UserResponse | None = None
@@ -209,7 +221,7 @@ class ModelsTable:
         access_grants: list[AccessGrantModel] | None = None,
         db: AsyncSession | None = None,
     ) -> ModelModel:
-        if isinstance(model.meta, dict):
+        if isinstance(model.meta, dict) and not uses_personal_knowledge(model.base_model_id, model.meta):
             knowledge = model.meta.get('knowledge')
             stripped_knowledge = strip_extracted_content_from_model_knowledge(knowledge)
             if stripped_knowledge != knowledge:
