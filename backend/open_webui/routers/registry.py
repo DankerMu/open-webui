@@ -12,6 +12,7 @@ from fastapi import FastAPI
 from open_webui.config import ENABLE_ADMIN_ANALYTICS
 from open_webui.env import ENABLE_SCIM
 from open_webui.routers import (
+    agents,
     analytics,
     audio,
     auths,
@@ -70,6 +71,7 @@ def register_routers(app: FastAPI) -> None:
     app.include_router(notes.router, prefix='/api/v1/notes', tags=['notes'])
 
     app.include_router(models.router, prefix='/api/v1/models', tags=['models'])
+    app.include_router(agents.router, prefix='/api/v1/agents', tags=['agents'])
     app.include_router(notifications.router, prefix='/api/v1/notifications', tags=['notifications'])
     app.include_router(knowledge.router, prefix='/api/v1/knowledge', tags=['knowledge'])
     app.include_router(prompts.router, prefix='/api/v1/prompts', tags=['prompts'])

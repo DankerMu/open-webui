@@ -492,35 +492,30 @@ class KnowledgeTable:
             db=db,
         )
 
-    async def get_knowledge_by_id(self, id: str, db: Optional[AsyncSession] = None) -> Optional[KnowledgeModel]:
+    async def get_knowledge_by_id(
+        self, id: str, db: AsyncSession | None = None, *, strict: bool = False
+    ) -> KnowledgeModel | None:
         try:
             async with get_async_db_context(db) as db:
-                result = await db.execute(select(Knowledge).filter_by(id=id))
-                knowledge = result.scalars().first()
+                knowledge = await db.scalar(select(Knowledge).filter_by(id=id))
                 return await self._to_knowledge_model(knowledge, db=db) if knowledge else None
         except Exception:
+            if strict:
+                raise
             return None
 
-    async def get_knowledges_by_file_id(self, file_id: str, db: Optional[AsyncSession] = None) -> list[KnowledgeModel]:
+    async def get_knowledges_by_file_id(
+        self, file_id: str, db: AsyncSession | None = None, *, strict: bool = False
+    ) -> list[KnowledgeModel]:
         try:
             async with get_async_db_context(db) as db:
-                result = await db.execute(
-                    select(Knowledge)
-                    .join(KnowledgeFile, Knowledge.id == KnowledgeFile.knowledge_id)
-                    .filter(KnowledgeFile.file_id == file_id)
-                )
-                knowledges = result.scalars().all()
-                knowledge_ids = [k.id for k in knowledges]
-                grants_map = await AccessGrants.get_grants_by_resources('knowledge', knowledge_ids, db=db)
-                return [
-                    await self._to_knowledge_model(
-                        knowledge,
-                        access_grants=grants_map.get(knowledge.id, []),
-                        db=db,
-                    )
-                    for knowledge in knowledges
-                ]
+                stmt = select(Knowledge).join(KnowledgeFile).where(KnowledgeFile.file_id == file_id)
+                rows = (await db.scalars(stmt)).all()
+                grants = await AccessGrants.get_grants_by_resources('knowledge', [k.id for k in rows], db=db)
+                return [await self._to_knowledge_model(k, access_grants=grants.get(k.id, []), db=db) for k in rows]
         except Exception:
+            if strict:
+                raise
             return []
 
     async def search_files_by_id(
