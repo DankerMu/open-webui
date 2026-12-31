@@ -125,13 +125,20 @@ Minimal mergeable slice: atomic: 代际必须在所有模型写入者间一致�
 - 当前：模型删除和变更未关联个人选择。
 - 排除：删除资料原件。
 
-- [ ] 6.1 在模型事务内清理单删、全删、同步移除、换主和转大模型的选择，复用同一身份判定。用 `make test-backend` 验证。
+- [x] 6.1 在模型事务内清理单删、全删、同步移除、换主和转大模型的选择，复用同一身份判定。用 `make test-backend` 验证。
 
 验收：导入、更新和同步覆盖保留及清除，回滚不丢记录，随附往返、停用和无关行保留。
 
 Suggested fixture level: expanded - 清理须与模型身份转换同事务。
 
 Minimal mergeable slice: atomic: 清理须与模型身份转换同事务。
+
+**#1445 验证范围**（仅 6.1）
+
+- 选用 Public API、Auth。通过更新与导入覆盖同主编辑和转大模型，前者保留、后者清除。导入新建及单删后同 ID 重建不继承旧选择。拒绝的写入不改选择，授权和发布规则不变。
+- 选用 Shared state、Legacy compatibility。为两个使用者和多个智能体预置选择。单删、全删、同步移除、换主和转大模型各自清除目标下所有人的记录，原件和无关行不变。无选择也能删除。同主换基础大模型、随附往返、停用再启用、旧行编辑及同身份同步保留原值。重复已有 ID 的同步按最终身份验证保留与清除。
+- 选用 Error handling、Documentation。隔离库执行全删和同步，注入删除和身份变更的事务故障，独立读回模型、授权和选择均为原值。记录清理边界和回退风险。执行 `make test-backend`、`make lint-scoped`、`make coverage-gate PART=backend`、`make smoke`、`make doc-gate`、`make decisions-verify`。冒烟只验证原有流程。
+- 未选 Schema、Config、File IO、Resource limits、Release。复用已有表和索引，仅删除选择行，不改字段、配置、文件、资源上限、依赖或部署。
 
 ## 7. [webui] 在注销账号时清理其个人选择
 

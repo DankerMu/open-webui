@@ -75,3 +75,12 @@
 - Blast radius: 身份复用会让旧页面指向重建后的智能体，普通编辑换代则会误判现有页面过期。
 - Selected risk packs: Public API, Schema, Auth, Shared state, Legacy compatibility, Error handling, Documentation
 - Evidence floor: [任务 5.1](tasks.md) 的模型写入、重建、并发与回滚回归，后端测试、覆盖门禁和冒烟。
+
+### #1445 · 智能体身份与个人选择
+
+- Issue type: feature
+- Fixture level: expanded
+- Upstream suggested level: expanded (agree)
+- Blast radius: 新身份可能继承原使用者的选择，普通编辑或写入失败可能误删选择。
+- Selected risk packs: Public API, Auth, Shared state, Legacy compatibility, Error handling, Documentation
+- Evidence floor: [任务 6.1](tasks.md) 的模型写入、删除和回滚回归，后端测试、覆盖门禁及冒烟。

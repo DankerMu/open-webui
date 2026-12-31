@@ -157,9 +157,16 @@ def test_valid_writes_store_their_columns_and_grants_together(made, events, sync
     ]
 
 
+def _selection_table():
+    from open_webui.internal.db import engine
+    from sqlalchemy import MetaData, Table
+
+    return Table('agent_knowledge_config', MetaData(), autoload_with=engine)
+
+
 @pytest.fixture
 def isolated(monkeypatch):
-    """Run ``scenario(session, sessions)`` on an in-memory engine holding only the model and grant tables.
+    """Run ``scenario(session, sessions)`` on an in-memory engine holding models, grants and personal choices.
 
     Session sharing is on, so the store works in the session it is given; an opened harness session is recorded and
     raises, and the case fails on the record even when the store swallows the error.
@@ -186,6 +193,7 @@ def isolated(monkeypatch):
                 async with engine.begin() as conn:
                     tables = [Model.__table__, AccessGrant.__table__]
                     await conn.run_sync(db_mod.Base.metadata.create_all, tables=tables)
+                    await conn.run_sync(_selection_table().create)
                 sessions = async_sessionmaker(engine, expire_on_commit=False, autoflush=False)
                 async with sessions() as session:
                     return await scenario(session, sessions)

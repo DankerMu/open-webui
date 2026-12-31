@@ -8,6 +8,7 @@ from uuid import uuid4
 
 from open_webui.internal.db import Base, JSONField, get_async_db_context
 from open_webui.models.access_grants import AccessGrantModel, AccessGrants
+from open_webui.models.agent_knowledge_config import clear_agent_choices
 from open_webui.models.groups import Groups
 from open_webui.models.users import User, UserModel, UserResponse, Users
 from open_webui.utils.misc import json_text_variants
@@ -235,14 +236,35 @@ def agent_generation(model_id: str, stored_meta: dict | None) -> str:
     return generation if isinstance(generation, str) and generation else f'initial:{model_id}'
 
 
-def _set_agent_generation(data: dict, previous: Row | None = None) -> None:
+def _set_agent_generation(data: dict, previous: Row | None = None) -> bool:
+    """Set the server generation and report whether an existing agent identity ends."""
     meta = data['meta']
     meta.pop(AGENT_GENERATION, None)
     if data['base_model_id']:
         if previous and previous.base_model_id and previous.user_id == data.get('user_id', previous.user_id):
             meta[AGENT_GENERATION] = agent_generation(previous.id, previous.meta)
-        else:
-            meta[AGENT_GENERATION] = uuid4().hex
+            return False
+        meta[AGENT_GENERATION] = uuid4().hex
+    return bool(previous and previous.base_model_id)
+
+
+async def _delete_locked_model(db: AsyncSession, model_id: str) -> None:
+    await AccessGrants.revoke_all_access('model', model_id, db=db, commit=False)
+    await clear_agent_choices(db, model_id)
+    await db.execute(delete(Model).filter_by(id=model_id))
+
+
+async def _delete_models(db: AsyncSession | None, model_id: str | None) -> bool:
+    async with get_async_db_context(db) as db:
+        try:
+            for locked_id in await _models_for_write(db, model_id):
+                await _delete_locked_model(db, locked_id)
+            await db.commit()
+            return True
+        except Exception:
+            await db.rollback()
+            log.exception('Failed to delete models')
+            return False
 
 
 class ModelsTable:
@@ -604,9 +626,11 @@ class ModelsTable:
                     await db.rollback()
                     return None
                 data = model.model_dump(exclude={'id', 'access_grants'})
-                _set_agent_generation(data, previous)
+                identity_ended = _set_agent_generation(data, previous)
                 data['updated_at'] = int(time.time())
                 await db.execute(update(Model).filter_by(id=id).values(**data))
+                if identity_ended:
+                    await clear_agent_choices(db, id)
                 if model.access_grants is not None:
                     await AccessGrants.set_access_grants('model', id, model.access_grants, db=db, commit=False)
                 await db.commit()
@@ -632,29 +656,12 @@ class ModelsTable:
             return None
 
     async def delete_model_by_id(self, id: str, db: AsyncSession | None = None) -> bool:
-        try:
-            async with get_async_db_context(db) as db:
-                await AccessGrants.revoke_all_access('model', id, db=db)
-                await db.execute(delete(Model).filter_by(id=id))
-                await db.commit()
-
-                return True
-        except Exception:
+        if id is None:
             return False
+        return await _delete_models(db, id)
 
     async def delete_all_models(self, db: AsyncSession | None = None) -> bool:
-        try:
-            async with get_async_db_context(db) as db:
-                result = await db.execute(select(Model.id))
-                model_ids = [row[0] for row in result.all()]
-                for model_id in model_ids:
-                    await AccessGrants.revoke_all_access('model', model_id, db=db)
-                await db.execute(delete(Model))
-                await db.commit()
-
-                return True
-        except Exception:
-            return False
+        return await _delete_models(db, None)
 
     async def sync_models(
         self, user_id: str, models: list[ModelModel], db: AsyncSession | None = None
@@ -664,8 +671,8 @@ class ModelsTable:
             try:
                 existing_models = await _models_for_write(db)
 
-                # Prepare a set of new model IDs
-                new_model_ids = {model.id for model in models}
+                # An existing ID may occur twice. Only the last definition decides its identity.
+                identity_ended: dict[str, bool] = {}
 
                 # Update or insert models
                 for model in models:
@@ -675,17 +682,18 @@ class ModelsTable:
                         'updated_at': int(time.time()),
                     }
 
-                    _set_agent_generation(model_data, existing_models.get(model.id))
+                    identity_ended[model.id] = _set_agent_generation(model_data, existing_models.get(model.id))
                     if model.id in existing_models:
                         await db.execute(update(Model).filter_by(id=model.id).values(**model_data))
                     else:
                         db.add(Model(**model_data))
                     await AccessGrants.set_access_grants('model', model.id, model.access_grants, db=db, commit=False)
 
-                # Remove models that are no longer present
-                for model_id in existing_models.keys() - new_model_ids:
-                    await AccessGrants.revoke_all_access('model', model_id, db=db, commit=False)
-                    await db.execute(delete(Model).filter_by(id=model_id))
+                for model_id in existing_models:
+                    if model_id not in identity_ended:
+                        await _delete_locked_model(db, model_id)
+                    elif identity_ended[model_id]:
+                        await clear_agent_choices(db, model_id)
 
                 await db.commit()
 
