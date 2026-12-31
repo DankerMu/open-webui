@@ -102,3 +102,12 @@
 - Blast radius: 身份或读权判断错误会泄露他人选择与失效资料，误把故障当空值会误导后续重存。
 - Selected risk packs: Public API, Schema, Auth, Shared state, Legacy compatibility, Error handling, Documentation
 - Evidence floor: [任务 8.1](tasks.md) 的真实会话、身份版本、撤权恢复和故障回归，后端测试、覆盖门禁及冒烟。
+
+### #1448 · 本人配置写入
+
+- Issue type: feature
+- Fixture level: expanded
+- Upstream suggested level: expanded (agree)
+- Blast radius: 过期请求可能写入新智能体，部分保存可能丢失原选择或绑定无权读取的资料。
+- Selected risk packs: Public API, Schema, Auth, Shared state, Legacy compatibility, Error handling, Documentation
+- Evidence floor: [任务 9.1](tasks.md) 的真实条件写入、整组拒绝、回滚和身份并发测试，后端覆盖门禁及冒烟。

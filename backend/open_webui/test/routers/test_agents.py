@@ -1,6 +1,8 @@
-"""Personal knowledge reads through real sessions and persisted grants (#1447)."""
+"""Personal knowledge through real sessions and persisted grants (#1447, #1448)."""
 
 from asyncio import run
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
 from urllib.parse import quote
 from uuid import uuid4
 
@@ -14,7 +16,8 @@ from open_webui.models.files import File
 from open_webui.models.knowledge import Knowledge
 from open_webui.models.models import Model, ModelForm, Models
 from open_webui.models.notes import Note
-from open_webui.test.ocu_harness import _session_headers, get_client
+from open_webui.models.users import Users
+from open_webui.test.ocu_harness import _session_headers, _wait_in_sql_hook, get_client
 from open_webui.test.routers import test_models_access_update as routes
 from sqlalchemy import delete, event, insert, select, update
 from sqlalchemy.exc import OperationalError
@@ -23,16 +26,23 @@ made, denied = routes.made, routes.denied
 MODE = {'knowledgeMode': 'user'}
 
 
+def _url(target):
+    return f'/api/v1/agents/{quote(target, safe="")}/knowledge'
+
+
 def _get(user, target, **params):
     headers = _session_headers(user.id) if user else {}
-    url = f'/api/v1/agents/{quote(target, safe="")}/knowledge'
-    return get_client().get(url, headers=headers, params=params)
+    return get_client().get(_url(target), headers=headers, params=params)
 
 
-def _ok(response, items=(), count=0):
+def _saved(response, items=(), count=0):
     assert response.status_code == 200
     assert response.json() == {'knowledge': list(items), 'unavailable_count': count}
     assert 'no-store' in response.headers['cache-control']
+
+
+def _ok(response, items=(), count=0):
+    _saved(response, items, count)
     tag = response.headers['etag']
     assert tag.startswith('"') and tag.endswith('"') and len(tag) > 2
     return tag
@@ -237,3 +247,215 @@ def test_storage_fault_never_returns_stale_partial_or_empty_success(selection, q
         event.remove(async_engine.sync_engine, 'before_cursor_execute', fail)
     _ok(_get(reader, target), items)
     assert _stored(target) == before
+
+
+def _put(user, target, tag=None, items=(), *, body=None):
+    headers = _session_headers(user.id) if user else {}
+    if tag is not None:
+        headers['If-Match'] = tag
+    return get_client().put(_url(target), json={'knowledge': list(items)} if body is None else body, headers=headers)
+
+
+def test_put_checks_identity_visibility_mode_then_version(made, selection):
+    author, reader, target, _, _, refs = selection
+    before = _stored(target)
+    for actor in (None, routes._user(made, 'pending')):
+        assert _put(actor, target).status_code == 401
+    llm = routes._row(made, reader, meta=MODE).id
+    disabled = routes._row(made, reader, base=llm, meta=MODE).id
+    with engine.begin() as db:
+        db.execute(update(Model).filter_by(id=disabled).values(is_active=False))
+    for key in (routes._row(made, author, base=llm).id, llm, disabled, str(uuid4())):
+        assert _put(reader, key).status_code == 404
+    for mode in ({}, {'knowledgeMode': 'bundled'}, {'knowledgeMode': 'USER'}):
+        assert _put(reader, routes._row(made, reader, base=llm, meta=mode).id).status_code == 409
+    assert _put(reader, target, items=refs).status_code == 428
+    tag = _get(reader, target).headers['etag']
+    for stale in ('*', 'W/' + tag, '"other"', ''):
+        response = _put(reader, target, stale, refs)
+        assert response.status_code == 412 and 'etag' not in response.headers
+    headers = [*_session_headers(reader.id).items(), ('If-Match', tag), ('If-Match', '"stale"')]
+    assert get_client().put(_url(target), json={'knowledge': []}, headers=headers).status_code == 412
+    assert _stored(target) == before
+
+
+def test_put_rejects_extra_fields_and_malformed_choices(selection):
+    _, reader, target, _, _, refs = selection
+    tag, before = _get(reader, target).headers['etag'], _stored(target)
+    bad = [None, {}, {'type': 'file'}, {'id': 'x'}, dict(refs[0], type='other')]
+    bad.extend(dict(refs[0], id=value) for value in (None, 1, True, '', ' \t\n'))
+    bad.extend({**refs[0], key: 'extra'} for key in ('name', 'content', 'collection_name', 'user_id'))
+    for body in [{}, [], {'knowledge': None}, {'knowledge': {}}, {'knowledge': [], 'user_id': reader.id}]:
+        assert _put(reader, target, tag, body=body).status_code == 422
+    for item in bad:
+        assert _put(reader, target, tag, [refs[0], item]).status_code == 422
+    assert _stored(target) == before
+
+
+def test_put_accepts_only_the_original_agent_even_with_encoded_id(made):
+    owner = routes._user(made)
+    target = f'team/组 %/{uuid4()}'.ljust(256, 'a')
+    made['models'].append(target)
+    form = ModelForm(id=target, name='agent', base_model_id='llm', meta=MODE, params={})
+    assert run(Models.insert_new_model(form, owner.id))
+    tag = _ok(_get(owner, target))
+    _saved(_put(owner, target, tag))
+    for mode in ('bundled', 'user'):
+        form.name = 'edited'
+        form.meta.knowledgeMode = mode
+        assert run(Models.update_model_by_id(target, form))
+        response = _put(owner, target, tag)
+        if mode == 'bundled':
+            assert response.status_code == 409
+        else:
+            _saved(response)
+            assert _ok(_get(owner, target)) == tag
+    assert run(Models.delete_model_by_id(target))
+    assert run(Models.insert_new_model(form, owner.id))
+    assert _put(owner, target, tag).status_code == 412
+    assert _stored(target) == []
+
+
+def test_put_replaces_in_first_seen_order_and_drops_omitted_references(selection, made, monkeypatch):
+    author, reader, target, key, grant, refs = selection
+    admin = routes._user(made, 'admin')
+    monkeypatch.setattr(config, 'BYPASS_ADMIN_ACCESS_CONTROL', True)
+    other = routes._row(made, reader, base='llm', meta=MODE).id
+    _save(reader, other, refs[:1])
+    other_before = _stored(other)
+    with engine.begin() as db:
+        db.execute(update(File).filter_by(id=key).values(meta={'collection_name': key}))
+    library, note, file = _named(refs)
+    tag = _ok(_get(reader, target), [library, note, file])
+    for actor in (admin, author):
+        assert _put(actor, target, tag, body={'knowledge': [], 'user_id': reader.id}).status_code == 422
+        _saved(_put(actor, target, tag, refs), [library, note, file])
+    _ok(_get(reader, target), [library, note, file])
+    others = [row for row in _stored(target) if row.user_id != reader.id]
+    for _ in range(2):
+        _saved(_put(reader, target, tag, [refs[2], *refs, refs[1]]), [file, library, note])
+        assert _ok(_get(reader, target), [file, library, note]) == tag
+        (row,) = [r for r in _stored(target) if r.user_id == reader.id]
+        assert row.knowledge == [refs[2], *refs[:2]] and row.updated_at > 11
+    run(AccessGrants.revoke_all_access('knowledge', key))
+    _ok(_get(reader, target), [note], 2)
+    _saved(_put(reader, target, tag, [refs[1]]), [note])
+    run(AccessGrants.set_access_grants('knowledge', key, [grant]))
+    _ok(_get(reader, target), [note])
+    run(AccessGrants.revoke_all_access('note', key))
+    _saved(_put(reader, target, tag))
+    run(AccessGrants.set_access_grants('note', key, [routes._read(reader.id)]))
+    _ok(_get(reader, target))
+    assert [row for row in _stored(target) if row.user_id != reader.id] == others
+    assert _stored(other) == other_before
+    _ok(_get(reader, other), [library])
+    _ok(_get(author, target), [library, note, file])
+    _saved(_put(reader, target, tag, refs), [library, note, file])
+
+
+def test_put_refuses_the_whole_set_without_disclosing_which_item_failed(selection, denied):
+    _, reader, target, key, _, refs = selection
+    tag, before = _get(reader, target).headers['etag'], _stored(target)
+
+    def refused(item):
+        response = _put(reader, target, tag, [refs[0], item])
+        assert response.status_code == 403 and 'no-store' in response.headers['cache-control']
+        assert not any(value in response.text for value in (key, 'file.txt', 'Library', 'Note', 'private'))
+        assert _stored(target) == before
+        return response.json()
+
+    failure = refused(dict(refs[0], id=str(uuid4())))
+    assert refused(refs[2]) == failure
+    denied['features', 'notes'] = False
+    assert refused(refs[1]) == failure
+    for status in ('pending', 'failed', None):
+        with engine.begin() as db:
+            db.execute(update(File).filter_by(id=key).values(meta={'collection_name': key}, data={'status': status}))
+        assert refused(refs[2]) == failure
+
+
+@pytest.mark.parametrize('statement', ['FROM note', 'UPDATE agent_knowledge_config'])
+@pytest.mark.parametrize('sharing', [False, True])
+def test_put_fault_rolls_back_and_allows_retry(selection, statement, sharing, monkeypatch):
+    monkeypatch.setattr('open_webui.internal.db.DATABASE_ENABLE_SESSION_SHARING', sharing)
+    _, reader, target, _, _, refs = selection
+    tag, before = _get(reader, target).headers['etag'], _stored(target)
+
+    def fail(_conn, _cursor, sql, *_args):
+        if statement in sql:
+            raise OperationalError(sql, (), RuntimeError('private failure'))
+
+    event.listen(async_engine.sync_engine, 'after_cursor_execute', fail)
+    try:
+        response = _put(reader, target, tag, refs[:2])
+        assert response.status_code == 500 and 'private' not in response.text
+    finally:
+        event.remove(async_engine.sync_engine, 'after_cursor_execute', fail)
+    assert _stored(target) == before
+    _ok(_get(reader, target), _named(refs)[:2], 1)
+    _saved(_put(reader, target, tag, refs[:2]), _named(refs)[:2])
+
+
+def _while_waiting(change, reader, target, tag, refs):
+    if change in ('delete', 'recreate'):
+        assert run(Models.delete_model_by_id(target))
+        if change == 'recreate':
+            form = ModelForm(id=target, name='other', base_model_id='llm', meta=MODE, params={})
+            assert run(Models.insert_new_model(form, reader.id))
+    elif change == 'mode':
+        assert run(Models.update_model_by_id(target, ModelForm(**routes._form(target, 'llm'))))
+    elif change == 'account':
+        assert run(Users.delete_user_by_id(reader.id))
+    elif change == 'owner':
+        # Reproduce the committed transfer without running destructive full sync on the harness.
+        with engine.begin() as db:
+            meta = {**MODE, '_agent_generation': uuid4().hex}
+            db.execute(update(Model).filter_by(id=target).values(user_id=reader.id, meta=meta))
+            db.execute(delete(Choice).filter_by(agent_id=target))
+        assert _ok(_get(reader, target)) != tag
+    else:
+        _saved(_put(reader, target, tag, refs[:1]), _named(refs)[:1])
+
+
+@pytest.mark.parametrize('change', ['delete', 'owner', 'account', 'save', 'delete_after_save', 'mode', 'recreate'])
+def test_put_serializes_with_other_writers(selection, change):
+    _, reader, target, _, _, refs = selection
+    tag = _get(reader, target).headers['etag']
+    assert _put(reader, target).status_code == 428
+    if change == 'save':
+        with engine.begin() as db:
+            db.execute(delete(Choice).filter_by(agent_id=target))
+    paused, release = Event(), Event()
+
+    def delay(_conn, _cursor, sql, *_args):
+        if not paused.is_set() and sql.startswith('UPDATE model SET'):
+            paused.set()
+            assert _wait_in_sql_hook(release, 10)
+
+    event.listen(async_engine.sync_engine, 'before_cursor_execute', delay)
+    try:
+        with ThreadPoolExecutor(1) as pool:
+            if change == 'delete_after_save':
+                delayed = pool.submit(run, Models.delete_model_by_id(target))
+            else:
+                delayed = pool.submit(_put, reader, target, tag, refs[:2])
+            try:
+                assert paused.wait(10)
+                _while_waiting(change, reader, target, tag, refs)
+            finally:
+                release.set()
+    finally:
+        event.remove(async_engine.sync_engine, 'before_cursor_execute', delay)
+    result = delayed.result()
+    if change == 'save':
+        _saved(result, _named(refs)[:2])
+        _ok(_get(reader, target), _named(refs)[:2])
+    else:
+        if change == 'mode':
+            assert result.status_code == 409 and _stored(target)[0].knowledge == refs
+            return
+        if change == 'delete_after_save':
+            assert result is True
+        else:
+            assert result.status_code == {'delete': 404, 'owner': 412, 'account': 401, 'recreate': 412}[change]
+        assert _stored(target) == []

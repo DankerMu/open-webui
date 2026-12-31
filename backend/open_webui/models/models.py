@@ -218,7 +218,7 @@ class ModelForm(BaseModel):
         return normalize_base_model_id(v)
 
 
-async def _models_for_write(db: AsyncSession, model_id: str | None = None) -> dict[str, Row]:
+async def lock_models_for_write(db: AsyncSession, model_id: str | None = None) -> dict[str, Row]:
     """Snapshot original identities once, even for a sync naming an existing ID twice."""
     if db.get_bind().dialect.name == 'sqlite':
         # Acquire the SQLite writer before reading. A zero-row UPDATE starts a write transaction.
@@ -257,7 +257,7 @@ async def _delete_locked_model(db: AsyncSession, model_id: str) -> None:
 async def _delete_models(db: AsyncSession | None, model_id: str | None) -> bool:
     async with get_async_db_context(db) as db:
         try:
-            for locked_id in await _models_for_write(db, model_id):
+            for locked_id in await lock_models_for_write(db, model_id):
                 await _delete_locked_model(db, locked_id)
             await db.commit()
             return True
@@ -282,7 +282,7 @@ class ModelsTable:
             stripped_knowledge = strip_extracted_content_from_model_knowledge(knowledge)
             if stripped_knowledge != knowledge and db is not None:
                 # A delayed cleanup must not write an older definition over a replacement.
-                current = (await _models_for_write(db, model.id)).get(model.id)
+                current = (await lock_models_for_write(db, model.id)).get(model.id)
                 if current and current.meta == model.meta and current.base_model_id == model.base_model_id:
                     model.meta = {**model.meta, 'knowledge': stripped_knowledge}
                 await db.commit()
@@ -621,7 +621,7 @@ class ModelsTable:
     async def update_model_by_id(self, id: str, model: ModelForm, db: AsyncSession | None = None) -> ModelModel | None:
         async with get_async_db_context(db) as db:
             try:
-                previous = (await _models_for_write(db, id)).get(id)
+                previous = (await lock_models_for_write(db, id)).get(id)
                 if previous is None:
                     await db.rollback()
                     return None
@@ -669,7 +669,7 @@ class ModelsTable:
         """Write the payload's rows and grants in one transaction; ``None`` when it was rolled back."""
         async with get_async_db_context(db) as db:
             try:
-                existing_models = await _models_for_write(db)
+                existing_models = await lock_models_for_write(db)
 
                 # An existing ID may occur twice. Only the last definition decides its identity.
                 identity_ended: dict[str, bool] = {}

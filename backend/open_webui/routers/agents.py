@@ -1,9 +1,10 @@
-"""Read the caller's personal knowledge for a single agent."""
+"""Read and replace the caller's personal knowledge for a single agent."""
 
 import hashlib
+import time
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Response
 from open_webui import config
 from open_webui.constants import ERROR_MESSAGES
 from open_webui.internal.db import get_async_session
@@ -13,9 +14,9 @@ from open_webui.models.config import Config
 from open_webui.models.files import File
 from open_webui.models.groups import Groups
 from open_webui.models.knowledge import Knowledge
-from open_webui.models.models import Model, agent_generation, uses_personal_knowledge
+from open_webui.models.models import Model, agent_generation, lock_models_for_write, uses_personal_knowledge
 from open_webui.models.notes import Note
-from open_webui.models.users import UserModel
+from open_webui.models.users import User, UserModel
 from open_webui.utils.access_control import has_permission
 from open_webui.utils.access_control.files import has_access_to_stored_file
 from open_webui.utils.auth import get_verified_user
@@ -27,9 +28,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 router = APIRouter()
 
 
-class Reference(BaseModel):
+class Reference(BaseModel, extra='forbid', frozen=True):
     type: Literal['collection', 'note', 'file']
     id: str = Field(pattern=r'\S')
+
+
+class Selection(BaseModel, extra='forbid'):
+    knowledge: list[Reference]
 
 
 class NamedReference(Reference):
@@ -44,7 +49,9 @@ class PersonalKnowledge(BaseModel):
 _references = TypeAdapter(list[Reference])
 
 
-async def _selection(agent_id: str, user: UserModel, principals: dict, db: AsyncSession):
+async def _selection(agent_id: str, user: UserModel, db: AsyncSession):
+    groups = {group.id for group in await Groups.get_groups_by_member_id(user.id, db=db)}
+    principals = {'user_id': user.id, 'group_ids': groups}
     # Read identity, visibility and the user's row in one statement, even across same-ID recreation.
     query = (
         select(Model.meta, Model.base_model_id, Choice)
@@ -61,10 +68,10 @@ async def _selection(agent_id: str, user: UserModel, principals: dict, db: Async
         raise HTTPException(409, 'Agent does not use personal knowledge')
     generation = agent_generation(agent_id, meta)
     tag = hashlib.sha256(generation.encode()).hexdigest()
-    return f'"{tag}"', _references.validate_python(choice.knowledge) if choice else []
+    return f'"{tag}"', choice, principals
 
 
-async def _names(refs: list[Reference], user: UserModel, principals: dict, db: AsyncSession):
+async def _resolve(refs: list[Reference], user: UserModel, principals: dict, db: AsyncSession):
     names = {}
     for kind, model, name, resource in (
         ('collection', Knowledge, Knowledge.name, 'knowledge'),
@@ -93,7 +100,12 @@ async def _names(refs: list[Reference], user: UserModel, principals: dict, db: A
                 file, 'read', user, db, principals['group_ids'], strict=True
             ):
                 names['file', file.id] = file.filename
-    return names
+    items = [
+        NamedReference(type=ref.type, id=ref.id, name=names[ref.type, ref.id])
+        for ref in refs
+        if (ref.type, ref.id) in names
+    ]
+    return PersonalKnowledge(knowledge=items, unavailable_count=len(refs) - len(items))
 
 
 async def _private_response(response: Response):
@@ -111,16 +123,46 @@ async def get_personal_knowledge(
     id: str, response: Response, user=Depends(get_verified_user), db: AsyncSession = Depends(get_async_session)
 ) -> PersonalKnowledge:
     try:
-        groups = {group.id for group in await Groups.get_groups_by_member_id(user.id, db=db)}
-        principals = {'user_id': user.id, 'group_ids': groups}
-        tag, refs = await _selection(id, user, principals, db)
-        names = await _names(refs, user, principals, db)
-        items = [
-            NamedReference(type=ref.type, id=ref.id, name=names[ref.type, ref.id])
-            for ref in refs
-            if (ref.type, ref.id) in names
-        ]
+        tag, choice, principals = await _selection(id, user, db)
+        refs = _references.validate_python(choice.knowledge) if choice else []
+        result = await _resolve(refs, user, principals, db)
     except (SQLAlchemyError, ValueError) as exc:
         raise HTTPException(500, ERROR_MESSAGES.DEFAULT()) from exc
     response.headers['ETag'] = tag
-    return PersonalKnowledge(knowledge=items, unavailable_count=len(refs) - len(items))
+    return result
+
+
+@router.put('/{id:path}/knowledge', dependencies=[Depends(_private_response)])
+async def replace_personal_knowledge(
+    id: str,
+    selection: Selection,
+    if_match: list[str] | None = Header(default=None),
+    user=Depends(get_verified_user),
+    db: AsyncSession = Depends(get_async_session),
+) -> PersonalKnowledge:
+    try:
+        async with db.begin():
+            if id not in await lock_models_for_write(db, id):
+                raise HTTPException(404, ERROR_MESSAGES.NOT_FOUND)
+            # Account removal deletes the user row before clearing its choices.
+            role = await db.scalar(select(User.role).filter_by(id=user.id).with_for_update())
+            if role != user.role:
+                raise HTTPException(401, ERROR_MESSAGES.ACCESS_PROHIBITED)
+            tag, choice, principals = await _selection(id, user, db)
+            if if_match is None:
+                raise HTTPException(428, 'If-Match required')
+            if if_match != [tag]:
+                raise HTTPException(412, 'Reload the agent before saving')
+
+            refs = list(dict.fromkeys(selection.knowledge))
+            result = await _resolve(refs, user, principals, db)
+            if result.unavailable_count:
+                raise HTTPException(403, ERROR_MESSAGES.ACCESS_PROHIBITED)
+            if choice is None:
+                choice = Choice(user_id=user.id, agent_id=id)
+                db.add(choice)
+            choice.knowledge = [ref.model_dump() for ref in refs]
+            choice.updated_at = int(time.time())
+        return result
+    except (SQLAlchemyError, ValueError) as exc:
+        raise HTTPException(500, ERROR_MESSAGES.DEFAULT()) from exc
