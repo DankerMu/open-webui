@@ -127,8 +127,7 @@ def test_concurrent_upload_is_private_and_replayable(upload, selection, made, tm
     assert get_client().get('/api/v1/files/search?filename=secret.TXT', headers=headers).status_code == 404
     query = {'collection_name': f'file-{file_id}', 'query': 'needle'}
     assert get_client().post('/api/v1/retrieval/query/doc', json=query, headers=headers).status_code == 403
-    other_tag = agents._get(reader, other).headers['etag']
-    assert agents._put(reader, other, other_tag, [{'type': 'file', 'id': file_id}]).status_code == 403
+    assert agents._put(reader, other, agents._get(reader, other).headers['etag'], [_file(result)]).status_code == 403
     assert upload(result['receipt'], **options).status_code == 204
     assert not original.exists() and not index.exists() and agents._stored(target) == before
     with engine.connect() as db:
@@ -307,12 +306,9 @@ def publication(upload, selection, tmp_path, monkeypatch):
     ordinary = tmp_path / 'uploads'
     ordinary.mkdir()
     monkeypatch.setattr(provider, 'UPLOAD_DIR', ordinary)
-    tag = agents._get(reader, target).headers['etag']
-    try:
-        yield reader, target, tag, ordinary
-    finally:
-        with engine.begin() as db:
-            db.execute(delete(File).filter_by(user_id=reader.id))
+    yield reader, target, agents._get(reader, target).headers['etag'], ordinary
+    with engine.begin() as db:
+        db.execute(delete(File).filter_by(user_id=reader.id))
 
 
 def _file(result):
@@ -342,8 +338,7 @@ def test_publish_replay_unbind_reuse_and_delete(publication, upload, selection, 
     agents._put(reader, target, tag, items)  # Ignore the response. Recover solely through GET.
     assert agents._ok(agents._get(reader, target), expected) == tag
     assert agents._stored(target)[0].knowledge == [item, refs[0]]
-    headers = _session_headers(reader.id)
-    url = '/api/v1/files/' + item['id']
+    headers, url = _session_headers(reader.id), '/api/v1/files/' + item['id']
     assert get_client().get(url, headers=_session_headers(author.id)).status_code == 404
     (found,) = get_client().get('/api/v1/files/search?filename=secret.TXT', headers=headers).json()
     assert found['id'] == item['id'] and found['user_id'] == reader.id and found['data']['status'] == 'completed'
@@ -401,15 +396,15 @@ def test_publish_and_cancel_have_one_winner(publication, upload, first, by_key):
         'cancel': (upload, '' if by_key else result['receipt']),
         'save': (agents._put, reader, target, tag, [item, extra]),
     }
-    winner = calls.pop(first)
-    second, (request, *args) = calls.popitem()
+    second = 'save' if first == 'cancel' else 'cancel'
 
     def interleave(conn, cursor, sql, *args):
         if not results and sql.startswith('UPDATE model SET'):
             results[first] = None
-            results[first] = agents.await_only(asyncio.wait_for(asyncio.to_thread(*winner), 10))
+            results[first] = agents.await_only(asyncio.wait_for(asyncio.to_thread(*calls[first]), 10))
 
     with agents._observe(interleave):
+        request, *args = calls[second]
         results[second] = request(*args)
     assert results['cancel'].status_code == 204
     if first == 'cancel':
@@ -504,37 +499,45 @@ def test_publish_waits_for_processing_and_retains_private_data_on_copy_failure(p
     agents._ok(agents._put(reader, target, tag, [item]), [dict(item, name='secret.TXT')])
 
 
-@pytest.mark.parametrize('copy', [True, False])
-async def test_cancelled_publication_waits_for_actual_writer(publication, upload, monkeypatch, copy):
+@pytest.mark.parametrize('phase,deleting', [('copy', False), ('rollback', True), ('query', False), ('query', True)])
+async def test_cancelled_publication_waits_for_actual_writer(publication, upload, monkeypatch, phase, deleting):
     reader, target, tag, ordinary = publication
     item, before = _file(upload().json()), agents._stored(target)
-    name = 'upload_file' if copy else 'delete_file'
+    name = 'upload_file' if phase == 'copy' else 'delete_file'
     action, entered, release = getattr(provider.Storage, name), Event(), Event()
 
     def hold(*args):
-        result = action(*args)
+        result = action(*args) if args else None
         entered.set()
         assert release.wait(10)
         return result
 
-    monkeypatch.setattr(provider.Storage, name, hold)
+    def verify(conn, cursor, sql, params, *args):
+        if phase == 'query' and sql.startswith('SELECT file.id ') and params == (item['id'],):
+            agents.await_only(asyncio.to_thread(hold))
+
+    if phase != 'query':
+        monkeypatch.setattr(provider.Storage, name, hold)
     headers = {**_session_headers(reader.id), 'If-Match': tag}
-    refs = [item] if copy else [item, dict(item, id='missing')]
+    refs = [item] if phase == 'copy' else [item, dict(item, id='missing')]
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=get_client().app), base_url='http://test') as client:
-        owner = asyncio.create_task(client.put(agents._url(target), headers=headers, json={'knowledge': refs}))
-        try:
-            assert await asyncio.to_thread(entered.wait, 5)
-            owner.cancel()
-            await asyncio.sleep(0)
-            owner.cancel()
-            cancel = asyncio.create_task(asyncio.to_thread(upload, '')) if not copy else None
-            await asyncio.sleep(0.2)
-            assert not owner.done() and (copy or not cancel.done())
-        finally:
-            release.set()
-            await asyncio.gather(owner, return_exceptions=True)
+        with agents._observe(verify):
+            owner = asyncio.create_task(client.put(agents._url(target), headers=headers, json={'knowledge': refs}))
+            try:
+                assert await asyncio.to_thread(entered.wait, 5)
+                owner.cancel()
+                await asyncio.sleep(0)
+                owner.cancel()
+                cancel = asyncio.create_task(asyncio.to_thread(upload, '')) if deleting else None
+                await asyncio.sleep(0.2)
+                assert not owner.done() and (not cancel or not cancel.done())
+            finally:
+                release.set()
+                await asyncio.gather(owner, return_exceptions=True)
     assert owner.cancelled() and agents._stored(target) == before and not list(ordinary.iterdir())
-    if copy:
+    with engine.connect() as db:
+        assert not db.scalar(select(File.id).filter_by(id=item['id']))
+    if not cancel:
         agents._ok(agents._put(reader, target, tag, [item]), [dict(item, name='secret.TXT')])
     else:
         assert (await cancel).status_code == 204 and agents._put(reader, target, tag, [item]).status_code == 403

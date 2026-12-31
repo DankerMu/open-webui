@@ -484,30 +484,28 @@ async def publish_uploads(db, user, agent_id):
                 staged.append(pending)
         await db.flush()  # The normal resolver checks every file in this same snapshot.
 
-    async with _commit_uploads(db, staged, rollback, guard):
-        yield register
-
-
-@asynccontextmanager
-async def _commit_uploads(db, staged, rollback, guard):
     try:
-        async with db.begin():
-            yield
-            await db.flush()
-            for upload, _, _ in staged:
-                upload.path.rename(upload.published)
-                rollback.callback(upload.published.rename, upload.path)
+        await db.begin()
+        yield register
+        await db.flush()
+        for upload, _, _ in staged:
+            upload.path.rename(upload.published)
+            rollback.callback(upload.published.rename, upload.path)
+        await Upload._wait(db.commit())
     except BaseException:
-        if staged:
-            # The server can lose the commit acknowledgement. Never remove a registered original.
-            ids = [str(record.file_id) for _, record, _ in staged]
-            async with db.begin():
-                if await db.scalar(select(File.id).where(File.id.in_(ids))):
-                    raise
-        await Upload._wait(asyncio.to_thread(rollback.close))
+        await Upload._wait(_recover_publication(db, staged, rollback))
         raise
     else:
         for upload, _, locator in staged:
             _finish(upload, locator)
     finally:
         guard.close()
+
+
+async def _recover_publication(db, staged, rollback):
+    await db.rollback()
+    # A lost acknowledgement must not trigger deletion of an already committed original.
+    ids = [str(record.file_id) for _, record, _ in staged]
+    async with db.begin():
+        if not ids or not await db.scalar(select(File.id).where(File.id.in_(ids))):
+            await asyncio.to_thread(rollback.close)
