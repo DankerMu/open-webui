@@ -12,7 +12,7 @@ from open_webui.models.access_grants import AccessGrants
 from open_webui.models.agent_knowledge_config import AgentKnowledgeConfig as Choice
 from open_webui.models.config import Config
 from open_webui.models.files import File
-from open_webui.models.groups import Groups
+from open_webui.models.groups import Group, GroupMember
 from open_webui.models.knowledge import Knowledge
 from open_webui.models.models import Model, agent_generation, lock_models_for_write, uses_personal_knowledge
 from open_webui.models.notes import Note
@@ -36,6 +36,13 @@ class Reference(BaseModel, extra='forbid', frozen=True):
 class Selection(BaseModel, extra='forbid'):
     knowledge: list[Reference]
 
+    def for_identity(self, tag: str, if_match: list[str] | None) -> list[Reference]:
+        if if_match is None:
+            raise HTTPException(428, 'If-Match required')
+        if if_match != [tag]:
+            raise HTTPException(412, 'Reload the agent before saving')
+        return list(dict.fromkeys(self.knowledge))
+
 
 class NamedReference(Reference):
     name: str
@@ -50,7 +57,8 @@ _references = TypeAdapter(list[Reference])
 
 
 async def _selection(agent_id: str, user: UserModel, db: AsyncSession):
-    groups = {group.id for group in await Groups.get_groups_by_member_id(user.id, db=db)}
+    memberships = select(Group.id).join(GroupMember).where(GroupMember.user_id == user.id)
+    groups = set(await db.scalars(memberships.with_for_update(read=True, of=GroupMember)))
     principals = {'user_id': user.id, 'group_ids': groups}
     # Read identity, visibility and the user's row in one statement, even across same-ID recreation.
     query = (
@@ -61,6 +69,10 @@ async def _selection(agent_id: str, user: UserModel, db: AsyncSession):
     if user.role != 'admin' or not config.BYPASS_ADMIN_ACCESS_CONTROL:
         query = AccessGrants.has_permission_filter(db, query, Model, principals, 'model')
     row = (await db.execute(query)).one_or_none()
+    return _checked_selection(agent_id, row, principals)
+
+
+def _checked_selection(agent_id: str, row, principals: dict):
     if not row or not row.base_model_id:
         raise HTTPException(404, ERROR_MESSAGES.NOT_FOUND)
     meta, base_id, choice = row
@@ -123,6 +135,9 @@ async def get_personal_knowledge(
     id: str, response: Response, user=Depends(get_verified_user), db: AsyncSession = Depends(get_async_session)
 ) -> PersonalKnowledge:
     try:
+        if db.get_bind().dialect.name == 'sqlite':
+            # File grant checks may use other sessions, so a read snapshot alone cannot pin membership.
+            await (await db.connection()).exec_driver_sql('BEGIN IMMEDIATE')
         tag, choice, principals = await _selection(id, user, db)
         refs = _references.validate_python(choice.knowledge) if choice else []
         result = await _resolve(refs, user, principals, db)
@@ -149,12 +164,7 @@ async def replace_personal_knowledge(
             if role != user.role:
                 raise HTTPException(401, ERROR_MESSAGES.ACCESS_PROHIBITED)
             tag, choice, principals = await _selection(id, user, db)
-            if if_match is None:
-                raise HTTPException(428, 'If-Match required')
-            if if_match != [tag]:
-                raise HTTPException(412, 'Reload the agent before saving')
-
-            refs = list(dict.fromkeys(selection.knowledge))
+            refs = selection.for_identity(tag, if_match)
             result = await _resolve(refs, user, principals, db)
             if result.unavailable_count:
                 raise HTTPException(403, ERROR_MESSAGES.ACCESS_PROHIBITED)

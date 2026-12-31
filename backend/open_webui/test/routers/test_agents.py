@@ -13,6 +13,7 @@ from open_webui.internal.db import async_engine, engine
 from open_webui.models.access_grants import AccessGrants
 from open_webui.models.agent_knowledge_config import AgentKnowledgeConfig as Choice
 from open_webui.models.files import File
+from open_webui.models.groups import Groups
 from open_webui.models.knowledge import Knowledge
 from open_webui.models.models import Model, ModelForm, Models
 from open_webui.models.notes import Note
@@ -20,7 +21,9 @@ from open_webui.models.users import Users
 from open_webui.test.ocu_harness import _session_headers, _wait_in_sql_hook, get_client
 from open_webui.test.routers import test_models_access_update as routes
 from sqlalchemy import delete, event, insert, select, update
+from sqlalchemy.dialects import postgresql
 from sqlalchemy.exc import OperationalError
+from sqlalchemy.util.concurrency import await_only
 
 made, denied = routes.made, routes.denied
 MODE = {'knowledgeMode': 'user'}
@@ -394,6 +397,37 @@ def test_put_fault_rolls_back_and_allows_retry(selection, statement, sharing, mo
     assert _stored(target) == before
     _ok(_get(reader, target), _named(refs)[:2], 1)
     _saved(_put(reader, target, tag, refs[:2]), _named(refs)[:2])
+
+
+@pytest.mark.parametrize('sharing', [False, True])
+def test_membership_locks_belong_to_the_request_transaction(selection, sharing, monkeypatch):
+    monkeypatch.setattr('open_webui.internal.db.DATABASE_ENABLE_SESSION_SHARING', sharing)
+    _, reader, target, key, grant, refs = selection
+    tag = _get(reader, target).headers['etag']
+    statements = []
+
+    def observe(conn, _cursor, sql, _params, context, _many):
+        if 'JOIN group_member' in sql or sql.startswith('UPDATE agent_knowledge_config'):
+            query = context.compiled.statement.compile(dialect=postgresql.dialect())
+            statements.append((conn.get_transaction(), str(query)))
+        if statements and sql.startswith('UPDATE model SET'):
+            # Commit the removal and new grant independently before the second PUT gets SQLite's writer.
+            assert await_only(Groups.remove_users_from_group(grant['principal_id'], [reader.id]))
+            assert await_only(AccessGrants.set_access_grants('knowledge', key, [grant]))
+
+    event.listen(async_engine.sync_engine, 'before_cursor_execute', observe)
+    try:
+        _saved(_put(reader, target, tag, refs[:1]), _named(refs)[:1])
+        before = _stored(target)
+        run(AccessGrants.revoke_all_access('knowledge', key))
+        response = _put(reader, target, tag, refs[:1] * 2)
+        assert response.status_code == 403 and 'Library' not in response.text and _stored(target) == before
+        _ok(_get(reader, target), [], 1)
+    finally:
+        event.remove(async_engine.sync_engine, 'before_cursor_execute', observe)
+    (membership, put), (write, _), (_, denied), (_, get) = statements
+    assert membership is write and write is not None
+    assert all('FOR SHARE OF group_member' in query for query in (put, denied, get))
 
 
 def _while_waiting(change, reader, target, tag, refs):

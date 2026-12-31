@@ -20,6 +20,8 @@ references: docs/plans/2026-12-08-agent-platform.md, webui-agent-knowledge D2/D6
 
 保存与[智能体清理](../architecture/2026-12-31-agent-choice-cleanup.md)共用模型写锁。SQLite 先取得写事务，PostgreSQL 锁定模型行。事务内还锁定并复核账号，以配合[注销清理](../architecture/2026-12-31-account-choice-cleanup.md)。沿用读取入口的智能体资格、模式和资料读权判定。目标符合条件后，缺少版本返回 428，版本不匹配返回 412，须重新读取。任一资料不可用统一返回 403。全部通过才替换本人对该智能体的选择，写入失败时整组回滚。
 
+GET 与 PUT 在各自的事务内联查仍存在的组和成员关系。PostgreSQL 对成员行加共享锁，防止把已撤销的成员资格与稍后新增的组授权拼在一起。SQLite 的文件授权查询可能另开会话，因此 GET 也先保留写锁，代价是其他写入须等读取结束。
+
 ## Alternatives considered
 
 逐项保存会在中途失败时丢失上次完整选择。仅在加锁前比较版本无法防止检查后换主。把配置更新时间当作身份版本会阻止同一智能体上的正常重复保存。
