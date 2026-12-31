@@ -200,6 +200,30 @@ def test_dependency_error_is_private_and_can_retry(service, upload, tmp_path, mo
     assert _text(next(tmp_path.rglob('index'))) == [('recovered',)]
 
 
+def _mineru_cloud(service, *, fail_first=False):
+    archive = io.BytesIO()
+    with zipfile.ZipFile(archive, 'w') as output:
+        output.writestr('result.md', 'cloud text')
+    batches = []
+
+    def extract(options):
+        if 'json' in options:
+            batches.append(options['json'])
+            if fail_first and len(batches) == 1:
+                return {'code': 1, 'msg': 'upload URL unavailable'}
+            return {'code': 0, 'data': {'batch_id': 'batch', 'file_urls': ['https://upload.invalid']}}
+        if 'data' in options:
+            return {}
+        if 'headers' in options:
+            name = batches[-1]['files'][0]['name']
+            ready = {'file_name': name, 'state': 'done', 'full_zip_url': 'https://result.invalid'}
+            return {'code': 0, 'data': {'extract_result': [ready]}}
+        return archive.getvalue()
+
+    service('mineru', extract)
+    return batches
+
+
 def test_cloud_output_does_not_depend_on_shared_zip_cleanup(service, upload, tmp_path, monkeypatch):
     monkeypatch.setitem(Config.DEFAULTS, 'rag.mineru_api_mode', 'cloud')
     monkeypatch.setattr(tempfile, 'tempdir', str(tmp_path))
@@ -211,28 +235,63 @@ def test_cloud_output_does_not_depend_on_shared_zip_cleanup(service, upload, tmp
         return unlink(path, *args, **kwargs)
 
     monkeypatch.setattr(os, 'unlink', refuse_zip)
-    archive = io.BytesIO()
-    with zipfile.ZipFile(archive, 'w') as output:
-        output.writestr('result.md', 'cloud text')
-    names = []
-
-    def extract(options):
-        if 'json' in options:
-            names.append(options['json']['files'][0]['name'])
-            return {'code': 0, 'data': {'batch_id': 'batch', 'file_urls': ['https://upload.invalid']}}
-        if 'data' in options:
-            return {}
-        if 'headers' in options:
-            ready = {'file_name': names[0], 'state': 'done', 'full_zip_url': 'https://result.invalid'}
-            return {'code': 0, 'data': {'extract_result': [ready]}}
-        return archive.getvalue()
-
-    service('mineru', extract)
+    batches = _mineru_cloud(service)
     assert upload(**PDF).status_code == 200
-    assert Path(names[0]).suffix == '.pdf'
+    assert Path(batches[0]['files'][0]['name']).suffix == '.pdf'
     assert _text(next(tmp_path.rglob('index'))) == [('cloud text',)]
     assert upload('').status_code == 204
     assert not list(tmp_path.rglob('*.zip'))
+
+
+def _ordinary_pdf(tmp_path):
+    path = tmp_path / 'ordinary.pdf'
+    path.write_bytes(PDF['data'])
+    loader = build_loader_from_config(None, run(get_loader_config()))
+    (document,) = run(loader.aload(path.name, PDF['mime'], str(path)))
+    return document.page_content
+
+
+def test_mineru_cloud_page_ranges_survive_failure_retry_and_ordinary_upload(service, upload, tmp_path, monkeypatch):
+    expected = {'page_ranges': '1-2', 'language': 'fr', 'enable_ocr': True}
+    monkeypatch.setitem(Config.DEFAULTS, 'rag.mineru_api_mode', 'cloud')
+    monkeypatch.setitem(Config.DEFAULTS, 'rag.mineru_params', expected.copy())
+    batches = _mineru_cloud(service, fail_first=True)
+
+    assert upload(**PDF).status_code == 502
+    _no_payload(tmp_path)
+    snapshots = [Config.DEFAULTS['rag.mineru_params'].copy()]
+    assert upload(**PDF).status_code == 200
+    assert _text(next(tmp_path.rglob('index'))) == [('cloud text',)]
+    snapshots.append(Config.DEFAULTS['rag.mineru_params'].copy())
+    assert _ordinary_pdf(tmp_path) == 'cloud text'
+    snapshots.append(Config.DEFAULTS['rag.mineru_params'].copy())
+
+    assert [batch['files'][0].get('page_ranges') for batch in batches] == ['1-2'] * 3
+    for batch in batches:
+        assert 'page_ranges' not in batch and batch['language'] == 'fr'
+        assert batch['files'][0]['is_ocr'] is True and batch['enable_ocr'] is True
+    assert batches[-1]['files'][0]['name'] == 'ordinary.pdf'
+    assert snapshots == [expected] * 3
+
+
+def test_mineru_local_page_parameters_stay_local_and_preserve_defaults(service, upload, tmp_path, monkeypatch):
+    local = {'start_page_id': 2, 'end_page_id': 5, 'language': 'fr', 'enable_table': False}
+    expected = {**local, 'page_ranges': '1-2'}
+    monkeypatch.setitem(Config.DEFAULTS, 'rag.mineru_api_mode', 'local')
+    monkeypatch.setitem(Config.DEFAULTS, 'rag.mineru_params', expected.copy())
+    forms = []
+
+    def extract(options):
+        forms.append(options['data'])
+        return {'results': {'item': {'md_content': 'local text'}}}
+
+    service('mineru', extract)
+    assert upload(**PDF).status_code == 200
+    assert _text(next(tmp_path.rglob('index'))) == [('local text',)]
+    after_private = Config.DEFAULTS['rag.mineru_params'].copy()
+    assert _ordinary_pdf(tmp_path) == 'local text'
+    assert forms == [{**local, 'return_md': 'true'}] * 2
+    assert after_private == expected and Config.DEFAULTS['rag.mineru_params'] == expected
 
 
 @pytest.mark.parametrize('engine', ['external', 'paddleocr_vl'])

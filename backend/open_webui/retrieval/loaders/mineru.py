@@ -38,8 +38,8 @@ class MinerULoader(ExtractionResultMixin):
         self.timeout = timeout
         self.max_markdown_bytes = max_markdown_bytes
 
-        # Parse params dict with defaults
-        self.params = params or {}
+        # Config may return shared defaults. Extract per-file page ranges only from our copy.
+        self.params = dict(params or {})
         self.enable_ocr = self.params.get('enable_ocr', False)
         self.enable_formula = self.params.get('enable_formula', True)
         self.enable_table = self.params.get('enable_table', True)
