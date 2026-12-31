@@ -57,3 +57,12 @@
 - Blast radius: 模型读回可能泄露作者绑定，清空绑定又可能开放全库检索和独立文件、笔记读取。
 - Selected risk packs: Public API, Auth, Shared state, Error handling, Legacy compatibility
 - Evidence floor: [任务 4.1](tasks.md) 的模型读取、冷热缓存与空范围聊天回归，后端测试、覆盖门禁和冒烟。
+
+### #1442 · 自配智能体的文件授权
+
+- Issue type: bugfix
+- Fixture level: expanded
+- Upstream suggested level: expanded (agree)
+- Blast radius: 残留附件可能让智能体所有者或获分享者读写他人的文件，误过滤则会切断合法分享。
+- Selected risk packs: Auth, Public API, Shared state, Legacy compatibility, Error handling, Documentation
+- Evidence floor: [任务 3.1](tasks.md) 的真实文件授权、接口拒绝与独立授权对照，后端测试、覆盖及冒烟。

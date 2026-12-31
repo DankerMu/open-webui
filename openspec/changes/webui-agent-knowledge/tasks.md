@@ -56,13 +56,20 @@ Minimal mergeable slice: atomic: 同一合并函数的正反例。
 - 当前：模型文件反查会命中所有直接文件。
 - 排除：修改文件原件。
 
-- [ ] 3.1 反查时忽略精确自配智能体的全部遗留附件。用 `make test-backend` 验证。
+- [x] 3.1 反查时忽略精确自配智能体的全部遗留附件。用 `make test-backend` 验证。
 
 验收：仅凭残留绑定不能读，另有合法授权仍能读；随附、异常模式和个人选择均不扩大授权。
 
 Suggested fixture level: expanded - 反查谓词必须覆盖各授权分支。
 
 Minimal mergeable slice: atomic: 反查谓词必须覆盖各授权分支。
+
+**#1442 验证范围**（仅 3.1）
+
+- 选用 Auth、Public API、Error handling。用真实测试库和会话验证多份残留文件，包括智能体所有者读取他人文件、按人、组和公开分享、文件与智能体同主时的分享写权。仅有残留或个人选择时读写判定为否，文件读取返回 404 且不泄露内容，未登录仍为 401。文件所有者及独立合法读权仍可读到原内容。
+- 选用 Shared state、Legacy compatibility。同一文件同时挂在自配和随附智能体，分别核对有无随附授权的用户，撤销独立授权后恢复拒绝。核对显式 bundled、缺省、大小写或空白不符、非字符串及普通大模型，保持原直接文件匹配和写权限制。并发读取不串权，拒绝前后原件和授权不变，反查无写事务需要回滚。
+- 选用 Documentation。记录授权边界与回退风险。运行 `make test-backend`、`make lint-scoped`、`make coverage-gate PART=backend`、`make smoke`、`make doc-gate`、`make decisions-verify`。文件授权矩阵由后端回归证明，冒烟只验证已有流程。
+- 未选 Config、File IO、Schema、Resource limits、Release。沿用现有查询范围和接口结构，不改变文件存取、表结构、配置、依赖或部署。
 
 ## 4. [webui] 隔离自配残留并默认关闭越界读取
 
