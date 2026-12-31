@@ -81,7 +81,7 @@ from open_webui.tasks import clear_response_stream, save_response_stream
 from open_webui.utils.access_control import has_connection_access, has_permission
 from open_webui.utils.access_control.files import get_owner_accessible_folder_files
 from open_webui.utils.access_control.folders import has_folder_access
-from open_webui.utils.agent_knowledge import prepare_agent_knowledge, without_attachments
+from open_webui.utils.agent_knowledge import prepare_agent_knowledge, response_history, without_attachments
 from open_webui.utils.agent_publish import distinct_ids
 from open_webui.utils.ask_user import stage_ask_user_tool_calls
 from open_webui.utils.chat import generate_chat_completion
@@ -3661,7 +3661,7 @@ async def background_tasks_handler(ctx):
     messages = []
 
     if is_saved_chat_id(metadata.get('chat_id')):
-        messages_map = await Chats.get_messages_map_by_chat_id(metadata['chat_id'])
+        messages_map = await response_history(metadata)
         if not messages_map:
             # Chat was deleted while the response was streaming — skip background tasks
             return
@@ -3932,7 +3932,7 @@ async def outlet_filter_handler(ctx):
             if not message_list:
                 return
         else:
-            messages_map = await Chats.get_messages_map_by_chat_id(chat_id)
+            messages_map = await response_history(metadata)
             if not messages_map:
                 return
 
