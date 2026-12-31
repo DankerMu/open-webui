@@ -48,3 +48,12 @@
 - Blast radius: 全局默认值可能使没有显式声明模式的智能体意外改用自配。
 - Selected risk packs: Public API, Shared state, Config, Legacy compatibility
 - Evidence floor: [任务 2.1](tasks.md) 的模型列表响应回归、后端测试及覆盖门禁。
+
+### #1443 · 自配模型读取与空范围
+
+- Issue type: bugfix
+- Fixture level: expanded
+- Upstream suggested level: expanded (agree)
+- Blast radius: 模型读回可能泄露作者绑定，清空绑定又可能开放全库检索和独立文件、笔记读取。
+- Selected risk packs: Public API, Auth, Shared state, Error handling, Legacy compatibility
+- Evidence floor: [任务 4.1](tasks.md) 的模型读取、冷热缓存与空范围聊天回归，后端测试、覆盖门禁和冒烟。

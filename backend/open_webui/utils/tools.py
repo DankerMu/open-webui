@@ -101,6 +101,7 @@ from open_webui.tools.builtin import (
     write_note,
 )
 from open_webui.utils.access_control import has_access, has_connection_access, has_permission
+from open_webui.utils.agent_knowledge import READERS
 from open_webui.utils.chat_id import is_saved_chat_id
 from open_webui.utils.headers import (
     bearer_auth_header,
@@ -601,9 +602,6 @@ async def get_builtin_tools(
     ):
         builtin_functions.extend([list_chat_files, query_chat_files, grep_chat_files, view_file])
 
-    # Knowledge base tools - conditional injection based on model knowledge
-    # If model has attached knowledge (any type), only provide query_knowledge_files
-    # Otherwise, provide all KB browsing tools
     model_knowledge = get_attached_knowledge(model, metadata)
     if is_builtin_tool_enabled('knowledge'):
         from open_webui.env import ENABLE_KB_EXEC
@@ -769,6 +767,8 @@ async def get_builtin_tools(
         builtin_functions = [func for func in builtin_functions if func.__name__ not in MUTATING_MEMORY_TOOLS]
 
     for func in builtin_functions:
+        if metadata.get('knowledge_restricted') and func.__name__ in READERS:
+            continue
         callable = await get_async_tool_function_and_apply_extra_params(
             func,
             {

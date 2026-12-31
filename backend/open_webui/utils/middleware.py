@@ -81,6 +81,7 @@ from open_webui.tasks import clear_response_stream, save_response_stream
 from open_webui.utils.access_control import has_connection_access, has_permission
 from open_webui.utils.access_control.files import get_owner_accessible_folder_files
 from open_webui.utils.access_control.folders import has_folder_access
+from open_webui.utils.agent_knowledge import prepare_agent_knowledge, response_history, without_attachments
 from open_webui.utils.agent_publish import distinct_ids
 from open_webui.utils.ask_user import stage_ask_user_tool_calls
 from open_webui.utils.chat import generate_chat_completion
@@ -1780,7 +1781,7 @@ async def chat_image_generation_handler(request: Request, form_data: dict, extra
         **({'channel_id': chat_id.removeprefix('channel:')} if is_channel_chat else {'chat_id': chat_id}),
     }
 
-    if not is_saved_chat_id(chat_id):
+    if metadata.get('knowledge_restricted') or not is_saved_chat_id(chat_id):
         message_list = form_data.get('messages', [])
     else:
         chat = await Chats.get_chat_by_id_and_user_id(chat_id, user.id)
@@ -1792,7 +1793,7 @@ async def chat_image_generation_handler(request: Request, form_data: dict, extra
     user_message = get_last_user_message(message_list)
 
     prompt = user_message
-    message_images = get_images_from_messages(message_list)
+    message_images = [] if metadata.get('knowledge_restricted') else get_images_from_messages(message_list)
 
     # Limit to first 2 sets of images
     # We may want to change this in the future to allow more images
@@ -2368,10 +2369,6 @@ async def process_chat_payload(request, form_data, user, metadata, model):
     if not isinstance(metadata.get('chat_id'), str):
         metadata['chat_id'] = ''
 
-    # Pipeline Inlet -> Filter Inlet -> Chat Memory -> Chat Web Search -> Chat Image Generation
-    # -> Chat Code Interpreter (Form Data Update) -> (Default) Chat Tools Function Calling
-    # -> Chat Files
-
     # Arena model resolution — pick the sub-model now so all downstream
     # processing (knowledge, capabilities, tools, params) uses its settings
     # instead of the empty arena wrapper.
@@ -2396,11 +2393,14 @@ async def process_chat_payload(request, form_data, user, metadata, model):
             selected_model_id = random.choice(arena_model_ids)
 
         selected_model = request.app.state.MODELS.get(selected_model_id)
-        if selected_model:
+        if selected_model and selected_model.get('owned_by') != 'arena':
             model = selected_model
             form_data['model'] = selected_model_id
             metadata['selected_model_id'] = selected_model_id
+        else:
+            raise ValueError('Unresolved arena model')
 
+    model, restricted = await prepare_agent_knowledge(form_data, metadata, model)
     # Captured before apply_params_to_form_data pops 'params'; populates metadata['system_prompt'] below
     model_system_prompt = (form_data.get('params') or {}).get('system')
 
@@ -2436,7 +2436,7 @@ async def process_chat_payload(request, form_data, user, metadata, model):
                     for f in message.get('files', [])
                     if f.get('type') == 'image' or (f.get('content_type') or '').startswith('image/')
                 ]
-                if message.get('role') == 'user' and image_files:
+                if not restricted and message.get('role') == 'user' and image_files:
                     text_content = message.get('content', '')
                     if isinstance(text_content, str):
                         message['content'] = [
@@ -2453,6 +2453,8 @@ async def process_chat_payload(request, form_data, user, metadata, model):
                 # Strip files field — it's been incorporated into content
                 message.pop('files', None)
 
+    if restricted:
+        form_data['messages'] = sanitize_tool_pairs([without_attachments(m) for m in form_data.get('messages', [])])
     if regeneration_prompt:
         form_data['messages'].append({'role': 'user', 'content': regeneration_prompt})
 
@@ -2565,7 +2567,7 @@ async def process_chat_payload(request, form_data, user, metadata, model):
         if folder and folder.data:
             if 'system_prompt' in folder.data:
                 form_data = await apply_system_prompt_to_body(folder.data['system_prompt'], form_data, metadata, user)
-            if 'files' in folder.data:
+            if not restricted and 'files' in folder.data:
                 if metadata.get('params', {}).get('function_calling') == 'legacy':
                     form_data['files'] = [
                         {'type': 'folder', 'id': folder.id},
@@ -2644,6 +2646,8 @@ async def process_chat_payload(request, form_data, user, metadata, model):
         except Exception as e:
             raise Exception(f'{e}')
 
+    if restricted:
+        form_data.pop('files', None)  # Only this turn's server-side web search may add retrieval inputs.
     features = form_data.pop('features', None) or {}
     extra_params['__features__'] = features
     if features:
@@ -2741,7 +2745,7 @@ async def process_chat_payload(request, form_data, user, metadata, model):
 
     is_note_chat = bool(chat and (chat.meta or {}).get('internal') is True and (chat.meta or {}).get('type') == 'note')
 
-    if is_note_chat:
+    if is_note_chat and not restricted:
         note_id = (chat.meta or {}).get('note_id')
         note = await Notes.get_note_by_id(note_id) if note_id else None
         if note and (
@@ -2815,13 +2819,8 @@ async def process_chat_payload(request, form_data, user, metadata, model):
         if fallback:
             set_last_user_message_content(fallback, form_data['messages'])
             prompt = fallback
-    # TODO: re-enable URL extraction from prompt
-    # urls = []
-    # if prompt and len(prompt or "") < 500 and (not files or len(files) == 0):
-    #     urls = extract_urls(prompt)
 
     if files:
-        # files = [*files, *[{"type": "url", "url": url, "name": url} for url in urls]]
         # Remove duplicate files based on their content
         files = list({json.dumps(f, sort_keys=True): f for f in files}.values())
 
@@ -2917,7 +2916,7 @@ async def process_chat_payload(request, form_data, user, metadata, model):
                     user,
                     {
                         **extra_params,
-                        '__model__': models[task_model_id],
+                        '__model__': model if restricted else models[task_model_id],
                         '__messages__': form_data['messages'],
                         '__files__': metadata.get('files', []),
                     },
@@ -2979,9 +2978,7 @@ async def process_chat_payload(request, form_data, user, metadata, model):
         # Inject builtin tools for native function calling based on enabled features and model capability.
         # Only inject when the request originates from the UI (identified by session_id).
         # API callers don't expect hidden tools; they can explicitly request tools via tool_ids.
-        if use_builtin_tools:
-            # Add file context to user messages
-            chat_id = metadata.get('chat_id')
+        if use_builtin_tools and not restricted:
             form_data['messages'] = await add_file_context(form_data.get('messages', []), chat_id, user)
 
             if (model.get('info', {}).get('meta', {}).get('builtinTools') or {}).get('knowledge', True):
@@ -3005,6 +3002,7 @@ async def process_chat_payload(request, form_data, user, metadata, model):
                         append=True,
                     )
 
+        if use_builtin_tools:
             builtin_tools = await get_builtin_tools(
                 request,
                 {
@@ -3383,6 +3381,8 @@ async def drain_approved_tool_calls(request, form_data, user, model, metadata) -
             assistant_message = await Chats.get_message_by_id_and_message_id(chat_id, message_id)
             if assistant_message:
                 db_messages.append({k: v for k, v in assistant_message.items() if k in MESSAGE_REPLAY_KEYS})
+            if metadata.get('knowledge_restricted'):
+                db_messages = [without_attachments(m) for m in db_messages]
             for message in db_messages:
                 output = message.get('output')
                 # reasoning_details can be model/provider-bound, so only replay them
@@ -3661,7 +3661,7 @@ async def background_tasks_handler(ctx):
     messages = []
 
     if is_saved_chat_id(metadata.get('chat_id')):
-        messages_map = await Chats.get_messages_map_by_chat_id(metadata['chat_id'])
+        messages_map = await response_history(metadata)
         if not messages_map:
             # Chat was deleted while the response was streaming — skip background tasks
             return
@@ -3928,14 +3928,10 @@ async def outlet_filter_handler(ctx):
                         **assistant_message,
                     }
                 )
-
             if not message_list:
                 return
         else:
-            messages_map = await Chats.get_messages_map_by_chat_id(chat_id)
-            if not messages_map:
-                return
-
+            messages_map = await response_history(metadata)
             message_list = get_message_list(messages_map, message_id)
             if not message_list:
                 return
@@ -3992,6 +3988,7 @@ async def outlet_filter_handler(ctx):
 
         if outlet_result and outlet_result.get('messages'):
             if not is_unsaved_chat and messages_map:
+                changed = []
                 for message in outlet_result['messages']:
                     outlet_message_id = message.get('id')
                     if outlet_message_id and outlet_message_id in messages_map:
@@ -4005,6 +4002,7 @@ async def outlet_filter_handler(ctx):
                             'output'
                         )
                         if content_changed or output_changed:
+                            changed.append(message)
                             message_update = {
                                 'originalContent': original_content,
                                 **({'output': message['output']} if output_changed else {}),
@@ -4016,6 +4014,8 @@ async def outlet_filter_handler(ctx):
                                 outlet_message_id,
                                 message_update,
                             )
+                if metadata.get('knowledge_restricted'):
+                    outlet_result['messages'] = changed
 
             if event_emitter:
                 await event_emitter(

@@ -1547,7 +1547,9 @@ async def chat_completion(
 
     async def process_chat(request, form_data, user, metadata, model, tasks=None):
         try:
+            metadata['model'] = model
             form_data, metadata, events = await process_chat_payload(request, form_data, user, metadata, model)
+            model = metadata['model']
 
             if await drain_approved_tool_calls(request, form_data, user, model, metadata):
                 return {'status': True, 'chat_id': metadata.get('chat_id'), 'paused': True}
@@ -1709,27 +1711,25 @@ async def chat_completion(
             if not assistant_message_id:
                 continue
 
-            # Per-model metadata: own message_id + model
             per_model_metadata = {
                 **metadata,
                 'message_id': assistant_message_id,
                 'task_id': str(uuid4()),
             }
 
-            # Per-model form_data: own model
             model_form_data = {
                 **form_data,
                 'model': target_model_id,
                 'metadata': per_model_metadata,
             }
 
-            # Resolve the model object for this specific model
             resolved_model = request.app.state.MODELS.get(target_model_id, model)
 
             # Only the first model runs chat-level background tasks;
             # subsequent models only run follow-ups.
+            state = {**request.scope['state'], 'metadata': per_model_metadata}
             process = process_chat(
-                request,
+                Request({**request.scope, 'state': state}, request.receive),
                 model_form_data,
                 user,
                 per_model_metadata,

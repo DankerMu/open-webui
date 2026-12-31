@@ -239,7 +239,7 @@ async def get_all_models(request, refresh: bool = False, user: UserModel = None)
                 **({'loaded': base_model.get('loaded')} if base_model and base_model.get('loaded') is not None else {}),
             }
 
-            info = custom_model.model_dump()
+            info = custom_model.model_dump(mode='json')
             # An agent has no hidden state; a row stored with the key before #1073 is listed too.
             info['meta'].pop('hidden', None)
             schema = get_chat_variables_schema(custom_model.params.model_dump().get('system'))
