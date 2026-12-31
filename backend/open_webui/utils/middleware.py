@@ -3928,14 +3928,10 @@ async def outlet_filter_handler(ctx):
                         **assistant_message,
                     }
                 )
-
             if not message_list:
                 return
         else:
             messages_map = await response_history(metadata)
-            if not messages_map:
-                return
-
             message_list = get_message_list(messages_map, message_id)
             if not message_list:
                 return
@@ -3992,6 +3988,7 @@ async def outlet_filter_handler(ctx):
 
         if outlet_result and outlet_result.get('messages'):
             if not is_unsaved_chat and messages_map:
+                changed = []
                 for message in outlet_result['messages']:
                     outlet_message_id = message.get('id')
                     if outlet_message_id and outlet_message_id in messages_map:
@@ -4005,6 +4002,7 @@ async def outlet_filter_handler(ctx):
                             'output'
                         )
                         if content_changed or output_changed:
+                            changed.append(message)
                             message_update = {
                                 'originalContent': original_content,
                                 **({'output': message['output']} if output_changed else {}),
@@ -4016,6 +4014,8 @@ async def outlet_filter_handler(ctx):
                                 outlet_message_id,
                                 message_update,
                             )
+                if metadata.get('knowledge_restricted'):
+                    outlet_result['messages'] = changed
 
             if event_emitter:
                 await event_emitter(
