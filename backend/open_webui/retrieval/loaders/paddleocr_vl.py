@@ -61,7 +61,9 @@ class PaddleOCRVLLoader(ExtractionResultMixin):
         }
 
         try:
-            response = requests.post(f'{self.api_url}/layout-parsing', json=payload, headers=headers)
+            response = requests.post(
+                f'{self.api_url}/layout-parsing', json=payload, headers=headers, **self.request_options()
+            )
             response.raise_for_status()
 
             result = self.checked_result(response.json()).get('result', {})

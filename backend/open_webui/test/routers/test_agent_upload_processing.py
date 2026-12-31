@@ -274,13 +274,14 @@ def test_mislabeled_video_uses_text_type(service, upload, tmp_path):
     assert _text(next(tmp_path.rglob('index'))) == [('private needle',)]
 
 
-def test_stt_receives_audio_and_only_transcript_is_indexed(service, upload, tmp_path, monkeypatch):
+@pytest.mark.parametrize('configured', [None, 7])
+def test_stt_receives_audio_and_only_transcript_is_indexed(service, upload, tmp_path, monkeypatch, configured):
     previous = session_pool._session
     raw = io.BytesIO()
     with wave.open(raw, 'wb') as wav:
         wav.setparams((1, 2, 8000, 0, 'NONE', ''))
         wav.writeframes(bytes(64))
-    sent = []
+    sent, limits = [], []
 
     class Response:
         status = 200
@@ -292,6 +293,7 @@ def test_stt_receives_audio_and_only_transcript_is_indexed(service, upload, tmp_
             return {'results': {'channels': [{'alternatives': [{'transcript': 'spoken text'}]}]}}
 
     async def post(url, **options):
+        limits.append(options.get('timeout'))
         sent.append((options['headers']['Content-Type'], options['data']))
         return Response()
 
@@ -299,6 +301,7 @@ def test_stt_receives_audio_and_only_transcript_is_indexed(service, upload, tmp_
         return SimpleNamespace(post=post)
 
     monkeypatch.setattr(audio, 'get_session', get_session)
+    monkeypatch.setattr(audio, 'AIOHTTP_CLIENT_TIMEOUT', configured)
     monkeypatch.setattr(audio, 'BYPASS_PYDUB_PREPROCESSING', True)
     monkeypatch.setitem(Config.DEFAULTS, 'audio.stt.supported_content_types', ['audio/wav'])
     monkeypatch.setitem(Config.DEFAULTS, 'audio.stt.engine', 'deepgram')
@@ -309,6 +312,14 @@ def test_stt_receives_audio_and_only_transcript_is_indexed(service, upload, tmp_
     assert upload(response.json()['receipt']).status_code == 204
     _no_payload(tmp_path)
     assert session_pool._session is previous
+    (limit,) = limits
+    assert limit and 0 < limit.connect <= limit.total < float('inf') and 0 < limit.sock_read <= limit.total
+    if configured:
+        assert limit.total <= configured
+    path = tmp_path / 'ordinary.wav'
+    path.write_bytes(raw.getvalue())
+    assert run(audio.transcribe(None, str(path))) == {'text': 'spoken text'}
+    assert limits[-1] is None and session_pool._session is previous
 
 
 @pytest.mark.parametrize('phase', ['registration', 'indexed'])

@@ -644,11 +644,11 @@ async def _transcribe_whisper(request, file_path, languages, file_dir, id):
     return data
 
 
-async def _transcribe_openai(request, file_path, filename, languages, file_dir, id, user=None):
+async def _transcribe_openai(post, file_path, filename, languages, file_dir, id, user=None):
     """Transcribe audio via an OpenAI-compatible STT endpoint."""
     r = None
     try:
-        session = await get_session()
+        post = post or (await get_session()).post
         api_key = await Config.get('audio.stt.openai.api_key')
         api_base_url = await Config.get('audio.stt.openai.api_base_url')
         request_format = (await Config.get('audio.stt.openai.api_request_format') or 'multipart').lower()
@@ -670,7 +670,7 @@ async def _transcribe_openai(request, file_path, filename, languages, file_dir, 
                         'format': 'ogg' if ext == 'oga' else ext,
                     }
 
-                r = await session.post(
+                r = await post(
                     url=f'{api_base_url}/audio/transcriptions',
                     headers={**headers, 'Content-Type': 'application/json'},
                     json=payload,
@@ -688,7 +688,7 @@ async def _transcribe_openai(request, file_path, filename, languages, file_dir, 
 
                 form_data.add_field('file', audio_chunks(), filename=filename)
 
-                r = await session.post(
+                r = await post(
                     url=f'{api_base_url}/audio/transcriptions',
                     headers=headers,
                     data=form_data,
@@ -719,7 +719,7 @@ async def _transcribe_openai(request, file_path, filename, languages, file_dir, 
         raise Exception(detail if detail else 'Open WebUI: Server Connection Error')
 
 
-async def _transcribe_deepgram(request, file_path, languages, file_dir, id):
+async def _transcribe_deepgram(post, file_path, languages, file_dir, id):
     """Transcribe audio via the Deepgram listen API with language fallback."""
     content_type = mimetypes.guess_type(file_path)[0] or 'audio/wav'
 
@@ -731,7 +731,7 @@ async def _transcribe_deepgram(request, file_path, languages, file_dir, id):
 
     r = None
     try:
-        session = await get_session()
+        post = post or (await get_session()).post
         for lang in languages:
             query: dict = {'smart_format': 'true'}
             if stt_model:
@@ -739,7 +739,7 @@ async def _transcribe_deepgram(request, file_path, languages, file_dir, id):
             if lang:
                 query['language'] = lang
 
-            r = await session.post(
+            r = await post(
                 'https://api.deepgram.com/v1/listen',
                 headers={'Authorization': f'Token {api_key}', 'Content-Type': content_type},
                 params=query,
@@ -785,7 +785,7 @@ async def _transcribe_deepgram(request, file_path, languages, file_dir, id):
         raise Exception(detail)
 
 
-async def _transcribe_azure(request, file_path, filename, file_dir, id):
+async def _transcribe_azure(post, file_path, filename, file_dir, id):
     """Transcribe audio via Azure Cognitive Services batch transcription."""
     if not os.path.isfile(file_path):
         raise HTTPException(status_code=400, detail='Audio file not found')
@@ -838,7 +838,7 @@ async def _transcribe_azure(request, file_path, filename, file_dir, id):
 
     r = None
     try:
-        session = await get_session()
+        post = post or (await get_session()).post
         form_data = aiohttp.FormData()
         form_data.add_field('definition', definition)
 
@@ -848,7 +848,7 @@ async def _transcribe_azure(request, file_path, filename, file_dir, id):
                     yield chunk
 
         form_data.add_field('audio', audio_chunks(), filename=filename)
-        r = await session.post(
+        r = await post(
             url=endpoint,
             data=form_data,
             headers={'Ocp-Apim-Subscription-Key': api_key},
@@ -907,32 +907,29 @@ async def _transcribe_azure(request, file_path, filename, file_dir, id):
         )
 
 
-async def transcription_handler(request, file_path, metadata, user=None):
+async def transcription_handler(request, file_path, metadata, user=None, post=None):
     filename = os.path.basename(file_path)
     file_dir = os.path.dirname(file_path)
     id = filename.split('.')[0]
 
     metadata = metadata or {}
 
-    languages = [
-        metadata.get('language', None) if not WHISPER_LANGUAGE else WHISPER_LANGUAGE,
-        None,  # Always fallback to None in case transcription fails
-    ]
-
-    if await Config.get('audio.stt.engine') == '':
+    languages = [WHISPER_LANGUAGE or metadata.get('language'), None]  # Retry without a language hint.
+    engine = await Config.get('audio.stt.engine')
+    if engine == '':
         return await _transcribe_whisper(request, file_path, languages, file_dir, id)
-    elif await Config.get('audio.stt.engine') == 'openai':
-        return await _transcribe_openai(request, file_path, filename, languages, file_dir, id, user)
-    elif await Config.get('audio.stt.engine') == 'deepgram':
-        return await _transcribe_deepgram(request, file_path, languages, file_dir, id)
-    elif await Config.get('audio.stt.engine') == 'azure':
-        return await _transcribe_azure(request, file_path, filename, file_dir, id)
+    elif engine == 'openai':
+        return await _transcribe_openai(post, file_path, filename, languages, file_dir, id, user)
+    elif engine == 'deepgram':
+        return await _transcribe_deepgram(post, file_path, languages, file_dir, id)
+    elif engine == 'azure':
+        return await _transcribe_azure(post, file_path, filename, file_dir, id)
 
-    elif await Config.get('audio.stt.engine') == 'mistral':
-        return await _transcribe_mistral(request, file_path, filename, metadata, file_dir, id)
+    elif engine == 'mistral':
+        return await _transcribe_mistral(post, file_path, filename, metadata, file_dir, id)
 
 
-async def _transcribe_mistral(request, file_path, filename, metadata, file_dir, id):
+async def _transcribe_mistral(post, file_path, filename, metadata, file_dir, id):
     """Transcribe audio via the Mistral STT API."""
     if not os.path.isfile(file_path):
         raise HTTPException(status_code=400, detail='Audio file not found')
@@ -957,7 +954,7 @@ async def _transcribe_mistral(request, file_path, filename, metadata, file_dir, 
             'chat_completions' if use_chat_completions else 'transcriptions',
         )
 
-        session = await get_session()
+        post = post or (await get_session()).post
         if use_chat_completions:
             audio_file_to_use = file_path
             if is_audio_conversion_required(file_path):
@@ -999,7 +996,7 @@ async def _transcribe_mistral(request, file_path, filename, metadata, file_dir, 
                 ],
             }
 
-            r = await session.post(
+            r = await post(
                 url=f'{api_base_url}/chat/completions',
                 json=payload,
                 headers={'Authorization': f'Bearer {api_key}', 'Content-Type': 'application/json'},
@@ -1032,7 +1029,7 @@ async def _transcribe_mistral(request, file_path, filename, metadata, file_dir, 
 
             form_data.add_field('file', audio_chunks(), filename=filename, content_type=mime_type)
 
-            r = await session.post(
+            r = await post(
                 url=f'{api_base_url}/audio/transcriptions',
                 data=form_data,
                 headers={'Authorization': f'Bearer {api_key}'},
@@ -1076,7 +1073,7 @@ async def _transcribe_mistral(request, file_path, filename, metadata, file_dir, 
         )
 
 
-async def transcribe(request: Request, file_path: str, metadata: Optional[dict] = None, user=None):
+async def transcribe(request: Request, file_path: str, metadata: Optional[dict] = None, user=None, *, post=None):
     log.info('transcribe: %s %s', file_path, metadata)
 
     if BYPASS_PYDUB_PREPROCESSING:
@@ -1108,9 +1105,12 @@ async def transcribe(request: Request, file_path: str, metadata: Optional[dict] 
             )
 
     try:
-        tasks = [transcription_handler(request, chunk_path, metadata, user) for chunk_path in chunk_paths]
-        # gather keeps results in chunk order, unlike as_completed
-        results = await asyncio.gather(*tasks)
+        tasks = [transcription_handler(request, path, metadata, user, post) for path in chunk_paths]
+        # Private cleanup must wait for all sibling chunks, even when one fails.
+        results = await asyncio.gather(*tasks, return_exceptions=post is not None)
+        for result in results:
+            if isinstance(result, BaseException):
+                raise result
     except HTTPException:
         raise
     except Exception as transcribe_exc:

@@ -10,8 +10,11 @@ import shutil
 import sqlite3
 from contextlib import asynccontextmanager, closing
 from pathlib import Path
+from threading import Event
 from uuid import uuid4
 
+import aiohttp
+import anyio
 from fastapi import HTTPException
 from langchain_core.documents import Document
 from open_webui import env
@@ -25,8 +28,9 @@ from open_webui.models.knowledge import Knowledge, KnowledgeFile
 from open_webui.models.messages import Message
 from open_webui.models.models import Model
 from open_webui.models.notes import Note
+from open_webui.retrieval.loaders.extraction_result import extraction_timeouts
 from open_webui.retrieval.utils import build_loader_from_config, get_loader_config
-from open_webui.routers.audio import transcribe
+from open_webui.routers import audio
 from open_webui.routers.files import upload_processing
 from open_webui.storage.provider import LocalStorageProvider
 from pydantic import UUID4, BaseModel
@@ -84,29 +88,6 @@ class _Record(Receipt, extra='forbid'):
         return self.file_id.hex + (suffix if re.fullmatch(r'\.[a-z0-9]{1,16}', suffix) else '')
 
 
-async def _extract(request, user, record, source):
-    config = await get_loader_config()
-    mime = record.content_type.partition(';')[0].strip().lower()
-    guessed = mimetypes.guess_type(record.source)[0] or ''
-    if guessed.startswith(('image/', 'video/', 'audio/')) and not mime.startswith(('image/', 'video/', 'audio/')):
-        mime = guessed
-    mime, mode = await upload_processing(str(source), mime, LocalStorageProvider, config['CONTENT_EXTRACTION_ENGINE'])
-    if mode == 'unsupported' or (mode != 'transcribe' and mime.startswith('audio/')):
-        raise HTTPException(400, 'Unsupported media')
-    try:
-        if mode == 'transcribe':
-            transcript = await transcribe(request, str(source), {}, user)
-            return [Document(page_content=transcript['text'])]
-        loader = build_loader_from_config(request, config)
-        loader.private = True
-        loader.user = user
-        loader.metadata = {'file_id': str(record.file_id), 'file_name': record.filename, 'file_content_type': mime}
-        return await loader.aload(record.filename, mime, str(source))
-    except Exception as exc:
-        # External adapters may include URLs, server paths and response bodies even in HTTPException.
-        raise HTTPException(502, 'Document extraction failed') from exc
-
-
 def _try_lock(lock):
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -122,6 +103,7 @@ class Upload:
                 raise HTTPException(428, 'If-Match required')
             if len(tag) != 1 or not keys or len(keys) != 1 or not keys[0].strip():
                 raise HTTPException(422, 'One identity and Idempotency-Key required')
+        self.interrupted = Event()
         self.token = receipt[:64] if receipt else _digest(tag[0], keys[0])
         root = env.DATA_DIR / 'agent-uploads'
         root.mkdir(mode=0o700, exist_ok=True)
@@ -132,11 +114,19 @@ class Upload:
         if any(p.is_symlink() for p in (root, self.path, self.marker, self.lock, self.work)):
             raise ValueError('Unexpected staging path')
 
+    def _cancelled(self):
+        return self.interrupted.is_set() or self.marker.exists()
+
+    def _check_cancelled(self):
+        if self._cancelled():
+            raise HTTPException(409, 'Upload cancelled')
+
     @asynccontextmanager
     async def _processing(self):
         # Serialize duplicate extraction across workers. DELETE only needs the database locks.
         with self.lock.open('a') as lock:
             while not _try_lock(lock):
+                self._check_cancelled()
                 await asyncio.sleep(0.05)
             yield
 
@@ -236,8 +226,7 @@ class Upload:
                 raise ValueError('Unexpected staged content')
 
     def _replay(self, digest):
-        if self.marker.exists():
-            raise HTTPException(409, 'Upload cancelled')
+        self._check_cancelled()
         record = self._read(self.path)
         if record:
             if record.original != digest:
@@ -246,24 +235,75 @@ class Upload:
         return record
 
     async def submit(self, request, user, file, authorized):
-        digest = (await asyncio.to_thread(hashlib.file_digest, file.file, 'sha256')).hexdigest()
-        await file.seek(0)
         async with self._processing():
+            # Cancelling an asyncio.to_thread await does not stop its worker. Keep
+            # the file lock and request resources until the actual owner finishes.
+            worker = asyncio.create_task(self._submit_locked(request, user, file, authorized))
             try:
-                async with authorized() as db:
-                    if existing := await asyncio.to_thread(self._replay, digest):
-                        return existing
+                return await asyncio.shield(worker)
+            except asyncio.CancelledError:
+                self.interrupted.set()
+                with anyio.CancelScope(shield=True):
+                    finished = asyncio.gather(worker, return_exceptions=True)
+                    while not finished.done():
+                        try:
+                            await asyncio.shield(finished)
+                        except asyncio.CancelledError:
+                            continue  # Repeated cancellation cannot abandon an active writer.
+                raise
+
+    async def _submit_locked(self, request, user, file, authorized):
+        try:
+            self._check_cancelled()
+            digest = (await asyncio.to_thread(hashlib.file_digest, file.file, 'sha256')).hexdigest()
+            await file.seek(0)
+            async with authorized() as db:
+                if existing := await asyncio.to_thread(self._replay, digest):
+                    return existing
+                await self._discard_work(db)
+            record = await self._prepare(request, user, file, digest)
+            async with authorized():
+                self._replay(digest)
+                self.work.rename(self.path)
+            return record
+        finally:
+            # A concurrent DELETE can delegate abandoned work even to a rejected replay.
+            if self.work.exists():
+                async with authorized(cleanup=True) as db:
                     await self._discard_work(db)
-                record = await self._prepare(request, user, file, digest)
-                async with authorized():
-                    self._replay(digest)
-                    self.work.rename(self.path)
-                return record
-            finally:
-                # A concurrent DELETE can delegate abandoned work even to a rejected replay.
-                if self.work.exists():
-                    async with authorized(cleanup=True) as db:
-                        await self._discard_work(db)
+
+    async def _post_audio(self, *args, **kwargs):
+        self._check_cancelled()
+        session = await audio.get_session()
+        connect, read = extraction_timeouts(audio.AIOHTTP_CLIENT_TIMEOUT)
+        timeout = aiohttp.ClientTimeout(total=read, connect=connect, sock_read=read)
+        return await session.post(*args, timeout=timeout, **kwargs)
+
+    async def _extract(self, request, user, record, source):
+        config = await get_loader_config()
+        mime = record.content_type.partition(';')[0].strip().lower()
+        guessed = mimetypes.guess_type(record.source)[0] or ''
+        if guessed.startswith(('image/', 'video/', 'audio/')) and not mime.startswith(('image/', 'video/', 'audio/')):
+            mime = guessed
+        mime, mode = await upload_processing(
+            str(source), mime, LocalStorageProvider, config['CONTENT_EXTRACTION_ENGINE']
+        )
+        if mode == 'unsupported' or (mode != 'transcribe' and mime.startswith('audio/')):
+            raise HTTPException(400, 'Unsupported media')
+        try:
+            if mode == 'transcribe':
+                transcript = await audio.transcribe(request, str(source), {}, user, post=self._post_audio)
+                return [Document(page_content=transcript['text'])]
+            loader = build_loader_from_config(request, config)
+            loader.private = True
+            loader.cancelled = self._cancelled
+            loader.user = user
+            loader.metadata = {'file_id': str(record.file_id), 'file_name': record.filename, 'file_content_type': mime}
+            return await loader.aload(record.filename, mime, str(source))
+        except Exception as exc:
+            self._check_cancelled()
+            # External adapters may include URLs, server paths and response bodies even in HTTPException.
+            raise HTTPException(502, 'Document extraction failed') from exc
 
     async def _prepare(self, request, user, file, digest):
         name = Path(file.filename.replace('\\', '/')).name
@@ -277,7 +317,8 @@ class Upload:
         await asyncio.to_thread(LocalStorageProvider.upload_file, file.file, str(source), {})
         source.rename(original)
         await asyncio.to_thread(shutil.copyfile, original, source)
-        docs = await _extract(request, user, record, source)
+        docs = await self._extract(request, user, record, source)
+        self._check_cancelled()
         for scratch in self._work_files(record):
             scratch.unlink()
         record.index = await asyncio.to_thread(_index, self.work / 'index', docs)

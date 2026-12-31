@@ -25,7 +25,7 @@ from open_webui.env import (
 )
 from open_webui.retrieval.loaders.datalab_marker import DatalabMarkerLoader
 from open_webui.retrieval.loaders.external_document import ExternalDocumentLoader
-from open_webui.retrieval.loaders.extraction_result import ExtractionResultMixin
+from open_webui.retrieval.loaders.extraction_result import ExtractionResultMixin, load_private_azure
 from open_webui.retrieval.loaders.mineru import MinerULoader
 from open_webui.retrieval.loaders.mistral import MistralLoader
 from open_webui.retrieval.loaders.paddleocr_vl import PADDLEOCR_VL_SUPPORTED_EXTENSIONS, PaddleOCRVLLoader
@@ -222,7 +222,7 @@ class TikaLoader(ExtractionResultMixin):
         content_key = 'tk:content' if self.server_version == '4' else 'X-TIKA:content'
         endpoint = f'{self.url.rstrip("/")}/{endpoint_path}'
 
-        r = requests.put(endpoint, data=data, headers=headers, verify=REQUESTS_VERIFY)
+        r = requests.put(endpoint, data=data, headers=headers, verify=REQUESTS_VERIFY, **self.request_options())
 
         if r.ok:
             raw_metadata = self.checked_result(r.json())
@@ -275,6 +275,7 @@ class DoclingLoader(ExtractionResultMixin):
                 },
                 headers=headers,
                 verify=AIOHTTP_CLIENT_SESSION_SSL,
+                **self.request_options(),
             )
         if r.ok:
             result = self.checked_result(r.json())
@@ -309,6 +310,7 @@ class DoclingLoader(ExtractionResultMixin):
 
 class Loader:
     private = False
+    cancelled = None
 
     def __init__(self, engine: str = '', **kwargs):
         self.engine = engine
@@ -321,6 +323,7 @@ class Loader:
         loader = self._get_loader(filename, file_content_type, file_path)
         if isinstance(loader, ExtractionResultMixin):
             loader.private = self.private
+            loader.cancelled = self.cancelled
         if self.private and isinstance(loader, (TikaLoader, DoclingLoader)):
             loader.empty_text = ''
         if (
@@ -329,7 +332,10 @@ class Loader:
             and file_content_type.startswith(('image/', 'video/', 'audio/'))
         ):
             raise ValueError('No media extractor available')
-        docs = loader.load()
+        if self.private and isinstance(loader, AzureAIDocumentIntelligenceLoader):
+            docs = load_private_azure(loader, self.cancelled)
+        else:
+            docs = loader.load()
         return [Document(page_content=ftfy.fix_text(doc.page_content), metadata=doc.metadata) for doc in docs]
 
     async def aload(self, filename: str, file_content_type: str, file_path: str) -> list[Document]:

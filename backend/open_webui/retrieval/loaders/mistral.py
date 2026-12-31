@@ -153,9 +153,11 @@ class MistralLoader(ExtractionResultMixin):
         on subsequent attempts.
         """
         for attempt in range(self.max_retries):
+            self.check_active()
             try:
                 return request_func(*args, **kwargs)
             except Exception as e:
+                self.check_active()
                 if attempt == self.max_retries - 1 or not self._is_retryable_error(e):
                     raise
 

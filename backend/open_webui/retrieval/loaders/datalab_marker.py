@@ -111,6 +111,7 @@ class DatalabMarkerLoader(ExtractionResultMixin):
                     data=form_data,
                     files=files,
                     headers=headers,
+                    **self.request_options(),
                 )
                 response.raise_for_status()
                 result = self.checked_result(response.json())
@@ -141,7 +142,7 @@ class DatalabMarkerLoader(ExtractionResultMixin):
             for _ in range(300):  # Up to 10 minutes
                 time.sleep(2)
                 try:
-                    poll_response = requests.get(check_url, headers=headers)
+                    poll_response = requests.get(check_url, headers=headers, **self.request_options())
                     poll_response.raise_for_status()
                     poll_result = self.checked_result(poll_response.json())
                 except (requests.HTTPError, ValueError) as e:

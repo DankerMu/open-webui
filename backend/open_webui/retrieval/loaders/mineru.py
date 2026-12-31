@@ -105,7 +105,7 @@ class MinerULoader(ExtractionResultMixin):
                     f'{self.api_url}/file_parse',
                     data=form_data,
                     files=files,
-                    timeout=self.timeout,
+                    **self.request_options(self.timeout),
                 )
                 response.raise_for_status()
 
@@ -241,7 +241,7 @@ class MinerULoader(ExtractionResultMixin):
                 f'{self.api_url}/file-urls/batch',
                 headers=headers,
                 json=request_body,
-                timeout=30,
+                **self.request_options(30),
             )
             response.raise_for_status()
         except requests.HTTPError as e:
@@ -300,7 +300,7 @@ class MinerULoader(ExtractionResultMixin):
                 response = requests.put(
                     upload_url,
                     data=f,
-                    timeout=self.timeout,
+                    **self.request_options(self.timeout),
                 )
                 response.raise_for_status()
         except FileNotFoundError:
@@ -342,7 +342,7 @@ class MinerULoader(ExtractionResultMixin):
                 response = requests.get(
                     f'{self.api_url}/extract-results/batch/{batch_id}',
                     headers=headers,
-                    timeout=30,
+                    **self.request_options(30),
                 )
                 response.raise_for_status()
             except requests.HTTPError as e:
@@ -425,7 +425,7 @@ class MinerULoader(ExtractionResultMixin):
         log.info('Downloading results from: %s', zip_url)
 
         try:
-            response = requests.get(zip_url, timeout=60)
+            response = requests.get(zip_url, **self.request_options(60))
             response.raise_for_status()
         except requests.HTTPError as e:
             raise HTTPException(
