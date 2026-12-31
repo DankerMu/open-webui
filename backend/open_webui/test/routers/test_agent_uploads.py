@@ -40,7 +40,11 @@ def upload(selection, monkeypatch, tmp_path):
         url = agents._url(agent) + '/uploads'
         if receipt is not None:
             return get_client().delete(url + ('/' + receipt if receipt else ''), headers=headers)
-        part = (file.get('name', '../../secret.TXT'), file.get('data', b'private needle'), 'text/plain')
+        part = (
+            file.get('name', '../../secret.TXT'),
+            file.get('data', b'private needle'),
+            file.get('mime', 'text/plain'),
+        )
         return get_client().post(url, files=[('file', part)] * file.get('count', 1), headers=headers)
 
     return request

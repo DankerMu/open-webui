@@ -63,7 +63,7 @@ from open_webui.utils.json_codec import JSONCodec
 ############################
 
 
-def _is_text_file(file_path: str, chunk_size: int = 8192) -> bool:
+def _is_text_file(file_path: str, storage, chunk_size: int = 8192) -> bool:
     """Check if a file is likely a text file by reading a chunk and decoding it.
 
     Tries UTF-8 first, then falls back to Latin-1 (which accepts every byte
@@ -74,7 +74,7 @@ def _is_text_file(file_path: str, chunk_size: int = 8192) -> bool:
     (e.g. TypeScript .ts → video/mp2t) without maintaining an extension whitelist.
     """
     try:
-        resolved = Storage.get_file(file_path)
+        resolved = storage.get_file(file_path)
         with open(resolved, 'rb') as f:
             chunk = f.read(chunk_size)
         if not chunk:
@@ -125,6 +125,20 @@ def _media_supported_for_extraction(
     return bool(content_extraction_engine and _matches_configured_mime_type(supported, content_type))
 
 
+async def upload_processing(file_path, content_type, storage, engine):
+    if content_type and content_type.startswith(('image/', 'video/')):
+        if await asyncio.to_thread(_is_text_file, file_path, storage):
+            content_type = 'text/plain'
+    stt = await Config.get('audio.stt.supported_content_types', [])
+    if content_type and strict_match_mime_type(stt, content_type):
+        return content_type, 'transcribe'
+    if content_type and content_type.startswith(('image/', 'video/')):
+        supported = await Config.get('rag.content_extraction.supported_media_mime_types')
+        if not _media_supported_for_extraction(engine, supported, content_type):
+            return content_type, 'unsupported'
+    return content_type, 'extract'
+
+
 async def process_uploaded_file(
     request,
     file,
@@ -136,20 +150,10 @@ async def process_uploaded_file(
 ):
     async def _process_handler(db_session):
         try:
-            content_type = file.content_type
-
-            # Detect mis-labeled text files (e.g. .ts → video/mp2t)
-            if content_type and content_type.startswith(('image/', 'video/')):
-                if _is_text_file(file_path):
-                    content_type = 'text/plain'
-
-            stt_supported = await Config.get('audio.stt.supported_content_types', [])
-            content_extraction_engine = await Config.get('rag.content_extraction_engine')
-            content_extraction_supported_media_mime_types = await Config.get(
-                'rag.content_extraction.supported_media_mime_types'
+            content_type, mode = await upload_processing(
+                file_path, file.content_type, Storage, await Config.get('rag.content_extraction_engine')
             )
-
-            if content_type and strict_match_mime_type(stt_supported, content_type):
+            if mode == 'transcribe':
                 # Audio / STT-supported files → transcribe then index
                 file_path_processed = await asyncio.to_thread(Storage.get_file, file_path)
                 result = await transcribe(
@@ -165,13 +169,7 @@ async def process_uploaded_file(
                     db=db_session,
                 )
 
-            elif (
-                content_type
-                and content_type.startswith(('image/', 'video/'))
-                and not _media_supported_for_extraction(
-                    content_extraction_engine, content_extraction_supported_media_mime_types, content_type
-                )
-            ):
+            elif mode == 'unsupported':
                 if content_type.startswith('video/'):
                     # Videos are stored as-is for downstream multimodal
                     # processing (Tools, vision models). Attempting text

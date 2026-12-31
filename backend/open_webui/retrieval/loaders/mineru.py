@@ -1,6 +1,6 @@
+import io
 import logging
 import os
-import tempfile
 import time
 import zipfile
 from typing import List, Optional
@@ -437,15 +437,10 @@ class MinerULoader:
                 detail=f'Error downloading results: {str(e)}',
             )
 
-        # Save ZIP to temporary file before reading.
-        tmp_zip_path = None
+        # Requests already buffered the ZIP. A shared temporary copy can outlive private uploads.
         markdown_content = None
         try:
-            with tempfile.NamedTemporaryFile(delete=False, suffix='.zip') as tmp_zip:
-                tmp_zip.write(response.content)
-                tmp_zip_path = tmp_zip.name
-
-            with zipfile.ZipFile(tmp_zip_path, 'r') as zip_ref:
+            with zipfile.ZipFile(io.BytesIO(response.content), 'r') as zip_ref:
                 members = zip_ref.infolist()
                 all_files = [member.filename for member in members]
                 md_members = [member for member in members if member.filename.endswith('.md')]
@@ -500,15 +495,6 @@ class MinerULoader:
                 status.HTTP_500_INTERNAL_SERVER_ERROR,
                 detail=f'Error extracting ZIP: {str(e)}',
             )
-        finally:
-            if tmp_zip_path:
-                try:
-                    os.unlink(tmp_zip_path)
-                except FileNotFoundError:
-                    pass
-                except Exception as e:
-                    log.warning(f'Failed to remove temporary ZIP file {tmp_zip_path}: {e}')
-
         if not markdown_content:
             raise HTTPException(
                 status.HTTP_400_BAD_REQUEST,

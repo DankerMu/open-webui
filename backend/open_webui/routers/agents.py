@@ -265,10 +265,13 @@ async def upload_personal_file(
         raise HTTPException(422, 'Exactly one file required')
 
     @asynccontextmanager
-    async def authorized():
+    async def authorized(*, cleanup=False):
         async with db.begin():
-            await _authorize_upload(id, user, db, if_match, file)
-            yield
+            if cleanup:
+                await _lock(id, user, db, cancelling=True)
+            else:
+                await _authorize_upload(id, user, db, if_match, file)
+            yield db
 
     async with authorized():
         upload = Upload(user.id, id, if_match, idempotency_key)

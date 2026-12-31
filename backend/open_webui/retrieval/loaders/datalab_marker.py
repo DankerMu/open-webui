@@ -13,6 +13,27 @@ log = logging.getLogger(__name__)
 
 
 class DatalabMarkerLoader:
+    supported_extensions = {
+        'pdf': 'application/pdf',
+        'xls': 'application/vnd.ms-excel',
+        'xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        'ods': 'application/vnd.oasis.opendocument.spreadsheet',
+        'doc': 'application/msword',
+        'docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        'odt': 'application/vnd.oasis.opendocument.text',
+        'ppt': 'application/vnd.ms-powerpoint',
+        'pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+        'odp': 'application/vnd.oasis.opendocument.presentation',
+        'html': 'text/html',
+        'epub': 'application/epub+zip',
+        'png': 'image/png',
+        'jpeg': 'image/jpeg',
+        'jpg': 'image/jpeg',
+        'webp': 'image/webp',
+        'gif': 'image/gif',
+        'tiff': 'image/tiff',
+    }
+
     def __init__(
         self,
         file_path: str,
@@ -27,6 +48,7 @@ class DatalabMarkerLoader:
         disable_image_extraction: bool = False,
         format_lines: bool = False,
         output_format: str = None,
+        save_output: bool = True,
     ):
         self.file_path = file_path
         self.api_key = api_key
@@ -40,30 +62,11 @@ class DatalabMarkerLoader:
         self.disable_image_extraction = disable_image_extraction
         self.format_lines = format_lines
         self.output_format = output_format
+        self.save_output = save_output
 
     def _get_mime_type(self, filename: str) -> str:
         ext = filename.rsplit('.', 1)[-1].lower()
-        mime_map = {
-            'pdf': 'application/pdf',
-            'xls': 'application/vnd.ms-excel',
-            'xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-            'ods': 'application/vnd.oasis.opendocument.spreadsheet',
-            'doc': 'application/msword',
-            'docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-            'odt': 'application/vnd.oasis.opendocument.text',
-            'ppt': 'application/vnd.ms-powerpoint',
-            'pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
-            'odp': 'application/vnd.oasis.opendocument.presentation',
-            'html': 'text/html',
-            'epub': 'application/epub+zip',
-            'png': 'image/png',
-            'jpeg': 'image/jpeg',
-            'jpg': 'image/jpeg',
-            'webp': 'image/webp',
-            'gif': 'image/gif',
-            'tiff': 'image/tiff',
-        }
-        return mime_map.get(ext, 'application/octet-stream')
+        return self.supported_extensions.get(ext, 'application/octet-stream')
 
     def load(self) -> List[Document]:
         filename = os.path.basename(self.file_path)
@@ -192,6 +195,8 @@ class DatalabMarkerLoader:
                     detail=f"Custom Marker endpoint returned success but no 'output' field found. Available fields: {available_fields}. Expected either 'request_check_url' for polling or 'output' field for direct response.",
                 )
 
+        if not self.save_output and raw_content is None:
+            return []
         if self.output_format.lower() == 'json':
             full_text = json.dumps(raw_content, indent=2)
         elif self.output_format.lower() in {'markdown', 'html'}:
@@ -208,20 +213,8 @@ class DatalabMarkerLoader:
                 detail='Marker returned empty content',
             )
 
-        marker_output_dir = os.path.join('/app/backend/data/uploads', 'marker_output')
-        os.makedirs(marker_output_dir, exist_ok=True)
-
-        file_ext_map = {'markdown': 'md', 'json': 'json', 'html': 'html'}
-        file_ext = file_ext_map.get(self.output_format.lower(), 'txt')
-        output_filename = f'{os.path.splitext(filename)[0]}.{file_ext}'
-        output_path = os.path.join(marker_output_dir, output_filename)
-
-        try:
-            with open(output_path, 'w', encoding='utf-8') as f:
-                f.write(full_text)
-            log.info('Saved Marker output to: %s', output_path)
-        except Exception as e:
-            log.warning(f'Failed to write marker output to disk: {e}')
+        if self.save_output:
+            self._save_output(filename, full_text)
 
         metadata = {
             'source': filename,
@@ -243,3 +236,19 @@ class DatalabMarkerLoader:
                 metadata[k] = ''
 
         return [Document(page_content=full_text, metadata=metadata)]
+
+    def _save_output(self, filename, full_text):
+        marker_output_dir = os.path.join('/app/backend/data/uploads', 'marker_output')
+        os.makedirs(marker_output_dir, exist_ok=True)
+
+        file_ext_map = {'markdown': 'md', 'json': 'json', 'html': 'html'}
+        file_ext = file_ext_map.get(self.output_format.lower(), 'txt')
+        output_filename = f'{os.path.splitext(filename)[0]}.{file_ext}'
+        output_path = os.path.join(marker_output_dir, output_filename)
+
+        try:
+            with open(output_path, 'w', encoding='utf-8') as f:
+                f.write(full_text)
+            log.info('Saved Marker output to: %s', output_path)
+        except Exception as e:
+            log.warning(f'Failed to write marker output to disk: {e}')

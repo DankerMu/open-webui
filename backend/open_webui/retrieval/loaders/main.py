@@ -195,6 +195,8 @@ class PptxLoader:
 
 
 class TikaLoader:
+    empty_text = '<No text content found>'
+
     def __init__(self, url, file_path, mime_type=None, extract_images=None, server_version='3'):
         self.url = url
         self.file_path = file_path
@@ -223,7 +225,7 @@ class TikaLoader:
 
         if r.ok:
             raw_metadata = r.json()
-            text = raw_metadata.get(content_key, '<No text content found>').strip()
+            text = raw_metadata.get(content_key, self.empty_text).strip()
 
             if 'Content-Type' in raw_metadata:
                 headers['Content-Type'] = raw_metadata['Content-Type']
@@ -236,6 +238,8 @@ class TikaLoader:
 
 
 class DoclingLoader:
+    empty_text = '<No text content found>'
+
     def __init__(self, url, api_key=None, file_path=None, mime_type=None, params=None):
         self.url = url.rstrip('/')
         self.api_key = api_key
@@ -275,7 +279,7 @@ class DoclingLoader:
             result = r.json()
             document_data = result.get('document', {})
             md_content = document_data.get('md_content', '')
-            text = md_content or '<No text content found>'
+            text = md_content or self.empty_text
 
             metadata = {'Content-Type': self.mime_type} if self.mime_type else {}
             if page_break_marker in md_content:
@@ -303,6 +307,8 @@ class DoclingLoader:
 
 
 class Loader:
+    private = False
+
     def __init__(self, engine: str = '', **kwargs):
         self.engine = engine
         self.user = kwargs.get('user', None)
@@ -312,6 +318,14 @@ class Loader:
 
     def load(self, filename: str, file_content_type: str, file_path: str) -> list[Document]:
         loader = self._get_loader(filename, file_content_type, file_path)
+        if self.private and isinstance(loader, (TikaLoader, DoclingLoader)):
+            loader.empty_text = ''
+        if (
+            self.private
+            and isinstance(loader, TextLoader)
+            and file_content_type.startswith(('image/', 'video/', 'audio/'))
+        ):
+            raise ValueError('No media extractor available')
         docs = loader.load()
         return [Document(page_content=ftfy.fix_text(doc.page_content), metadata=doc.metadata) for doc in docs]
 
@@ -539,33 +553,14 @@ class Loader:
         elif (
             self.engine == 'datalab_marker'
             and self.kwargs.get('DATALAB_MARKER_API_KEY')
-            and file_ext
-            in [
-                'pdf',
-                'xls',
-                'xlsx',
-                'ods',
-                'doc',
-                'docx',
-                'odt',
-                'ppt',
-                'pptx',
-                'odp',
-                'html',
-                'epub',
-                'png',
-                'jpeg',
-                'jpg',
-                'webp',
-                'gif',
-                'tiff',
-            ]
+            and file_ext in DatalabMarkerLoader.supported_extensions
         ):
             api_base_url = self.kwargs.get('DATALAB_MARKER_API_BASE_URL', '')
             if not api_base_url or api_base_url.strip() == '':
                 api_base_url = 'https://www.datalab.to/api/v1/marker'  # https://github.com/open-webui/open-webui/pull/16867#issuecomment-3218424349
 
             loader = DatalabMarkerLoader(
+                save_output=not self.private,
                 file_path=file_path,
                 api_key=self.kwargs['DATALAB_MARKER_API_KEY'],
                 api_base_url=api_base_url,

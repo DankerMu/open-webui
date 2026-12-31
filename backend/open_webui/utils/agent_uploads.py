@@ -4,13 +4,16 @@ import asyncio
 import fcntl
 import hashlib
 import json
+import mimetypes
+import re
+import shutil
 import sqlite3
 from contextlib import asynccontextmanager, closing
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from uuid import uuid4
 
 from fastapi import HTTPException
+from langchain_core.documents import Document
 from open_webui import env
 from open_webui.models.agent_knowledge_config import AgentKnowledgeConfig
 from open_webui.models.channels import ChannelFile
@@ -23,6 +26,8 @@ from open_webui.models.messages import Message
 from open_webui.models.models import Model
 from open_webui.models.notes import Note
 from open_webui.retrieval.utils import build_loader_from_config, get_loader_config
+from open_webui.routers.audio import transcribe
+from open_webui.routers.files import upload_processing
 from open_webui.storage.provider import LocalStorageProvider
 from pydantic import UUID4, BaseModel
 from sqlalchemy import Text, cast, or_, select
@@ -38,6 +43,8 @@ def _hash(path):
 
 
 def _index(path, docs):
+    if any(doc.metadata.get('error') for doc in docs):
+        raise HTTPException(502, 'Document extraction failed')
     if not any(doc.page_content.strip() for doc in docs):
         raise HTTPException(400, 'Empty document')
     with closing(sqlite3.connect(path)) as db, db:
@@ -69,6 +76,43 @@ class _Record(Receipt, extra='forbid'):
     original: str
     index: str
 
+    @property
+    def source(self):
+        # Physical names for extension-sensitive loaders never contain the client basename.
+        suffix = Path(self.filename).suffix.lower()
+        return self.file_id.hex + (suffix if re.fullmatch(r'\.[a-z0-9]{1,16}', suffix) else '')
+
+
+async def _extract(request, user, record, source):
+    config = await get_loader_config()
+    mime = record.content_type.partition(';')[0].strip().lower()
+    guessed = mimetypes.guess_type(record.source)[0] or ''
+    if guessed.startswith(('image/', 'video/', 'audio/')) and not mime.startswith(('image/', 'video/', 'audio/')):
+        mime = guessed
+    mime, mode = await upload_processing(str(source), mime, LocalStorageProvider, config['CONTENT_EXTRACTION_ENGINE'])
+    if mode == 'unsupported' or (mode != 'transcribe' and mime.startswith('audio/')):
+        raise HTTPException(400, 'Unsupported media')
+    try:
+        if mode == 'transcribe':
+            transcript = await transcribe(request, str(source), {}, user)
+            return [Document(page_content=transcript['text'])]
+        loader = build_loader_from_config(request, config)
+        loader.private = True
+        loader.user = user
+        loader.metadata = {'file_id': str(record.file_id), 'file_name': record.filename, 'file_content_type': mime}
+        return await loader.aload(record.filename, mime, str(source))
+    except Exception as exc:
+        # External adapters may include URLs, server paths and response bodies even in HTTPException.
+        raise HTTPException(502, 'Document extraction failed') from exc
+
+
+def _try_lock(lock):
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return True
+    except BlockingIOError:
+        return False
+
 
 class Upload:
     def __init__(self, user_id, agent_id, tag=None, keys=None, *, receipt=None):
@@ -83,36 +127,73 @@ class Upload:
         self.path = root / _digest(user_id, agent_id, self.token)
         self.marker = self.path.with_suffix('.cancelled')
         self.lock = self.path.with_suffix('.lock')
-        if any(p.is_symlink() for p in (root, self.path, self.marker, self.lock, self.path / 'record')):
+        self.work = self.path.with_suffix('.work')
+        if any(p.is_symlink() for p in (root, self.path, self.marker, self.lock, self.work)):
             raise ValueError('Unexpected staging path')
 
     @asynccontextmanager
     async def _processing(self):
         # Serialize duplicate extraction across workers. DELETE only needs the database locks.
         with self.lock.open('a') as lock:
-            while True:
-                try:
-                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                    break
-                except BlockingIOError:
-                    await asyncio.sleep(0.05)
+            while not _try_lock(lock):
+                await asyncio.sleep(0.05)
             yield
 
     def _receipt(self, record):
         details = record.model_dump(mode='json', exclude={'receipt'})
         return self.token + _digest(self.path.name, details)
 
-    def _read(self):
-        if not self.path.exists():
+    def _read(self, folder):
+        if not folder.exists():
             return None
-        if self.marker.exists() and not any(self.path.iterdir()):
-            # The last unlink succeeded but rmdir failed on the previous cancellation.
-            self.path.rmdir()
+        manifest = folder / 'record'
+        if folder.is_symlink() or manifest.is_symlink():
+            raise ValueError('Unexpected staging path')
+        if (self.marker.exists() or folder == self.work) and not any(folder.iterdir()):
+            # No payload yet, or the previous cleanup stopped immediately before rmdir.
+            folder.rmdir()
             return None
-        record = _Record.model_validate_json((self.path / 'record').read_bytes())
+        record = _Record.model_validate_json(manifest.read_bytes())
         if record.receipt != self._receipt(record):
             raise ValueError('Invalid upload provenance')
         return record
+
+    def _write(self, record):
+        record.receipt = self._receipt(record)
+        pending = self.work / 'record.pending'
+        with pending.open('x') as stream:
+            stream.write(record.model_dump_json())
+        pending.replace(self.work / 'record')
+
+    def _work_files(self, record):
+        # Audio conversion and transcription can leave chunks and JSON next to the source.
+        sidecar = re.compile(record.file_id.hex + r'(?:_compressed)?(?:_chunk_[0-9]+)?\.(?:mp3|json)')
+        scratch = []
+        for path in self.work.iterdir():
+            if path.is_symlink() or not path.is_file():
+                raise ValueError('Unexpected working path')
+            if path.name in ('record', 'index', 'original'):
+                continue
+            if path.name not in (record.source, 'record.pending', 'index-journal') and not sidecar.fullmatch(path.name):
+                raise ValueError('Unknown working file')
+            scratch.append(path)
+        return scratch
+
+    def _remove_work(self, record):
+        scratch = self._work_files(record)
+        for name in ('original', 'index'):
+            path = self.work / name
+            digest = getattr(record, name)
+            if digest and path.exists() and _hash(path) != digest:
+                raise ValueError('Unexpected working content')
+        for path in [*scratch, self.work / 'original', self.work / 'index', self.work / 'record']:
+            path.unlink(missing_ok=True)
+        self.work.rmdir()
+
+    async def _discard_work(self, db):
+        if record := self._read(self.work):
+            await _require_unused(db, str(record.file_id), self.work)
+            await asyncio.to_thread(self._remove_work, record)
 
     def _verify(self, record, *, cleanup=False):
         if {p.name for p in self.path.iterdir()} - {'record', 'original', 'index'}:
@@ -125,7 +206,7 @@ class Upload:
     def _replay(self, digest):
         if self.marker.exists():
             raise HTTPException(409, 'Upload cancelled')
-        record = self._read()
+        record = self._read(self.path)
         if record:
             if record.original != digest:
                 raise HTTPException(409, 'Upload content changed')
@@ -136,35 +217,43 @@ class Upload:
         digest = (await asyncio.to_thread(hashlib.file_digest, file.file, 'sha256')).hexdigest()
         await file.seek(0)
         async with self._processing():
-            async with authorized():
-                if existing := await asyncio.to_thread(self._replay, digest):
-                    return existing
-            with TemporaryDirectory(dir=self.path.parent) as work:
-                folder = Path(work)
-                record = await self._prepare(request, user, file, digest, folder)
+            try:
+                async with authorized() as db:
+                    if existing := await asyncio.to_thread(self._replay, digest):
+                        return existing
+                    await self._discard_work(db)
+                record = await self._prepare(request, user, file, digest)
                 async with authorized():
                     self._replay(digest)
-                    folder.rename(self.path)
+                    self.work.rename(self.path)
                 return record
+            finally:
+                # A concurrent DELETE can delegate abandoned work even to a rejected replay.
+                if self.work.exists():
+                    async with authorized(cleanup=True) as db:
+                        await self._discard_work(db)
 
-    async def _prepare(self, request, user, file, digest, folder):
-        original = str(folder / 'original')
-        await asyncio.to_thread(LocalStorageProvider.upload_file, file.file, original, {})
-        loader = build_loader_from_config(request, await get_loader_config())
-        loader.user = user
+    async def _prepare(self, request, user, file, digest):
         name = Path(file.filename.replace('\\', '/')).name
         record = _Record(
             file_id=uuid4(), receipt='', filename=name, content_type=file.content_type or '', original=digest, index=''
         )
-        loader.metadata = {'file_id': str(record.file_id), 'file_name': name, 'file_content_type': record.content_type}
-        docs = await loader.aload(name, record.content_type, original)
-        record.index = await asyncio.to_thread(_index, folder / 'index', docs)
-        record.receipt = self._receipt(record)
-        (folder / 'record').write_text(record.model_dump_json())
+        self.work.mkdir(mode=0o700)
+        self._write(record)  # Establish ownership before any payload is written.
+        source = self.work / record.source
+        original = self.work / 'original'
+        await asyncio.to_thread(LocalStorageProvider.upload_file, file.file, str(source), {})
+        source.rename(original)
+        await asyncio.to_thread(shutil.copyfile, original, source)
+        docs = await _extract(request, user, record, source)
+        for scratch in self._work_files(record):
+            scratch.unlink()
+        record.index = await asyncio.to_thread(_index, self.work / 'index', docs)
+        self._write(record)
         return record
 
     async def cancel(self, db, receipt):
-        record = self._read()
+        record = self._read(self.path)
         if receipt is not None and (not record or receipt != record.receipt):
             return
         if record:
@@ -175,3 +264,9 @@ class Upload:
             for name in ('original', 'index', 'record'):
                 (self.path / name).unlink(missing_ok=True)
             self.path.rmdir()
+
+        if self.work.exists():
+            # Never block DELETE on an active extractor. Its owner observes the marker and cleans up.
+            with self.lock.open('a') as lock:
+                if _try_lock(lock):
+                    await self._discard_work(db)
