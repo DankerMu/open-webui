@@ -148,13 +148,20 @@ Minimal mergeable slice: atomic: 清理须与模型身份转换同事务。
 - 当前：删除用户未处理个人配置。
 - 排除：模型删除。
 
-- [ ] 7.1 账号删除事务清除以该账号为使用者的记录。用 `make test-backend` 验证。
+- [x] 7.1 账号删除事务清除以该账号为使用者的记录。用 `make test-backend` 验证。
 
 验收：失败回滚、重试、多人同智能体下只移除目标账号的选择。
 
 Suggested fixture level: expanded - 用户行与配置须一起提交。
 
 Minimal mergeable slice: atomic: 用户行与配置须一起提交。
+
+**#1446 验证范围**（仅 7.1，对应 `A user is removed`）
+
+- 选用 Public API、Auth。管理员删除目标账号返回 200 和 true，SCIM 删除成功返回 204。核对未授权、禁止自删和 SCIM 目标不存在等拒绝路径，用户和选择不变。
+- 选用 Shared state、Legacy compatibility。甲为多个智能体保存选择，乙也为甲使用的智能体保存选择。删除甲后独立读回，甲的用户行与全部选择消失，乙的内容和时间不变。无配置账号可删除，同 ID 重建不继承选择。
+- 选用 Error handling、Documentation。聊天删除失败时保留用户和配置。在用户与配置删除事务中注入故障，验证两者均回滚，解除故障后可重试成功。记录事务边界和回退风险。执行 `make test-backend`、`make lint-scoped`、`make coverage-gate PART=backend`、`make smoke`、`make doc-gate`、`make decisions-verify`。冒烟只验证原有流程。
+- 未选 Schema、Config、File IO、Resource limits、Release。沿用复合主键和现有删除入口，不改字段、开关、文件、配额、依赖或部署。
 
 ## 8. [webui] 读取本人的有效资料和失效计数
 
