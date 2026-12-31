@@ -14,7 +14,7 @@ from open_webui.models.config import Config
 from open_webui.models.files import File
 from open_webui.models.groups import Group, GroupMember
 from open_webui.models.knowledge import Knowledge
-from open_webui.models.models import Model, agent_generation, lock_models_for_write, uses_personal_knowledge
+from open_webui.models.models import Model, Models, agent_generation, uses_personal_knowledge
 from open_webui.models.notes import Note
 from open_webui.models.users import User, UserModel
 from open_webui.utils.access_control import has_permission
@@ -71,6 +71,8 @@ async def _snapshot():
     # Keep file associations and grants together on every attempt, including nested lookups.
     bind = async_engine.execution_options(isolation_level='SERIALIZABLE')
     async with AsyncSessionLocal(bind=bind, info={'pin_snapshot': True}) as db:
+        if not Config.persistent_enabled_for('user.permissions'):
+            db.info['note_defaults'] = await Config.get('user.permissions')
         yield db
 
 
@@ -105,6 +107,11 @@ def _checked_selection(agent_id: str, row, principals: dict):
     return f'"{tag}"', choice, principals
 
 
+async def _stable_note_defaults(db: AsyncSession):
+    current = await Config.get('user.permissions', db=db)
+    return current if db.info.get('note_defaults', current) is current else {'features': {'notes': False}}
+
+
 async def _names(refs: list[Reference], user: UserModel, principals: dict, db: AsyncSession):
     names = {}
     for kind, model, name, resource in (
@@ -117,7 +124,7 @@ async def _names(refs: list[Reference], user: UserModel, principals: dict, db: A
         query = select(model.id, name).where(model.id.in_(ids))
         if user.role != 'admin':
             if kind == 'note' and not await has_permission(
-                user.id, 'features.notes', await Config.get('user.permissions', db=db), db=db
+                user.id, 'features.notes', await _stable_note_defaults(db), db=db
             ):
                 continue
             query = AccessGrants.has_permission_filter(db, query, model, principals, resource)
@@ -184,7 +191,7 @@ async def replace_personal_knowledge(
     for attempt in range(3):  # A concurrent save can invalidate the snapshot or win the initial insert.
         try:
             async with db.begin():
-                if id not in await lock_models_for_write(db, id):
+                if id not in await Models.lock_for_write(db, id):
                     raise HTTPException(404, ERROR_MESSAGES.NOT_FOUND)
                 # Account removal deletes the user row before clearing its choices.
                 role = await db.scalar(select(User.role).filter_by(id=user.id).with_for_update())

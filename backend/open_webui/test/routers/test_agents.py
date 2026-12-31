@@ -1,9 +1,8 @@
 """Personal knowledge through real sessions and persisted grants (#1447, #1448)."""
 
+import asyncio
 from asyncio import run
-from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
-from threading import Event
 from urllib.parse import quote
 from uuid import uuid4
 
@@ -15,12 +14,12 @@ from open_webui.models.access_grants import AccessGrants
 from open_webui.models.agent_knowledge_config import AgentKnowledgeConfig as Choice
 from open_webui.models.config import Config
 from open_webui.models.files import File
-from open_webui.models.groups import Groups
+from open_webui.models.groups import Group, Groups
 from open_webui.models.knowledge import Knowledge
 from open_webui.models.models import Model, ModelForm, Models
 from open_webui.models.notes import Note
 from open_webui.models.users import Users
-from open_webui.test.ocu_harness import _session_headers, _wait_in_sql_hook, get_client
+from open_webui.test.ocu_harness import _session_headers, get_client
 from open_webui.test.routers import test_models_access_update as routes
 from sqlalchemy import delete, event, insert, select, update
 from sqlalchemy.dialects import postgresql
@@ -287,11 +286,10 @@ def _put(user, target, tag=None, items=(), *, body=None):
     return get_client().put(_url(target), json={'knowledge': list(items)} if body is None else body, headers=headers)
 
 
-def test_put_checks_version_before_resolving_references(selection):
+def test_put_rejects_bad_versions_and_malformed_choices(selection):
     _, reader, target, _, _, refs = selection
-    before = _stored(target)
+    tag, before = _get(reader, target).headers['etag'], _stored(target)
     assert _put(reader, target, items=refs).status_code == 428
-    tag = _get(reader, target).headers['etag']
     for stale in ('*', 'W/' + tag, '"other"', ''):
         response = _put(reader, target, stale, refs)
         assert response.status_code == 412 and 'etag' not in response.headers
@@ -299,10 +297,6 @@ def test_put_checks_version_before_resolving_references(selection):
     assert get_client().put(_url(target), json={'knowledge': []}, headers=headers).status_code == 412
     assert _stored(target) == before
 
-
-def test_put_rejects_extra_fields_and_malformed_choices(selection):
-    _, reader, target, _, _, refs = selection
-    tag, before = _get(reader, target).headers['etag'], _stored(target)
     bad = [None, {}, {'type': 'file'}, {'id': 'x'}, dict(refs[0], type='other')]
     bad.extend(dict(refs[0], id=value) for value in (None, 1, True, '', ' \t\n'))
     bad.extend({**refs[0], key: 'extra'} for key in ('name', 'content', 'collection_name', 'user_id'))
@@ -452,31 +446,24 @@ def test_put_serializes_with_other_writers(selection, change):
     if change == 'save':
         with engine.begin() as db:
             db.execute(delete(Choice).filter_by(agent_id=target))
-    paused, release = Event(), Event()
+    interleaved, deleting = False, change == 'delete_after_save'
 
     def delay(_conn, _cursor, sql, *_args):
-        if not paused.is_set() and sql.startswith('UPDATE model SET'):
-            paused.set()
-            assert _wait_in_sql_hook(release, 10)
+        nonlocal interleaved
+        if not interleaved and sql.startswith('UPDATE model SET'):
+            interleaved = True
+            await_only(asyncio.wait_for(asyncio.to_thread(_while_waiting, change, reader, target, tag, refs), 10))
 
-    with _observe(delay), ThreadPoolExecutor(1) as pool:
-        if change == 'delete_after_save':
-            delayed = pool.submit(run, Models.delete_model_by_id(target))
-        else:
-            delayed = pool.submit(_put, reader, target, tag, refs[:2])
-        try:
-            assert paused.wait(10)
-            _while_waiting(change, reader, target, tag, refs)
-        finally:
-            release.set()
-    result = delayed.result()
+    with _observe(delay):
+        result = run(Models.delete_model_by_id(target)) if deleting else _put(reader, target, tag, refs[:2])
+    assert interleaved
     if change == 'save':
         _ok(result, _named(refs)[:2])
         _ok(_get(reader, target), _named(refs)[:2])
     elif change == 'mode':
         assert result.status_code == 409 and _stored(target)[0].knowledge == refs
     else:
-        if change == 'delete_after_save':
+        if deleting:
             assert result is True
         else:
             assert result.status_code == {'delete': 404, 'owner': 412, 'account': 401, 'recreate': 412}[change]
@@ -508,30 +495,49 @@ def test_file_binding_and_grant_require_one_snapshot(made, selection, sharing):
         _ok(_put(reader, target, tag, refs[2:]), _named(refs)[2:])
 
 
-def test_note_permission_and_grant_share_the_snapshot(selection, sharing, monkeypatch, request):
-    _, reader, target, key, _, refs = selection
+@pytest.mark.parametrize('mode', ['stored', 'memory', 'aba'])
+def test_note_permission_and_grant_share_the_snapshot(selection, sharing, monkeypatch, request, mode):
+    _, reader, target, key, group, refs = selection
     before, seen, read = _stored(target), {}, Config.get
-    # Use a private config key for real concurrent writes without changing harness permissions.
+    on, off = {'features': {'notes': True}}, {'features': {'notes': False}}
+    # Private key, real updates. Grant changes commit on either side of SQLite's first read.
     request.addfinalizer(lambda: run(Config.delete(key)))
-    monkeypatch.setitem(Config.DEFAULTS, key, {'features': {'notes': False}})
+    monkeypatch.setattr(Config, 'PERSISTENT_ENABLED', mode == 'stored')
+    monkeypatch.setitem(Config.DEFAULTS, key, off)
     monkeypatch.setattr(Config, 'get', lambda k, *a, **kw: read(key if k == 'user.permissions' else k, *a, **kw))
 
     def switch(_conn, _cursor, sql, *_args):
-        if 'JOIN agent_knowledge_config' in sql:
+        if 'off' in order and sql == 'BEGIN':
+            await_only(Config.upsert({key: off}))
+            await_only(AccessGrants.set_access_grants('note', key, [routes._read(reader.id)]))
+            steps.append('off')
+        if 'on' in order and 'JOIN agent_knowledge_config' in sql:
             await_only(AccessGrants.revoke_all_access('note', key))
-            await_only(Config.upsert({key: {'features': {'notes': True}}}))
+            await_only(Config.upsert({key: on}))
+            steps.append('on')
 
     def observe(conn, _cursor, sql, *_args):
         for part in ('FROM config', 'JOIN group_member', 'FROM note', 'UPDATE agent_knowledge_config'):
             if part in sql:
                 seen[part] = conn.get_transaction()
 
-    with _observe(switch):
-        tag = _ok(_get(reader, target), _named(refs)[:1], 2)
-    assert _put(reader, target, tag, refs[1:2]).status_code == 403 and _stored(target) == before
+    for order in ('off', 'off-on') if mode == 'aba' else ('on',):
+        if mode == 'aba':
+            run(AccessGrants.revoke_all_access('note', key))
+            run(Config.upsert({key: on}))
+        steps = []
+        with _observe(switch):
+            tag = _ok(_get(reader, target), _named(refs)[:1], 2)
+        assert steps == order.split('-')
+        assert _put(reader, target, tag, refs[1:2]).status_code == 403 and _stored(target) == before
     run(AccessGrants.set_access_grants('note', key, [routes._read(reader.id)]))
     with _observe(observe):
         _ok(_put(reader, target, tag, refs[1:2]), _named(refs)[1:2])
-    assert len(seen) == 4 and len(set(seen.values())) == 1
+    assert len(seen) == (4 if mode == 'stored' else 3) and len(set(seen.values())) == 1
     monkeypatch.setattr(Config, 'PERSISTENT_ENABLED', False)
+    if mode != 'stored':
+        run(Config.upsert({key: off}))
     _ok(_get(reader, target), [], 1)
+    with engine.begin() as db:
+        db.execute(update(Group).filter_by(id=group['principal_id']).values(permissions=on))
+    _ok(_put(reader, target, tag, refs[1:2]), _named(refs)[1:2])
