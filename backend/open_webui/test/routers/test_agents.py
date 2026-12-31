@@ -377,20 +377,32 @@ def test_put_refuses_the_whole_set_without_disclosing_which_item_failed(selectio
         assert refused(refs[2]) == failure
 
 
-@pytest.mark.parametrize('statement', ['FROM note', 'UPDATE agent_knowledge_config'])
+@pytest.mark.parametrize('statement', ['FROM note', 'UPDATE agent_knowledge_config', '40001', '23505'])
 @pytest.mark.parametrize('sharing', [False, True])
 def test_put_fault_rolls_back_and_allows_retry(selection, statement, sharing, monkeypatch):
     monkeypatch.setattr('open_webui.internal.db.DATABASE_ENABLE_SESSION_SHARING', sharing)
     _, reader, target, _, _, refs = selection
     tag, before = _get(reader, target).headers['etag'], _stored(target)
 
-    def fail(_conn, _cursor, sql, *_args):
+    writes = []
+
+    def fail(conn, _cursor, sql, *_args):
+        if statement.isdigit() and sql.startswith('UPDATE agent_knowledge_config'):
+            writes.append(conn.get_transaction())
+            if len(writes) == 1:
+                error = RuntimeError('concurrent writer')
+                error.sqlstate = statement
+                raise OperationalError(sql, (), error)
         if statement in sql:
             raise OperationalError(sql, (), RuntimeError('private failure'))
 
     event.listen(async_engine.sync_engine, 'after_cursor_execute', fail)
     try:
         response = _put(reader, target, tag, refs[:2])
+        if statement.isdigit():
+            _saved(response, _named(refs)[:2])
+            assert len(set(writes)) == 2 and _stored(target)[0].knowledge == refs[:2]
+            return
         assert response.status_code == 500 and 'private' not in response.text
     finally:
         event.remove(async_engine.sync_engine, 'after_cursor_execute', fail)
@@ -493,3 +505,33 @@ def test_put_serializes_with_other_writers(selection, change):
         else:
             assert result.status_code == {'delete': 404, 'owner': 412, 'account': 401, 'recreate': 412}[change]
         assert _stored(target) == []
+
+
+@pytest.mark.parametrize('sharing', [False, True])
+def test_file_binding_and_grant_require_one_snapshot(made, selection, sharing, monkeypatch):
+    monkeypatch.setattr('open_webui.internal.db.DATABASE_ENABLE_SESSION_SHARING', sharing)
+    owner, reader, target, _, _, refs = selection
+    other = routes._row(made, owner, base='llm', meta={'knowledge': refs[2:]}).id
+    form = ModelForm(**routes._form(other, 'llm', access_grants=[routes._read(reader.id)]))
+    tag, before, snapshots = _get(reader, target).headers['etag'], _stored(target), []
+
+    def observe(conn, _cursor, sql, params, *_args):
+        if 'JOIN agent_knowledge_config' in sql:
+            assert conn.get_execution_options().get('isolation_level') == 'SERIALIZABLE'
+            snapshots.append(conn.get_transaction())
+        if sql.startswith('SELECT DISTINCT access_grant.resource_id') and other in params:
+            assert conn.get_transaction() is snapshots[-1]
+            if len(snapshots) == 1:
+                assert await_only(Models.update_model_by_id(other, form))
+
+    event.listen(async_engine.sync_engine, 'before_cursor_execute', observe)
+    try:
+        _ok(_get(reader, target), _named(refs)[:2], 1)
+        response = _put(reader, target, tag, refs[2:])
+        assert response.status_code == 403 and 'file.txt' not in response.text and _stored(target) == before
+        assert routes._stored(other) == ('llm', [('user', reader.id, 'read')])
+        form.meta.knowledge = refs[2:]
+        assert run(Models.update_model_by_id(other, form))
+        _saved(_put(reader, target, tag, refs[2:]), _named(refs)[2:])
+    finally:
+        event.remove(async_engine.sync_engine, 'before_cursor_execute', observe)

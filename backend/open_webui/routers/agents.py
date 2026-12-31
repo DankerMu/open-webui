@@ -7,7 +7,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, Header, HTTPException, Response
 from open_webui import config
 from open_webui.constants import ERROR_MESSAGES
-from open_webui.internal.db import get_async_session
+from open_webui.internal.db import AsyncSessionLocal, async_engine
 from open_webui.models.access_grants import AccessGrants
 from open_webui.models.agent_knowledge_config import AgentKnowledgeConfig as Choice
 from open_webui.models.config import Config
@@ -24,6 +24,7 @@ from pydantic import BaseModel, Field, TypeAdapter
 from sqlalchemy import and_, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm.attributes import flag_modified
 
 router = APIRouter()
 
@@ -52,14 +53,35 @@ class PersonalKnowledge(BaseModel):
     knowledge: list[NamedReference]
     unavailable_count: int
 
+    def replace_choice(self, db: AsyncSession, choice: Choice | None, user_id: str, agent_id: str):
+        if self.unavailable_count:
+            raise HTTPException(403, ERROR_MESSAGES.ACCESS_PROHIBITED)
+        if choice is None:
+            choice = Choice(user_id=user_id, agent_id=agent_id)
+            db.add(choice)
+        choice.knowledge = [ref.model_dump(include={'type', 'id'}) for ref in self.knowledge]
+        flag_modified(choice, 'knowledge')  # Detect an intervening save even on same-second identical retries.
+        choice.updated_at = int(time.time())
+
 
 _references = TypeAdapter(list[Reference])
 
 
-async def _selection(agent_id: str, user: UserModel, db: AsyncSession):
+async def _snapshot():
+    # Keep file associations and grants together on every attempt, including nested lookups.
+    bind = async_engine.execution_options(isolation_level='SERIALIZABLE')
+    async with AsyncSessionLocal(bind=bind, info={'pin_snapshot': True}) as db:
+        yield db
+
+
+async def _target(agent_id: str, user: UserModel, db: AsyncSession):
     memberships = select(Group.id).join(GroupMember).where(GroupMember.user_id == user.id)
     groups = set(await db.scalars(memberships.with_for_update(read=True, of=GroupMember)))
     principals = {'user_id': user.id, 'group_ids': groups}
+    return await _selection(agent_id, user, principals, db)
+
+
+async def _selection(agent_id: str, user: UserModel, principals: dict, db: AsyncSession):
     # Read identity, visibility and the user's row in one statement, even across same-ID recreation.
     query = (
         select(Model.meta, Model.base_model_id, Choice)
@@ -132,13 +154,12 @@ async def _private_response(response: Response):
 
 @router.get('/{id:path}/knowledge', dependencies=[Depends(_private_response)])
 async def get_personal_knowledge(
-    id: str, response: Response, user=Depends(get_verified_user), db: AsyncSession = Depends(get_async_session)
+    id: str, response: Response, user=Depends(get_verified_user), db: AsyncSession = Depends(_snapshot)
 ) -> PersonalKnowledge:
     try:
         if db.get_bind().dialect.name == 'sqlite':
-            # File grant checks may use other sessions, so a read snapshot alone cannot pin membership.
-            await (await db.connection()).exec_driver_sql('BEGIN IMMEDIATE')
-        tag, choice, principals = await _selection(id, user, db)
+            await (await db.connection()).exec_driver_sql('BEGIN')
+        tag, choice, principals = await _target(id, user, db)
         refs = _references.validate_python(choice.knowledge) if choice else []
         result = await _resolve(refs, user, principals, db)
     except (SQLAlchemyError, ValueError) as exc:
@@ -153,26 +174,22 @@ async def replace_personal_knowledge(
     selection: Selection,
     if_match: list[str] | None = Header(default=None),
     user=Depends(get_verified_user),
-    db: AsyncSession = Depends(get_async_session),
+    db: AsyncSession = Depends(_snapshot),
 ) -> PersonalKnowledge:
-    try:
-        async with db.begin():
-            if id not in await lock_models_for_write(db, id):
-                raise HTTPException(404, ERROR_MESSAGES.NOT_FOUND)
-            # Account removal deletes the user row before clearing its choices.
-            role = await db.scalar(select(User.role).filter_by(id=user.id).with_for_update())
-            if role != user.role:
-                raise HTTPException(401, ERROR_MESSAGES.ACCESS_PROHIBITED)
-            tag, choice, principals = await _selection(id, user, db)
-            refs = selection.for_identity(tag, if_match)
-            result = await _resolve(refs, user, principals, db)
-            if result.unavailable_count:
-                raise HTTPException(403, ERROR_MESSAGES.ACCESS_PROHIBITED)
-            if choice is None:
-                choice = Choice(user_id=user.id, agent_id=id)
-                db.add(choice)
-            choice.knowledge = [ref.model_dump() for ref in refs]
-            choice.updated_at = int(time.time())
-        return result
-    except (SQLAlchemyError, ValueError) as exc:
-        raise HTTPException(500, ERROR_MESSAGES.DEFAULT()) from exc
+    for attempt in range(3):  # A concurrent save can invalidate the snapshot or win the initial insert.
+        try:
+            async with db.begin():
+                if id not in await lock_models_for_write(db, id):
+                    raise HTTPException(404, ERROR_MESSAGES.NOT_FOUND)
+                # Account removal deletes the user row before clearing its choices.
+                role = await db.scalar(select(User.role).filter_by(id=user.id).with_for_update())
+                if role != user.role:
+                    raise HTTPException(401, ERROR_MESSAGES.ACCESS_PROHIBITED)
+                tag, choice, principals = await _target(id, user, db)
+                refs = selection.for_identity(tag, if_match)
+                result = await _resolve(refs, user, principals, db)
+                result.replace_choice(db, choice, user.id, id)
+            return result
+        except (SQLAlchemyError, ValueError) as exc:
+            if attempt == 2 or getattr(getattr(exc, 'orig', None), 'sqlstate', None) not in ('40001', '23505'):
+                raise HTTPException(500, ERROR_MESSAGES.DEFAULT()) from exc
