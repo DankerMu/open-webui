@@ -31,12 +31,16 @@ class RequestKnowledge:
     attachments: set[str]
     native: bool
 
-    def file_tags(self):
-        return [
+    def attach_files(self, message):
+        tags = [
             f'<file type="file" id="{escape(item["id"])}" name="{escape(item["name"])}"/>'
             for item in self.items
             if item['type'] == 'file' and item['id'] in self.attachments
         ]
+        if tags and message:
+            text = '<attached_files>\n' + '\n'.join(tags) + '\n</attached_files>\n\n'
+            body = message.get('content') or ''
+            message['content'] = [dict(type='text', text=text), *body] if isinstance(body, list) else text + body
 
     async def matching_file(self, file_id):
         # Apply the scope before loading the requested body, even when the user owns other files.
@@ -48,33 +52,26 @@ class RequestKnowledge:
             return await db.scalar(query)
 
     async def query(self, request, user, query, targets, count):
-        from open_webui.retrieval.utils import get_sources_from_items
+        from open_webui.retrieval.utils import get_sources_from_items, merge_and_sort_query_results
 
-        items = self.items
-        if targets:
-            if not isinstance(targets, list):
-                return []
-            items = [item for item in items if item['type'] == 'collection' and item['id'] in targets]
-        if count <= 0 or not items:
+        if count <= 0 or (targets and not isinstance(targets, list)):
             return []
+        items = [i for i in self.items if not targets or (i['type'] == 'collection' and i['id'] in targets)]
+
+        def embed(q, prefix):
+            return request.app.state.EMBEDDING_FUNCTION(q, prefix=prefix, user=user)
+
         sources = await get_sources_from_items(
-            request,
-            items,
-            [query],
-            lambda q, prefix: request.app.state.EMBEDDING_FUNCTION(q, prefix=prefix, user=user),
-            k=count,
-            reranking_function=None,
-            k_reranker=None,
-            r=None,
-            hybrid_bm25_weight=None,
-            hybrid_search=False,
-            user=user,
-            scope=self,
+            request, items, [query], embed, count, None, None, None, None, False, user=user, scope=self
         )
-        chunks = []
+        chunks, ranked, external = [], [], []
         for source in sources:
+            docs, metas, scores = source['document'], source['metadata'], source.get('distances')
             item = source['source']
-            for i, (doc, meta) in enumerate(zip(source['document'], source['metadata'], strict=True)):
+            if scores and not metas[0].get('external'):
+                ranked.append(dict(documents=[docs], metadatas=[metas], distances=[scores]))
+                continue
+            for i, (doc, meta) in enumerate(zip(docs, metas, strict=True)):
                 if item['type'] == 'note':
                     chunk = dict(type='note', note_id=item['id'], source=item['name'])
                 elif meta.get('external'):
@@ -83,12 +80,33 @@ class RequestKnowledge:
                     )
                 else:
                     chunk = dict(file_id=meta['file_id'], source=meta['source'])
-                if source.get('distances'):
-                    chunk['distance'] = source['distances'][i]
-                chunks.append(dict(chunk, content=doc))
-        return chunks[:count]
+                if scores:
+                    chunk['distance'] = scores[i]
+                (external if meta.get('external') else chunks).append(dict(chunk, content=doc))
+        merged = merge_and_sort_query_results(ranked, count)
+        for doc, meta, score in zip(
+            merged['documents'][0], merged['metadatas'][0], merged['distances'][0], strict=True
+        ):
+            chunks.append(dict(content=doc, file_id=meta['file_id'], source=meta['source'], distance=score))
+        return (chunks + external)[:count]
 
-    async def current_hits(self, item, result):
+    async def current_hits(self, item, result, k, request, names, queries, embedding):
+        from open_webui.retrieval.utils import query_collection
+
+        limit = k
+        while result:
+            hits = await self._members(item, result)
+            if not self.native or not names or len((result.get('documents') or [[]])[0]) < limit:
+                return hits
+            if hits and len(hits['documents'][0]) >= k:
+                return hits
+            limit *= 2
+            result = await query_collection(
+                request, collection_names=names, queries=queries, embedding_function=embedding, k=limit
+            )
+        return None
+
+    async def _members(self, item, result):
         # A removal can commit before vector cleanup. Keep only provable, positionally aligned hits.
         fields = ('documents', 'metadatas', 'distances') if result.get('distances') else ('documents', 'metadatas')
         metadata = (result.get('metadatas') or [[]])[0]
@@ -106,7 +124,7 @@ class RequestKnowledge:
         if keep:
             hits = {field: [[result[field][0][i] for i in keep]] for field in fields}
             if self.native:
-                hits['metadatas'] = [[dict(file_id=ids[i], source=members[ids[i]]) for i in keep]]
+                hits['metadatas'] = [[dict(metadata[i], source=members[ids[i]], external=False) for i in keep]]
             return hits
         return None
 
@@ -217,6 +235,7 @@ async def prepare_agent_knowledge(
     # An empty selection is still restricted. Keep the absent binding expected by existing filters.
     if choice:
         meta['knowledge'] = choice
+    scope.native = scope.native and (meta.get('capabilities') or {}).get('builtin_tools', True)
     metadata['knowledge_restricted'] = True
     metadata.pop('files', None)
     metadata.pop('folder_knowledge', None)

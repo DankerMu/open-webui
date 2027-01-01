@@ -388,7 +388,7 @@ def _split_tool_calls(
 
 
 def get_citation_source_from_tool_result(
-    tool_name: str, tool_params: dict, tool_result: str, tool_id: str = ''
+    tool_name: str, tool_params: dict, tool_result: str, tool_id: str = '', restricted=False
 ) -> list[dict]:
     """
     Parse a tool's result and convert it to source dicts for citation display.
@@ -503,8 +503,8 @@ def get_citation_source_from_tool_result(
                 chunk_type = chunk.get('type', 'file')
                 content = chunk.get('content', '')
 
-                # Use file_id or note_id as the key
                 key = (chunk_type, file_id or note_id or source_name)
+                identity = f'{chunk_type}:{key[1]}' if restricted and tool_name == 'query_knowledge_files' else None
 
                 if key not in sources_by_file:
                     sources_by_file[key] = {
@@ -521,8 +521,8 @@ def get_citation_source_from_tool_result(
                 sources_by_file[key]['metadata'].append(
                     {
                         'file_id': file_id,
-                        'name': source_name,
-                        'source': source_name,
+                        'name': f'{source_name} ({identity})' if identity else source_name,
+                        'source': identity or source_name,
                         **({'note_id': note_id} if note_id else {}),
                     }
                 )
@@ -1708,22 +1708,10 @@ async def get_image_urls(delta_images, request, metadata, user) -> list[str]:
     return image_urls
 
 
-async def add_file_context(messages: list, chat_id: str, user, scope=None) -> list:
-    """Attach only verified turn files in a restricted request."""
-
-    def prepend(message, file_tags):
-        file_context = '<attached_files>\n' + '\n'.join(file_tags) + '\n</attached_files>\n\n'
-        content = message.get('content', '')
-        if isinstance(content, list):
-            message['content'] = [{'type': 'text', 'text': file_context}] + content
-        else:
-            message['content'] = file_context + content
-
-    if scope:
-        message = get_last_user_message_item(messages)
-        if message and (tags := scope.file_tags()):
-            prepend(message, tags)
-        return messages
+async def add_file_context(messages: list, chat_id: str, user) -> list:
+    """
+    Add file URLs to messages for native function calling.
+    """
     if not is_saved_chat_id(chat_id):
         return messages
 
@@ -1737,10 +1725,20 @@ async def add_file_context(messages: list, chat_id: str, user, scope=None) -> li
     def format_file_tag(file):
         # Every file reaching here has a url or a chat id, so id is always set.
         attrs = f'type="{file.get("type", "file")}" id="{file.get("id") or file.get("url")}"'
-        attrs += ''.join(f' {k}="{file[k]}"' for k in ('url', 'content_type', 'name') if file.get(k))
+        if file.get('url'):
+            attrs += f' url="{file["url"]}"'
+        if file.get('content_type'):
+            attrs += f' content_type="{file["content_type"]}"'
+        if file.get('name'):
+            attrs += f' name="{file["name"]}"'
         return f'<file {attrs}/>'
 
-    # Tool expansion adds assistant messages. Pair only user turns to keep file context aligned (#21878).
+    # Pair only user-role messages from both lists to avoid misalignment.
+    # After process_messages_with_output(), assistant messages with tool calls
+    # are expanded into multiple messages (assistant + tool results), making
+    # the payload message list longer than the stored message list. A naive
+    # positional zip() would pair user messages with wrong stored messages,
+    # causing later images to lose their file context (see #21878).
     user_messages = [m for m in messages if m.get('role') == 'user']
     stored_user_messages = [m for m in stored_messages if m.get('role') == 'user']
 
@@ -1752,8 +1750,17 @@ async def add_file_context(messages: list, chat_id: str, user, scope=None) -> li
             if (file.get('url') and not file.get('url').startswith('data:'))
             or (file.get('type') == 'chat' and file.get('id'))
         ]
-        if attached_files:
-            prepend(message, [format_file_tag(file) for file in attached_files])
+        if not attached_files:
+            continue
+
+        file_tags = [format_file_tag(file) for file in attached_files]
+        file_context = '<attached_files>\n' + '\n'.join(file_tags) + '\n</attached_files>\n\n'
+
+        content = message.get('content', '')
+        if isinstance(content, list):
+            message['content'] = [{'type': 'text', 'text': file_context}] + content
+        else:
+            message['content'] = file_context + content
 
     return messages
 
@@ -2953,23 +2960,23 @@ async def process_chat_payload(request, form_data, user, metadata, model):
         if mcp_clients:
             metadata['mcp_clients'] = mcp_clients
 
-        model_meta = model.get('info', {}).get('meta', {})
-        native_scope = (
-            scope
-            if restricted and scope.native and (model_meta.get('capabilities') or {}).get('builtin_tools', True)
-            else None
-        )
-        knowledge_enabled = (model_meta.get('builtinTools') or {}).get('knowledge', True)
-        if use_builtin_tools and (not restricted or (native_scope and knowledge_enabled)):
-            form_data['messages'] = await add_file_context(form_data.get('messages', []), chat_id, user, native_scope)
-            if knowledge_enabled:
+        native_scope = scope if restricted and scope.native else None
+        if use_builtin_tools and (not restricted or native_scope):
+            if not restricted:
+                form_data['messages'] = await add_file_context(form_data.get('messages', []), chat_id, user)
+
+            if (model.get('info', {}).get('meta', {}).get('builtinTools') or {}).get('knowledge', True):
                 from html import escape
 
+                if native_scope:
+                    scope.attach_files(get_last_user_message_item(form_data['messages']))
                 knowledge_tags = []
-                for item in native_scope.items if native_scope else get_attached_knowledge(model, metadata):
-                    attrs = ' '.join(
-                        f'{k}="{escape(str(item[k]))}"' for k in ('type', 'id', 'name', 'source') if item.get(k)
-                    )
+                for item in scope.items if restricted else get_attached_knowledge(model, metadata):
+                    attrs = f'type="{escape(str(item["type"]), quote=True)}" id="{escape(str(item["id"]), quote=True)}"'
+                    if item.get('name'):
+                        attrs += f' name="{escape(str(item["name"]), quote=True)}"'
+                    if item.get('source'):
+                        attrs += f' source="{escape(str(item["source"]), quote=True)}"'
                     knowledge_tags.append(f'<knowledge {attrs}/>')
 
                 if knowledge_tags:
@@ -5765,6 +5772,7 @@ async def streaming_chat_response_handler(response, ctx):
                                     tool_params=tool_function_params,
                                     tool_result=tool_result,
                                     tool_id=tool.get('tool_id', '') if tool else '',
+                                    restricted=metadata.get('knowledge_restricted'),
                                 )
                                 tool_call_sources.extend(citation_sources)
                             except Exception as e:

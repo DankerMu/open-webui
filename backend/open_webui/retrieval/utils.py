@@ -1625,8 +1625,6 @@ async def get_sources_from_items(
                     'get_sources_from_items: ignoring untrusted direct collection_names on item without type',
                 )
 
-        # If query_result is None
-        # Fallback to collection names and vector search the collections
         if query_result is None and collection_names:
             collection_names = set(collection_names).difference(extracted_collections)
             if not collection_names:
@@ -1658,7 +1656,9 @@ async def get_sources_from_items(
 
         if scope and query_result and item.get('type') in ('file', 'collection'):
             if item['type'] == 'file' or (knowledge_base.meta or {}).get('source') != 'external':
-                query_result = await scope.current_hits(item, query_result)
+                query_result = await scope.current_hits(
+                    item, query_result, k, request, collection_names, queries, embedding_function
+                )
         if query_result:
             item.pop('data', None)
             query_results.append({**query_result, 'file': item})
