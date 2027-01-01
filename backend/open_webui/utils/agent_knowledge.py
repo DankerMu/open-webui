@@ -16,7 +16,7 @@ from open_webui.utils.access_control.folders import has_folder_access
 from open_webui.utils.chat_id import is_saved_chat_id, is_temporary_chat_id
 from open_webui.utils.misc import get_output_text
 from pydantic import ValidationError
-from sqlalchemy import null, select
+from sqlalchemy import select
 
 READERS = frozenset(
     'edit_image kb_exec list_knowledge search_knowledge_files grep_knowledge_files query_knowledge_files '
@@ -49,14 +49,14 @@ class RequestKnowledge:
         query = select(File.id, File.filename, File.meta, File.updated_at)
         if library is None:
             ids = [i['id'] for i in self.items if i['type'] == 'file']
-            query = query.add_columns(null().label('directory_id')).where(File.id.in_(ids))
+            query = query.where(File.id.in_(ids))
         elif not any(i['type'] == 'collection' and i['id'] == library for i in self.items):
             return []
         else:
             query = query.add_columns(KnowledgeFile.directory_id).join(KnowledgeFile)
             query = query.where(KnowledgeFile.knowledge_id == library)
         async with get_async_db_context() as db:
-            return [(row, row.directory_id) for row in await db.execute(query)]
+            return [(row, None if library is None else row.directory_id) for row in await db.execute(query)]
 
     async def matching_file(self, file_id):
         query = select(File).where(File.id == file_id)

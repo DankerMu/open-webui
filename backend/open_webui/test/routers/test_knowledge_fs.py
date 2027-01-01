@@ -1,5 +1,3 @@
-"""Exercise the commands returned by real native chat assembly, with shared and private KB paths."""
-
 import json
 from asyncio import gather, run
 
@@ -7,9 +5,7 @@ import pytest
 from open_webui.internal.db import engine
 from open_webui.models import folders
 from open_webui.models.access_grants import AccessGrants
-from open_webui.models.files import File, FileForm, Files
 from open_webui.models.knowledge import Knowledge, KnowledgeDirectory, KnowledgeFile, Knowledges
-from open_webui.test.ocu_harness import _unique
 from open_webui.test.routers import test_agent_knowledge as chat
 from open_webui.test.routers import test_agents, test_models_access_update
 from open_webui.tools import knowledge_fs
@@ -22,7 +18,7 @@ agent, retrieval = chat.agent, chat.retrieval
 @pytest.fixture
 def libraries(world, retrieval, monkeypatch, request):
     monkeypatch.setattr('open_webui.env.ENABLE_KB_EXEC', True)
-    _, key, _, other, _ = retrieval
+    model, key, refs, other, _ = retrieval
     uid = world['caller'].id
     library, member = chat._native_libraries(world, key, request)
     for target, parent, name in ((key, 'docs', 'api'), (library, 'other', 'hidden')):
@@ -30,14 +26,19 @@ def libraries(world, retrieval, monkeypatch, request):
         child = run(Knowledges.create_directory(target, name, uid, root.id))
         assert run(Knowledges.move_file_to_directory(target, member, child.id))
         run(AccessGrants.set_access_grants('knowledge', target, [test_models_access_update._read(other.id)]))
-    duplicate = FileForm(id=_unique('duplicate'), path='', filename='file.txt', data={'content': 'other-body'})
-    assert run(Files.insert_new_file(uid, duplicate))
+    duplicate = chat.FileForm(id=chat._unique('alias'), path='', filename='file.txt', data={'content': 'other-body'})
+    assert run(chat.Files.insert_new_file(uid, duplicate))
     assert run(Knowledges.add_file_to_knowledge_by_id(key, duplicate.id, uid))
-    yield key, library, member, duplicate.id
+
+    def attached(*files):
+        turn = dict(user_message=None, user_message_id=None, files=list(files))
+        return chat._payload(dict(world, turn=turn), model)[1]['tools']
+
+    yield model, key, refs, other, library, member, duplicate.id, attached
     with engine.begin() as db:
         db.execute(delete(KnowledgeDirectory).where(KnowledgeDirectory.knowledge_id.in_([key, library])))
         db.execute(delete(KnowledgeFile).filter_by(file_id=duplicate.id))
-        db.execute(delete(File).filter_by(id=duplicate.id))
+        db.execute(delete(chat.File).filter_by(id=duplicate.id))
 
 
 def _command(meta):
@@ -46,9 +47,8 @@ def _command(meta):
     return tool['callable']
 
 
-def test_command_paths_are_limited_to_the_callers_library(world, agent, retrieval, libraries):
-    model, _, _, other, _ = retrieval
-    first, second, member, duplicate = libraries
+def test_command_paths_are_limited_to_the_callers_library(world, agent, libraries):
+    model, first, _, other, second, member, duplicate, _ = libraries
     before = json.dumps(model)
     for target in (agent.id, agent.base_model_id):
         run(AccessGrants.set_access_grants('model', target, [test_models_access_update._read(other.id)]))
@@ -92,14 +92,8 @@ def _check_directory(execute, selected, excluded, root, child, hidden, member):
         assert member not in text and 'server-library' not in text
 
 
-def test_one_file_does_not_expose_its_parent_or_siblings(world, retrieval, libraries, monkeypatch):
-    model, key, refs, _, _ = retrieval
-    _, library, member, _ = libraries
-
-    def tools(*files):
-        turn = dict(user_message=None, user_message_id=None, files=list(files))
-        return chat._payload(dict(world, turn=turn), model)[1]['tools']
-
+def test_one_file_does_not_expose_its_parent_or_siblings(world, libraries, monkeypatch):
+    _, key, refs, _, library, member, _, tools = libraries
     assert 'kb_exec' not in tools(refs[1])
     execute = tools(refs[2])['kb_exec']['callable']
     assert run(execute(command='cat file.txt')) == 'server-file'
@@ -108,28 +102,20 @@ def test_one_file_does_not_expose_its_parent_or_siblings(world, retrieval, libra
     for cmd in ('ls', 'ls -a', 'tree', 'grep server', 'find "*"'):
         text = run(execute(command=cmd))
         assert 'file.txt' in text and all(value not in text for value in (library, 'other/', member, 'member.txt'))
-    reads = []
-
-    def record(_conn, _cursor, sql, params, *_):
-        if 'file.data' in sql and member in params:
-            reads.append(sql)
-
-    with test_agents._observe(record):
+    with chat._SelectRecorder() as recorder:
         for ref in (member, 'member.txt', 'other/hidden/member.txt', '../member.txt'):
             assert run(execute(command=f'cat {ref}')) == f'File not found: {ref}'
             assert run(execute(command=f'stat {ref}')) == f'File not found: {ref}'
-    assert not reads
+    assert not any('file.data' in sql for sql in recorder.statements)
     assert 'kb_exec' not in tools()
     assert run(tools(world['other'])['kb_exec']['callable'](command=f'cat {member}')) == 'server-library'
     monkeypatch.setattr(knowledge_fs, 'KB_EXEC_MAX_OUTPUT_CHARS', 6)
     assert run(execute(command='cat file.txt')).startswith('server\n[output truncated at 6 chars')
 
 
-def test_command_respects_folder_delegation_and_tool_switches(world, retrieval, libraries, request, monkeypatch):
-    model, key, refs, owner, _ = retrieval
+def test_command_respects_folder_delegation_and_tool_switches(world, libraries, request, monkeypatch):
+    model, key, refs, owner, *_ = libraries
     chat._transfer(key, owner.id, Knowledge)
-    with engine.begin() as db:
-        db.execute(update(Knowledge).filter_by(id=key).values(description='delegated'))
     folder = run(folders.Folders.insert_new_folder(owner.id, folders.FolderForm(name='folder', data={'files': refs})))
     request.addfinalizer(lambda: run(folders.Folders.delete_folder_by_id_and_user_id(folder.id, owner.id)))
     grant = test_models_access_update._read(world['caller'].id)
@@ -141,7 +127,7 @@ def test_command_respects_folder_delegation_and_tool_switches(world, retrieval, 
         return chat._payload(dict(world, turn=turn), selected, 'temporary:t')[1].get('tools', {})
 
     execute = tools(model)['kb_exec']['callable']
-    assert 'delegated' in run(execute(command='ls'))
+    assert 'Library' in run(execute(command='ls'))
     assert run(execute(command='cat docs/api/member.txt')) == 'server-library'
     for group, flag in (('builtinTools', 'knowledge'), ('capabilities', 'builtin_tools')):
         model['info']['meta'][group] = {flag: False}
@@ -151,8 +137,8 @@ def test_command_respects_folder_delegation_and_tool_switches(world, retrieval, 
     assert 'kb_exec' not in tools(model)
 
 
-def test_personal_empty_scope_does_not_change_bundled_or_unbound_commands(world, agent, made, retrieval, libraries):
-    model, _, refs, _, _ = retrieval
+def test_personal_empty_scope_does_not_change_bundled_or_unbound_commands(world, agent, made, libraries):
+    model, _, refs, *_ = libraries
     bound = test_models_access_update._row(made, world['caller'], base=agent.base_model_id, meta={'knowledge': refs})
     registry = chat._get(world)
     for target in (bound.id, agent.base_model_id):
@@ -164,9 +150,8 @@ def test_personal_empty_scope_does_not_change_bundled_or_unbound_commands(world,
     assert run(_command(chat._payload(world, model)[1])(command='cat member.txt')) == 'server-library'
 
 
-def test_overlapping_selections_count_one_file_once_but_keep_both_paths(world, agent, retrieval, libraries):
-    model, key, refs, _, _ = retrieval
-    _, library, member, duplicate = libraries
+def test_overlapping_selections_count_one_file_once_but_keep_both_paths(world, agent, libraries):
+    model, key, refs, _, library, member, duplicate, _ = libraries
     choices = [refs[0], dict(type='collection', id=library), dict(type='file', id=member)]
     test_agents._save(world['caller'], agent.id, choices)
     execute = _command(chat._payload(world, model)[1])
@@ -178,26 +163,33 @@ def test_overlapping_selections_count_one_file_once_but_keep_both_paths(world, a
     assert member not in run(execute(command=f'ls {key}'))
     ambiguous = run(execute(command='cat file.txt'))
     assert 'Ambiguous' in ambiguous and key in ambiguous and duplicate in ambiguous
-    for kb, file in ((key, duplicate), (library, key)):
-        directory = run(Knowledges.get_directories(kb))[0]
-        assert run(Knowledges.move_file_to_directory(kb, file, directory.id))
-        with engine.begin() as db:
-            db.execute(update(KnowledgeDirectory).filter_by(id=directory.id).values(name='docs'))
-    with chat._SelectRecorder() as recorder:
-        assert 'Use file ID' in run(execute(command='cat docs/file.txt'))
-    assert not any('file.data' in sql for sql in recorder.statements)
-    assert run(execute(command=f'cat {key}')) == 'server-file'
-    assert run(execute(command=f'cat {duplicate}')) == 'other-body'
+    for kb in (key, library):
+        directory = run(Knowledges.create_directory(kb, 'other', world['caller'].id))
+        if kb == library:
+            assert run(Knowledges.remove_file_from_knowledge_by_id(key, duplicate))
+            assert run(Knowledges.add_file_to_knowledge_by_id(kb, duplicate, world['caller'].id))
+        assert run(Knowledges.move_file_to_directory(kb, duplicate, directory.id))
+        assert run(execute(command='cat other/file.txt')) == 'other-body'
+        original = next(d for d in run(Knowledges.get_directories(library)) if d.id != directory.id)
+        assert run(Knowledges.move_file_to_directory(library, key, original.id))
+        with chat._SelectRecorder() as recorder:
+            assert 'Use file ID' in run(execute(command='cat other/file.txt'))
+        assert not any('file.data' in sql for sql in recorder.statements)
+        assert run(execute(command=f'cat {key}')) == 'server-file'
+        assert run(execute(command=f'cat {duplicate}')) == 'other-body'
+        assert run(Knowledges.move_file_to_directory(library, key))
+    for command in ('ls other/', 'tree other/', 'find other/ "*"', 'grep body other/'):
+        assert 'Ambiguous directory' in run(execute(command=command))
     with engine.begin() as db:
-        db.execute(update(KnowledgeDirectory).filter_by(knowledge_id=library, name='hidden').values(name='api'))
-    assert run(execute(command='cat docs/api/member.txt')) == 'server-library'
+        db.execute(update(KnowledgeDirectory).filter_by(knowledge_id=key, name='api').values(name='hidden'))
+        db.execute(update(KnowledgeDirectory).filter_by(knowledge_id=key, name='docs').values(name='other'))
+    assert run(execute(command='cat other/hidden/member.txt')) == 'server-library'
 
 
 @pytest.mark.parametrize('statement', ['FROM knowledge ', 'JOIN knowledge_file', 'FROM knowledge_directory'])
-def test_incomplete_library_is_not_a_unique_match(world, retrieval, libraries, statement):
-    model, key, refs, _, _ = retrieval
-    turn = dict(user_message=None, user_message_id=None, files=[refs[0], world['other']])
-    execute = _command(chat._payload(dict(world, turn=turn), model)[1])
+def test_incomplete_library_is_not_a_unique_match(world, libraries, statement):
+    _, key, refs, *_, tools = libraries
+    execute = tools(refs[0], world['other'])['kb_exec']['callable']
 
     def fail(_conn, _cursor, sql, params, *_):
         if statement in sql and key in params:
@@ -211,11 +203,9 @@ def test_incomplete_library_is_not_a_unique_match(world, retrieval, libraries, s
 
 
 @pytest.mark.parametrize('command', ['cat', 'grep'])
-def test_only_matching_files_are_opened_and_membership_is_rechecked(world, retrieval, libraries, monkeypatch, command):
-    model, key, refs, _, _ = retrieval
-    _, _, member, _ = libraries
-    turn = dict(user_message=None, user_message_id=None, files=[refs[0], refs[2]])
-    execute = _command(chat._payload(dict(world, turn=turn), model)[1])
+def test_only_matching_files_are_opened_and_membership_is_rechecked(world, libraries, monkeypatch, command):
+    _, key, refs, _, _, member, _, tools = libraries
+    execute = tools(refs[0], refs[2])['kb_exec']['callable']
     monkeypatch.setattr(knowledge_fs, 'KB_EXEC_MAX_GREP_FILES', 1)
     reads = []
 
