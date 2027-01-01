@@ -388,11 +388,9 @@ async def _settle(user_id, agent_id, hold=None):
     if not path.parent.exists():
         return
     with ExitStack() as acquired:
-        lock = acquired.enter_context(path.open('a'))
+        lock = (hold or acquired).enter_context(path.open('a'))
         while not _try_lock(lock):
             await asyncio.sleep(0.05)
-        if hold is not None:
-            hold.enter_context(acquired.pop_all())
 
 
 def _locator(user_id, agent_id, file_id):
@@ -433,7 +431,7 @@ def _copy_file(upload, record, user, rollback):
     upload._verify(record)
     index = (upload.path / 'index').as_uri() + '?mode=ro&immutable=1'
     with closing(sqlite3.connect(index, uri=True)) as db:
-        content = ' '.join(row[0] for row in db.execute('SELECT body FROM documents ORDER BY rowid'))
+        body = ' '.join(row[0] for row in db.execute('SELECT body FROM documents ORDER BY rowid'))
     file_id = str(record.file_id)
     tags = {'OpenWebUI-User-Id': user.id, 'OpenWebUI-File-Id': file_id}
     cache = provider.UPLOAD_DIR / record.source
@@ -442,7 +440,7 @@ def _copy_file(upload, record, user, rollback):
     original = upload.path / 'original'
     with original.open('rb') as stream:
         try:
-            raw, destination = provider.Storage.upload_file(stream, record.source, tags)
+            raw, path = provider.Storage.upload_file(stream, record.source, tags)
         except Exception:
             cache.unlink(missing_ok=True)
             raise
@@ -452,15 +450,14 @@ def _copy_file(upload, record, user, rollback):
         if cache.is_symlink() or _hash(cache) != record.original:
             raise ValueError('Replaced destination')
         try:
-            provider.Storage.delete_file(destination)
+            provider.Storage.delete_file(path)
         except OSError:
-            if destination != str(cache) or original.is_symlink() or _hash(original) != record.original:
+            if path != str(cache) or original.is_symlink() or _hash(original) != record.original:
                 raise
             cache.replace(original)
 
-    file = File(id=file_id, user_id=user.id, filename=record.filename, path=destination)
-    file.hash = calculate_sha256_string(content)
-    file.data = {'status': 'completed', 'content': content}
+    file = File(id=file_id, user_id=user.id, filename=record.filename, path=path, hash=calculate_sha256_string(body))
+    file.data = {'status': 'completed', 'content': body}
     file.meta = dict(name=record.filename, content_type=record.content_type, size=len(raw), file_hash=record.original)
     file.created_at = file.updated_at = int(time.time())
     return file
@@ -469,7 +466,7 @@ def _copy_file(upload, record, user, rollback):
 @asynccontextmanager
 async def publish_uploads(db, user, agent_id):
     """Register new files inside the caller's locked selection transaction."""
-    staged, rollback, guard = [], ExitStack(), ExitStack()
+    staged, rollback, guard = {}, ExitStack(), ExitStack()
 
     async def register(tag, ids):
         if not ids:
@@ -478,17 +475,18 @@ async def publish_uploads(db, user, agent_id):
         await _settle(user.id, agent_id, guard)
         for file_id in ids:
             if pending := _pending(user.id, agent_id, tag, file_id, existing):
-                upload, record, _ = pending
+                upload, record, locator = pending
                 await _require_unused(db, file_id, upload.path)
-                db.add(await Upload._wait(asyncio.to_thread(_copy_file, upload, record, user, rollback)))
-                staged.append(pending)
+                file = await Upload._wait(asyncio.to_thread(_copy_file, upload, record, user, rollback))
+                db.add(file)
+                staged[file.id, file.user_id, file.path] = upload, locator
         await db.flush()  # The normal resolver checks every file in this same snapshot.
 
     try:
         await db.begin()
         yield register
         await db.flush()
-        for upload, _, _ in staged:
+        for upload, _ in staged.values():
             upload.path.rename(upload.published)
             rollback.callback(upload.published.rename, upload.path)
         await Upload._wait(db.commit())
@@ -496,7 +494,7 @@ async def publish_uploads(db, user, agent_id):
         await Upload._wait(_recover_publication(db, staged, rollback))
         raise
     else:
-        for upload, _, locator in staged:
+        for upload, locator in staged.values():
             _finish(upload, locator)
     finally:
         guard.close()
@@ -505,7 +503,11 @@ async def publish_uploads(db, user, agent_id):
 async def _recover_publication(db, staged, rollback):
     await db.rollback()
     # A lost acknowledgement must not trigger deletion of an already committed original.
-    ids = [str(record.file_id) for _, record, _ in staged]
+    ids = [file_id for file_id, _, _ in staged]
     async with db.begin():
-        if not ids or not await db.scalar(select(File.id).where(File.id.in_(ids))):
+        rows = set(await db.execute(select(File.id, File.user_id, File.path).where(File.id.in_(ids)))) if ids else set()
+        if not rows:
             await asyncio.to_thread(rollback.close)
+        elif rows == staged.keys():
+            for upload, locator in staged.values():
+                _finish(upload, locator)

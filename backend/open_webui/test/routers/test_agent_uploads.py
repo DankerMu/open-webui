@@ -1,6 +1,7 @@
 """Personal upload and cancellation through the authenticated HTTP surface (#1449)."""
 
 import asyncio
+import io
 import json
 import os
 import sqlite3
@@ -9,6 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from pathlib import Path
 from threading import Event
+from unittest.mock import patch
 from uuid import uuid4
 
 import httpx
@@ -316,7 +318,7 @@ def _file(result):
 
 
 @pytest.mark.parametrize('partial', [0, 13])
-def test_publish_replay_unbind_reuse_and_delete(publication, upload, selection, made, monkeypatch, partial):
+def test_publish_replay_unbind_reuse_and_delete(publication, upload, selection, made, partial):
     reader, target, tag, ordinary = publication
     author, *_, refs = selection
     create = Path.open
@@ -327,8 +329,7 @@ def test_publish_replay_unbind_reuse_and_delete(publication, upload, selection, 
             raise OSError('interrupted locator')
         return create(path, mode, *args, **kwargs)
 
-    with monkeypatch.context() as patch:
-        patch.setattr(Path, 'open', interrupt)
+    with patch.object(Path, 'open', interrupt):
         assert upload().status_code == 500
     record = json.loads(next(ordinary.parent.rglob('record')).read_bytes())
     result = upload().json()
@@ -392,20 +393,19 @@ def test_publish_and_cancel_have_one_winner(publication, upload, first, by_key):
     result = upload().json()
     item, extra = _file(result), _file(upload(key='other').json())
     before, results = agents._stored(target), {}
-    calls = {
-        'cancel': (upload, '' if by_key else result['receipt']),
-        'save': (agents._put, reader, target, tag, [item, extra]),
-    }
+    token = '' if by_key else result['receipt']
     second = 'save' if first == 'cancel' else 'cancel'
+
+    def request(which):
+        return upload(token) if which == 'cancel' else agents._put(reader, target, tag, [item, extra])
 
     def interleave(conn, cursor, sql, *args):
         if not results and sql.startswith('UPDATE model SET'):
             results[first] = None
-            results[first] = agents.await_only(asyncio.wait_for(asyncio.to_thread(*calls[first]), 10))
+            results[first] = agents.await_only(asyncio.wait_for(asyncio.to_thread(request, first), 10))
 
     with agents._observe(interleave):
-        request, *args = calls[second]
-        results[second] = request(*args)
+        results[second] = request(second)
     assert results['cancel'].status_code == 204
     if first == 'cancel':
         assert results['save'].status_code == 403 and agents._stored(target) == before
@@ -422,18 +422,14 @@ def test_publish_failure_preserves_both_uploads_for_retry(publication, upload, f
     refs = [_file(upload(key=key, data=key.encode()).json()) for key in ('first', 'second')]
     before, writers = agents._stored(target), set()
 
-    def interrupt(conn):
-        if conn in writers and failure in ('file', 'commit', 'rollback'):
-            raise agents.OperationalError('commit', {}, RuntimeError('private failure'))
-
-    def observe(conn, cursor, sql, *args):
+    def observe(conn, cursor=None, sql='', *args):
         if sql.startswith('INSERT INTO file '):
             writers.add(conn)
-            if failure == 'file':
-                interrupt(conn)
+        if conn in writers and (failure == 'file' or (not sql and failure in ('commit', 'rollback'))):
+            raise agents.OperationalError('commit', {}, RuntimeError('private failure'))
 
     cleanup = failure in ('.ref', 'original', 'index')
-    owner, method = (Path, 'unlink') if cleanup else (os, 'remove')
+    owner, method = (os, 'remove') if failure in ('rollback', 'mixed') else (Path, 'unlink')
     remove, faults = getattr(owner, method), []
 
     def stop(path, *args, **kwargs):
@@ -442,11 +438,10 @@ def test_publish_failure_preserves_both_uploads_for_retry(publication, upload, f
             raise OSError('interrupted deletion')
         return remove(path, *args, **kwargs)
 
-    if failure not in ('commit', 'file'):
-        monkeypatch.setattr(owner, method, stop)
+    monkeypatch.setattr(owner, method, stop)
     body = refs + [dict(refs[0], id='absent')] if failure == 'mixed' else refs
     expected = [dict(ref, name='secret.TXT') for ref in refs]
-    with agents._observe(observe, 'after_cursor_execute'), agents._observe(interrupt, 'commit'):
+    with agents._observe(observe, 'after_cursor_execute'), agents._observe(observe, 'commit'):
         result = agents._put(reader, target, tag, body)
     assert writers and (faults or failure in ('commit', 'file'))
     if cleanup:
@@ -463,7 +458,7 @@ def test_publish_failure_preserves_both_uploads_for_retry(publication, upload, f
     assert sorted(path.read_bytes() for path in ordinary.iterdir()) == [b'first', b'second']
 
 
-def test_publish_waits_for_processing_and_retains_private_data_on_copy_failure(publication, upload, monkeypatch):
+def test_publish_waits_for_processing_and_retains_private_data_on_copy_failure(publication, upload):
     reader, target, tag, ordinary = publication
     connect, pending = sqlite3.connect, []
 
@@ -473,11 +468,10 @@ def test_publish_waits_for_processing_and_retains_private_data_on_copy_failure(p
             pending.append(agents._put(reader, target, tag, [item]).status_code)
         return connect(path, *args, **kwargs)
 
-    with monkeypatch.context() as patch:
-        patch.setattr(sqlite3, 'connect', process)
+    with patch.object(sqlite3, 'connect', process):
         item = _file(upload().json())
     assert pending == [403]
-    before, write = agents._stored(target), open
+    before, write = agents._stored(target), provider.Storage.upload_file
     occupied = ordinary / (item['id'].replace('-', '') + '.txt')
     occupied.write_bytes(b'other')
     assert agents._put(reader, target, tag, [item]).status_code == 500 and occupied.read_bytes() == b'other'
@@ -486,25 +480,22 @@ def test_publish_waits_for_processing_and_retains_private_data_on_copy_failure(p
     assert agents._put(reader, target, tag, [item]).status_code == 500 and agents._stored(target) == before
     ordinary.mkdir()
 
-    def full(path, mode='r', *args, **kwargs):
-        if mode == 'wb' and Path(path).parent == ordinary:
-            Path(path).write_bytes(b'partial')
-            raise OSError('disk full')
-        return write(path, mode, *args, **kwargs)
+    def full(stream, name, tags):
+        write(io.BytesIO(stream.read(3)), name, tags)
+        raise OSError('disk full')
 
-    with monkeypatch.context() as patch:
-        patch.setattr('builtins.open', full)
+    with patch.object(provider.Storage, 'upload_file', full):
         assert agents._put(reader, target, tag, [item]).status_code == 500
     assert agents._stored(target) == before and not list(ordinary.iterdir())
     agents._ok(agents._put(reader, target, tag, [item]), [dict(item, name='secret.TXT')])
 
 
-@pytest.mark.parametrize('phase,deleting', [('copy', False), ('rollback', True), ('query', False), ('query', True)])
-async def test_cancelled_publication_waits_for_actual_writer(publication, upload, monkeypatch, phase, deleting):
+@pytest.mark.parametrize('phase', ['upload_file', 'delete_file', 'query', 'query-delete', 'commit'])
+async def test_cancelled_publication_waits_for_actual_writer(publication, upload, monkeypatch, phase):
     reader, target, tag, ordinary = publication
-    item, before = _file(upload().json()), agents._stored(target)
-    name = 'upload_file' if phase == 'copy' else 'delete_file'
-    action, entered, release = getattr(provider.Storage, name), Event(), Event()
+    receipt, before = upload().json(), agents._stored(target)
+    item, deleting = _file(receipt), phase in ('delete_file', 'query-delete')
+    action, entered, release = getattr(provider.Storage, phase, None), Event(), Event()
 
     def hold(*args):
         result = action(*args) if args else None
@@ -512,16 +503,16 @@ async def test_cancelled_publication_waits_for_actual_writer(publication, upload
         assert release.wait(10)
         return result
 
-    def verify(conn, cursor, sql, params, *args):
-        if phase == 'query' and sql.startswith('SELECT file.id ') and params == (item['id'],):
+    def verify(conn, cursor=None, sql='', params=(), *args):
+        if phase == 'commit' or ('query' in phase and sql.startswith('SELECT file.id') and params == (item['id'],)):
             agents.await_only(asyncio.to_thread(hold))
 
-    if phase != 'query':
-        monkeypatch.setattr(provider.Storage, name, hold)
+    if action:
+        monkeypatch.setattr(provider.Storage, phase, hold)
     headers = {**_session_headers(reader.id), 'If-Match': tag}
-    refs = [item] if phase == 'copy' else [item, dict(item, id='missing')]
+    refs = [item] if phase in ('upload_file', 'commit') else [item, dict(item, id='missing')]
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=get_client().app), base_url='http://test') as client:
-        with agents._observe(verify):
+        with agents._observe(verify, 'commit' if phase == 'commit' else 'before_cursor_execute'):
             owner = asyncio.create_task(client.put(agents._url(target), headers=headers, json={'knowledge': refs}))
             try:
                 assert await asyncio.to_thread(entered.wait, 5)
@@ -534,9 +525,16 @@ async def test_cancelled_publication_waits_for_actual_writer(publication, upload
             finally:
                 release.set()
                 await asyncio.gather(owner, return_exceptions=True)
-    assert owner.cancelled() and agents._stored(target) == before and not list(ordinary.iterdir())
+    assert owner.cancelled()
     with engine.connect() as db:
-        assert not db.scalar(select(File.id).filter_by(id=item['id']))
+        row = db.execute(select(File.path).filter_by(id=item['id'])).one_or_none()
+    if phase == 'commit':
+        agents._ok(agents._get(reader, target), [dict(item, name='secret.TXT')])
+        assert agents._stored(target)[0].knowledge == refs and Path(row.path).read_bytes() == b'private needle'
+        assert not [p for p in ordinary.parent.rglob('*') if p.name in ('original', 'index') or p.suffix == '.ref']
+        assert upload().json() == receipt
+        return
+    assert row is None and agents._stored(target) == before and not list(ordinary.iterdir())
     if not cancel:
         agents._ok(agents._put(reader, target, tag, [item]), [dict(item, name='secret.TXT')])
     else:
