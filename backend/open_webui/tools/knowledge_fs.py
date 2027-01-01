@@ -326,12 +326,14 @@ async def _get_accessible_kb_ids(
 
     user_id = user.get('id')
     user_role = user.get('role', 'user')
+    scope = user.get('__scope__')
     user_group_ids = [g.id for g in await Groups.get_groups_by_member_id(user_id)]
 
     async def _has_access(kb):
         return (
             user_role == 'admin'
             or kb.user_id == user_id
+            or (scope and ('collection', kb.id) in scope.delegated)
             or await AccessGrants.has_access(
                 user_id=user_id,
                 resource_type='knowledge',
@@ -343,11 +345,8 @@ async def _get_accessible_kb_ids(
 
     result = []
 
-    if model_knowledge:
-        attached_kb_ids = set()
-        for item in model_knowledge:
-            if item.get('type') == 'collection':
-                attached_kb_ids.add(item.get('id'))
+    if scope or model_knowledge:
+        attached_kb_ids = {item.get('id') for item in model_knowledge if item.get('type') == 'collection'}
         if knowledge_id:
             if knowledge_id not in attached_kb_ids:
                 return []
@@ -377,7 +376,6 @@ async def _get_accessible_files(
     user: dict, model_knowledge: list[dict] | None, knowledge_id: str | None = None
 ) -> list[dict]:
     """Get all files the user can access, with KB metadata and directory_id (no path computation)."""
-    from open_webui.models.files import Files
     from open_webui.models.knowledge import Knowledges
 
     kb_ids = await _get_accessible_kb_ids(user, model_knowledge, knowledge_id)
@@ -399,14 +397,12 @@ async def _get_accessible_files(
                 }
             )
 
-    # Also handle directly attached files (not in any KB)
-    if model_knowledge:
-        attached_file_ids = set()
-        for item in model_knowledge:
-            if item.get('type') == 'file':
-                attached_file_ids.add(item.get('id'))
+    if model_knowledge and not (knowledge_id and user.get('__scope__')):
+        attached_file_ids = {item.get('id') for item in model_knowledge if item.get('type') == 'file'}
+        if user.get('__scope__'):
+            attached_file_ids.difference_update(f['id'] for f in files)
         for fid in attached_file_ids:
-            f = await Files.get_file_by_id(fid)
+            f = await _read_file(fid, user)
             if f:
                 files.append(
                     {
@@ -422,6 +418,11 @@ async def _get_accessible_files(
                 )
 
     return files
+
+
+def _distinct_files(files, user):
+    """Keep every library path until the directory filter runs, then count each scoped file once."""
+    return list({f['id']: f for f in files}.values()) if user.get('__scope__') else files
 
 
 async def _resolve_dir_path(path: str, knowledge_id: str) -> str | None:
@@ -459,14 +460,11 @@ async def _get_descendant_dir_ids(dir_id: str, knowledge_id: str) -> set[str]:
 
 async def _resolve_file(ref: str, user: dict, model_knowledge: list[dict] | None) -> dict | None:
     """Resolve a file reference (ID, path, or filename) to a file info dict with content."""
-    from open_webui.models.files import Files
-
-    # Get accessible file IDs (lightweight — no path computation)
     accessible = await _get_accessible_files(user, model_knowledge)
     accessible_ids = {fi['id'] for fi in accessible}
 
-    # Try direct ID lookup first — but verify access
-    f = await Files.get_file_by_id(ref)
+    # An arbitrary command argument must not open a file outside the request.
+    f = await _read_file(ref, user) if ref in accessible_ids or not user.get('__scope__') else None
     if f and f.data:
         if f.id not in accessible_ids:
             return None
@@ -492,7 +490,7 @@ async def _resolve_file(ref: str, user: dict, model_knowledge: list[dict] | None
             # Find file with that name in that directory
             matches = [fi for fi in accessible if fi['filename'] == filename and fi['directory_id'] == dir_id]
             if len(matches) == 1:
-                f = await Files.get_file_by_id(matches[0]['id'])
+                f = await _read_file(matches[0]['id'], user)
                 if f and f.data:
                     return {
                         'id': f.id,
@@ -505,11 +503,10 @@ async def _resolve_file(ref: str, user: dict, model_knowledge: list[dict] | None
                         'knowledge_name': matches[0].get('knowledge_name'),
                     }
 
-    # Try filename match within accessible files
-    matches = [fi for fi in accessible if fi['filename'] == ref]
+    matches = [fi for fi in _distinct_files(accessible, user) if fi['filename'] == ref]
 
     if len(matches) == 1:
-        f = await Files.get_file_by_id(matches[0]['id'])
+        f = await _read_file(matches[0]['id'], user)
         if f and f.data:
             return {
                 'id': f.id,
@@ -530,14 +527,12 @@ async def _resolve_file(ref: str, user: dict, model_knowledge: list[dict] | None
     return None
 
 
-async def _get_file_content(file_id: str) -> str | None:
-    """Get file content by ID."""
+async def _read_file(file_id: str, user: dict):
+    """Recheck library membership at the read, including reads from a grep scan."""
     from open_webui.models.files import Files
 
-    f = await Files.get_file_by_id(file_id)
-    if f and f.data:
-        return f.data.get('content', '')
-    return None
+    scope = user.get('__scope__')
+    return await (scope.matching_file(file_id) if scope else Files.get_file_by_id(file_id))
 
 
 # =============================================================================
@@ -802,10 +797,9 @@ async def _kb_grep(
     if ext_filter:
         accessible = [f for f in accessible if f['filename'].endswith(f'.{ext_filter}')]
 
+    accessible = _distinct_files(accessible, user)
     if len(accessible) > KB_EXEC_MAX_GREP_FILES:
         return f'Too many files ({len(accessible)}). Scope your search: grep "{pattern}" docs/ or grep "{pattern}" *.py'
-
-    from open_webui.models.files import Files
 
     results = []
     file_match_counts = []
@@ -813,7 +807,7 @@ async def _kb_grep(
     total_matches = 0
 
     for file_info in accessible:
-        f = await Files.get_file_by_id(file_info['id'])
+        f = await _read_file(file_info['id'], user)
         if not f or not f.data:
             continue
 
@@ -885,7 +879,7 @@ async def _kb_find(args: list[str], flags: set[str], user: dict, model_knowledge
                 target_dir_ids.update(desc)
         accessible = [f for f in accessible if f.get('directory_id') in target_dir_ids]
 
-    matched = [f for f in accessible if fnmatch.fnmatch(f['filename'], pattern)]
+    matched = [f for f in _distinct_files(accessible, user) if fnmatch.fnmatch(f['filename'], pattern)]
 
     if not matched:
         scope_str = f' under "{dir_scope}/"' if dir_scope else ''
@@ -1149,6 +1143,7 @@ async def kb_exec(
     __request__: Request = None,
     __user__: dict = None,
     __model_knowledge__: Optional[list[dict]] = None,
+    __scope__=None,
 ) -> str:
     """
     Run a filesystem command against the knowledge base.
@@ -1193,7 +1188,9 @@ async def kb_exec(
 
         # One budget for the whole command: a per-search budget would multiply by segment count.
         with match_budget():
-            output = await _execute_pipeline(segments, __user__, __model_knowledge__)
+            user = dict(__user__, __scope__=__scope__)
+            items = __scope__.items if __scope__ else __model_knowledge__
+            output = await _execute_pipeline(segments, user, items)
         if len(output) > KB_EXEC_MAX_OUTPUT_CHARS:
             output = output[:KB_EXEC_MAX_OUTPUT_CHARS] + (
                 f'\n[output truncated at {KB_EXEC_MAX_OUTPUT_CHARS:,} chars'
@@ -1201,5 +1198,7 @@ async def kb_exec(
             )
         return output
     except Exception as e:
+        if __scope__:
+            return 'Error: Knowledge unavailable'
         log.exception(f'kb_exec error: {e}')
         return f'Error: {e}'

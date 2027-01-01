@@ -604,7 +604,8 @@ async def get_builtin_tools(
         from open_webui.env import ENABLE_KB_EXEC
 
         if ENABLE_KB_EXEC:
-            builtin_functions.append(kb_exec)
+            if not scope or any(item['type'] in ('file', 'collection') for item in scope.items):
+                builtin_functions.append(kb_exec)
             builtin_functions.append(query_knowledge_files)
             # Notes attached to the model need view_note since kb_exec is file-only
             if model_knowledge:
@@ -612,8 +613,7 @@ async def get_builtin_tools(
                 if 'note' in knowledge_types:
                     builtin_functions.append(view_note)
             if not model_knowledge:
-                builtin_functions.append(query_knowledge_bases)
-                builtin_functions.append(search_knowledge_bases)
+                builtin_functions.extend([query_knowledge_bases, search_knowledge_bases])
         elif model_knowledge:
             builtin_functions.extend(
                 [list_knowledge, search_knowledge_files, grep_knowledge_files, query_knowledge_files]
@@ -763,7 +763,7 @@ async def get_builtin_tools(
 
         builtin_functions = [func for func in builtin_functions if func.__name__ not in MUTATING_MEMORY_TOOLS]
 
-    readers = (list_knowledge, search_knowledge_files, grep_knowledge_files, query_knowledge_files)
+    readers = (kb_exec, list_knowledge, search_knowledge_files, grep_knowledge_files, query_knowledge_files)
     for func in builtin_functions:
         if (scope or metadata.get('knowledge_restricted')) and func.__name__ in READERS:
             if not (scope and model_knowledge and func in readers):

@@ -364,13 +364,21 @@ Minimal mergeable slice: atomic: 提示和查询必须传递同一允许集。
 - 当前：kb_exec 有独立的目录解析逻辑。
 - 排除：普通知识工具查询。
 
-- [ ] 16.1 在开启知识文件系统时按 D3 限定目录、命令、路径和名称解析，拒绝范围外读取。用 `make test-backend` 验证。
+- [x] 16.1 在开启知识文件系统时按 D3 限定目录、命令、路径和名称解析，拒绝范围外读取。用 `make test-backend` 验证。
 
 验收：目录、子目录、名称、ID、路径和空范围无法发现未选文件，选中整库与单文件结果不同，开关关闭不引入命令。用两个账号从真实请求装配后调用本组工具，覆盖选中、未选可读目标与空集。
 
 Suggested fixture level: expanded - 目录解析和文件打开必须遵守同一边界。
 
 Minimal mergeable slice: atomic: 目录解析和文件打开必须遵守同一边界。
+
+**#1455 验证范围**（仅 16.1）
+
+- 选用 Public API、Auth、Shared state。用 `make test-backend` 从两个账号并行请求同一自配智能体，调用实际装配的工具。两人都能读 A、B，各选一个，命令只见本人范围。伪造绑定参数、清空选择、只选笔记或跨请求复用共享模型不能开放其他资料。
+- 选用 File IO、Resource limits。用根目录、子目录、平铺、树、递归查找、匹配及管道核对名称、计数和片段。按 ID、名称、路径读正文和元数据，只选 F 不得读同库 G，选整库可读两者，共有文件不扩库。同名候选先过滤，拒绝目标不打开正文，保留输出上限。
+- 选用 Error handling、Legacy compatibility。读取故障不泄露私有错误或放宽范围，恢复后可重试。关闭 ENABLE_KB_EXEC、知识或内置工具时不引入命令。随附和普通模型保留原行为。
+- 选用 Documentation。决策记录说明装配与文件打开的共同约束。执行 `make lint-scoped`、`make coverage-gate PART=backend`、`make smoke`、`make doc-gate`、`make decisions-verify`。
+- 未选 Config、Schema、Release、Migration notes。沿用开关、命令参数与只读数据模型，没有持久化、迁移、依赖和部署变更。
 
 ## 17. [webui] 约束按 ID 读取和聊天文件工具
 

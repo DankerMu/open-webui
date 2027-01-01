@@ -165,3 +165,12 @@
 - Blast radius: 工具实参、提示或来源若绕过本轮范围，会暴露未选库、其他账号或上一轮的资料。
 - Selected risk packs: Public API, Auth, Shared state, Resource limits, Error handling, Legacy compatibility, Documentation
 - Evidence floor: [任务 15.1](tasks.md) 的双账号真实请求、工具调用、跨轮正文和来源测试，后端门禁、冒烟和决策检查。
+
+### #1455 · 知识文件系统命令
+
+- Issue type: feature
+- Fixture level: expanded
+- Upstream suggested level: expanded (agree)
+- Blast radius: 目录、名称解析和文件打开若采用不同范围，会暴露未选资料或串用他人的选择。
+- Selected risk packs: Public API, Auth, Shared state, File IO, Resource limits, Error handling, Legacy compatibility, Documentation
+- Evidence floor: [任务 16.1](tasks.md) 的双账号真实请求和命令回归、后端门禁、冒烟与决策检查。
