@@ -412,13 +412,21 @@ Minimal mergeable slice: atomic: 相同文件跨入口需同一个授权判断�
 - 当前：笔记工具可被两种分组注入。
 - 排除：新增笔记写权限。
 
-- [ ] 18.1 限制独立搜索、查看和重复注入，含 replace_note_content 在读原文、比较、回显前校验范围及原权限。用 `make test-backend` 验证。
+- [x] 18.1 限制独立搜索、查看和重复注入，含 replace_note_content 在读原文、比较、回显前校验范围及原权限。用 `make test-backend` 验证。
 
 验收：普通和笔记聊天仅附加 N 时不能探查可写 M 的标题或匹配信息，M 不变；N 仍需写权，撤权后不返回正文，普通模型不变。用两个账号从真实请求装配后调用本组工具，覆盖选中、未选可读目标与空集。
 
 Suggested fixture level: expanded - 同名查看函数不能被另一分组重新放宽。
 
 Minimal mergeable slice: atomic: 同名查看函数不能被另一分组重新放宽。
+
+**#1457 验证范围**（仅 18.1）
+
+- 选用 Public API、Auth、Shared state。用 `make test-backend` 由两个账号并行请求同一自配智能体，再调用实际装配的工具。均可读 N、M，各选一篇，搜索与查看只返回本人所选。普通聊天和笔记聊天仅明确附加 N 时也只能读 N，传 M 的 ID 或伪造绑定参数不能扩权。空集不得发现、查看或修改任何笔记。
+- 选用 Resource limits、Error handling。未选命中排在前面时，限一条仍能返回范围内的命中，片段不含未选内容。对未选可写 M 提交整篇、区间、预期文本匹配与不匹配的替换，拒绝结果不透露存在性、标题、正文、长度或匹配情况。核对未读取原文、未改写、未通知。撤回读权、功能资格或权限查询失败不得返回正文或私有错误。
+- 选用 Legacy compatibility。N 只读时不改不通知，有读写权时保留合法更新、通知与错误校验。核对知识组两种 ENABLE_KB_EXEC 分支、独立笔记组开关、同时装配与笔记聊天自动装配，随附和普通大模型仍按原权限搜索、查看和编辑。
+- 选用 Documentation。决策记录说明重复入口和编辑前检查。运行 `make lint-scoped`、`make coverage-gate PART=backend`、`make smoke`、`make doc-gate`、`make decisions-verify`。
+- 未选 Config、File IO、Schema、Release、Migration notes。复用现有配置、笔记数据库和工具参数，无文件读写、迁移、依赖或部署变化。
 
 ## 19. [webui] 规范化自配定义并启用发布豁免
 

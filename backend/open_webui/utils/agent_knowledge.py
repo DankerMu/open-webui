@@ -10,6 +10,7 @@ from open_webui.models.files import File
 from open_webui.models.folders import FolderModel, Folders
 from open_webui.models.knowledge import KnowledgeFile
 from open_webui.models.models import Model, ModelMeta, uses_personal_knowledge
+from open_webui.models.notes import Notes
 from open_webui.models.users import UserModel
 from open_webui.utils.access_control.files import get_owner_accessible_folder_files
 from open_webui.utils.access_control.folders import has_folder_access
@@ -87,6 +88,37 @@ class RequestKnowledge:
             query = query.where(KnowledgeFile.knowledge_id == library)
         async with get_async_db_context() as db:
             return [(row, None if library is None else row.directory_id) for row in await db.execute(query)]
+
+    async def _readable_notes(self, user, db, target=None):
+        from open_webui.routers.agents import read_attached_knowledge
+
+        refs = [r for r in _references(self.items) if r.type == 'note' and (target is None or target == r.id)]
+        if not refs:
+            return []
+        names = await read_attached_knowledge(refs, UserModel(**user), db, ())
+        return [key for _, key in names]
+
+    async def matching_note(self, note_id, user):
+        from open_webui.routers.agents import knowledge_snapshot
+
+        if not isinstance(note_id, str):
+            return None
+        async with knowledge_snapshot() as db:
+            if note_id not in await self._readable_notes(user, db, note_id):
+                return None
+            return await Notes.get_note_by_id(note_id, db=db)
+
+    async def search_notes(self, user, filters, count):
+        from open_webui.routers.agents import knowledge_snapshot
+
+        if count <= 0:
+            return []
+        async with knowledge_snapshot() as db:
+            ids = await self._readable_notes(user, db)
+            if not ids:
+                return []
+            result = await Notes.search_notes(user['id'], dict(filters, note_ids=ids), limit=count * 3, db=db)
+            return result.items
 
     async def matching_file(self, file_id):
         query = select(File).where(File.id == file_id)

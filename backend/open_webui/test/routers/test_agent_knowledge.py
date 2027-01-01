@@ -22,6 +22,7 @@ selection = test_agents.selection
 READERS = """edit_image kb_exec list_knowledge search_knowledge_files grep_knowledge_files query_knowledge_files
 list_knowledge_bases search_knowledge_bases query_knowledge_bases view_knowledge_file
 list_chat_files query_chat_files grep_chat_files view_file search_notes view_note replace_note_content""".split()
+NOTE_READERS = {name for name in READERS if 'note' in name}
 PROMPT = {'role': 'user', 'content': 'again'}
 OLD = {'type': 'image', 'id': 'old-image', 'url': 'data:image/png;base64,YQ=='}
 FILE = {'type': 'file', 'id': 'old-file', 'url': '/old-url', 'name': 'old-name'}
@@ -322,8 +323,9 @@ def test_only_fresh_web_results_reach_retrieval(world, agent, source, monkeypatc
 
 
 def _native_readers(meta, selected):
-    allowed = {'query_knowledge_files'} if selected else set()
-    if selected and (selected is True or any(i['type'] != 'note' for i in selected)):
+    kinds = {'collection'} if selected is True else {i['type'] for i in selected or []}
+    allowed = {'query_knowledge_files', *(NOTE_READERS if 'note' in kinds else ())} if selected else set()
+    if kinds - {'note'}:
         allowed.update({'kb_exec'} if env.ENABLE_KB_EXEC else {'view_file', 'view_knowledge_file'})
     if selected and not env.ENABLE_KB_EXEC:
         allowed.update({'list_knowledge', 'grep_knowledge_files', 'search_knowledge_files'})
@@ -764,21 +766,19 @@ def test_native_explicit_file_and_note_do_not_expand(world, agent, retrieval, mo
     test_agents._save(world['caller'], agent.id, refs[1:])
     form, meta, _ = _payload(world, model)
     assert 'attached_files' not in json.dumps(form['messages'])
-    tools = meta['tools']
-    assert json.loads(run(tools['list_knowledge']['callable']()))['knowledge_bases'] == []
-    assert not json.loads(run(tools['search_knowledge_files']['callable'](query='member')))
-    grep = tools['grep_knowledge_files']['callable']
-    assert 'server-file' in run(grep(pattern='server', file_id=key))
-    assert 'server-library' not in run(grep(pattern='server'))
-    text = run(tools['query_knowledge_files']['callable'](query='q'))
+    tools = {name: tool['callable'] for name, tool in meta['tools'].items()}
+    assert json.loads(run(tools['list_knowledge']()))['knowledge_bases'] == []
+    assert not json.loads(run(tools['search_knowledge_files'](query='member')))
+    assert 'server-file' in run(tools['grep_knowledge_files'](pattern='server', file_id=key))
+    assert 'server-library' not in run(tools['grep_knowledge_files'](pattern='server'))
+    text = run(tools['query_knowledge_files'](query='q'))
     assert 'note-body' in text and 'vector-body' in text
     assert vector.await_args.kwargs['collection_names'] == {f'file-{key}'}
     assert len(mw.get_citation_source_from_tool_result('query_knowledge_files', {}, text)) == 2
-    for group, flag in (('builtinTools', 'knowledge'), ('capabilities', 'builtin_tools')):
-        model['info']['meta'][group] = {flag: False}
-        form, meta, _ = _payload(world, model)
-        assert key not in json.dumps(form['messages']) and set(meta.get('tools', {})).isdisjoint(READERS)
-        del model['info']['meta'][group]
+    for group, flag, want in [('builtinTools', 'knowledge', NOTE_READERS), ('capabilities', 'builtin_tools', set())]:
+        info = {**model['info'], 'meta': {**model['info']['meta'], group: {flag: False}}}
+        form, meta, _ = _payload(world, dict(model, info=info))
+        assert key not in json.dumps(form['messages']) and want == set(meta.get('tools', {})).intersection(READERS)
 
 
 def test_native_turn_rechecks_file_before_rebuilding_context(world, agent, retrieval, history):

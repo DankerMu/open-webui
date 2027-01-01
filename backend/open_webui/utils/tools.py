@@ -595,18 +595,16 @@ async def get_builtin_tools(
         builtin_functions.extend([*chat_readers, view_file])
 
     model_knowledge = scope.items if scope else get_attached_knowledge(model, metadata)
+    knowledge_types = {item.get('type') for item in model_knowledge}
     if is_builtin_tool_enabled('knowledge'):
         from open_webui.env import ENABLE_KB_EXEC
 
+        if 'note' in knowledge_types:
+            builtin_functions.append(view_note)
         if ENABLE_KB_EXEC:
             if not scope or any(item['type'] in ('file', 'collection') for item in scope.items):
                 builtin_functions.append(kb_exec)
             builtin_functions.append(query_knowledge_files)
-            # Notes attached to the model need view_note since kb_exec is file-only
-            if model_knowledge:
-                knowledge_types = {item.get('type') for item in model_knowledge}
-                if 'note' in knowledge_types:
-                    builtin_functions.append(view_note)
             if not model_knowledge:
                 builtin_functions.extend([query_knowledge_bases, search_knowledge_bases])
         elif model_knowledge:
@@ -614,12 +612,9 @@ async def get_builtin_tools(
                 [list_knowledge, search_knowledge_files, grep_knowledge_files, query_knowledge_files]
             )
 
-            knowledge_types = {item.get('type') for item in model_knowledge}
             if 'file' in knowledge_types or 'collection' in knowledge_types:
                 view_scope = scope
                 builtin_functions.extend([view_file, view_knowledge_file])
-            if 'note' in knowledge_types:
-                builtin_functions.append(view_note)
         else:
             builtin_functions.extend(
                 [
@@ -761,7 +756,9 @@ async def get_builtin_tools(
 
     readers = (kb_exec, list_knowledge, search_knowledge_files, grep_knowledge_files, query_knowledge_files)
     readers += (*chat_readers, view_file, view_knowledge_file)
-    for func in builtin_functions:
+    if 'note' in knowledge_types:
+        readers += (search_notes, view_note, replace_note_content)
+    for func in dict.fromkeys(builtin_functions):
         if (scope or metadata.get('knowledge_restricted')) and func.__name__ in READERS:
             if not (scope and model_knowledge and func in readers):
                 continue
