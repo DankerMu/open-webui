@@ -77,8 +77,9 @@ log = logging.getLogger(__name__)
 MAX_KNOWLEDGE_BASE_SEARCH_ITEMS = 10_000
 
 
-async def _has_write_access_to_note(note, user_id: str) -> bool:
-    if note.user_id == user_id:
+async def _has_note_access(note, user: dict, permission: str) -> bool:
+    user_id = user.get('id')
+    if user.get('role') == 'admin' or note.user_id == user_id:
         return True
 
     from open_webui.models.access_grants import AccessGrants
@@ -88,7 +89,7 @@ async def _has_write_access_to_note(note, user_id: str) -> bool:
         user_id=user_id,
         resource_type='note',
         resource_id=note.id,
-        permission='write',
+        permission=permission,
         user_group_ids=set(user_group_ids),
     )
 
@@ -1145,6 +1146,7 @@ async def search_notes(
     end_timestamp: Optional[int] = None,
     __request__: Request = None,
     __user__: dict = None,
+    __scope__=None,
 ) -> str:
     """
     Search the user's saved notes by title and content.
@@ -1165,24 +1167,18 @@ async def search_notes(
         user_id = __user__.get('id')
         user_group_ids = [group.id for group in await Groups.get_groups_by_member_id(user_id)]
 
-        result = await Notes.search_notes(
-            user_id=user_id,
-            filter={
-                'query': query,
-                'user_id': user_id,
-                'group_ids': user_group_ids,
-                'permission': 'read',
-            },
-            skip=0,
-            limit=count * 3,  # Fetch more for filtering
-        )
+        filters = dict(query=query, user_id=user_id, group_ids=user_group_ids, permission='read')
+        if __scope__:
+            matches = await __scope__.search_notes(__user__, filters, count)
+        else:
+            matches = (await Notes.search_notes(user_id, filters, limit=count * 3)).items
 
         # Convert timestamps to nanoseconds for comparison
         start_ts = start_timestamp * 1_000_000_000 if start_timestamp else None
         end_ts = end_timestamp * 1_000_000_000 if end_timestamp else None
 
         notes = []
-        for note in result.items:
+        for note in matches:
             # Apply date filters (updated_at is in nanoseconds)
             if start_ts and note.updated_at < start_ts:
                 continue
@@ -1232,13 +1228,14 @@ async def search_notes(
         return JSONCodec.dumps(notes, ensure_ascii=False)
     except Exception as e:
         log.exception(f'search_notes error: {e}')
-        return JSONCodec.dumps({'error': str(e)})
+        return JSONCodec.dumps({'error': 'Note unavailable' if __scope__ else str(e)})
 
 
 async def view_note(
     note_id: str,
     __request__: Request = None,
     __user__: dict = None,
+    __scope__=None,
 ) -> str:
     """
     Get the full content of a note by its ID.
@@ -1253,28 +1250,12 @@ async def view_note(
         return JSONCodec.dumps({'error': 'User context not available'})
 
     try:
-        note = await Notes.get_note_by_id(note_id)
+        note = await (__scope__.matching_note(note_id, __user__) if __scope__ else Notes.get_note_by_id(note_id))
 
         if not note:
             return JSONCodec.dumps({'error': 'Note not found'})
 
-        # Check access permission
-        user_id = __user__.get('id')
-        user_group_ids = [group.id for group in await Groups.get_groups_by_member_id(user_id)]
-
-        from open_webui.models.access_grants import AccessGrants
-
-        if (
-            __user__.get('role') != 'admin'
-            and note.user_id != user_id
-            and not await AccessGrants.has_access(
-                user_id=user_id,
-                resource_type='note',
-                resource_id=note.id,
-                permission='read',
-                user_group_ids=set(user_group_ids),
-            )
-        ):
+        if not __scope__ and not await _has_note_access(note, __user__, 'read'):
             return JSONCodec.dumps({'error': 'Access denied'})
 
         # Extract markdown content
@@ -1294,7 +1275,7 @@ async def view_note(
         )
     except Exception as e:
         log.exception(f'view_note error: {e}')
-        return JSONCodec.dumps({'error': str(e)})
+        return JSONCodec.dumps({'error': 'Note unavailable' if __scope__ else str(e)})
 
 
 async def write_note(
@@ -1353,6 +1334,7 @@ async def replace_note_content(
     title: Optional[str] = None,
     __request__: Request = None,
     __user__: dict = None,
+    __scope__=None,
 ) -> str:
     """
     Update an existing note by replacing the whole markdown content or applying range operations.
@@ -1374,13 +1356,12 @@ async def replace_note_content(
     try:
         from open_webui.models.notes import NoteUpdateForm
 
-        note = await Notes.get_note_by_id(note_id)
+        note = await (__scope__.matching_note(note_id, __user__) if __scope__ else Notes.get_note_by_id(note_id))
 
         if not note:
             return JSONCodec.dumps({'error': 'Note not found', 'code': 'not_found'})
 
-        user_id = __user__.get('id')
-        if __user__.get('role') != 'admin' and not await _has_write_access_to_note(note, user_id):
+        if not await _has_note_access(note, __user__, 'write'):
             return JSONCodec.dumps({'error': 'Write access denied', 'code': 'write_access_denied'})
 
         current_content = ((note.data or {}).get('content') or {}).get('md') or ''
@@ -1507,7 +1488,7 @@ async def replace_note_content(
         )
     except Exception as e:
         log.exception(f'replace_note_content error: {e}')
-        return JSONCodec.dumps({'error': str(e), 'code': 'unexpected_error'})
+        return JSONCodec.dumps({'error': 'Note unavailable' if __scope__ else str(e), 'code': 'unexpected_error'})
 
 
 # =============================================================================

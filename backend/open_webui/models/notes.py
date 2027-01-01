@@ -210,6 +210,8 @@ class NoteTable:
         async with get_async_db_context(db) as db:
             stmt = select(Note, User).outerjoin(User, User.id == Note.user_id)
             if filter:
+                if 'note_ids' in filter:
+                    stmt = stmt.where(Note.id.in_(filter['note_ids']))
                 query_key = filter.get('query')
                 if query_key:
                     # Split query into individual words and normalize each

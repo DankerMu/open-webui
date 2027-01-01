@@ -183,3 +183,12 @@
 - Blast radius: 文件查看、搜索和聊天附件任一入口放宽范围，都可能泄露未选文件或关联库的名称、正文与来源。
 - Selected risk packs: Public API, Auth, Shared state, File IO, Resource limits, Error handling, Legacy compatibility, Documentation
 - Evidence floor: [任务 17.1](tasks.md) 的双账号请求装配与真实文件工具调用、后端门禁、冒烟与决策检查。
+
+### #1457 · 独立笔记工具和编辑读取
+
+- Issue type: feature
+- Fixture level: expanded
+- Upstream suggested level: expanded (agree)
+- Blast radius: 重复注册或笔记聊天自动装配可能泄露未选笔记的摘要、原文或匹配结果，甚至改写原件。
+- Selected risk packs: Public API, Auth, Shared state, Resource limits, Error handling, Legacy compatibility, Documentation
+- Evidence floor: [任务 18.1](tasks.md) 的双账号真实请求、工具调用与写入和通知断言，后端门禁、冒烟及决策检查。
