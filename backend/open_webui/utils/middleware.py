@@ -504,7 +504,7 @@ def get_citation_source_from_tool_result(
                 content = chunk.get('content', '')
 
                 # Use file_id or note_id as the key
-                key = file_id or note_id or source_name
+                key = (chunk_type, file_id or note_id or source_name)
 
                 if key not in sources_by_file:
                     sources_by_file[key] = {
@@ -1708,10 +1708,22 @@ async def get_image_urls(delta_images, request, metadata, user) -> list[str]:
     return image_urls
 
 
-async def add_file_context(messages: list, chat_id: str, user) -> list:
-    """
-    Add file URLs to messages for native function calling.
-    """
+async def add_file_context(messages: list, chat_id: str, user, scope=None) -> list:
+    """Attach only verified turn files in a restricted request."""
+
+    def prepend(message, file_tags):
+        file_context = '<attached_files>\n' + '\n'.join(file_tags) + '\n</attached_files>\n\n'
+        content = message.get('content', '')
+        if isinstance(content, list):
+            message['content'] = [{'type': 'text', 'text': file_context}] + content
+        else:
+            message['content'] = file_context + content
+
+    if scope:
+        message = get_last_user_message_item(messages)
+        if message and (tags := scope.file_tags()):
+            prepend(message, tags)
+        return messages
     if not is_saved_chat_id(chat_id):
         return messages
 
@@ -1725,20 +1737,10 @@ async def add_file_context(messages: list, chat_id: str, user) -> list:
     def format_file_tag(file):
         # Every file reaching here has a url or a chat id, so id is always set.
         attrs = f'type="{file.get("type", "file")}" id="{file.get("id") or file.get("url")}"'
-        if file.get('url'):
-            attrs += f' url="{file["url"]}"'
-        if file.get('content_type'):
-            attrs += f' content_type="{file["content_type"]}"'
-        if file.get('name'):
-            attrs += f' name="{file["name"]}"'
+        attrs += ''.join(f' {k}="{file[k]}"' for k in ('url', 'content_type', 'name') if file.get(k))
         return f'<file {attrs}/>'
 
-    # Pair only user-role messages from both lists to avoid misalignment.
-    # After process_messages_with_output(), assistant messages with tool calls
-    # are expanded into multiple messages (assistant + tool results), making
-    # the payload message list longer than the stored message list. A naive
-    # positional zip() would pair user messages with wrong stored messages,
-    # causing later images to lose their file context (see #21878).
+    # Tool expansion adds assistant messages. Pair only user turns to keep file context aligned (#21878).
     user_messages = [m for m in messages if m.get('role') == 'user']
     stored_user_messages = [m for m in stored_messages if m.get('role') == 'user']
 
@@ -1750,17 +1752,8 @@ async def add_file_context(messages: list, chat_id: str, user) -> list:
             if (file.get('url') and not file.get('url').startswith('data:'))
             or (file.get('type') == 'chat' and file.get('id'))
         ]
-        if not attached_files:
-            continue
-
-        file_tags = [format_file_tag(file) for file in attached_files]
-        file_context = '<attached_files>\n' + '\n'.join(file_tags) + '\n</attached_files>\n\n'
-
-        content = message.get('content', '')
-        if isinstance(content, list):
-            message['content'] = [{'type': 'text', 'text': file_context}] + content
-        else:
-            message['content'] = file_context + content
+        if attached_files:
+            prepend(message, [format_file_tag(file) for file in attached_files])
 
     return messages
 
@@ -2960,24 +2953,23 @@ async def process_chat_payload(request, form_data, user, metadata, model):
         if mcp_clients:
             metadata['mcp_clients'] = mcp_clients
 
-        # Inject builtin tools for native function calling based on enabled features and model capability.
-        # Only inject when the request originates from the UI (identified by session_id).
-        # API callers don't expect hidden tools; they can explicitly request tools via tool_ids.
-        if use_builtin_tools and not restricted:
-            form_data['messages'] = await add_file_context(form_data.get('messages', []), chat_id, user)
-
-            if (model.get('info', {}).get('meta', {}).get('builtinTools') or {}).get('knowledge', True):
+        model_meta = model.get('info', {}).get('meta', {})
+        native_scope = (
+            scope
+            if restricted and scope.native and (model_meta.get('capabilities') or {}).get('builtin_tools', True)
+            else None
+        )
+        knowledge_enabled = (model_meta.get('builtinTools') or {}).get('knowledge', True)
+        if use_builtin_tools and (not restricted or (native_scope and knowledge_enabled)):
+            form_data['messages'] = await add_file_context(form_data.get('messages', []), chat_id, user, native_scope)
+            if knowledge_enabled:
                 from html import escape
 
                 knowledge_tags = []
-                for item in get_attached_knowledge(model, metadata):
-                    if not item.get('id') or not item.get('type'):
-                        continue
-                    attrs = f'type="{escape(str(item["type"]), quote=True)}" id="{escape(str(item["id"]), quote=True)}"'
-                    if item.get('name'):
-                        attrs += f' name="{escape(str(item["name"]), quote=True)}"'
-                    if item.get('source'):
-                        attrs += f' source="{escape(str(item["source"]), quote=True)}"'
+                for item in native_scope.items if native_scope else get_attached_knowledge(model, metadata):
+                    attrs = ' '.join(
+                        f'{k}="{escape(str(item[k]))}"' for k in ('type', 'id', 'name', 'source') if item.get(k)
+                    )
                     knowledge_tags.append(f'<knowledge {attrs}/>')
 
                 if knowledge_tags:
@@ -2994,14 +2986,14 @@ async def process_chat_payload(request, form_data, user, metadata, model):
                     **extra_params,
                     '__event_emitter__': event_emitter,
                     '__skill_ids__': view_skill_ids,
+                    '__scope__': native_scope,
                 },
                 features,
                 model,
                 is_note_chat=is_note_chat,
             )
             for name, tool_dict in builtin_tools.items():
-                if name not in tools_dict:
-                    tools_dict[name] = tool_dict
+                tools_dict.setdefault(name, tool_dict)
 
         if tools_dict:
             # Always store resolved tools in metadata so downstream consumers

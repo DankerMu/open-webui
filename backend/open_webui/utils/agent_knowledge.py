@@ -1,5 +1,6 @@
 from copy import deepcopy
 from dataclasses import dataclass
+from html import escape
 
 from open_webui.internal.db import get_async_db_context
 from open_webui.models.chats import Chats
@@ -27,25 +28,86 @@ class RequestKnowledge:
     folder: FolderModel | None
     items: list[dict]
     delegated: set[tuple[str, str]]
+    attachments: set[str]
+    native: bool
 
-    @staticmethod
-    async def current_hits(item, result):
+    def file_tags(self):
+        return [
+            f'<file type="file" id="{escape(item["id"])}" name="{escape(item["name"])}"/>'
+            for item in self.items
+            if item['type'] == 'file' and item['id'] in self.attachments
+        ]
+
+    async def matching_file(self, file_id):
+        # Apply the scope before loading the requested body, even when the user owns other files.
+        query = select(File).where(File.id == file_id)
+        if not any(item['type'] == 'file' and item['id'] == file_id for item in self.items):
+            libraries = [item['id'] for item in self.items if item['type'] == 'collection']
+            query = query.join(KnowledgeFile).where(KnowledgeFile.knowledge_id.in_(libraries))
+        async with get_async_db_context() as db:
+            return await db.scalar(query)
+
+    async def query(self, request, user, query, targets, count):
+        from open_webui.retrieval.utils import get_sources_from_items
+
+        items = self.items
+        if targets:
+            if not isinstance(targets, list):
+                return []
+            items = [item for item in items if item['type'] == 'collection' and item['id'] in targets]
+        if count <= 0 or not items:
+            return []
+        sources = await get_sources_from_items(
+            request,
+            items,
+            [query],
+            lambda q, prefix: request.app.state.EMBEDDING_FUNCTION(q, prefix=prefix, user=user),
+            k=count,
+            reranking_function=None,
+            k_reranker=None,
+            r=None,
+            hybrid_bm25_weight=None,
+            hybrid_search=False,
+            user=user,
+            scope=self,
+        )
+        chunks = []
+        for source in sources:
+            item = source['source']
+            for i, (doc, meta) in enumerate(zip(source['document'], source['metadata'], strict=True)):
+                if item['type'] == 'note':
+                    chunk = dict(type='note', note_id=item['id'], source=item['name'])
+                elif meta.get('external'):
+                    chunk = dict(
+                        type='external', knowledge_id=item['id'], file_id=f'external-{item["id"]}', source=item['name']
+                    )
+                else:
+                    chunk = dict(file_id=meta['file_id'], source=meta['source'])
+                if source.get('distances'):
+                    chunk['distance'] = source['distances'][i]
+                chunks.append(dict(chunk, content=doc))
+        return chunks[:count]
+
+    async def current_hits(self, item, result):
         # A removal can commit before vector cleanup. Keep only provable, positionally aligned hits.
         fields = ('documents', 'metadatas', 'distances') if result.get('distances') else ('documents', 'metadatas')
         metadata = (result.get('metadatas') or [[]])[0]
         if not metadata or any(not result.get(field) or len(result[field][0]) != len(metadata) for field in fields):
             return None
         ids = [m.get('file_id') if isinstance(m, dict) else None for m in metadata]
-        query = select(File.id).where(File.id.in_({key for key in ids if isinstance(key, str)}))
+        query = select(File.id, File.filename).where(File.id.in_({key for key in ids if isinstance(key, str)}))
         if item['type'] == 'file':
             query = query.where(File.id == item['id'])
         else:
             query = query.join(KnowledgeFile).where(KnowledgeFile.knowledge_id == item['id'])
         async with get_async_db_context() as db:
-            members = set(await db.scalars(query))
+            members = dict((await db.execute(query)).all())
         keep = [i for i, key in enumerate(ids) if isinstance(key, str) and key in members]
         if keep:
-            return {field: [[result[field][0][i] for i in keep]] for field in fields}
+            hits = {field: [[result[field][0][i] for i in keep]] for field in fields}
+            if self.native:
+                hits['metadatas'] = [[dict(file_id=ids[i], source=members[ids[i]]) for i in keep]]
+            return hits
         return None
 
 
@@ -94,6 +156,7 @@ async def _scope(choice, files, metadata, user, db):
     folder = await chat_folder(metadata, user, restricted=True, db=db)
     full = set()
     refs = dict.fromkeys(_references(files, full))
+    attachments = {r.id for r in refs if r.type == 'file'}
     delegated = set()
     if folder and folder.data:
         clean = [r.model_dump() for r in dict.fromkeys(_references(folder.data.get('files')))]
@@ -109,7 +172,8 @@ async def _scope(choice, files, metadata, user, db):
     for item in items:
         if (item['type'], item['id']) in full:
             item['context'] = 'full'
-    return RequestKnowledge(folder, items, delegated.intersection(names))
+    native = metadata.get('params', {}).get('function_calling') != 'legacy'
+    return RequestKnowledge(folder, items, delegated.intersection(names), attachments, native)
 
 
 async def _request_knowledge(form_data, metadata, user, history):

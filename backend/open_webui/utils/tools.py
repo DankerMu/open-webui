@@ -202,6 +202,8 @@ async def get_async_tool_function_and_apply_extra_params(
         sig, type_hints = function_introspection
 
     def coerce_kwargs(kwargs):
+        if extra_params.get('__scope__'):
+            kwargs = {k: v for k, v in kwargs.items() if k not in extra_params}
         for name, value in kwargs.items():
             if name not in sig.parameters or value is None:
                 continue
@@ -223,14 +225,7 @@ async def get_async_tool_function_and_apply_extra_params(
 
     # Remove the 'frozen' keyword arguments from the signature
     # python-genai uses the signature to infer the tool properties for native function calling
-    parameters = []
-    for name, parameter in sig.parameters.items():
-        # Exclude keyword arguments that are frozen
-        if name in extra_params:
-            continue
-        # Keep remaining parameters
-        parameters.append(parameter)
-
+    parameters = [parameter for name, parameter in sig.parameters.items() if name not in extra_params]
     new_sig = inspect.Signature(parameters=parameters, return_annotation=sig.return_annotation)
 
     if inspect.iscoroutinefunction(function):
@@ -602,7 +597,8 @@ async def get_builtin_tools(
     ):
         builtin_functions.extend([list_chat_files, query_chat_files, grep_chat_files, view_file])
 
-    model_knowledge = get_attached_knowledge(model, metadata)
+    scope = extra_params.get('__scope__')
+    model_knowledge = scope.items if scope else get_attached_knowledge(model, metadata)
     if is_builtin_tool_enabled('knowledge'):
         from open_webui.env import ENABLE_KB_EXEC
 
@@ -766,9 +762,11 @@ async def get_builtin_tools(
 
         builtin_functions = [func for func in builtin_functions if func.__name__ not in MUTATING_MEMORY_TOOLS]
 
+    readers = (list_knowledge, search_knowledge_files, grep_knowledge_files, query_knowledge_files)
     for func in builtin_functions:
-        if metadata.get('knowledge_restricted') and func.__name__ in READERS:
-            continue
+        if (scope or metadata.get('knowledge_restricted')) and func.__name__ in READERS:
+            if not (scope and model_knowledge and func in readers):
+                continue
         callable = await get_async_tool_function_and_apply_extra_params(
             func,
             {
@@ -781,6 +779,7 @@ async def get_builtin_tools(
                 '__chat_id__': extra_params.get('__chat_id__'),
                 '__message_id__': extra_params.get('__message_id__'),
                 '__model_knowledge__': model_knowledge,
+                '__scope__': scope,
             },
             get_builtin_function_introspection(func),
         )

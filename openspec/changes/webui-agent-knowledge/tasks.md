@@ -340,13 +340,21 @@ Minimal mergeable slice: atomic: 同一请求的资料集合需一次定界。
 - 当前：空列表会启用所有库搜索。
 - 排除：文件系统命令。
 
-- [ ] 15.1 统一原生 attached_knowledge 与 add_file_context 的 attached_files 和最终正文，限制列表、搜索、语义查询及来源，空集禁用全库发现。用 `make test-backend` 验证。
+- [x] 15.1 统一原生 attached_knowledge 与 add_file_context 的 attached_files 和最终正文，限制列表、搜索、语义查询及来源，空集禁用全库发现。用 `make test-backend` 验证。
 
 验收：可读 A、B 只选 A，直接查询 B 或无目标均不泄露，分页、来源和开关正确；两轮聊天不重注入旧附件，重附需有权。用两个账号从真实请求装配后调用本组工具，覆盖选中、未选可读目标与空集。
 
 Suggested fixture level: expanded - 提示和查询必须传递同一允许集。
 
 Minimal mergeable slice: atomic: 提示和查询必须传递同一允许集。
+
+**#1454 验证范围**（仅 15.1）
+
+- 选用 Public API、Auth、Shared state。用 `make test-backend` 从同一自配智能体的两个账号并行装配真实请求再调用工具。均可读 A、B，分别只选 A 或 B，核对知识标签、列表、文件名搜索、正文匹配、语义查询和来源。指定未选库或文件不能获得详情，省略目标只返回本人的范围。空集无全库发现或查询，单文件不扩库，笔记及合法文件夹资料按类别生效，不串改共享模型。
+- 选用 Resource limits、Error handling。覆盖先限定再分页、计数与边界、过期或错位的向量结果及读取失败。不返回范围外片段、名称或来源，不以失败回退全库。
+- 选用 Legacy compatibility。核对本轮附件 F 的 `attached_files` 和最终正文，下一轮仅文字即使累计仍含 F 也无新注入和来源，重附按当次读权决定。覆盖知识与内置工具开关、两种 ENABLE_KB_EXEC 分支、随附及大模型原路径，未接入的读取组继续关闭。
+- 选用 Documentation。决策记录说明受限空集、工具分组与来源约束。执行 `make lint-scoped`、`make coverage-gate PART=backend`、`make smoke`、`make doc-gate`、`make decisions-verify`。
+- 未选 Config、File IO、Schema、Release、Migration notes。沿用开关、存储、已有读接口和工具参数，不改文件操作、依赖、部署和迁移。
 
 ## 16. [webui] 限定知识文件系统命令
 
