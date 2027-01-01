@@ -147,3 +147,12 @@
 - Blast radius: 共享模型副本或沿用旧授权会串用资料，空选择可能重新开放全库。
 - Selected risk packs: Public API, Auth, Shared state, Error handling, Legacy compatibility, Documentation
 - Evidence floor: [任务 13.1](tasks.md) 的并行请求、实际模型选择、权限复核、历史重试与兼容性测试，后端门禁、冒烟和文档检查。
+
+### #1453 · 自配请求的检索输入
+
+- Issue type: feature
+- Fixture level: expanded
+- Upstream suggested level: expanded (agree)
+- Blast radius: 误认累计附件、信任集合名或绕过文件夹授权会让旧资料或未选资料进入回答。
+- Selected risk packs: Public API, Auth, Shared state, Error handling, Legacy compatibility, Documentation
+- Evidence floor: [任务 14.1](tasks.md) 的传统检索实参、跨轮重试、文件夹授权与拒绝测试，后端门禁、冒烟和决策检查。

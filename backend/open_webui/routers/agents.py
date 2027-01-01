@@ -80,11 +80,14 @@ async def _snapshot():
         yield db
 
 
-async def _target(agent_id: str, user: UserModel, db: AsyncSession):
+async def _principals(user: UserModel, db: AsyncSession):
     memberships = select(Group.id).join(GroupMember).where(GroupMember.user_id == user.id)
     groups = set(await db.scalars(memberships.with_for_update(read=True, of=GroupMember)))
-    principals = {'user_id': user.id, 'group_ids': groups}
-    return await _selection(agent_id, user, principals, db)
+    return {'user_id': user.id, 'group_ids': groups}
+
+
+async def _target(agent_id: str, user: UserModel, db: AsyncSession):
+    return await _selection(agent_id, user, await _principals(user, db), db)
 
 
 async def _selection(agent_id: str, user: UserModel, principals: dict, db: AsyncSession):
@@ -116,7 +119,7 @@ async def _stable_note_defaults(db: AsyncSession):
     return current if db.info.get('note_defaults', current) is current else {'features': {'notes': False}}
 
 
-async def _names(refs: list[Reference], user: UserModel, principals: dict, db: AsyncSession):
+async def _names(refs: list[Reference], user: UserModel, principals: dict, db: AsyncSession, delegated=()):
     names = {}
     for kind, model, name, resource in (
         ('collection', Knowledge, Knowledge.name, 'knowledge'),
@@ -131,21 +134,37 @@ async def _names(refs: list[Reference], user: UserModel, principals: dict, db: A
                 user.id, 'features.notes', await _stable_note_defaults(db), db=db
             ):
                 continue
-            query = AccessGrants.has_permission_filter(db, query, model, principals, resource)
+            allowed = AccessGrants.has_permission_filter(db, query, model, principals, resource)
+            # Folder delegation covers files and libraries. Notes still require the caller's own grant.
+            libraries = [key for kind_, key in delegated if kind_ == 'collection']
+            query = (
+                allowed.union(query.where(model.id.in_(libraries))) if kind == 'collection' and libraries else allowed
+            )
         for key, title in await db.execute(query):
             names[kind, key] = title
 
+    await _file_names(names, refs, user, principals, db, delegated)
+    return names
+
+
+async def _file_names(names, refs, user, principals, db, delegated):
     files = [ref.id for ref in refs if ref.type == 'file']
     if files:
         query = select(File.id, File.user_id, File.filename, File.meta).where(
             File.id.in_(files), File.data['status'].as_string() == 'completed'
         )
         for file in await db.execute(query):
-            if user.role == 'admin' or await has_access_to_stored_file(
-                file, 'read', user, db, principals['group_ids'], strict=True
+            if (
+                user.role == 'admin'
+                or ('file', file.id) in delegated
+                or await has_access_to_stored_file(file, 'read', user, db, principals['group_ids'], strict=True)
             ):
                 names['file', file.id] = file.filename
-    return names
+
+
+async def read_attached_knowledge(refs, user, db, delegated):
+    names = await _names(refs, user, await _principals(user, db), db, delegated)
+    return {(ref.type, ref.id): names[ref.type, ref.id] for ref in refs if (ref.type, ref.id) in names}
 
 
 async def _private_response(response: Response):

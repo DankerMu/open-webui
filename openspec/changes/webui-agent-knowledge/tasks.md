@@ -316,13 +316,21 @@ Minimal mergeable slice: atomic: 切换资料源时必须同时关住现有宽�
 - 当前：本轮文件和文件夹在不同阶段汇合。
 - 排除：工具分组。
 
-- [ ] 14.1 按 D3 合并、重验并去重，区分当前 user_message 明确附件与历史累计 files，当前文件夹沿原授权。旧聊天重试按正在回答的那条用户消息取输入，无法证明来源时排除累计项。用 `make test-backend` 验证。
+- [x] 14.1 按 D3 合并、重验并去重，区分当前 user_message 明确附件与历史累计 files，当前文件夹沿原授权。旧聊天重试按正在回答的那条用户消息取输入，无法证明来源时排除累计项。用 `make test-backend` 验证。
 
 验收：传统检索实际请求用三类引用，第二轮不再注入旧 F，明确重新附加且可读才生效；伪造集合名无效，空选择保留合法附件与文件夹。
 
 Suggested fixture level: expanded - 同一请求的资料集合需一次定界。
 
 Minimal mergeable slice: atomic: 同一请求的资料集合需一次定界。
+
+**#1453 验证范围**（仅 14.1）
+
+- 选用 Public API、Shared state。用 `make test-backend` 让真实聊天处理进入传统检索，核对知识库、文件、笔记三类实参和来源。个人选择与明确附件、当前文件夹重复时同类同 ID 只查一次，异类同 ID 不误删。空选择仍能用合法附件与文件夹。并行请求、持久化选择、模型缓存和聊天历史不被本次合并改写。
+- 选用 Auth、Error handling。覆盖文件夹允许、拒绝和失权，不能以请求字段替换已保存聊天的归属。不可读、未处理、格式错误及伪造集合或正文不进入检索。权限查询异常不复用旧结果、不回退全库。全部无效仍可受限对话。
+- 选用 Legacy compatibility。第一轮附 F，第二轮只发文字且累计仍有 F，检索、来源和新注入内容均无 F，历史文字保留。重试第一轮按该消息重验，明确重附仅在可读时生效。覆盖无法确认来源、临时聊天和无聊天记录的直接请求。核对随附及大模型、未开放的原生入口和检索开关。
+- 选用 Documentation。决策记录说明本轮附件的判据和文件夹授权链。执行 `make lint-scoped`、`make coverage-gate PART=backend`、`make smoke`、`make doc-gate`、`make decisions-verify`。
+- 未选 Config、File IO、Schema、Resource limits、Release、Migration notes。复用已有引用和读取路径，不改配置、文件操作、持久化结构、资源限额、依赖、部署或迁移。
 
 ## 15. [webui] 限定知识提示和库内检索
 

@@ -45,7 +45,6 @@ from open_webui.events import EVENTS, publish_event
 from open_webui.models.access_grants import AccessGrants
 from open_webui.models.chats import Chats
 from open_webui.models.config import Config
-from open_webui.models.folders import Folders
 from open_webui.models.models import Models
 from open_webui.models.notes import Notes
 from open_webui.models.oauth_sessions import OAuthSessions
@@ -80,8 +79,7 @@ from open_webui.socket.main import (
 from open_webui.tasks import clear_response_stream, save_response_stream
 from open_webui.utils.access_control import has_connection_access, has_permission
 from open_webui.utils.access_control.files import get_owner_accessible_folder_files
-from open_webui.utils.access_control.folders import has_folder_access
-from open_webui.utils.agent_knowledge import prepare_agent_knowledge, response_history, without_attachments
+from open_webui.utils.agent_knowledge import chat_folder, prepare_agent_knowledge, response_history, without_attachments
 from open_webui.utils.agent_publish import distinct_ids
 from open_webui.utils.ask_user import stage_ask_user_tool_calls
 from open_webui.utils.chat import generate_chat_completion
@@ -1989,12 +1987,14 @@ async def chat_image_generation_handler(request: Request, form_data: dict, extra
 
 
 async def chat_completion_files_handler(
-    request: Request, body: dict, extra_params: dict, user: UserModel
+    request: Request, body: dict, extra_params: dict, user: UserModel, scope=None
 ) -> tuple[dict, dict[str, list]]:
     __event_emitter__ = extra_params['__event_emitter__']
     sources = []
 
     files = [item for item in (body.get('metadata', {}).get('files', None) or []) if item.get('type') != 'filesystem']
+    if scope is not None:
+        files = scope.items + files
     if files:
         # Check if all files are in full context mode
         all_full_context = all(item.get('context') == 'full' for item in files)
@@ -2058,6 +2058,7 @@ async def chat_completion_files_handler(
             sources = await get_sources_from_items(
                 request=request,
                 items=files,
+                scope=scope,
                 queries=queries,
                 embedding_function=lambda query, prefix: request.app.state.EMBEDDING_FUNCTION(
                     query, prefix=prefix, user=user
@@ -2400,7 +2401,13 @@ async def process_chat_payload(request, form_data, user, metadata, model):
         else:
             raise ValueError('Unresolved arena model')
 
-    model, restricted = await prepare_agent_knowledge(form_data, metadata, model, user)
+    chat_id, user_message_id = metadata['chat_id'], metadata.get('user_message_id')
+    # Reuse the same target message for attachment authorization and history replay.
+    db_messages = (
+        await load_messages_from_db(chat_id, user_message_id) if is_saved_chat_id(chat_id) and user_message_id else None
+    )
+    model, scope = await prepare_agent_knowledge(form_data, metadata, model, user, db_messages)
+    restricted = scope is not None
     # Captured before apply_params_to_form_data pops 'params'; populates metadata['system_prompt'] below
     model_system_prompt = (form_data.get('params') or {}).get('system')
 
@@ -2410,13 +2417,7 @@ async def process_chat_payload(request, form_data, user, metadata, model):
     # Guided regeneration: extract before it reaches the LLM provider
     regeneration_prompt = form_data.pop('regeneration_prompt', None)
 
-    # Load messages from DB when available — DB preserves structured 'output' items
-    # which the frontend strips, causing tool calls to be merged into content.
-    chat_id = metadata.get('chat_id')
-    user_message_id = metadata.get('user_message_id')
-
     if is_saved_chat_id(chat_id) and user_message_id:
-        db_messages = await load_messages_from_db(chat_id, user_message_id)
         if db_messages:
             # Continue: frontend sends assistant_message_id when continuing
             # an existing response. Load its content so the LLM sees prior output.
@@ -2433,7 +2434,7 @@ async def process_chat_payload(request, form_data, user, metadata, model):
             for message in form_data['messages']:
                 image_files = [
                     f
-                    for f in message.get('files', [])
+                    for f in ([] if restricted else message.get('files', []))
                     if f.get('type') == 'image' or (f.get('content_type') or '').startswith('image/')
                 ]
                 if not restricted and message.get('role') == 'user' and image_files:
@@ -2547,36 +2548,20 @@ async def process_chat_payload(request, form_data, user, metadata, model):
     events = []
     sources = []
 
-    # Folder "Project" handling
-    # Check if the request has chat_id and is inside of a folder
-    # Uses lightweight column query — only fetches folder_id, not the full chat JSON blob
-    chat_id = metadata.get('chat_id', None)
-    folder_id = None
-    if user and is_saved_chat_id(chat_id):
-        folder_id = await Chats.get_chat_folder_id(chat_id, user.id)
-
-    # Fallback: use folder_id from metadata (temporary chats have no DB record)
-    if not folder_id:
-        folder_id = metadata.get('folder_id', None)
-
-    if folder_id and user:
-        folder = await Folders.get_folder_by_id(folder_id)
-        if folder and user.role != 'admin' and not await has_folder_access(user.id, folder, 'read', db=None):
-            folder = None
-
-        if folder and folder.data:
-            if 'system_prompt' in folder.data:
-                form_data = await apply_system_prompt_to_body(folder.data['system_prompt'], form_data, metadata, user)
-            if not restricted and 'files' in folder.data:
-                if metadata.get('params', {}).get('function_calling') == 'legacy':
-                    form_data['files'] = [
-                        {'type': 'folder', 'id': folder.id},
-                        *form_data.get('files', []),
-                    ]
-                else:
-                    # Native FC: skip RAG injection, builtin tools
-                    # will read folder knowledge from metadata.
-                    metadata['folder_knowledge'] = await get_owner_accessible_folder_files(folder)
+    folder = scope.folder if restricted else await chat_folder(metadata, user)
+    if folder and folder.data:
+        if 'system_prompt' in folder.data:
+            form_data = await apply_system_prompt_to_body(folder.data['system_prompt'], form_data, metadata, user)
+        if not restricted and 'files' in folder.data:
+            if metadata.get('params', {}).get('function_calling') == 'legacy':
+                form_data['files'] = [
+                    {'type': 'folder', 'id': folder.id},
+                    *form_data.get('files', []),
+                ]
+            else:
+                # Native FC: skip RAG injection, builtin tools
+                # will read folder knowledge from metadata.
+                metadata['folder_knowledge'] = await get_owner_accessible_folder_files(folder)
 
     # Model "Knowledge" handling
     user_message = get_last_user_message(form_data['messages'])
@@ -3045,7 +3030,10 @@ async def process_chat_payload(request, form_data, user, metadata, model):
 
     if file_context_enabled:
         try:
-            form_data, flags = await chat_completion_files_handler(request, form_data, extra_params, user)
+            legacy = metadata.get('params', {}).get('function_calling') == 'legacy'
+            form_data, flags = await chat_completion_files_handler(
+                request, form_data, extra_params, user, scope if legacy else None
+            )
             sources.extend(flags.get('sources', []))
         except Exception as e:
             log.exception(e)

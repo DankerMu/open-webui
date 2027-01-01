@@ -1344,15 +1344,15 @@ async def get_sources_from_items(
     hybrid_search,
     full_context=False,
     user: UserModel | None = None,
+    *,
+    scope=None,
 ):
     log.debug('items: %s %s %s %s %s', items, queries, embedding_function, reranking_function, full_context)
 
     bypass_embedding_and_retrieval = await Config.get('rag.bypass_embedding_and_retrieval')
     extracted_collections = []
     query_results = []
-    folder_items = set()
-    expanded_folders = set()
-
+    folder_items, expanded_folders = set(scope.delegated if scope else ()), set()
     items = list(items)
     for item in items:
         if item.get('type') != 'folder' or not user:
@@ -1642,8 +1642,6 @@ async def get_sources_from_items(
 
             try:
                 if full_context:
-                    # Sync helper makes blocking VECTOR_DB_CLIENT calls;
-                    # offload so the async caller's event loop stays free.
                     query_result = await asyncio.to_thread(get_all_items_from_collections, collection_names)
                 else:
                     query_result = await query_collection(
@@ -1658,9 +1656,11 @@ async def get_sources_from_items(
 
             extracted_collections.extend(collection_names)
 
+        if scope and query_result and item.get('type') in ('file', 'collection'):
+            if item['type'] == 'file' or (knowledge_base.meta or {}).get('source') != 'external':
+                query_result = await scope.current_hits(item, query_result)
         if query_result:
-            if 'data' in item:
-                del item['data']
+            item.pop('data', None)
             query_results.append({**query_result, 'file': item})
 
     sources = []
