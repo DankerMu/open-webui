@@ -469,26 +469,36 @@ def test_arena_cannot_use_a_cached_agent_after_loss_of_access(world, made, agent
     assert not seen and test_agents._stored(agent.id) == account
 
 
+def _transfer(key, uid, *tables):
+    with engine.begin() as db:
+        for table in tables:
+            db.execute(update(table).filter_by(id=key).values(user_id=uid))
+
+
 @pytest.fixture
 def retrieval(world, agent, selection, monkeypatch):
     from open_webui.retrieval import utils
 
     owner, _, _, key, _, refs = selection
+    uid = world['caller'].id
+    _transfer(key, uid, knowledge.Knowledge, notes.Note, File)
     with engine.begin() as db:
         db.execute(update(notes.Note).filter_by(id=key).values(data={'content': {'md': 'note-body'}}))
-        for table in (knowledge.Knowledge, notes.Note, File):
-            db.execute(update(table).filter_by(id=key).values(user_id=world['caller'].id))
         db.execute(update(File).filter_by(id=key).values(data={'status': 'completed', 'content': 'server-file'}))
     data = {'status': 'completed', 'content': 'server-library'}
     member = FileForm(id=_unique('member'), path='', filename='member.txt', data=data)
-    uid = world['caller'].id
     assert run(Files.insert_new_file(uid, member))
     for library in (key, world['other']['id']):
         assert run(knowledge.Knowledges.add_file_to_knowledge_by_id(library, member.id, uid))
     _flags(monkeypatch, {'rag.bypass_embedding_and_retrieval': False, 'rag.full_context': False})
     monkeypatch.setattr(world['app'].state, 'RERANKING_FUNCTION', None, raising=False)
     monkeypatch.setattr(mw, 'generate_queries', AsyncMock(return_value=dict(choices=[dict(message=dict(content='q'))])))
-    vector = AsyncMock(return_value={'documents': [['vector-body']], 'metadatas': [[{'file_id': member.id}]]})
+
+    def query(request, collection_names, **kwargs):
+        file_id = key if collection_names == {f'file-{key}'} else member.id
+        return {'documents': [['vector-body']], 'metadatas': [[{'file_id': file_id}]]}
+
+    vector = AsyncMock(side_effect=query)
     monkeypatch.setattr(utils, 'query_collection', vector)
     monkeypatch.setattr(mw, 'get_sources_from_items', AsyncMock(wraps=utils.get_sources_from_items))
     yield _get(world)[agent.id], key, refs, owner, vector
@@ -504,9 +514,8 @@ def _turn(world, model, expected, chat='', target=None, message=None, files=None
     assert mw.get_sources_from_items.await_count == int(bool(expected))
     if expected:
         assert mw.get_sources_from_items.await_args.kwargs['items'] == expected
-        assert [item['source'] for item in meta['sources']] == expected and events == [{'sources': meta['sources']}]
-    else:
-        assert not events and not meta['sources']
+    assert [item['source'] for item in meta['sources']] == expected
+    assert events == ([{'sources': meta['sources']}] if expected else [])
     return json.dumps(form['messages'])
 
 
@@ -521,15 +530,15 @@ def test_legacy_merges_real_sources_once_per_type_and_id(world, agent, retrieval
     data = folders.FolderUpdateForm(data=dict(files=injected))
     assert run(folders.Folders.update_folder_by_id_and_user_id(folder, caller, data))
     assert run(chats.Chats.upsert_message_to_chat_by_id_and_message_id(history, 'next', {'files': injected}))
-    before = test_agents._stored(agent.id), json.dumps(model), run(chats.Chats.get_messages_map_by_chat_id(history))
+
+    def snapshot():
+        return test_agents._stored(agent.id), json.dumps(model), run(chats.Chats.get_messages_map_by_chat_id(history))
+
+    before = snapshot()
     text = _turn(world, model, test_agents._named(refs), history, 'next', files=[world['other']])
     assert 'note-body' in text and 'vector-body' in text and 'fake' not in text
     assert [call.kwargs['collection_names'] for call in vector.await_args_list] == [{key}, {f'file-{key}'}]
-    assert before == (
-        test_agents._stored(agent.id),
-        json.dumps(model),
-        run(chats.Chats.get_messages_map_by_chat_id(history)),
-    )
+    assert before == snapshot()
 
 
 def test_user_turn_not_leaf_or_cumulative_list_controls_retry_and_reattachment(world, agent, history, retrieval):
@@ -547,8 +556,7 @@ def test_user_turn_not_leaf_or_cumulative_list_controls_retry_and_reattachment(w
             assert 'earlier' in text and 'again' in text and 'file.txt' not in text
     assert run(chats.Chats.upsert_message_to_chat_by_id_and_message_id(history, 'next', {'files': [file]}))
     _turn(world, model, [fresh, library], history, 'next')
-    with engine.begin() as db:
-        db.execute(update(File).filter_by(id=key).values(user_id=owner.id))
+    _transfer(key, owner.id, File)
     _turn(world, model, [library], history, 'next', files=[file])
     _turn(world, model, [library], history, 'first', files=[file])
     assert not test_agents._stored(agent.id)
@@ -556,17 +564,14 @@ def test_user_turn_not_leaf_or_cumulative_list_controls_retry_and_reattachment(w
 
 def test_folder_read_and_owner_delegation_are_both_required(world, agent, history, retrieval, request):
     model, key, refs, owner, _ = retrieval
-    with engine.begin() as db:
-        db.execute(update(File).filter_by(id=key).values(user_id=owner.id))
+    _transfer(key, owner.id, File)
     folder = run(folders.Folders.insert_new_folder(owner.id, folders.FolderForm(name='shared', data={'files': refs})))
     request.addfinalizer(lambda: run(folders.Folders.delete_folder_by_id_and_user_id(folder.id, owner.id)))
     uid = world['caller'].id
     run(AccessGrants.set_access_grants('folder', folder.id, [test_models_access_update._read(uid)]))
     request.addfinalizer(lambda: run(AccessGrants.revoke_all_access('folder', folder.id)))
     _turn(world, model, test_agents._named(refs)[2:], 'temporary:t', folder=folder.id)
-    with engine.begin() as db:
-        for table in (knowledge.Knowledge, notes.Note):
-            db.execute(update(table).filter_by(id=key).values(user_id=owner.id))
+    _transfer(key, owner.id, knowledge.Knowledge, notes.Note)
     library, note, file = test_agents._named(refs)
     _turn(world, model, [library, file], 'temporary:t', folder=folder.id)
     run(AccessGrants.set_access_grants('note', key, [test_models_access_update._read(uid)]))
@@ -574,12 +579,9 @@ def test_folder_read_and_owner_delegation_are_both_required(world, agent, histor
     with engine.begin() as db:
         db.execute(update(chats.Chat).filter_by(id=history).values(folder_id=None))
     _turn(world, model, [], history, 'next', folder=folder.id)
-    with engine.begin() as db:
-        for table in (knowledge.Knowledge, notes.Note, File):
-            db.execute(update(table).filter_by(id=key).values(user_id=uid))
+    _transfer(key, uid, knowledge.Knowledge, notes.Note, File)
     _turn(world, model, [], 'temporary:t', folder=folder.id)
-    with engine.begin() as db:
-        db.execute(update(File).filter_by(id=key).values(user_id=owner.id))
+    _transfer(key, owner.id, File)
     run(AccessGrants.revoke_all_access('folder', folder.id))
     _turn(world, model, [], 'temporary:t', folder=folder.id)
 
@@ -621,19 +623,24 @@ def test_direct_chat_rechecks_attachment_before_filters_on_every_call(world, age
 
 
 @pytest.mark.parametrize('full', [False, True])
-def test_library_hits_require_current_membership(world, agent, retrieval, monkeypatch, full):
+@pytest.mark.parametrize('index', [0, 2], ids=['library', 'file'])
+def test_hits_require_current_file_identity(world, agent, retrieval, monkeypatch, full, index):
     model, key, refs, _, vector = retrieval
-    test_agents._save(world['caller'], agent.id, refs[:1])
-    assert run(knowledge.Knowledges.add_file_to_knowledge_by_id(key, key, world['caller'].id))
-    assert run(knowledge.Knowledges.remove_file_from_knowledge_by_id(key, key))
-    member = vector.return_value['metadatas'][0][0]
-    hits = dict(documents=[['stale', 'live', 'unknown']], metadatas=[[{'file_id': key}, member, {}]])
+    test_agents._save(world['caller'], agent.id, [refs[index]])
+    other = run(knowledge.Knowledges.get_files_by_id(key))[0].id
+    if index == 0:
+        assert run(knowledge.Knowledges.add_file_to_knowledge_by_id(key, key, world['caller'].id))
+        assert run(knowledge.Knowledges.remove_file_from_knowledge_by_id(key, key))
+        key, other = other, key
+    member = {'file_id': key}
+    hits = dict(documents=[['stale', 'live', 'unknown']], metadatas=[[{'file_id': other}, member, {}]])
     if full:
         _flags(monkeypatch, {'rag.full_context': True})
         monkeypatch.setattr('open_webui.retrieval.utils.get_all_items_from_collections', lambda _: hits)
     else:
+        vector.side_effect = None
         vector.return_value = dict(hits, distances=[[1, 2, 3]])
-    source = dict(source=test_agents._named(refs)[0], document=['live'], metadata=[member])
+    source = dict(source=test_agents._named(refs)[index], document=['live'], metadata=[member])
     if not full:
         source['distances'] = [2]
     for expected in ([source], []):
@@ -641,8 +648,10 @@ def test_library_hits_require_current_membership(world, agent, retrieval, monkey
         assert meta['sources'] == expected and events == ([{'sources': expected}] if expected else [])
         text = json.dumps(form['messages'])
         assert ('live' in text) == bool(expected) and 'stale' not in text and 'unknown' not in text
-        if expected:
-            assert run(Files.delete_file_by_id(member['file_id']))
+        if index == 2:
+            hits['metadatas'][0][1] = {}
+        elif expected:
+            assert run(Files.delete_file_by_id(key))
 
 
 @pytest.mark.parametrize('index,body', [(0, 'server-library'), (2, 'server-file')])

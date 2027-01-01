@@ -29,18 +29,18 @@ class RequestKnowledge:
     delegated: set[tuple[str, str]]
 
     @staticmethod
-    async def current_hits(library, result):
+    async def current_hits(item, result):
         # A removal can commit before vector cleanup. Keep only provable, positionally aligned hits.
         fields = ('documents', 'metadatas', 'distances') if result.get('distances') else ('documents', 'metadatas')
         metadata = (result.get('metadatas') or [[]])[0]
         if not metadata or any(not result.get(field) or len(result[field][0]) != len(metadata) for field in fields):
             return None
         ids = [m.get('file_id') if isinstance(m, dict) else None for m in metadata]
-        query = (
-            select(File.id)
-            .join(KnowledgeFile)
-            .where(KnowledgeFile.knowledge_id == library, File.id.in_({key for key in ids if isinstance(key, str)}))
-        )
+        query = select(File.id).where(File.id.in_({key for key in ids if isinstance(key, str)}))
+        if item['type'] == 'file':
+            query = query.where(File.id == item['id'])
+        else:
+            query = query.join(KnowledgeFile).where(KnowledgeFile.knowledge_id == item['id'])
         async with get_async_db_context() as db:
             members = set(await db.scalars(query))
         keep = [i for i, key in enumerate(ids) if isinstance(key, str) and key in members]

@@ -1656,9 +1656,9 @@ async def get_sources_from_items(
 
             extracted_collections.extend(collection_names)
 
-        if scope and query_result and item.get('type') == 'collection':
-            if (knowledge_base.meta or {}).get('source') != 'external':
-                query_result = await scope.current_hits(knowledge_base.id, query_result)
+        if scope and query_result and item.get('type') in ('file', 'collection'):
+            if item['type'] == 'file' or (knowledge_base.meta or {}).get('source') != 'external':
+                query_result = await scope.current_hits(item, query_result)
         if query_result:
             item.pop('data', None)
             query_results.append({**query_result, 'file': item})
