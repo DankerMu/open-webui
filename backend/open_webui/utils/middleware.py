@@ -403,6 +403,10 @@ def get_citation_source_from_tool_result(
     _EXPECTS_LIST = {'search_web', 'query_knowledge_files', 'query_chat_files'}
     _EXPECTS_DICT = {'view_knowledge_file', 'view_file'}
 
+    def citation_label(name, kind, resource_id):
+        identity = f'{kind}:{resource_id}' if restricted else None
+        return {'source': identity or name, 'name': f'{name} ({identity})' if identity else name}
+
     try:
         try:
             tool_result = JSONCodec.loads(tool_result)
@@ -453,17 +457,12 @@ def get_citation_source_from_tool_result(
 
             return [
                 {
-                    'source': {
-                        'id': file_id,
-                        'name': filename,
-                        'type': 'file',
-                    },
+                    'source': {'id': file_id, 'name': filename, 'type': 'file'},
                     'document': [file_data.get('content', '')],
                     'metadata': [
                         {
                             'file_id': file_id,
-                            'name': filename,
-                            'source': filename,
+                            **citation_label(filename, 'file', file_id),
                             **({'knowledge_name': knowledge_name} if knowledge_name else {}),
                         }
                     ],
@@ -504,7 +503,6 @@ def get_citation_source_from_tool_result(
                 content = chunk.get('content', '')
 
                 key = (chunk_type, file_id or note_id or source_name)
-                identity = f'{chunk_type}:{key[1]}' if restricted and tool_name == 'query_knowledge_files' else None
 
                 if key not in sources_by_file:
                     sources_by_file[key] = {
@@ -521,8 +519,7 @@ def get_citation_source_from_tool_result(
                 sources_by_file[key]['metadata'].append(
                     {
                         'file_id': file_id,
-                        'name': f'{source_name} ({identity})' if identity else source_name,
-                        'source': identity or source_name,
+                        **citation_label(source_name, *key),
                         **({'note_id': note_id} if note_id else {}),
                     }
                 )

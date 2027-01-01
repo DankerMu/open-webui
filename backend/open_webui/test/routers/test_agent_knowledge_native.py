@@ -247,3 +247,35 @@ def test_parallel_file_attachments_do_not_cross_chat_tools(world, agent, librari
         await gather(call(world['caller'], key, member), call(other, member, key))
 
     run(together())
+
+
+def test_file_citations_distinguish_namesakes_and_reuse_ids_across_tools(libraries, denied, monkeypatch):
+    model, key, _, _, _, member, excluded, attached = libraries
+    monkeypatch.setattr(chat.env, 'ENABLE_KB_EXEC', False)
+    denied['chat', 'file_upload'] = True
+    model['info']['meta']['capabilities'] = dict(file_context=False)
+    with chat.engine.begin() as db:
+        db.execute(chat.update(chat.File).filter_by(id=member).values(filename='file.txt'))
+    tools = attached(*(dict(type='file', id=fid, context='full') for fid in (key, member)))
+    results = []
+    for name in sorted(VIEWS):
+        read = tools[name]['callable']
+        assert not chat.mw.get_citation_source_from_tool_result(name, {}, run(read(file_id=excluded)), restricted=True)
+        results.extend((name, run(read(file_id=fid))) for fid in (key, member))
+    for name in ('query_knowledge_files', 'query_chat_files'):
+        results.append((name, run(tools[name]['callable'](query='q'))))
+
+    sources = []
+    for name, raw in results:
+        original = chat.mw.get_citation_source_from_tool_result(name, {}, raw)
+        assert all(m['source'] == m['name'] == 'file.txt' for s in original for m in s['metadata'])
+        sources.extend(chat.mw.get_citation_source_from_tool_result(name, {}, raw, restricted=True))
+    numbers = {}
+    markers = chat.mw.get_source_context(sources, numbers)
+    assert numbers == {f'file:{key}': 1, f'file:{member}': 2}
+    for number, fid, body in [(1, key, 'server-file'), (2, member, 'server-library')]:
+        docs = [s for s in sources if s['source'] == dict(type='file', id=fid, name='file.txt')]
+        metadata = dict(file_id=fid, source=f'file:{fid}', name=f'file.txt (file:{fid})')
+        assert len(docs) == 4 and all(s['metadata'] == [metadata] and s['document'] == [body] for s in docs)
+        tag = f'<source id="{number}" name="file.txt" resource-type="file" resource-id="{fid}">{body}</source>'
+        assert markers.count(tag) == 4
