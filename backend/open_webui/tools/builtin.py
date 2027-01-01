@@ -64,6 +64,7 @@ from open_webui.routers.retrieval import search_web as _search_web
 from open_webui.socket.main import sio
 from open_webui.tasks import stop_item_tasks
 from open_webui.tools.knowledge_fs import kb_exec  # noqa: F401 — re-exported
+from open_webui.utils.agent_knowledge import chat_file_entries
 from open_webui.utils.chat_id import is_saved_chat_id
 from open_webui.utils.images.aspect_ratio import resolve_aspect_ratio_size
 from open_webui.utils.json_codec import JSONCodec
@@ -2329,36 +2330,20 @@ async def search_knowledge_files(
 
 
 async def _get_accessible_chat_files(
-    files: Optional[list[dict]],
-    user: dict,
-    file_id: Optional[str] = None,
+    entries: dict[str, dict], user: dict, file_id: str | None = None, scope=None
 ) -> list[tuple[dict, object]]:
     from open_webui.models.files import Files
 
     accessible = []
-    seen = set()
-
-    for item in files or []:
-        if not isinstance(item, dict) or item.get('type', 'file') != 'file':
-            continue
-        fid = item.get('id') or item.get('url') or ''
-        if (
-            not isinstance(fid, str)
-            or not fid
-            or fid in seen
-            or fid.startswith(('http://', 'https://', 'data:'))
-            or (file_id and fid != file_id)
-        ):
+    for fid, item in entries.items():
+        if file_id and fid != file_id:
             continue
         normalized = {**item, 'id': fid, 'type': 'file'}
         if 'name' not in normalized and item.get('filename'):
             normalized['name'] = item.get('filename')
-        seen.add(fid)
-
-        file = await Files.get_file_by_id(fid)
-        if file and await _has_read_access_to_file(file, user):
+        file = await (scope.matching_file(fid) if scope else Files.get_file_by_id(fid))
+        if file and (scope or await _has_read_access_to_file(file, user)):
             accessible.append((normalized, file))
-
     return accessible
 
 
@@ -2416,6 +2401,7 @@ async def list_chat_files(
     __request__: Request = None,
     __user__: dict = None,
     __files__: list[dict] = None,
+    __scope__=None,
 ) -> str:
     """
     List files attached to the current chat.
@@ -2430,7 +2416,8 @@ async def list_chat_files(
 
     try:
         files = []
-        for item, file in await _get_accessible_chat_files(__files__, __user__):
+        entries = chat_file_entries(__files__, __scope__)
+        for item, file in await _get_accessible_chat_files(entries, __user__, scope=__scope__):
             file_info = {
                 'id': file.id,
                 'filename': file.filename,
@@ -2449,7 +2436,7 @@ async def list_chat_files(
         return JSONCodec.dumps(files, ensure_ascii=False)
     except Exception as e:
         log.exception(f'list_chat_files error: {e}')
-        return JSONCodec.dumps({'error': str(e)})
+        return JSONCodec.dumps({'error': 'File unavailable' if __scope__ else str(e)})
 
 
 async def grep_chat_files(
@@ -2460,6 +2447,7 @@ async def grep_chat_files(
     __request__: Request = None,
     __user__: dict = None,
     __files__: list[dict] = None,
+    __scope__=None,
 ) -> str:
     """
     Search exact text across files attached to the current chat.
@@ -2484,27 +2472,21 @@ async def grep_chat_files(
         file_id = None
 
     try:
-        attached_ids = set()
-        for item in __files__ or []:
-            if not isinstance(item, dict) or item.get('type', 'file') != 'file':
-                continue
-            fid = item.get('id') or item.get('url')
-            if isinstance(fid, str) and fid and not fid.startswith(('http://', 'https://', 'data:')):
-                attached_ids.add(fid)
+        entries = chat_file_entries(__files__, __scope__)
 
-        if not attached_ids:
+        if not entries:
             return JSONCodec.dumps({'error': 'No files are attached to this chat'})
-        if file_id and file_id not in attached_ids:
+        if file_id and file_id not in entries:
             return JSONCodec.dumps({'error': 'File not found'})
 
-        files_to_search = [file for _, file in await _get_accessible_chat_files(__files__, __user__, file_id)]
+        files_to_search = [file for _, file in await _get_accessible_chat_files(entries, __user__, file_id, __scope__)]
         if not files_to_search:
             return JSONCodec.dumps({'error': 'No accessible files found'})
 
         return _grep_file_models(files_to_search, pattern, case_insensitive, count_only)
     except Exception as e:
         log.exception(f'grep_chat_files error: {e}')
-        return JSONCodec.dumps({'error': str(e)})
+        return JSONCodec.dumps({'error': 'File unavailable' if __scope__ else str(e)})
 
 
 async def query_chat_files(
@@ -2514,6 +2496,7 @@ async def query_chat_files(
     __request__: Request = None,
     __user__: dict = None,
     __files__: list[dict] = None,
+    __scope__=None,
 ) -> str:
     """
     Search files attached to the current chat using semantic/vector search.
@@ -2544,20 +2527,14 @@ async def query_chat_files(
     try:
         from open_webui.retrieval.utils import get_sources_from_items
 
-        attached_ids = set()
-        for item in __files__ or []:
-            if not isinstance(item, dict) or item.get('type', 'file') != 'file':
-                continue
-            fid = item.get('id') or item.get('url')
-            if isinstance(fid, str) and fid and not fid.startswith(('http://', 'https://', 'data:')):
-                attached_ids.add(fid)
+        entries = chat_file_entries(__files__, __scope__)
 
-        if not attached_ids:
+        if not entries:
             return JSONCodec.dumps({'error': 'No files are attached to this chat'})
-        if file_id and file_id not in attached_ids:
+        if file_id and file_id not in entries:
             return JSONCodec.dumps({'error': 'File not found'})
 
-        accessible = await _get_accessible_chat_files(__files__, __user__, file_id)
+        accessible = await _get_accessible_chat_files(entries, __user__, file_id, __scope__)
         if not accessible:
             return JSONCodec.dumps({'error': 'No accessible files found'})
 
@@ -2600,6 +2577,7 @@ async def query_chat_files(
             hybrid_search=rag_config.get('rag.enable_hybrid_search'),
             full_context=full_context,
             user=user_model,
+            scope=__scope__,
         )
 
         chunks = []
@@ -2623,7 +2601,7 @@ async def query_chat_files(
         return JSONCodec.dumps(chunks[:count], ensure_ascii=False)
     except Exception as e:
         log.exception(f'query_chat_files error: {e}')
-        return JSONCodec.dumps({'error': str(e)})
+        return JSONCodec.dumps({'error': 'File unavailable' if __scope__ else str(e)})
 
 
 async def grep_knowledge_files(
@@ -2754,6 +2732,7 @@ async def view_file(
     __request__: Request = None,
     __user__: dict = None,
     __model_knowledge__: Optional[list[dict]] = None,
+    __scope__=None,
 ) -> str:
     """
     Get the content of a file by its ID. Supports pagination for large files.
@@ -2791,11 +2770,11 @@ async def view_file(
     try:
         from open_webui.models.files import Files
 
-        file = await Files.get_file_by_id(file_id)
+        file = await (__scope__.matching_file(file_id) if __scope__ else Files.get_file_by_id(file_id))
         if not file:
             return JSONCodec.dumps({'error': 'File not found'})
 
-        if not await _has_read_access_to_file(file, __user__, __model_knowledge__):
+        if not __scope__ and not await _has_read_access_to_file(file, __user__, __model_knowledge__):
             return JSONCodec.dumps({'error': 'File not found'})
 
         content = ''
@@ -2854,7 +2833,7 @@ async def view_file(
         return JSONCodec.dumps(result, ensure_ascii=False)
     except Exception as e:
         log.exception(f'view_file error: {e}')
-        return JSONCodec.dumps({'error': str(e)})
+        return JSONCodec.dumps({'error': 'File unavailable' if __scope__ else str(e)})
 
 
 async def view_knowledge_file(
@@ -2866,6 +2845,7 @@ async def view_knowledge_file(
     end_line: Optional[int] = None,
     __request__: Request = None,
     __user__: dict = None,
+    __scope__=None,
 ) -> str:
     """
     Get the content of a file from a knowledge base. Supports pagination for large files.
@@ -2878,6 +2858,11 @@ async def view_knowledge_file(
     :param end_line: Optional 1-indexed end line (inclusive)
     :return: JSON with the file's id, filename, content, and pagination metadata if truncated
     """
+    if __scope__:
+        # An arbitrary parent library could disclose an unselected name or ID.
+        return await view_file(
+            file_id, offset, max_chars, line_numbers, start_line, end_line, __request__, __user__, __scope__=__scope__
+        )
     if __request__ is None:
         return JSONCodec.dumps({'error': 'Request context not available'})
 

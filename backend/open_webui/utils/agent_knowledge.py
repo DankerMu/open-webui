@@ -1,5 +1,5 @@
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import partial
 from html import escape
 from types import SimpleNamespace
@@ -25,6 +25,17 @@ READERS = frozenset(
 )
 
 
+def chat_file_entries(files, scope=None):
+    # Streaming and resumed tool calls rebind __files__ from chat metadata. Keep the verified turn instead.
+    entries = {}
+    for item in scope.items if scope else files or []:
+        if isinstance(item, dict) and item.get('type', 'file') == 'file':
+            fid = item.get('id') or item.get('url')
+            if isinstance(fid, str) and fid and not fid.startswith(('http://', 'https://', 'data:')):
+                entries.setdefault(fid, item)
+    return entries
+
+
 def distinct_files(files, scope):
     """Keep every library path until the directory filter runs, then count each scoped file once."""
     return list({f['id']: f for f in files}.values()) if scope else files
@@ -42,11 +53,14 @@ class RequestKnowledge:
     attachments: set[str]
     native: bool
 
+    def chat_only(self):
+        items = [i for i in self.items if i['type'] == 'file' and i['id'] in self.attachments]
+        return replace(self, items=items)
+
     def attach_files(self, message):
         tags = [
             f'<file type="file" id="{escape(item["id"])}" name="{escape(item["name"])}"/>'
-            for item in self.items
-            if item['type'] == 'file' and item['id'] in self.attachments
+            for item in self.chat_only().items
         ]
         if tags and message:
             text = '<attached_files>\n' + '\n'.join(tags) + '\n</attached_files>\n\n'
