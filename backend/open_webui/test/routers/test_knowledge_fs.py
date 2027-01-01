@@ -162,7 +162,7 @@ def test_overlapping_selections_count_one_file_once_but_keep_both_paths(world, a
     assert run(execute(command='cat docs/api/member.txt')) == 'server-library'
     assert member not in run(execute(command=f'ls {key}'))
     ambiguous = run(execute(command='cat file.txt'))
-    assert 'Ambiguous' in ambiguous and key in ambiguous and duplicate in ambiguous
+    assert 'Ambiguous' in ambiguous and 'Use file ID' in ambiguous and key in ambiguous and duplicate in ambiguous
     for kb in (key, library):
         directory = run(Knowledges.create_directory(kb, 'other', world['caller'].id))
         if kb == library:
@@ -229,3 +229,29 @@ def test_only_matching_files_are_opened_and_membership_is_rechecked(world, libra
     monkeypatch.setattr(knowledge_fs, 'KB_EXEC_MAX_GREP_FILES', 2)
     assert 'server-library' not in run(execute(command='grep server'))
     assert run(execute(command=f'cat {key}')) == 'server-file'
+
+
+@pytest.mark.parametrize('nested', [False, True])
+def test_slash_in_directory_name_uses_the_displayed_path(world, libraries, nested):
+    _, key, _, _, library, _, duplicate, tools = libraries
+    uid = world['caller'].id
+    flat = run(Knowledges.create_directory(library, '2026/12', uid))
+    assert run(Knowledges.move_file_to_directory(library, key, flat.id))
+    execute = tools(world['other'])['kb_exec']['callable']
+    directories = ('ls 2026/12/', 'tree 2026/12/', 'find 2026/12/ "*"', 'grep server 2026/12/')
+    if not nested:
+        assert '2026/12/file.txt' in run(execute(command='ls -a'))
+        assert run(execute(command='cat 2026/12/file.txt')) == 'server-file'
+        assert all('file.txt' in run(execute(command=cmd)) for cmd in directories)
+        return
+    root = run(Knowledges.create_directory(library, '2026', uid))
+    child = run(Knowledges.create_directory(library, '12', uid, root.id))
+    assert run(Knowledges.add_file_to_knowledge_by_id(library, duplicate, uid, child.id))
+    assert run(execute(command='ls -a')).count('2026/12/file.txt') == 2
+    with chat._SelectRecorder() as recorder:
+        for cmd in ('cat', 'head', 'tail', 'wc', 'stat', 'grep server', 'sed -n 1,1p'):
+            assert 'Use file ID' in run(execute(command=f'{cmd} 2026/12/file.txt'))
+        assert all('Ambiguous directory' in run(execute(command=cmd)) for cmd in directories)
+    assert not any('file.data' in sql for sql in recorder.statements)
+    assert run(execute(command=f'cat {key}')) == 'server-file'
+    assert run(execute(command=f'cat {duplicate}')) == 'other-body'

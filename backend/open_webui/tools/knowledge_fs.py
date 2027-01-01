@@ -23,6 +23,7 @@ from open_webui.env import (
     KB_EXEC_MAX_OUTPUT_CHARS,
     KNOWLEDGE_GREP_MAX_MATCHES,
 )
+from open_webui.utils.agent_knowledge import AmbiguousDirectory, distinct_files
 
 log = logging.getLogger(__name__)
 
@@ -282,10 +283,10 @@ async def _build_directory_tree(knowledge_id: str, scope) -> dict:
     }
 
 
-def _resolve_path(path: str, tree: dict) -> str | None:
+def _resolve_path(path: str, tree: dict, scope) -> str | None:
     """Resolve a directory path string to a dir_id. Returns None if not found."""
     path = path.strip('/')
-    return tree['path_to_dir_id'].get(path)
+    return scope.directory_id(path, tree['dir_id_to_path']) if scope else tree['path_to_dir_id'].get(path)
 
 
 def _get_files_in_dir(tree: dict, dir_id: str | None) -> list[dict]:
@@ -374,9 +375,9 @@ async def _get_accessible_kb_ids(
 
 
 async def _get_accessible_files(
-    user: dict, model_knowledge: list[dict] | None, knowledge_id: str | None = None
+    user: dict, model_knowledge: list[dict] | None, knowledge_id: str | None = None, *, paths=False
 ) -> list[dict]:
-    """Get all files the user can access, with KB metadata and directory_id (no path computation)."""
+    """Get file metadata, computing display paths only for scoped path lookups."""
     from open_webui.models.knowledge import Knowledges
 
     scope = user.get('__scope__')
@@ -385,6 +386,10 @@ async def _get_accessible_files(
     files = []
 
     for kb_id, kb_name, _ in kb_ids:
+        if scope and paths:
+            tree = await _build_directory_tree(kb_id, scope)
+            files.extend(dict(f, knowledge_id=kb_id, knowledge_name=kb_name) for f in tree['files'])
+            continue
         kb_files = await entries(kb_id)
         for file_model, dir_id in kb_files:
             files.append(
@@ -424,30 +429,23 @@ async def _get_accessible_files(
     return files
 
 
-def _distinct_files(files, user):
-    """Keep every library path until the directory filter runs, then count each scoped file once."""
-    return list({f['id']: f for f in files}.values()) if user.get('__scope__') else files
-
-
-class AmbiguousDirectory(Exception):
-    """Only a file name can disambiguate multiple directory branches."""
-
-
-async def _resolve_dir_path(path, knowledge_id, user, *, candidates=False):
+async def _resolve_dir_path(path: str, knowledge_id: str, user) -> str | None:
+    """Resolve a displayed path for scoped commands, or walk the original directory hierarchy."""
     from open_webui.models.knowledge import Knowledges
 
+    if scope := user.get('__scope__'):
+        return _resolve_path(path, await _build_directory_tree(knowledge_id, scope), scope)
     parts = path.strip('/').split('/')
-    parents = [None]
+    current_parent = None
 
     for part in parts:
-        levels = [await Knowledges.get_directories(knowledge_id, p) for p in parents]
-        matches = [d.id for dirs in levels for d in dirs if d.name == part]
-        parents = matches if user.get('__scope__') else matches[:1]
-    if candidates:
-        return parents
-    if len(parents) > 1:
-        raise AmbiguousDirectory
-    return next(iter(parents), None)
+        dirs = await Knowledges.get_directories(knowledge_id, parent_id=current_parent)
+        match = next((d for d in dirs if d.name == part), None)
+        if not match:
+            return None
+        current_parent = match.id
+
+    return current_parent
 
 
 async def _get_descendant_dir_ids(dir_id: str, knowledge_id: str) -> set[str]:
@@ -468,7 +466,7 @@ async def _get_descendant_dir_ids(dir_id: str, knowledge_id: str) -> set[str]:
 
 async def _resolve_file(ref: str, user: dict, model_knowledge: list[dict] | None) -> dict | None:
     """Resolve a file reference (ID, path, or filename) to a file info dict with content."""
-    accessible = await _get_accessible_files(user, model_knowledge)
+    accessible = await _get_accessible_files(user, model_knowledge, paths='/' in ref)
     accessible_ids = {fi['id'] for fi in accessible}
 
     # Try direct ID lookup first — but verify access
@@ -485,25 +483,27 @@ async def _resolve_file(ref: str, user: dict, model_knowledge: list[dict] | None
             'created_at': f.created_at,
         }
 
-    # Try path match (e.g. "docs/api/auth.md") — lazy dir walk
     ref_clean = ref.strip('/')
     paths = []
-    if '/' in ref_clean:
+    if user.get('__scope__') and '/' in ref:
+        paths = [fi for fi in accessible if fi.get('path', fi['filename']).strip('/') == ref_clean]
+    elif '/' in ref_clean:
         dir_path, filename = ref_clean.rsplit('/', 1)
         # Try resolving in each accessible KB
         kb_ids = {fi['knowledge_id'] for fi in accessible if fi.get('knowledge_id')}
         for kb_id in kb_ids:
-            dirs = await _resolve_dir_path(dir_path, kb_id, user, candidates=True)
-            matches = [fi for fi in accessible if fi['filename'] == filename and fi['directory_id'] in dirs]
-            if user.get('__scope__'):
-                paths.extend(fi for fi in matches if fi['knowledge_id'] == kb_id)
-            elif len(matches) == 1:
+            dir_id = await _resolve_dir_path(dir_path, kb_id, user)
+            if dir_id is None:
+                continue
+            # Find file with that name in that directory
+            matches = [fi for fi in accessible if fi['filename'] == filename and fi['directory_id'] == dir_id]
+            if len(matches) == 1:
                 f = await user['read_file'](matches[0]['id'])
                 if f and f.data:
                     paths = matches
                     break
 
-    matches = _distinct_files(paths or [fi for fi in accessible if fi['filename'] == ref], user)
+    matches = distinct_files(paths or [fi for fi in accessible if fi['filename'] == ref], user.get('__scope__'))
 
     if len(matches) == 1:
         if not paths or user.get('__scope__'):
@@ -520,7 +520,7 @@ async def _resolve_file(ref: str, user: dict, model_knowledge: list[dict] | None
                 'knowledge_name': matches[0].get('knowledge_name'),
             }
     elif len(matches) > 1:
-        hint = 'file ID' if paths else 'full path'
+        hint = 'file ID' if user.get('__scope__') else 'full path'
         return {
             'error': f'Ambiguous filename "{ref}". Use {hint} to disambiguate:\n'
             + '\n'.join(f'  {m["id"]}  {m["filename"]}  ({m.get("knowledge_name", "direct")})' for m in matches)
@@ -791,7 +791,7 @@ async def _kb_grep(
     if ext_filter:
         accessible = [f for f in accessible if f['filename'].endswith(f'.{ext_filter}')]
 
-    accessible = _distinct_files(accessible, user)
+    accessible = distinct_files(accessible, user.get('__scope__'))
     if len(accessible) > KB_EXEC_MAX_GREP_FILES:
         return f'Too many files ({len(accessible)}). Scope your search: grep "{pattern}" docs/ or grep "{pattern}" *.py'
 
@@ -873,7 +873,7 @@ async def _kb_find(args: list[str], flags: set[str], user: dict, model_knowledge
                 target_dir_ids.update(desc)
         accessible = [f for f in accessible if f.get('directory_id') in target_dir_ids]
 
-    matched = [f for f in _distinct_files(accessible, user) if fnmatch.fnmatch(f['filename'], pattern)]
+    matched = [f for f in distinct_files(accessible, user.get('__scope__')) if fnmatch.fnmatch(f['filename'], pattern)]
 
     if not matched:
         scope_str = f' under "{dir_scope}/"' if dir_scope else ''
@@ -1042,9 +1042,7 @@ async def _kb_tree(args: list[str], flags: set[str], user: dict, model_knowledge
         # Find root to start from
         root_dir_id = None
         if dir_scope:
-            if user.get('__scope__') and list(tree['dir_id_to_path'].values()).count(dir_scope) > 1:
-                raise AmbiguousDirectory
-            root_dir_id = _resolve_path(dir_scope, tree)
+            root_dir_id = _resolve_path(dir_scope, tree, user.get('__scope__'))
             if root_dir_id is None:
                 output.append(f'  Directory not found: {dir_scope}')
                 output.append('')
