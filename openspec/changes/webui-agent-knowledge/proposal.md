@@ -174,3 +174,12 @@
 - Blast radius: 目录、名称解析和文件打开若采用不同范围，会暴露未选资料或串用他人的选择。
 - Selected risk packs: Public API, Auth, Shared state, File IO, Resource limits, Error handling, Legacy compatibility, Documentation
 - Evidence floor: [任务 16.1](tasks.md) 的双账号真实请求和命令回归、后端门禁、冒烟与决策检查。
+
+### #1456 · 按 ID 读取和聊天文件工具
+
+- Issue type: feature
+- Fixture level: expanded
+- Upstream suggested level: expanded (agree)
+- Blast radius: 文件查看、搜索和聊天附件任一入口放宽范围，都可能泄露未选文件或关联库的名称、正文与来源。
+- Selected risk packs: Public API, Auth, Shared state, File IO, Resource limits, Error handling, Legacy compatibility, Documentation
+- Evidence floor: [任务 17.1](tasks.md) 的双账号请求装配与真实文件工具调用、后端门禁、冒烟与决策检查。

@@ -388,13 +388,21 @@ Minimal mergeable slice: atomic: 目录解析和文件打开必须遵守同一�
 - 当前：同一个文件可通过不同工具读取。
 - 排除：笔记工具。
 
-- [ ] 17.1 在共享文件读取判断及其注册处限制 view_file、view_knowledge_file、文件搜索、grep 和聊天文件读取，按实际库成员关系校验。用 `make test-backend` 验证。
+- [x] 17.1 在共享文件读取判断及其注册处限制 view_file、view_knowledge_file、文件搜索、grep 和聊天文件读取，按实际库成员关系校验。用 `make test-backend` 验证。
 
 验收：单选 F 不能读同库 G，选库可读其成员但不扩到交叉库，聊天文件工具和显式 ID 不能越界，保留本轮合法文件。用两个账号从真实请求装配后调用本组工具，覆盖选中、未选可读目标与空集。
 
 Suggested fixture level: expanded - 相同文件跨入口需同一个授权判断。
 
 Minimal mergeable slice: atomic: 相同文件跨入口需同一个授权判断。
+
+**#1456 验证范围**（仅 17.1）
+
+- 选用 Public API、Auth、Shared state。用 `make test-backend` 从两个账号并行请求同一自配智能体并调用实际装配的工具。两人均可读 A、B，F 属于两库，G 仅属 A，H 仅属 B。甲单选 F，两种查看、文件名搜索与 grep 只可见 F。乙选 A，可读 F、G，显式指定 H 或 B 不能取得详情。核对未选库名、文件名、内容、计数与来源不外泄，空集和仅选笔记不能读文件。
+- 选用 File IO、Resource limits。核对按 ID 和无目标调用、分页与截断，保留获准的文件夹资料。个人选择为空时本轮明确附件仍可查看、列出、匹配和查询，聊天工具不能用其他 ID 或伪造参数扩权。下一轮只有累计附件时不再可用，重附须有权。
+- 选用 Error handling、Legacy compatibility。成员移除、失权、读取故障及错位向量命中不能返回越界正文、私有错误或引用。核对两种 ENABLE_KB_EXEC 分支、知识和聊天文件开关、上传权限及模型能力，随附和普通模型沿用原行为。
+- 选用 Documentation。决策记录说明共享文件判断与聊天附件的范围。执行 `make lint-scoped`、`make coverage-gate PART=backend`、`make smoke`、`make doc-gate`、`make decisions-verify`。
+- 未选 Config、Schema、Release、Migration notes。沿用现有开关、工具参数和存储结构，不改依赖、部署或迁移。
 
 ## 18. [webui] 限制独立笔记搜索与查看
 

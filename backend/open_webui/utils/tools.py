@@ -101,7 +101,7 @@ from open_webui.tools.builtin import (
     write_note,
 )
 from open_webui.utils.access_control import has_access, has_connection_access, has_permission
-from open_webui.utils.agent_knowledge import READERS
+from open_webui.utils.agent_knowledge import READERS, chat_file_entries
 from open_webui.utils.chat_id import is_saved_chat_id
 from open_webui.utils.headers import (
     bearer_auth_header,
@@ -580,25 +580,20 @@ async def get_builtin_tools(
         builtin_functions.append(ask_user)
 
     metadata = extra_params.get('__metadata__') or {}
-    chat_files = metadata.get('files') or extra_params.get('__files__') or []
-    has_chat_files = any(
-        isinstance(item, dict)
-        and item.get('type', 'file') == 'file'
-        and (item.get('id') or item.get('url'))
-        and not str(item.get('id') or item.get('url')).startswith(('http://', 'https://', 'data:'))
-        for item in chat_files
-    )
-
+    scope = extra_params.get('__scope__')
+    chat_scope = scope.chat_only() if scope else None
+    chat_files = chat_scope.items if scope else metadata.get('files') or extra_params.get('__files__') or []
+    chat_readers = (list_chat_files, query_chat_files, grep_chat_files)
+    view_scope = chat_scope  # Only the knowledge group may also enable view_file for the full request scope.
     if (
         is_builtin_tool_enabled('files')
         and get_model_capability('file_upload')
         and not get_model_capability('file_context')
-        and has_chat_files
+        and chat_file_entries(chat_files)
         and await has_user_chat_permission('file_upload')
     ):
-        builtin_functions.extend([list_chat_files, query_chat_files, grep_chat_files, view_file])
+        builtin_functions.extend([*chat_readers, view_file])
 
-    scope = extra_params.get('__scope__')
     model_knowledge = scope.items if scope else get_attached_knowledge(model, metadata)
     if is_builtin_tool_enabled('knowledge'):
         from open_webui.env import ENABLE_KB_EXEC
@@ -621,6 +616,7 @@ async def get_builtin_tools(
 
             knowledge_types = {item.get('type') for item in model_knowledge}
             if 'file' in knowledge_types or 'collection' in knowledge_types:
+                view_scope = scope
                 builtin_functions.extend([view_file, view_knowledge_file])
             if 'note' in knowledge_types:
                 builtin_functions.append(view_note)
@@ -764,6 +760,7 @@ async def get_builtin_tools(
         builtin_functions = [func for func in builtin_functions if func.__name__ not in MUTATING_MEMORY_TOOLS]
 
     readers = (kb_exec, list_knowledge, search_knowledge_files, grep_knowledge_files, query_knowledge_files)
+    readers += (*chat_readers, view_file, view_knowledge_file)
     for func in builtin_functions:
         if (scope or metadata.get('knowledge_restricted')) and func.__name__ in READERS:
             if not (scope and model_knowledge and func in readers):
@@ -780,7 +777,7 @@ async def get_builtin_tools(
                 '__chat_id__': extra_params.get('__chat_id__'),
                 '__message_id__': extra_params.get('__message_id__'),
                 '__model_knowledge__': model_knowledge,
-                '__scope__': scope,
+                '__scope__': view_scope if func is view_file else chat_scope if func in chat_readers else scope,
             },
             get_builtin_function_introspection(func),
         )

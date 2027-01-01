@@ -323,9 +323,9 @@ def test_only_fresh_web_results_reach_retrieval(world, agent, source, monkeypatc
 
 def _native_readers(meta, selected):
     allowed = {'query_knowledge_files'} if selected else set()
-    if selected and env.ENABLE_KB_EXEC and (selected is True or any(i['type'] != 'note' for i in selected)):
-        allowed.add('kb_exec')
-    elif selected and not env.ENABLE_KB_EXEC:
+    if selected and (selected is True or any(i['type'] != 'note' for i in selected)):
+        allowed.update({'kb_exec'} if env.ENABLE_KB_EXEC else {'view_file', 'view_knowledge_file'})
+    if selected and not env.ENABLE_KB_EXEC:
         allowed.update({'list_knowledge', 'grep_knowledge_files', 'search_knowledge_files'})
     assert 'get_current_timestamp' in meta['tools'] and set(meta['tools']).intersection(READERS) == allowed
 
