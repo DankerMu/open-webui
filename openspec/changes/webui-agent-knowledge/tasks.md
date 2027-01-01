@@ -292,13 +292,21 @@ Minimal mergeable slice: atomic: 转正、事务和失效回执必须共用提�
 - 当前：空绑定默认暴露全库工具。
 - 排除：逐工具支持。
 
-- [ ] 13.1 在实际模型选定后按调用人解析，隔离请求副本和空范围。延续第4组对未约束分支的默认关闭，含累计 files 和 add_file_context 历史注入。用 `make test-backend` 验证。
+- [x] 13.1 在实际模型选定后按调用人解析，隔离请求副本和空范围。延续第4组对未约束分支的默认关闭，含累计 files 和 add_file_context 历史注入。用 `make test-backend` 验证。
 
 验收：双用户并行、arena、客户端伪造、缓存、旧聊天重试和权限故障均不回退作者或全库，模型定义不被修改，随附和大模型不变。
 
 Suggested fixture level: expanded - 切换资料源时必须同时关住现有宽读取入口。
 
 Minimal mergeable slice: atomic: 切换资料源时必须同时关住现有宽读取入口。
+
+**#1452 验证范围**（仅 13.1）
+
+- 选用 Public API、Shared state。用 `make test-backend` 覆盖聊天请求与过滤器入参。两人并行调用同一自配智能体，各自只见所选库 A 或笔记 B，均不见残留作者文件 C。同一人并行调用随附与自配、arena 选中自配、伪造调用人或模型字段、冷热缓存及刷新均按实际身份解析。请求后注册表、列表和存储定义不含个人选择，原始绑定不变。
+- 选用 Auth、Error handling。旧聊天改选后重试只取新选择。文件失效、笔记失权只排除失效项，恢复后重新可用。未配、清空或全部失效仍可受限对话。注入配置或授权查询故障，须在过滤器与检索前失败，不复用旧结果、不改选择。
+- 选用 Legacy compatibility。核对 legacy 与 native、两种 KB 开关，空与非空自配均不从累计 files、历史标签、文件夹或未约束工具取资料，保留历史文字和无关工具。缺省、异常、随附及带 user 的大模型保持原绑定和空绑定行为，不读个人配置。
+- 选用 Documentation。决策记录说明受限空集与后续放行条件。执行 `make lint-scoped`、`make coverage-gate PART=backend`、`make smoke`、`make doc-gate`、`make decisions-verify`。
+- 未选 Config、File IO、Schema、Resource limits、Release、Migration notes。复用开关与引用结构，不改文件操作、配额、依赖、部署或迁移。
 
 ## 14. [webui] 统一有效选择和本轮明确资料
 

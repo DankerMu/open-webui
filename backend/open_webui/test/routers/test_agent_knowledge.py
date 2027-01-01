@@ -1,17 +1,23 @@
 import json
-from asyncio import run
+from asyncio import gather, run
 from unittest.mock import AsyncMock
 
 import pytest
+from open_webui.internal.db import engine
 from open_webui.models import chats, folders, knowledge, notes
+from open_webui.models.access_grants import AccessGrants
 from open_webui.models.config import Config
+from open_webui.models.files import File
+from open_webui.models.models import Model
 from open_webui.test.ocu_harness import _SelectRecorder, _unique, get_client
-from open_webui.test.routers import test_messages_model_access, test_models_access_update
+from open_webui.test.routers import test_agents, test_messages_model_access, test_models_access_update
 from open_webui.test.routers.test_models_access_update import PUBLIC, _blocked, _post, _row, _send, _user
 from open_webui.utils import middleware as mw
+from sqlalchemy import delete, update
 from starlette.requests import Request
 
 world, made, denied = test_messages_model_access.world, test_models_access_update.made, test_models_access_update.denied
+selection = test_agents.selection
 READERS = """edit_image kb_exec list_knowledge search_knowledge_files grep_knowledge_files query_knowledge_files
 list_knowledge_bases search_knowledge_bases query_knowledge_bases view_knowledge_file
 list_chat_files query_chat_files grep_chat_files view_file search_notes view_note replace_note_content""".split()
@@ -116,13 +122,17 @@ def history(world, agent, request, denied):
 
 
 def _payload(world, model, chat_id='', mode='native', resume=False, **features):
+    return run(_chat(world, model, chat_id, mode, resume, **features))
+
+
+async def _chat(world, model, chat_id='', mode='native', resume=False, **features):
     files = [world['other'], FILE] if chat_id else []
     meta = dict(model=model, user_id=world['caller'].id, chat_id=chat_id, message_id=None, session_id='session')
     meta.update(params=dict(function_calling=mode), files=files, user_message_id='next', user_message=dict(files=files))
     world['request'] = Request(dict(type='http', app=world['app'], headers=[], state={'metadata': meta}))
     form = dict(model=model['id'], metadata=meta, messages=[PROMPT.copy()], files=files, features=features)
     meta['assistant_message_id'] = 'more' if resume else None
-    return run(mw.process_chat_payload(world['request'], form, world['caller'], meta, model))
+    return await mw.process_chat_payload(world['request'], form, world['caller'], meta, model)
 
 
 @pytest.fixture
@@ -202,14 +212,19 @@ def test_cannot_confirm_agent_mode_never_enables_discovery(world, agent):
 
 @pytest.mark.parametrize('mode', ['bundled', 'USER', 1, None])
 def test_other_modes_and_plain_models_keep_attachments_and_empty_discovery(world, made, mode):
-    base = _row(made, world['caller'], meta={'knowledgeMode': 'user', 'knowledge': [FILE]})
+    base = world['ids']['passthrough_allowed']
+    with engine.begin() as db:
+        db.execute(update(Model).filter_by(id=base).values(meta={'knowledgeMode': 'user', 'knowledge': [FILE]}))
     meta = {'knowledge': [FILE], **({'knowledgeMode': mode} if mode is not None else {})}
     row = _row(made, world['caller'], base=world['ids']['convert_allowed'], meta=meta)
-    assert _get(world, '/api/v1/models/model', id=base.id)['meta']['knowledge'] == [FILE]
+    assert _get(world, '/api/v1/models/model', id=base)['meta']['knowledge'] == [FILE]
     models = _get(world)
-    form, meta, _ = _payload(world, models[row.id])
-    assert FILE['id'] in json.dumps(form['messages']) and 'query_knowledge_files' in meta['tools']
-    assert 'query_knowledge_bases' in _payload(world, models[row.base_model_id])[1]['tools']
+    with _SelectRecorder() as recorder:
+        form, meta, _ = _payload(world, models[row.id])
+        assert FILE['id'] in json.dumps(form['messages']) and 'query_knowledge_files' in meta['tools']
+        assert 'query_knowledge_bases' in _payload(world, models[row.base_model_id])[1]['tools']
+        assert FILE['id'] in json.dumps(_payload(world, models[base])[0]['messages'])
+    assert all('agent_knowledge_config' not in sql for sql in recorder.statements)
 
 
 def test_fanout_keeps_attachments_out_of_personal_provider_context(world, agent, monkeypatch):
@@ -301,3 +316,152 @@ def test_only_fresh_web_results_reach_retrieval(world, agent, source, monkeypatc
         assert 'real-result' in json.dumps(form['messages']) and events == [{'sources': sources}]
     else:
         assert not events and not meta['files']
+
+
+def _restricted(meta, expected):
+    assert meta['knowledge_restricted'] is True
+    assert meta['model']['info']['meta'].get('knowledge', []) == expected
+    assert 'get_current_timestamp' in meta['tools'] and meta['tools'].keys().isdisjoint(READERS)
+    assert not meta['files'] and not meta['sources']
+
+
+def test_parallel_chat_filters_receive_only_the_callers_selection(world, made, agent, selection, seen):
+    other, _, _, _, _, refs = selection
+    library = {k: world['other'][k] for k in ('type', 'id', 'name')}
+    note = test_agents._named(refs)[1]
+    for target in (agent.id, agent.base_model_id):
+        run(AccessGrants.set_access_grants('model', target, [test_models_access_update._read(other.id)]))
+    test_agents._save(world['caller'], agent.id, [dict(type='collection', id=library['id'])])
+    test_agents._save(other, agent.id, [refs[1]])
+    bundled = _row(made, world['caller'], base=agent.base_model_id, meta={'knowledge': [FILE]})
+    cached = _get(world)
+    before = json.dumps(cached[agent.id])
+
+    async def together():
+        return await gather(
+            _chat(world.copy(), cached[agent.id]),
+            _chat(dict(world, caller=other), cached[agent.id]),
+            _chat(world.copy(), cached[bundled.id]),
+        )
+
+    (_, first, _), (_, second, _), (form, third, _) = run(together())
+    _restricted(first, [library])
+    _restricted(second, [note])
+    assert not third.get('knowledge_restricted') and FILE['id'] in json.dumps(form['messages'])
+    filters = [json.loads(item) for item in seen if item.startswith('[')]
+    observed = {(meta['user_id'], model['id']): model['info']['meta'].get('knowledge') for _, meta, model in filters}
+    assert observed == {
+        (world['caller'].id, agent.id): [library],
+        (other.id, agent.id): [note],
+        (world['caller'].id, bundled.id): [FILE],
+    }
+    first['model']['info']['meta']['knowledge'].clear()
+    assert json.dumps(cached[agent.id]) == before and second['model']['info']['meta']['knowledge'] == [note]
+    assert 'knowledge' not in _entry(_get(world, '/api/models')['data'], agent)['info']['meta']
+    assert run(mw.Models.get_model_meta_by_id(agent.id))[0]['knowledge'] == agent.meta.knowledge
+
+
+def test_chat_ignores_forged_identity_and_bindings_across_cache_refresh(world, agent, seen, monkeypatch):
+    _flags(monkeypatch, {'models.base_models_cache': True})
+    chosen = {k: world['other'][k] for k in ('type', 'id', 'name')}
+    test_agents._save(world['caller'], agent.id, [dict(type='collection', id=chosen['id'])])
+    fake = dict(knowledgeMode='bundled', knowledge=[FILE])
+    for refresh in (False, False, True):
+        _get(world, '/api/models', refresh=refresh)
+        forged = dict(user_id='forged', knowledge_restricted=False, model={'info': {'meta': fake}})
+        payload = dict(model=agent.id, model_item=forged['model'], metadata=forged, messages=[PROMPT], session_id='s')
+        seen.clear()
+        assert _send(world['caller'], '/api/chat/completions', payload).status_code == 200
+        _, meta, model = json.loads(seen[1])
+        assert meta['user_id'] == world['caller'].id and meta['knowledge_restricted'] is True
+        assert model['info']['meta']['knowledge'] == [chosen] and model == meta['model']
+        assert 'knowledge' not in world['app'].state.MODELS[agent.id]['info']['meta']
+        sent = world['upstream'].completions[-1]
+        assert sent['messages'] == [PROMPT] and chosen['id'] not in json.dumps(sent)
+
+
+@pytest.mark.parametrize('mode', ['legacy', 'native'])
+def test_arena_retry_reloads_the_selection_without_replaying_old_inputs(world, agent, history, seen, mode, kb_exec):
+    caller, library = world['caller'], world['other']
+    cached = _get(world)[agent.id]
+    cached['info']['meta'].update(knowledgeMode='bundled', knowledge=agent.meta.knowledge)
+    arena = dict(id='arena', owned_by='arena', info=dict(meta=dict(model_ids=[agent.id])))
+    tag = test_agents._ok(test_agents._get(caller, agent.id))
+    chosen = {k: library[k] for k in ('type', 'id', 'name')}
+    for expected in ([chosen], []):
+        refs = [dict(type='collection', id=library['id'])] if expected else []
+        test_agents._ok(test_agents._put(caller, agent.id, tag, refs), expected)
+        seen.clear()
+        form, meta, events = _payload(world, arena, history, mode, resume=True)
+        _restricted(meta, expected)
+        assert meta['model']['id'] == form['model'] == agent.id and not events
+        assert not json.loads(seen[0]).get('files') and not meta.get('folder_knowledge')
+        assert json.loads(seen[1])[2]['info']['meta'].get('knowledge', []) == expected
+        assert all('old-file' not in item and 'private-body' not in item for item in seen)
+        messages = json.dumps(form['messages'])
+        assert 'earlier' in messages and 'again' in messages
+        assert all(word not in messages for word in ('old-', 'attached_files', 'attached_knowledge', library['id']))
+        assert cached['info']['meta']['knowledge'] == agent.meta.knowledge
+
+
+def test_request_rechecks_each_resource_without_changing_saved_references(world, made, selection, denied):
+    _, reader, _, key, grant, refs = selection
+    agent = _row(made, reader, base=world['ids']['convert_allowed'], meta=test_agents.MODE)
+    test_agents._save(reader, agent.id, refs)
+    before = test_agents._stored(agent.id)
+    with engine.begin() as db:
+        db.execute(update(File).filter_by(id=key).values(user_id=reader.id))
+    library, note, file = test_agents._named(refs)
+    model = _get(world)[agent.id]
+
+    def verify(*items):
+        _restricted(_payload(dict(world, caller=reader), model)[1], list(items))
+
+    verify(library, note, file)
+    with engine.begin() as db:
+        db.execute(delete(File).filter_by(id=key))
+    denied['features', 'notes'] = False
+    verify(library)
+    run(AccessGrants.revoke_all_access('knowledge', key))
+    verify()
+    denied['features', 'notes'] = True
+    run(AccessGrants.set_access_grants('knowledge', key, [grant]))
+    verify(library, note)
+    assert test_agents._stored(agent.id) == before
+
+
+@pytest.mark.parametrize('query', ['JOIN agent_knowledge_config', 'FROM knowledge'])
+def test_chat_stops_before_filters_on_choice_or_permission_storage_failure(world, agent, query, seen):
+    caller = world['caller']
+    test_agents._save(caller, agent.id, [dict(type='collection', id=world['other']['id'])])
+    before = test_agents._stored(agent.id)
+    payload = dict(model=agent.id, messages=[PROMPT], session_id='s')
+    assert _send(caller, '/api/chat/completions', payload).status_code == 200
+    seen.clear()
+    hits = []
+
+    def fail(_conn, _cursor, sql, *_):
+        if query in sql:
+            hits.append(query)
+            raise RuntimeError('private failure')
+
+    with test_agents._observe(fail):
+        response = _send(caller, '/api/chat/completions', payload)
+    assert response.status_code == 400 and 'private' not in response.text
+    assert hits == [query] and not seen and len(world['upstream'].completions) == 1
+    assert test_agents._stored(agent.id) == before
+    assert _send(caller, '/api/chat/completions', payload).status_code == 200
+
+
+@pytest.mark.parametrize('unavailable', ['inactive', 'revoked'])
+def test_arena_cannot_use_a_cached_agent_after_loss_of_access(world, made, agent, seen, unavailable):
+    test_agents._save(world['caller'], agent.id, [dict(type='collection', id=world['other']['id'])])
+    _get(world)
+    account = test_agents._stored(agent.id)
+    changes = dict(is_active=False) if unavailable == 'inactive' else dict(user_id=_user(made).id)
+    with engine.begin() as db:
+        db.execute(update(Model).filter_by(id=agent.id).values(**changes))
+    arena = dict(id='arena', owned_by='arena', info=dict(meta=dict(model_ids=[agent.id])))
+    with pytest.raises(RuntimeError, match='unavailable'):
+        _payload(world, arena)
+    assert not seen and test_agents._stored(agent.id) == account
