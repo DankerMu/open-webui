@@ -1,12 +1,18 @@
 """Personal upload and cancellation through the authenticated HTTP surface (#1449)."""
 
+import asyncio
+import json
+import os
 import sqlite3
 from asyncio import run
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from pathlib import Path
+from threading import Event
+from unittest.mock import patch
 from uuid import uuid4
 
+import httpx
 import pytest
 from open_webui import env
 from open_webui.internal.db import engine
@@ -14,6 +20,7 @@ from open_webui.models.access_grants import AccessGrants
 from open_webui.models.config import Config
 from open_webui.models.files import File
 from open_webui.models.models import Model, ModelForm, Models
+from open_webui.storage import provider
 from open_webui.test.ocu_harness import _session_headers, get_client
 from open_webui.test.routers import test_agents as agents
 from sqlalchemy import delete, insert, select, update
@@ -47,6 +54,7 @@ def upload(selection, monkeypatch, tmp_path):
         )
         return get_client().post(url, files=[('file', part)] * file.get('count', 1), headers=headers)
 
+    request.tag = tag
     return request
 
 
@@ -121,7 +129,7 @@ def test_concurrent_upload_is_private_and_replayable(upload, selection, made, tm
     assert get_client().get('/api/v1/files/search?filename=secret.TXT', headers=headers).status_code == 404
     query = {'collection_name': f'file-{file_id}', 'query': 'needle'}
     assert get_client().post('/api/v1/retrieval/query/doc', json=query, headers=headers).status_code == 403
-    assert agents._put(reader, target, tag, [{'type': 'file', 'id': file_id}]).status_code == 403
+    assert agents._put(reader, selection[2], upload.tag, [_file(result)]).status_code == 403
     assert upload(result['receipt'], **options).status_code == 204
     assert not original.exists() and not index.exists() and agents._stored(target) == before
     with engine.connect() as db:
@@ -167,6 +175,8 @@ def test_processing_cannot_publish_after_change(upload, selection, change, monke
 
     def interleave(path, *args, **kwargs):
         if Path(path).name == 'index':
+            item = _file(json.loads(Path(path).with_name('record').read_bytes()))
+            assert agents._put(reader, target, upload.tag, [item]).status_code == 403
             events.append(change)
             if change == 'cancel':
                 assert upload('').status_code == 204
@@ -292,3 +302,240 @@ def test_interrupted_cancel_recovers_only_the_original_upload(
         assert _staged_contents(current) == expected
         replay = upload(**replacement)
         assert replay.status_code == 200 and replay.json() == new
+
+
+@pytest.fixture
+def publication(upload, selection, tmp_path, monkeypatch):
+    _, reader, target, *_ = selection
+    monkeypatch.setattr(provider, 'UPLOAD_DIR', tmp_path / 'uploads')
+    provider.UPLOAD_DIR.mkdir()
+    yield reader, target, upload.tag, provider.UPLOAD_DIR
+    with engine.begin() as db:
+        db.execute(delete(File).filter_by(user_id=reader.id))
+
+
+def _file(result):
+    return {'type': 'file', 'id': result['file_id']}
+
+
+@pytest.mark.parametrize('partial', [0, 13])
+def test_publish_replay_unbind_reuse_and_delete(publication, upload, selection, made, partial):
+    reader, target, tag, ordinary = publication
+    author, *_, refs = selection
+
+    def interrupt(path, mode='r', *args, **kwargs):
+        if mode == 'x' and '.ref' in path.name:
+            path.write_text('a' * partial)
+            raise OSError('interrupted locator')
+        return open(path, mode, *args, **kwargs)
+
+    with patch.object(Path, 'open', interrupt):
+        assert upload().status_code == 500
+    record = json.loads(next(ordinary.parent.rglob('record')).read_bytes())
+    result, before = upload().json(), agents._stored(target)
+    assert result == {key: record[key] for key in ('file_id', 'receipt')}
+    item, named = _file(result), dict(_file(result), name='secret.TXT')
+    items, expected = [item, refs[0], item], [named, agents._named(refs)[0]]
+    occupied = ordinary / (item['id'].replace('-', '') + '.txt')
+    occupied.write_bytes(b'other')
+    assert agents._put(reader, target, tag, [item]).status_code == 500 and occupied.read_bytes() == b'other'
+    occupied.unlink()
+    ordinary.rmdir()
+    assert agents._put(reader, target, tag, [item]).status_code == 500 and agents._stored(target) == before
+    ordinary.mkdir()
+
+    def full(stream, name, tags):
+        (ordinary / name).write_bytes(stream.read(3))
+        raise OSError('disk full')
+
+    with patch.object(provider.Storage, 'upload_file', full):
+        assert agents._put(reader, target, tag, [item]).status_code == 500
+    assert agents._stored(target) == before and not list(ordinary.iterdir())
+    agents._put(reader, target, tag, items)  # Ignore the response. Recover solely through GET.
+    assert agents._ok(agents._get(reader, target), expected) == tag
+    assert agents._stored(target)[0].knowledge == [item, refs[0]]
+    headers, url = _session_headers(reader.id), '/api/v1/files/' + item['id']
+    assert get_client().get(url, headers=_session_headers(author.id)).status_code == 404
+    (found,) = get_client().get('/api/v1/files/search?filename=secret.TXT', headers=headers).json()
+    assert found['id'] == item['id'] and found['user_id'] == reader.id and found['data']['status'] == 'completed'
+    for saved, names in ((items, expected), ([item], [named]), ([], [])):
+        agents._ok(agents._put(reader, target, tag, saved), names)
+        for token in (result['receipt'], ''):
+            assert upload(token).status_code == 204
+        assert upload().json() == result and upload(data=b'changed').status_code == 409
+        assert get_client().get(url + '/content', headers=headers).content == b'private needle'
+        assert get_client().get(url + '/data/content', headers=headers).json() == {'content': 'private needle'}
+    (original,) = ordinary.iterdir()
+    assert original.read_bytes() == b'private needle'
+    other = routes._row(made, reader, base='llm', meta=agents.MODE).id
+    other_tag = agents._ok(agents._get(reader, other))
+    agents._ok(agents._put(reader, other, other_tag, [item]), [named])
+    assert get_client().delete(url, headers=headers).status_code == 200 and not original.exists()
+    assert agents._put(reader, target, tag, [item]).status_code == 403
+    agents._ok(agents._get(reader, other), count=1)
+
+
+@pytest.mark.parametrize('invalid', ['user', 'member', 'generation', 'cancelled', 'original', 'index', 'record'])
+def test_publish_of_a_mixed_set_fails_closed(publication, upload, invalid, made, selection, tmp_path):
+    reader, target, tag, ordinary = publication
+    options = dict(actor=selection[0]) if invalid == 'user' else {}
+    if invalid == 'member':
+        other = routes._row(made, reader, base='llm', meta=agents.MODE).id
+        options = dict(agent=other, version=agents._ok(agents._get(reader, other)))
+    bad = _file(upload(**options).json())
+    if invalid == 'generation':
+        agents._while_waiting('recreate', reader, target, tag, [])
+        assert agents._put(reader, target, tag, [bad]).status_code == 412
+        tag = agents._ok(agents._get(reader, target))
+    if invalid == 'cancelled':
+        assert upload('').status_code == 204
+    if damaged := invalid in ('original', 'index', 'record'):
+        next(tmp_path.rglob(invalid)).write_bytes(b'corrupt')
+    valid = _file(upload(key='valid', version=tag).json())
+    before, rejected = agents._stored(target), agents._put(reader, target, tag, [valid, bad])
+    assert rejected.status_code == (500 if damaged else 403)
+    assert not any(text in rejected.text for text in ('secret.TXT', bad['id'], 'corrupt'))
+    assert agents._stored(target) == before and not list(ordinary.iterdir())
+    agents._ok(agents._put(reader, target, tag, [valid]), [dict(valid, name='secret.TXT')])
+
+
+@pytest.mark.parametrize('first,second', [('cancel', 'save'), ('save', 'cancel')])
+@pytest.mark.parametrize('by_key', [False, True])
+def test_publish_and_cancel_have_one_winner(publication, upload, first, second, by_key):
+    reader, target, tag, ordinary = publication
+    result = upload().json()
+    item, extra = _file(result), _file(upload(key='other').json())
+    before, results = agents._stored(target), {}
+    token = '' if by_key else result['receipt']
+
+    def request(which):
+        return upload(token) if which == 'cancel' else agents._put(reader, target, tag, [item, extra])
+
+    def interleave(conn, cursor, sql, *args):
+        if not results and sql.startswith('UPDATE model SET'):
+            results[first] = None
+            results[first] = agents.await_only(asyncio.wait_for(asyncio.to_thread(request, first), 10))
+
+    with agents._observe(interleave):
+        results[second] = request(second)
+    assert results['cancel'].status_code == 204
+    if first == 'cancel':
+        assert results['save'].status_code == 403 and agents._stored(target) == before and not list(ordinary.iterdir())
+        agents._ok(agents._put(reader, target, tag, [extra]), [dict(extra, name='secret.TXT')])
+    else:
+        agents._ok(results['save'], [dict(ref, name='secret.TXT') for ref in (item, extra)])
+        assert sorted(path.read_bytes() for path in ordinary.iterdir()) == [b'private needle'] * 2
+
+
+@pytest.mark.parametrize('failure', ['file', 'commit', 'rollback', 'mixed', '.ref', 'original', 'index'])
+def test_publish_failure_preserves_both_uploads_for_retry(publication, upload, failure, monkeypatch, tmp_path):
+    reader, target, tag, ordinary = publication
+    refs = [_file(upload(key=key, data=key.encode()).json()) for key in ('first', 'second')]
+    before, writers = agents._stored(target), set()
+
+    def observe(conn, cursor=None, sql='', *args):
+        if sql.startswith('INSERT INTO file '):
+            writers.add(conn)
+        if conn in writers and (failure == 'file' or (not sql and failure in ('commit', 'rollback'))):
+            raise agents.OperationalError('commit', {}, RuntimeError('private failure'))
+
+    owner, method = (os, 'remove') if failure in ('rollback', 'mixed') else (Path, 'unlink')
+    remove, faults = getattr(owner, method), []
+
+    def stop(path, *args, **kwargs):
+        if not faults and (failure in ('rollback', 'mixed') or failure in (path.name, path.suffix)):
+            faults.append(path)
+            raise OSError('interrupted deletion')
+        return remove(path, *args, **kwargs)
+
+    monkeypatch.setattr(owner, method, stop)
+    body = refs + [dict(refs[0], id='absent')] if failure == 'mixed' else refs
+    expected = [dict(ref, name='secret.TXT') for ref in refs]
+    with agents._observe(observe, 'after_cursor_execute'), agents._observe(observe, 'commit'):
+        result = agents._put(reader, target, tag, body)
+    assert writers and (faults or failure in ('commit', 'file'))
+    if failure in ('.ref', 'original', 'index'):
+        agents._ok(result, expected)
+        agents._ok(agents._get(reader, target), expected)
+        assert agents._stored(target)[0].knowledge == refs
+    else:
+        assert result.status_code == (403 if failure == 'mixed' else 500) and 'private failure' not in result.text
+        assert agents._stored(target) == before and not list(ordinary.iterdir())
+        with engine.connect() as db:
+            assert not db.scalar(select(File.id).filter_by(user_id=reader.id))
+    agents._ok(agents._put(reader, target, tag, refs), expected)
+    assert not [p for p in tmp_path.rglob('*') if p.name in ('original', 'index') or p.suffix == '.ref']
+    assert sorted(path.read_bytes() for path in ordinary.iterdir()) == [b'first', b'second']
+
+
+def _pause_writer(monkeypatch, phase, file_id, entered, release, removed):
+    owner, name = (agents.async_engine.dialect, 'do_commit') if removed else (provider.Storage, phase)
+    action = getattr(owner, name, None)
+
+    def hold():
+        entered.set()
+        assert release.wait(10)
+
+    def execute(*args):
+        result = action(*args)
+        if not entered.is_set():
+            agents.await_only(asyncio.to_thread(hold)) if removed else hold()
+            if phase == 'lost':
+                raise ConnectionError('lost acknowledgement')
+        return result
+
+    def verify(conn, cursor=None, sql='', params=(), *args):
+        if phase == 'commit' or ('query' in phase and sql.startswith('SELECT file.id') and params == (file_id,)):
+            agents.await_only(asyncio.to_thread(hold))
+
+    if action:
+        monkeypatch.setattr(owner, name, execute)
+    return agents._observe(verify, 'commit' if phase == 'commit' else 'before_cursor_execute')
+
+
+@pytest.mark.parametrize('phase', 'upload_file delete_file query query-delete commit deleted partial lost'.split())
+async def test_cancelled_publication_waits_for_actual_writer(publication, upload, monkeypatch, phase):
+    reader, target, tag, ordinary = publication
+    receipt, before = upload().json(), agents._stored(target)
+    item, deleting = _file(receipt), phase in ('delete_file', 'query-delete')
+    removed = phase in ('deleted', 'partial', 'lost')
+    entered, release = Event(), Event()
+    headers = {**_session_headers(reader.id), 'If-Match': tag}
+    refs = [item] if removed or phase in ('upload_file', 'commit') else [item, dict(item, id='missing')]
+    if phase == 'partial':
+        refs.append(_file(upload(key='other').json()))
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=get_client().app), base_url='http://test') as client:
+        with _pause_writer(monkeypatch, phase, item['id'], entered, release, removed):
+            owner = asyncio.create_task(client.put(agents._url(target), headers=headers, json={'knowledge': refs}))
+            try:
+                assert await asyncio.to_thread(entered.wait, 5)
+                owner.cancel()
+                await asyncio.sleep(0)
+                owner.cancel()
+                if removed:
+                    assert (await client.delete('/api/v1/files/' + item['id'], headers=headers)).status_code == 200
+                cancel = asyncio.create_task(asyncio.to_thread(upload, '')) if deleting else None
+                await asyncio.sleep(0.2)
+                assert not owner.done() and (not cancel or not cancel.done())
+            finally:
+                release.set()
+                await asyncio.gather(owner, return_exceptions=True)
+    with engine.connect() as db:
+        row = db.execute(select(File.path).filter_by(id=item['id'])).one_or_none()
+    if removed or phase == 'commit':
+        kept = refs[1:] if removed else refs
+        agents._ok(agents._get(reader, target), [dict(ref, name='secret.TXT') for ref in kept], int(removed))
+        assert agents._stored(target)[0].knowledge == refs and (row is None if removed else Path(row.path).is_file())
+        if removed:
+            agents._ok(agents._put(reader, target, tag))
+            assert agents._put(reader, target, tag, [item]).status_code == 403
+        assert [p.read_bytes() for p in ordinary.iterdir()] == [b'private needle'] * len(kept)
+        leftovers = [p for p in ordinary.parent.rglob('*') if p.name in ('original', 'index') or p.suffix == '.ref']
+        assert len(leftovers) == (3 if phase == 'lost' else 0)
+        assert owner.cancelled() and upload().json() == receipt
+        return
+    assert owner.cancelled() and row is None and agents._stored(target) == before and not list(ordinary.iterdir())
+    if not cancel:
+        agents._ok(agents._put(reader, target, tag, [item]), [dict(item, name='secret.TXT')])
+    else:
+        assert (await cancel).status_code == 204 and agents._put(reader, target, tag, [item]).status_code == 403

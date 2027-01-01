@@ -4,11 +4,13 @@ import asyncio
 import fcntl
 import hashlib
 import json
+import logging
 import mimetypes
 import re
 import shutil
 import sqlite3
-from contextlib import asynccontextmanager, closing
+import time
+from contextlib import ExitStack, asynccontextmanager, closing
 from pathlib import Path
 from threading import Event
 from uuid import uuid4
@@ -32,7 +34,9 @@ from open_webui.retrieval.loaders.extraction_result import extraction_timeouts
 from open_webui.retrieval.utils import build_loader_from_config, get_loader_config
 from open_webui.routers import audio
 from open_webui.routers.files import upload_processing
+from open_webui.storage import provider
 from open_webui.storage.provider import LocalStorageProvider
+from open_webui.utils.misc import calculate_sha256_string
 from pydantic import UUID4, BaseModel
 from sqlalchemy import Text, cast, or_, select
 
@@ -103,6 +107,8 @@ class Upload:
                 raise HTTPException(428, 'If-Match required')
             if len(tag) != 1 or not keys or len(keys) != 1 or not keys[0].strip():
                 raise HTTPException(422, 'One identity and Idempotency-Key required')
+        self.owner = user_id, agent_id
+        self.tag = tag[0] if tag else None
         self.interrupted = Event()
         self.token = receipt[:64] if receipt else _digest(tag[0], keys[0])
         root = env.DATA_DIR / 'agent-uploads'
@@ -111,7 +117,8 @@ class Upload:
         self.marker = self.path.with_suffix('.cancelled')
         self.lock = self.path.with_suffix('.lock')
         self.work = self.path.with_suffix('.work')
-        if any(p.is_symlink() for p in (root, self.path, self.marker, self.lock, self.work)):
+        self.published = self.path.with_suffix('.published')
+        if any(p.is_symlink() for p in (root, self.path, self.marker, self.lock, self.work, self.published)):
             raise ValueError('Unexpected staging path')
 
     def _cancelled(self):
@@ -225,32 +232,54 @@ class Upload:
             if path.is_symlink() or ((not cleanup or path.exists()) and _hash(path) != getattr(record, key)):
                 raise ValueError('Unexpected staged content')
 
+    def _remember(self, record):
+        path = _locator(*self.owner, str(record.file_id))
+        value = self.token + _digest(self.tag, record.receipt)
+        if path.exists() and path.read_text() != value:
+            raise ValueError('Invalid upload locator')
+        if not path.exists():
+            pending = path.with_suffix(f'.ref.{uuid4()}')
+            try:
+                with pending.open('x') as stream:
+                    stream.write(value)
+                pending.replace(path)
+            finally:
+                pending.unlink(missing_ok=True)
+
     def _replay(self, digest):
         self._check_cancelled()
-        record = self._read(self.path)
+        published = self.published.exists()
+        record = self._read(self.published if published else self.path)
         if record:
             if record.original != digest:
                 raise HTTPException(409, 'Upload content changed')
-            self._verify(record)
+            if not published:
+                self._verify(record)
+                self._remember(record)
         return record
 
     async def submit(self, request, user, file, authorized):
         async with self._processing():
             # Cancelling an asyncio.to_thread await does not stop its worker. Keep
             # the file lock and request resources until the actual owner finishes.
-            worker = asyncio.create_task(self._submit_locked(request, user, file, authorized))
-            try:
-                return await asyncio.shield(worker)
-            except asyncio.CancelledError:
-                self.interrupted.set()
-                with anyio.CancelScope(shield=True):
-                    finished = asyncio.gather(worker, return_exceptions=True)
-                    while not finished.done():
-                        try:
-                            await asyncio.shield(finished)
-                        except asyncio.CancelledError:
-                            continue  # Repeated cancellation cannot abandon an active writer.
-                raise
+            return await self._wait(self._submit_locked(request, user, file, authorized), self.interrupted)
+
+    @staticmethod
+    async def _wait(operation, interrupted=None):
+        worker = asyncio.create_task(operation)
+        try:
+            return await asyncio.shield(worker)
+        except asyncio.CancelledError:
+            if interrupted is not None:
+                interrupted.set()
+            with anyio.CancelScope(shield=True):
+                finished = asyncio.gather(worker, return_exceptions=True)
+                while not finished.done():
+                    try:
+                        await asyncio.shield(finished)
+                    except asyncio.CancelledError:
+                        continue  # Repeated cancellation cannot abandon an active writer.
+            raise
 
     async def _submit_locked(self, request, user, file, authorized):
         try:
@@ -258,6 +287,7 @@ class Upload:
             digest = (await asyncio.to_thread(hashlib.file_digest, file.file, 'sha256')).hexdigest()
             await file.seek(0)
             async with authorized() as db:
+                await _settle(*self.owner)
                 if existing := await asyncio.to_thread(self._replay, digest):
                     return existing
                 await self._discard_work(db)
@@ -265,6 +295,7 @@ class Upload:
             async with authorized():
                 self._replay(digest)
                 self.work.rename(self.path)
+                self._remember(record)
             return record
         finally:
             # A concurrent DELETE can delegate abandoned work even to a rejected replay.
@@ -326,6 +357,9 @@ class Upload:
         return record
 
     async def cancel(self, db, receipt):
+        await _settle(*self.owner)
+        if self.published.exists():
+            return
         record = self._read(self.path)
         if receipt is not None and (not record or receipt != record.receipt):
             return
@@ -334,6 +368,7 @@ class Upload:
             await asyncio.to_thread(self._verify, record, cleanup=self.marker.exists())
         self.marker.touch()
         if record:
+            _locator(*self.owner, str(record.file_id)).unlink(missing_ok=True)
             for name in ('original', 'index', 'record'):
                 (self.path / name).unlink(missing_ok=True)
             self.path.rmdir()
@@ -343,3 +378,139 @@ class Upload:
             with self.lock.open('a') as lock:
                 if _try_lock(lock):
                     await self._discard_work(db)
+
+
+async def _settle(user_id, agent_id, hold=None):
+    path = _locator(user_id, agent_id, None)
+    with ExitStack() as acquired:
+        lock = (hold or acquired).enter_context(path.open('a'))
+        while not _try_lock(lock):
+            await asyncio.sleep(0.05)
+
+
+def _locator(user_id, agent_id, file_id):
+    root = env.DATA_DIR / 'agent-uploads'
+    path = root / (_digest(user_id, agent_id, file_id) + ('.ref' if file_id else '.publishing'))
+    if root.is_symlink() or path.is_symlink() or (path.exists() and path.stat().st_nlink != 1):
+        raise ValueError('Unexpected upload locator')
+    return path
+
+
+def _finish(upload, locator):
+    try:  # Keep the lookup for retries until all private payload is gone.
+        for path in (upload.published / 'index', upload.published / 'original', locator):
+            path.unlink(missing_ok=True)
+    except OSError:
+        logging.getLogger(__name__).warning('Committed upload cleanup pending')
+
+
+def _pending(user_id, agent_id, tag, file_id, existing):
+    path = _locator(user_id, agent_id, file_id)
+    if not path.exists():
+        return None
+    value = path.read_text()
+    upload = Upload(user_id, agent_id, receipt=value[:64])
+    published = upload.published.exists()
+    record = upload._read(upload.published if published else upload.path)
+    if not record or str(record.file_id) != file_id or not record.index:
+        raise ValueError('Invalid upload registration')
+    if upload._cancelled() or value[64:] != _digest(tag, record.receipt):
+        return None
+    if published and file_id in existing:
+        _finish(upload, path)
+    return None if published or file_id in existing else (upload, record, path)
+
+
+def _copy_file(upload, record, user, rollback):
+    upload._verify(record)
+    index = (upload.path / 'index').as_uri() + '?mode=ro&immutable=1'
+    with closing(sqlite3.connect(index, uri=True)) as db:
+        body = ' '.join(row[0] for row in db.execute('SELECT body FROM documents ORDER BY rowid'))
+    file_id = str(record.file_id)
+    tags = {'OpenWebUI-User-Id': user.id, 'OpenWebUI-File-Id': file_id}
+    cache = provider.UPLOAD_DIR / record.source
+    if cache.exists() or cache.is_symlink():
+        raise ValueError('Occupied destination')
+    original = upload.path / 'original'
+    with original.open('rb') as stream:
+        try:
+            raw, path = provider.Storage.upload_file(stream, record.source, tags)
+        except Exception:
+            cache.unlink(missing_ok=True)
+            raise
+
+    @rollback.callback
+    def retract():
+        if cache.is_symlink() or _hash(cache) != record.original:
+            raise ValueError('Replaced destination')
+        try:
+            provider.Storage.delete_file(path)
+        except OSError:
+            if path != str(cache) or original.is_symlink() or _hash(original) != record.original:
+                raise
+            cache.replace(original)
+
+    file = File(id=file_id, user_id=user.id, filename=record.filename, path=path, hash=calculate_sha256_string(body))
+    file.data = {'status': 'completed', 'content': body}
+    file.meta = dict(name=record.filename, content_type=record.content_type, size=len(raw), file_hash=record.original)
+    file.created_at = file.updated_at = int(time.time())
+    return file
+
+
+@asynccontextmanager
+async def publish_uploads(db, user, agent_id):
+    staged, rollback, guard = {}, ExitStack(), ExitStack()
+
+    async def register(tag, ids):
+        if not ids or not (env.DATA_DIR / 'agent-uploads').exists():
+            return
+        existing = set(await db.scalars(select(File.id).where(File.id.in_(ids))))
+        await _settle(user.id, agent_id, guard)
+        for file_id in ids:
+            if pending := _pending(user.id, agent_id, tag, file_id, existing):
+                upload, record, locator = pending
+                await _require_unused(db, file_id, upload.path)
+                file = await Upload._wait(asyncio.to_thread(_copy_file, upload, record, user, rollback))
+                db.add(file)
+                staged[file.id, file.user_id, file.path] = upload, locator
+        await db.flush()  # The normal resolver checks every file in this same snapshot.
+
+    with guard:
+        try:
+            yield register
+            await db.flush()
+            for upload, _ in staged.values():
+                upload.path.rename(upload.published)
+                rollback.callback(upload.published.rename, upload.path)
+            connection = (await db.connection()).sync_connection
+        except BaseException:
+            await Upload._wait(_recover_publication(db, staged, rollback))
+            raise
+        else:
+            await Upload._wait(_commit_publication(db, connection, staged, rollback))
+
+
+async def _commit_publication(db, connection, staged, rollback):
+    try:
+        await db.commit()
+    except BaseException as exc:
+        driver = None if connection.closed or connection.invalidated else connection.connection.driver_connection
+        rejected = getattr(getattr(exc, 'orig', None), 'sqlstate', None) in ('40001', '23505')
+        if not rejected and getattr(driver, 'in_transaction', False) is not True:
+            rollback.pop_all()  # Unknown outcome. Missing rows can also mean a later deletion.
+        await _recover_publication(db, staged, rollback)
+        raise
+    for upload, locator in staged.values():
+        _finish(upload, locator)
+
+
+async def _recover_publication(db, staged, rollback):
+    await db.rollback()
+    ids = [file_id for file_id, _, _ in staged]
+    async with db.begin():
+        rows = set(await db.execute(select(File.id, File.user_id, File.path).where(File.id.in_(ids)))) if ids else set()
+        if not rows:
+            await asyncio.to_thread(rollback.close)
+        elif rows == staged.keys():
+            for upload, locator in staged.values():
+                _finish(upload, locator)

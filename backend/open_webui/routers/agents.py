@@ -22,7 +22,7 @@ from open_webui.models.notes import Note
 from open_webui.models.users import User, UserModel
 from open_webui.utils.access_control import has_permission
 from open_webui.utils.access_control.files import has_access_to_stored_file
-from open_webui.utils.agent_uploads import Receipt, Upload
+from open_webui.utils.agent_uploads import Receipt, Upload, publish_uploads
 from open_webui.utils.auth import get_verified_user
 from pydantic import BaseModel, Field, TypeAdapter
 from sqlalchemy import and_, select
@@ -217,11 +217,12 @@ async def replace_personal_knowledge(
 ) -> PersonalKnowledge:
     for attempt in range(3):  # A concurrent save can invalidate the snapshot or win the initial insert.
         try:
-            async with db.begin():
+            async with publish_uploads(db, user, id) as register:
                 await _lock(id, user, db)
                 tag, choice, principals = await _target(id, user, db)
                 selection.require_identity(tag, if_match)
                 refs = list(dict.fromkeys(selection.knowledge))
+                await register(tag, [ref.id for ref in refs if ref.type == 'file'])
                 result = await _resolve(refs, user, principals, db)
                 result.replace_choice(db, choice, user.id, id)
             return result
