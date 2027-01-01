@@ -388,7 +388,7 @@ def _split_tool_calls(
 
 
 def get_citation_source_from_tool_result(
-    tool_name: str, tool_params: dict, tool_result: str, tool_id: str = ''
+    tool_name: str, tool_params: dict, tool_result: str, tool_id: str = '', restricted=False
 ) -> list[dict]:
     """
     Parse a tool's result and convert it to source dicts for citation display.
@@ -503,8 +503,8 @@ def get_citation_source_from_tool_result(
                 chunk_type = chunk.get('type', 'file')
                 content = chunk.get('content', '')
 
-                # Use file_id or note_id as the key
-                key = file_id or note_id or source_name
+                key = (chunk_type, file_id or note_id or source_name)
+                identity = f'{chunk_type}:{key[1]}' if restricted and tool_name == 'query_knowledge_files' else None
 
                 if key not in sources_by_file:
                     sources_by_file[key] = {
@@ -521,8 +521,8 @@ def get_citation_source_from_tool_result(
                 sources_by_file[key]['metadata'].append(
                     {
                         'file_id': file_id,
-                        'name': source_name,
-                        'source': source_name,
+                        'name': f'{source_name} ({identity})' if identity else source_name,
+                        'source': identity or source_name,
                         **({'note_id': note_id} if note_id else {}),
                     }
                 )
@@ -2960,19 +2960,17 @@ async def process_chat_payload(request, form_data, user, metadata, model):
         if mcp_clients:
             metadata['mcp_clients'] = mcp_clients
 
-        # Inject builtin tools for native function calling based on enabled features and model capability.
-        # Only inject when the request originates from the UI (identified by session_id).
-        # API callers don't expect hidden tools; they can explicitly request tools via tool_ids.
+        native_scope = scope if restricted and scope.native else None
         if use_builtin_tools and not restricted:
             form_data['messages'] = await add_file_context(form_data.get('messages', []), chat_id, user)
-
+        if use_builtin_tools and (not restricted or native_scope):
             if (model.get('info', {}).get('meta', {}).get('builtinTools') or {}).get('knowledge', True):
                 from html import escape
 
+                if native_scope:
+                    scope.attach_files(get_last_user_message_item(form_data['messages']))
                 knowledge_tags = []
-                for item in get_attached_knowledge(model, metadata):
-                    if not item.get('id') or not item.get('type'):
-                        continue
+                for item in scope.items if restricted else get_attached_knowledge(model, metadata):
                     attrs = f'type="{escape(str(item["type"]), quote=True)}" id="{escape(str(item["id"]), quote=True)}"'
                     if item.get('name'):
                         attrs += f' name="{escape(str(item["name"]), quote=True)}"'
@@ -2994,6 +2992,7 @@ async def process_chat_payload(request, form_data, user, metadata, model):
                     **extra_params,
                     '__event_emitter__': event_emitter,
                     '__skill_ids__': view_skill_ids,
+                    '__scope__': native_scope,
                 },
                 features,
                 model,
@@ -5773,6 +5772,7 @@ async def streaming_chat_response_handler(response, ctx):
                                     tool_params=tool_function_params,
                                     tool_result=tool_result,
                                     tool_id=tool.get('tool_id', '') if tool else '',
+                                    restricted=metadata.get('knowledge_restricted'),
                                 )
                                 tool_call_sources.extend(citation_sources)
                             except Exception as e:

@@ -178,7 +178,7 @@ def test_stale_entry_selected_by_arena_cannot_replay_or_edit(world, agent, histo
     assert not any('note.data' in sql for sql in recorder.statements) and not meta['sources'] and not events
     assert not meta['files'] and not meta.get('folder_knowledge') and not meta['user_message'].get('files')
     assert 'knowledge' not in meta['model']['info']['meta'] and meta['model']['info']['meta']['knowledgeMode'] == 'user'
-    assert 'get_current_timestamp' in meta['tools'] and meta['tools'].keys().isdisjoint(READERS)
+    _native_readers(meta, mode == 'native')
     assert [m['content'] for m in form['messages'] if m['role'] == 'user'] == ['earlier', 'again']
     assert not run(mw.drain_approved_tool_calls(world['request'], form, world['caller'], meta['model'], meta))
     replay = json.dumps(form['messages'])
@@ -320,10 +320,19 @@ def test_only_fresh_web_results_reach_retrieval(world, agent, source, monkeypatc
         assert not events and not meta['files']
 
 
-def _restricted(meta, expected):
+def _native_readers(meta, selected):
+    from open_webui.env import ENABLE_KB_EXEC
+
+    allowed = {'query_knowledge_files'} if selected else set()
+    if selected and not ENABLE_KB_EXEC:
+        allowed.update({'list_knowledge', 'grep_knowledge_files', 'search_knowledge_files'})
+    assert 'get_current_timestamp' in meta['tools'] and set(meta['tools']).intersection(READERS) == allowed
+
+
+def _restricted(meta, expected, folder=False):
     assert meta['knowledge_restricted'] is True
     assert meta['model']['info']['meta'].get('knowledge', []) == expected
-    assert 'get_current_timestamp' in meta['tools'] and meta['tools'].keys().isdisjoint(READERS)
+    _native_readers(meta, meta['params']['function_calling'] == 'native' and (expected or folder))
     assert not meta['files'] and not meta['sources']
 
 
@@ -379,7 +388,8 @@ def test_chat_ignores_forged_identity_and_bindings_across_cache_refresh(world, a
         assert model['info']['meta']['knowledge'] == [chosen] and model == meta['model']
         assert 'knowledge' not in world['app'].state.MODELS[agent.id]['info']['meta']
         sent = world['upstream'].completions[-1]
-        assert sent['messages'] == [PROMPT] and chosen['id'] not in json.dumps(sent)
+        assert sent['messages'][-1] == PROMPT and chosen['id'] in sent['messages'][0]['content']
+        assert 'attached_knowledge' in json.dumps(sent) and FILE['id'] not in json.dumps(sent)
 
 
 @pytest.mark.parametrize('mode', ['legacy', 'native'])
@@ -395,14 +405,15 @@ def test_arena_retry_reloads_the_selection_without_replaying_old_inputs(world, a
         test_agents._ok(test_agents._put(caller, agent.id, tag, refs), expected)
         seen.clear()
         form, meta, events = _payload(world, arena, history, mode, resume=True)
-        _restricted(meta, expected)
+        _restricted(meta, expected, folder=True)
         assert meta['model']['id'] == form['model'] == agent.id and not events
         assert not json.loads(seen[0]).get('files') and not meta.get('folder_knowledge')
         assert json.loads(seen[1])[2]['info']['meta'].get('knowledge', []) == expected
         assert all('old-file' not in item and 'private-body' not in item for item in seen)
         messages = json.dumps(form['messages'])
         assert 'earlier' in messages and 'again' in messages
-        assert all(word not in messages for word in ('old-', 'attached_files', 'attached_knowledge', library['id']))
+        assert 'old-' not in messages and 'attached_files' not in messages
+        assert ('attached_knowledge' in messages) == (library['id'] in messages) == (mode == 'native')
         assert cached['info']['meta']['knowledge'] == agent.meta.knowledge
 
 
@@ -682,3 +693,108 @@ def test_concurrent_legacy_attachments_are_request_local(world, retrieval):
     _, note, file = test_agents._named(refs)
     assert run(together()) == [[dict(file, context='full')], [note]]
     assert json.dumps(model) == before
+
+
+def _native_libraries(world, key, request):
+    kb, other = knowledge.Knowledges, world['other']['id']
+    assert run(kb.add_file_to_knowledge_by_id(other, key, world['caller'].id))
+    request.addfinalizer(lambda: run(kb.remove_file_from_knowledge_by_id(other, key)))
+    return other, run(kb.get_files_by_id(key))[0].id
+
+
+def test_native_tools_share_the_callers_scope(world, agent, retrieval, kb_exec, request):
+    model, key, _, other, vector = retrieval
+    library, member = _native_libraries(world, key, request)
+    assert run(knowledge.Knowledges.remove_file_from_knowledge_by_id(library, member))
+    grants = [('model', agent.id), ('model', agent.base_model_id), ('knowledge', key), ('knowledge', library)]
+    for kind, target in grants:
+        run(AccessGrants.set_access_grants(kind, target, [test_models_access_update._read(other.id)]))
+    before = json.dumps(model)
+
+    async def together():
+        return await gather(_chat(world.copy(), model), _chat(dict(world, caller=other), model))
+
+    for _, meta, _ in run(together()):
+        _native_readers(meta, False)
+    for caller, selected in ((world['caller'], key), (other, library)):
+        test_agents._save(caller, agent.id, [dict(type='collection', id=selected)])
+    for i, (form, meta, _) in enumerate(run(together())):
+        _native_readers(meta, True)
+        selected, excluded, file, denied = (key, library, member, key) if not i else (library, key, key, member)
+        filename = 'file.txt' if i else 'member.txt'
+        messages = json.dumps(form['messages'])
+        assert selected in messages and excluded not in messages and 'attached_knowledge' in messages
+        tools = meta['tools']
+        vector.side_effect = None
+        hits = [{'file_id': denied}, {'file_id': file, 'source': 'forged'}]
+        vector.return_value = dict(documents=[['stale', 'live']], metadatas=[hits], distances=[[1, 2]])
+        query = tools['query_knowledge_files']['callable']
+        for targets in (None, [selected], [excluded], [selected, excluded]):
+            vector.reset_mock()
+            text = run(query(query='q', knowledge_ids=targets, __model_knowledge__=[], __scope__=None))
+            sources = mw.get_citation_source_from_tool_result('query_knowledge_files', {}, text)
+            if targets == [excluded]:
+                assert not vector.await_count and not sources
+                continue
+            assert vector.await_args.kwargs['collection_names'] == {selected}
+            assert json.loads(text) == [dict(content='live', source=filename, file_id=file, distance=2)]
+            assert sources[0]['source'] == dict(id=file, name=filename, type='file') and 'stale' not in str(sources)
+        vector.return_value['documents'] = [['wrong']]
+        assert not json.loads(run(query(query='q')))
+        vector.side_effect = RuntimeError('private')
+        assert 'private' not in run(query(query='q'))
+        if 'list_knowledge' in tools:
+            names = ('list_knowledge', 'search_knowledge_files', 'grep_knowledge_files')
+            listing, search, grep = (tools[name]['callable'] for name in names)
+            entry = json.loads(run(listing(knowledge_id=selected, count='1')))['knowledge_bases']
+            assert len(entry) == entry[0]['files_total'] == 1 and entry[0]['files'][0]['id'] == file
+            assert not json.loads(run(listing(knowledge_id=excluded)))['knowledge_bases']
+            assert [f['id'] for f in json.loads(run(search(query='txt', count=1)))] == [file]
+            assert json.loads(run(search(query='txt', skip=1))) == []
+            assert excluded not in run(search(query='txt', knowledge_id=excluded))
+            assert filename in run(grep(pattern='server', file_id=file))
+            assert 'server-' not in run(grep(pattern='server', file_id=denied))
+            assert '[1 total matches]' in run(grep(pattern='server', count_only=True))
+    assert json.dumps(model) == before
+
+
+def test_native_explicit_file_and_note_do_not_expand(world, agent, retrieval, monkeypatch):
+    monkeypatch.setattr('open_webui.env.ENABLE_KB_EXEC', False)
+    model, key, refs, _, vector = retrieval
+    test_agents._save(world['caller'], agent.id, refs[1:])
+    form, meta, _ = _payload(world, model)
+    assert 'attached_files' not in json.dumps(form['messages'])
+    tools = meta['tools']
+    assert json.loads(run(tools['list_knowledge']['callable']()))['knowledge_bases'] == []
+    assert not json.loads(run(tools['search_knowledge_files']['callable'](query='member')))
+    grep = tools['grep_knowledge_files']['callable']
+    assert 'server-file' in run(grep(pattern='server', file_id=key))
+    assert 'server-library' not in run(grep(pattern='server'))
+    text = run(tools['query_knowledge_files']['callable'](query='q'))
+    assert 'note-body' in text and 'vector-body' in text
+    assert vector.await_args.kwargs['collection_names'] == {f'file-{key}'}
+    assert len(mw.get_citation_source_from_tool_result('query_knowledge_files', {}, text)) == 2
+    for group, flag in (('builtinTools', 'knowledge'), ('capabilities', 'builtin_tools')):
+        model['info']['meta'][group] = {flag: False}
+        form, meta, _ = _payload(world, model)
+        assert key not in json.dumps(form['messages']) and set(meta.get('tools', {})).isdisjoint(READERS)
+        del model['info']['meta'][group]
+
+
+def test_native_turn_rechecks_file_before_rebuilding_context(world, agent, retrieval, history):
+    model, key, refs, owner, _ = retrieval
+    files = [dict(refs[2], name='forged', url='/forged', content='forged')]
+    for target, attach, allowed in [('first', 1, True), ('next', 0, False), ('next', 1, True), ('next', 1, False)]:
+        if attach:
+            assert run(chats.Chats.upsert_message_to_chat_by_id_and_message_id(history, target, {'files': files}))
+        form, meta, _ = _payload(dict(world, turn=dict(user_message_id=target, files=files)), model, history)
+        text = json.dumps(form['messages'])
+        assert 'earlier' in text and 'forged' not in text and 'private-body' not in text
+        assert all((value in text) == allowed for value in ('attached_files', 'file.txt', key))
+        if target == 'next':
+            first = next(m['content'] for m in form['messages'] if m['role'] == 'user')
+            assert 'again' in text and 'attached_files' not in first
+        result = run(meta['tools']['query_knowledge_files']['callable'](query='q'))
+        assert ('file.txt' in result) == allowed
+        if target == 'next' and allowed:
+            _transfer(key, owner.id, File)

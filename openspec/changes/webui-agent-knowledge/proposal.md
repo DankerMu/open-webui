@@ -156,3 +156,12 @@
 - Blast radius: 误认累计附件、信任集合名或绕过文件夹授权会让旧资料或未选资料进入回答。
 - Selected risk packs: Public API, Auth, Shared state, Error handling, Legacy compatibility, Documentation
 - Evidence floor: [任务 14.1](tasks.md) 的传统检索实参、跨轮重试、文件夹授权与拒绝测试，后端门禁、冒烟和决策检查。
+
+### #1454 · 原生知识提示和库内检索
+
+- Issue type: feature
+- Fixture level: expanded
+- Upstream suggested level: expanded (agree)
+- Blast radius: 工具实参、提示或来源若绕过本轮范围，会暴露未选库、其他账号或上一轮的资料。
+- Selected risk packs: Public API, Auth, Shared state, Resource limits, Error handling, Legacy compatibility, Documentation
+- Evidence floor: [任务 15.1](tasks.md) 的双账号真实请求、工具调用、跨轮正文和来源测试，后端门禁、冒烟和决策检查。
