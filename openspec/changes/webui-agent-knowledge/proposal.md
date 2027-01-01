@@ -138,3 +138,12 @@
 - Blast radius: 提交与撤销次序错误会丢失个人文件，部分登记可能泄露他人或其他成员的暂存资料。
 - Selected risk packs: Public API, Auth, Schema, Shared state, File IO, Resource limits, Error handling, Legacy compatibility, Documentation
 - Evidence floor: [任务 12.1](tasks.md) 的真实 PUT、两种撤销、回滚重试和解绑保护测试，后端覆盖门禁及冒烟。
+
+### #1452 · 自配请求按调用人解析
+
+- Issue type: feature
+- Fixture level: expanded
+- Upstream suggested level: expanded (agree)
+- Blast radius: 共享模型副本或沿用旧授权会串用资料，空选择可能重新开放全库。
+- Selected risk packs: Public API, Auth, Shared state, Error handling, Legacy compatibility, Documentation
+- Evidence floor: [任务 13.1](tasks.md) 的并行请求、实际模型选择、权限复核、历史重试与兼容性测试，后端门禁、冒烟和文档检查。

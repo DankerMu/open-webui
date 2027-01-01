@@ -2400,7 +2400,7 @@ async def process_chat_payload(request, form_data, user, metadata, model):
         else:
             raise ValueError('Unresolved arena model')
 
-    model, restricted = await prepare_agent_knowledge(form_data, metadata, model)
+    model, restricted = await prepare_agent_knowledge(form_data, metadata, model, user)
     # Captured before apply_params_to_form_data pops 'params'; populates metadata['system_prompt'] below
     model_system_prompt = (form_data.get('params') or {}).get('system')
 
@@ -2580,7 +2580,7 @@ async def process_chat_payload(request, form_data, user, metadata, model):
 
     # Model "Knowledge" handling
     user_message = get_last_user_message(form_data['messages'])
-    model_knowledge = model.get('info', {}).get('meta', {}).get('knowledge', False)
+    model_knowledge = not restricted and model.get('info', {}).get('meta', {}).get('knowledge', False)
 
     if model_knowledge and metadata.get('params', {}).get('function_calling') == 'legacy':
         await event_emitter(

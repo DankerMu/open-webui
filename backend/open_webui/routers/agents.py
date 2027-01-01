@@ -162,16 +162,25 @@ async def _private_response(response: Response):
         raise HTTPException(500, ERROR_MESSAGES.DEFAULT(), headers=headers) from exc
 
 
-@router.get('/{id:path}/knowledge', dependencies=[Depends(_private_response)])
-async def get_personal_knowledge(
-    id: str, response: Response, user=Depends(get_verified_user), db: AsyncSession = Depends(_snapshot)
-) -> PersonalKnowledge:
-    try:
+@asynccontextmanager
+async def knowledge_snapshot():
+    async with asynccontextmanager(_snapshot)() as db:
         if db.get_bind().dialect.name == 'sqlite':
             await (await db.connection()).exec_driver_sql('BEGIN')
-        tag, choice, principals = await _target(id, user, db)
-        refs = _references.validate_python(choice.knowledge) if choice else []
-        result = await _resolve(refs, user, principals, db)
+        yield db
+
+
+async def read_personal_knowledge(agent_id: str, user: UserModel, db: AsyncSession) -> tuple[str, PersonalKnowledge]:
+    tag, choice, principals = await _target(agent_id, user, db)
+    refs = _references.validate_python(choice.knowledge) if choice else []
+    return tag, await _resolve(refs, user, principals, db)
+
+
+@router.get('/{id:path}/knowledge', dependencies=[Depends(_private_response)])
+async def get_personal_knowledge(id: str, response: Response, user=Depends(get_verified_user)) -> PersonalKnowledge:
+    try:
+        async with knowledge_snapshot() as db:
+            tag, result = await read_personal_knowledge(id, user, db)
     except (SQLAlchemyError, ValueError) as exc:
         raise HTTPException(500, ERROR_MESSAGES.DEFAULT()) from exc
     response.headers['ETag'] = tag

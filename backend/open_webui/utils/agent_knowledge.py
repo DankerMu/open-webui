@@ -1,6 +1,8 @@
-from open_webui.internal.db import get_async_db_context
+from copy import deepcopy
+
 from open_webui.models.chats import Chats
 from open_webui.models.models import Model, ModelMeta, uses_personal_knowledge
+from open_webui.models.users import UserModel
 from open_webui.utils.misc import get_output_text
 from sqlalchemy import select
 
@@ -11,27 +13,42 @@ READERS = frozenset(
 )
 
 
-async def prepare_agent_knowledge(form_data: dict, metadata: dict, model: dict) -> tuple[dict, bool]:
-    async with get_async_db_context() as db:
-        row = (await db.execute(select(Model.base_model_id, Model.meta).filter_by(id=form_data['model']))).first()
+async def _request_knowledge(model_id: str, user: UserModel):
+    from open_webui.routers.agents import knowledge_snapshot, read_personal_knowledge
 
+    try:
+        async with knowledge_snapshot() as db:
+            row = (await db.execute(select(Model.base_model_id, Model.meta).filter_by(id=model_id))).first()
+            if row is None or not uses_personal_knowledge(row.base_model_id, row.meta):
+                return row, None
+            _, choice = await read_personal_knowledge(model_id, user, db)
+            return row, [item.model_dump() for item in choice.knowledge]
+    except Exception as exc:
+        # Chat forwards exception text to the caller. Never include SQL, private IDs or validation inputs.
+        raise RuntimeError('Agent model unavailable') from exc
+
+
+async def prepare_agent_knowledge(form_data: dict, metadata: dict, model: dict, user: UserModel) -> tuple[dict, bool]:
+    row, choice = await _request_knowledge(form_data['model'], user)
     info = model.get('info') or {}
     if row is None and (info.get('base_model_id') or model.get('preset')):
         raise ValueError('Agent no longer available')
     if row is None or not row.base_model_id:
         return model, False
 
-    meta = dict(info.get('meta') or {})
-    restricted = uses_personal_knowledge(row.base_model_id, row.meta)
-    if not restricted and not uses_personal_knowledge(row.base_model_id, meta):
+    meta = info.get('meta') or {}
+    if choice is None and not uses_personal_knowledge(row.base_model_id, meta):
         return model, False
-    meta.pop('knowledge', None)
+    meta = deepcopy({key: value for key, value in meta.items() if key != 'knowledge'})
     meta['knowledgeMode'] = row.meta.get('knowledgeMode', 'bundled')
     metadata['model'] = model = {**model, 'info': {**info, 'base_model_id': row.base_model_id, 'meta': meta}}
-    if not restricted:
+    if choice is None:
         meta['knowledge'] = ModelMeta.model_validate(row.meta).knowledge
         return model, False
 
+    # An empty selection is still restricted. Keep the absent binding expected by existing filters.
+    if choice:
+        meta['knowledge'] = choice
     metadata['knowledge_restricted'] = True
     metadata.pop('files', None)
     metadata.pop('folder_knowledge', None)
