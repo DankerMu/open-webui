@@ -3,6 +3,7 @@ from asyncio import gather, run
 from unittest.mock import AsyncMock
 
 import pytest
+from open_webui import env
 from open_webui.internal.db import engine
 from open_webui.models import chats, folders, knowledge, notes
 from open_webui.models.access_grants import AccessGrants
@@ -321,19 +322,18 @@ def test_only_fresh_web_results_reach_retrieval(world, agent, source, monkeypatc
 
 
 def _native_readers(meta, selected):
-    from open_webui.env import ENABLE_KB_EXEC
-
     allowed = {'query_knowledge_files'} if selected else set()
-    if selected and not ENABLE_KB_EXEC:
+    if selected and env.ENABLE_KB_EXEC and (selected is True or any(i['type'] != 'note' for i in selected)):
+        allowed.add('kb_exec')
+    elif selected and not env.ENABLE_KB_EXEC:
         allowed.update({'list_knowledge', 'grep_knowledge_files', 'search_knowledge_files'})
     assert 'get_current_timestamp' in meta['tools'] and set(meta['tools']).intersection(READERS) == allowed
 
 
 def _restricted(meta, expected, folder=False):
-    assert meta['knowledge_restricted'] is True
+    assert meta['knowledge_restricted'] is True and not meta['files'] and not meta['sources']
     assert meta['model']['info']['meta'].get('knowledge', []) == expected
     _native_readers(meta, meta['params']['function_calling'] == 'native' and (expected or folder))
-    assert not meta['files'] and not meta['sources']
 
 
 def test_parallel_chat_filters_receive_only_the_callers_selection(world, made, agent, selection, seen):

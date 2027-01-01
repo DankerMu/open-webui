@@ -23,6 +23,7 @@ from open_webui.env import (
     KB_EXEC_MAX_OUTPUT_CHARS,
     KNOWLEDGE_GREP_MAX_MATCHES,
 )
+from open_webui.utils.agent_knowledge import AmbiguousDirectory, distinct_files
 
 log = logging.getLogger(__name__)
 
@@ -220,12 +221,13 @@ def _extract_numeric_flag(tokens: list[str]) -> tuple[Optional[int], list[str]]:
 # =============================================================================
 
 
-async def _build_directory_tree(knowledge_id: str) -> dict:
+async def _build_directory_tree(knowledge_id: str, scope) -> dict:
     """Build an in-memory directory tree for a KB. Returns {dirs, files, path_to_dir_id, dir_id_to_path}."""
     from open_webui.models.knowledge import Knowledges
 
     all_dirs = await Knowledges.get_all_directories(knowledge_id)
-    files_with_dirs = await Knowledges.get_files_with_directory_ids(knowledge_id)
+    entries = scope.directory_files if scope else Knowledges.get_files_with_directory_ids
+    files_with_dirs = await entries(knowledge_id)
 
     # Build dir_id -> dir info map
     dir_map = {}
@@ -281,10 +283,10 @@ async def _build_directory_tree(knowledge_id: str) -> dict:
     }
 
 
-def _resolve_path(path: str, tree: dict) -> str | None:
+def _resolve_path(path: str, tree: dict, scope) -> str | None:
     """Resolve a directory path string to a dir_id. Returns None if not found."""
     path = path.strip('/')
-    return tree['path_to_dir_id'].get(path)
+    return scope.directory_id(path, tree['dir_id_to_path']) if scope else tree['path_to_dir_id'].get(path)
 
 
 def _get_files_in_dir(tree: dict, dir_id: str | None) -> list[dict]:
@@ -326,12 +328,14 @@ async def _get_accessible_kb_ids(
 
     user_id = user.get('id')
     user_role = user.get('role', 'user')
+    scope = user.get('__scope__')
     user_group_ids = [g.id for g in await Groups.get_groups_by_member_id(user_id)]
 
     async def _has_access(kb):
         return (
             user_role == 'admin'
             or kb.user_id == user_id
+            or (scope and ('collection', kb.id) in scope.delegated)
             or await AccessGrants.has_access(
                 user_id=user_id,
                 resource_type='knowledge',
@@ -343,17 +347,14 @@ async def _get_accessible_kb_ids(
 
     result = []
 
-    if model_knowledge:
-        attached_kb_ids = set()
-        for item in model_knowledge:
-            if item.get('type') == 'collection':
-                attached_kb_ids.add(item.get('id'))
+    if scope or model_knowledge:
+        attached_kb_ids = {item.get('id') for item in model_knowledge if item.get('type') == 'collection'}
         if knowledge_id:
             if knowledge_id not in attached_kb_ids:
                 return []
             attached_kb_ids = {knowledge_id}
         for kb_id in attached_kb_ids:
-            kb = await Knowledges.get_knowledge_by_id(kb_id)
+            kb = await Knowledges.get_knowledge_by_id(kb_id, strict=bool(scope))
             if kb and await _has_access(kb):
                 result.append((kb.id, kb.name, kb.description or ''))
     elif knowledge_id:
@@ -374,17 +375,22 @@ async def _get_accessible_kb_ids(
 
 
 async def _get_accessible_files(
-    user: dict, model_knowledge: list[dict] | None, knowledge_id: str | None = None
+    user: dict, model_knowledge: list[dict] | None, knowledge_id: str | None = None, *, paths=False
 ) -> list[dict]:
-    """Get all files the user can access, with KB metadata and directory_id (no path computation)."""
-    from open_webui.models.files import Files
+    """Get file metadata, computing display paths only for scoped path lookups."""
     from open_webui.models.knowledge import Knowledges
 
+    scope = user.get('__scope__')
+    entries = scope.directory_files if scope else Knowledges.get_files_with_directory_ids
     kb_ids = await _get_accessible_kb_ids(user, model_knowledge, knowledge_id)
     files = []
 
     for kb_id, kb_name, _ in kb_ids:
-        kb_files = await Knowledges.get_files_with_directory_ids(kb_id)
+        if scope and paths:
+            tree = await _build_directory_tree(kb_id, scope)
+            files.extend(dict(f, knowledge_id=kb_id, knowledge_name=kb_name) for f in tree['files'])
+            continue
+        kb_files = await entries(kb_id)
         for file_model, dir_id in kb_files:
             files.append(
                 {
@@ -399,14 +405,13 @@ async def _get_accessible_files(
                 }
             )
 
-    # Also handle directly attached files (not in any KB)
-    if model_knowledge:
-        attached_file_ids = set()
-        for item in model_knowledge:
-            if item.get('type') == 'file':
-                attached_file_ids.add(item.get('id'))
+    if model_knowledge and not (knowledge_id and scope):
+        attached_file_ids = {item.get('id') for item in model_knowledge if item.get('type') == 'file'}
+        if scope:
+            attached_file_ids.difference_update(f['id'] for f in files)
+            metadata = {f.id: f for f, _ in await entries()} if attached_file_ids else {}
         for fid in attached_file_ids:
-            f = await Files.get_file_by_id(fid)
+            f = metadata.get(fid) if scope else await user['read_file'](fid)
             if f:
                 files.append(
                     {
@@ -424,10 +429,12 @@ async def _get_accessible_files(
     return files
 
 
-async def _resolve_dir_path(path: str, knowledge_id: str) -> str | None:
-    """Walk a directory path one level at a time. Returns dir_id or None."""
+async def _resolve_dir_path(path: str, knowledge_id: str, user) -> str | None:
+    """Resolve a displayed path for scoped commands, or walk the original directory hierarchy."""
     from open_webui.models.knowledge import Knowledges
 
+    if scope := user.get('__scope__'):
+        return _resolve_path(path, await _build_directory_tree(knowledge_id, scope), scope)
     parts = path.strip('/').split('/')
     current_parent = None
 
@@ -459,14 +466,11 @@ async def _get_descendant_dir_ids(dir_id: str, knowledge_id: str) -> set[str]:
 
 async def _resolve_file(ref: str, user: dict, model_knowledge: list[dict] | None) -> dict | None:
     """Resolve a file reference (ID, path, or filename) to a file info dict with content."""
-    from open_webui.models.files import Files
-
-    # Get accessible file IDs (lightweight — no path computation)
-    accessible = await _get_accessible_files(user, model_knowledge)
+    accessible = await _get_accessible_files(user, model_knowledge, paths='/' in ref)
     accessible_ids = {fi['id'] for fi in accessible}
 
     # Try direct ID lookup first — but verify access
-    f = await Files.get_file_by_id(ref)
+    f = await user['read_file'](ref) if ref in accessible_ids or not user.get('__scope__') else None
     if f and f.data:
         if f.id not in accessible_ids:
             return None
@@ -479,37 +483,31 @@ async def _resolve_file(ref: str, user: dict, model_knowledge: list[dict] | None
             'created_at': f.created_at,
         }
 
-    # Try path match (e.g. "docs/api/auth.md") — lazy dir walk
     ref_clean = ref.strip('/')
-    if '/' in ref_clean:
+    paths = []
+    if user.get('__scope__') and '/' in ref:
+        paths = [fi for fi in accessible if fi.get('path', fi['filename']).strip('/') == ref_clean]
+    elif '/' in ref_clean:
         dir_path, filename = ref_clean.rsplit('/', 1)
         # Try resolving in each accessible KB
         kb_ids = {fi['knowledge_id'] for fi in accessible if fi.get('knowledge_id')}
         for kb_id in kb_ids:
-            dir_id = await _resolve_dir_path(dir_path, kb_id)
+            dir_id = await _resolve_dir_path(dir_path, kb_id, user)
             if dir_id is None:
                 continue
             # Find file with that name in that directory
             matches = [fi for fi in accessible if fi['filename'] == filename and fi['directory_id'] == dir_id]
             if len(matches) == 1:
-                f = await Files.get_file_by_id(matches[0]['id'])
+                f = await user['read_file'](matches[0]['id'])
                 if f and f.data:
-                    return {
-                        'id': f.id,
-                        'filename': f.filename,
-                        'content': f.data.get('content', ''),
-                        'meta': f.meta,
-                        'updated_at': f.updated_at,
-                        'created_at': f.created_at,
-                        'knowledge_id': matches[0].get('knowledge_id'),
-                        'knowledge_name': matches[0].get('knowledge_name'),
-                    }
+                    paths = matches
+                    break
 
-    # Try filename match within accessible files
-    matches = [fi for fi in accessible if fi['filename'] == ref]
+    matches = distinct_files(paths or [fi for fi in accessible if fi['filename'] == ref], user.get('__scope__'))
 
     if len(matches) == 1:
-        f = await Files.get_file_by_id(matches[0]['id'])
+        if not paths or user.get('__scope__'):
+            f = await user['read_file'](matches[0]['id'])
         if f and f.data:
             return {
                 'id': f.id,
@@ -522,21 +520,12 @@ async def _resolve_file(ref: str, user: dict, model_knowledge: list[dict] | None
                 'knowledge_name': matches[0].get('knowledge_name'),
             }
     elif len(matches) > 1:
+        hint = 'file ID' if user.get('__scope__') else 'full path'
         return {
-            'error': f'Ambiguous filename "{ref}". Use full path to disambiguate:\n'
+            'error': f'Ambiguous filename "{ref}". Use {hint} to disambiguate:\n'
             + '\n'.join(f'  {m["id"]}  {m["filename"]}  ({m.get("knowledge_name", "direct")})' for m in matches)
         }
 
-    return None
-
-
-async def _get_file_content(file_id: str) -> str | None:
-    """Get file content by ID."""
-    from open_webui.models.files import Files
-
-    f = await Files.get_file_by_id(file_id)
-    if f and f.data:
-        return f.data.get('content', '')
     return None
 
 
@@ -585,7 +574,7 @@ async def _kb_ls(args: list[str], flags: set[str], user: dict, model_knowledge: 
 
         if flat_mode:
             # Flat mode: build full tree (legitimate use)
-            tree = await _build_directory_tree(kb_id)
+            tree = await _build_directory_tree(kb_id, user.get('__scope__'))
             for f in tree['files']:
                 lines.append(f'  {f["id"]}  {f["path"]}  {_fmt_size(f)}  {_fmt_date(f)}')
             lines.append('')
@@ -594,7 +583,7 @@ async def _kb_ls(args: list[str], flags: set[str], user: dict, model_knowledge: 
         # Resolve target directory (lazy walk)
         target_dir_id = None
         if dir_path:
-            target_dir_id = await _resolve_dir_path(dir_path, kb_id)
+            target_dir_id = await _resolve_dir_path(dir_path, kb_id, user)
             if target_dir_id is None:
                 lines.append(f'  Directory not found: {dir_path}')
                 lines.append('')
@@ -789,7 +778,7 @@ async def _kb_grep(
         kb_ids = {fi['knowledge_id'] for fi in accessible if fi.get('knowledge_id')}
         target_dir_ids = set()
         for kb_id in kb_ids:
-            dir_id = await _resolve_dir_path(dir_scope, kb_id)
+            dir_id = await _resolve_dir_path(dir_scope, kb_id, user)
             if dir_id:
                 desc = await _get_descendant_dir_ids(dir_id, kb_id)
                 target_dir_ids.update(desc)
@@ -802,10 +791,9 @@ async def _kb_grep(
     if ext_filter:
         accessible = [f for f in accessible if f['filename'].endswith(f'.{ext_filter}')]
 
+    accessible = distinct_files(accessible, user.get('__scope__'))
     if len(accessible) > KB_EXEC_MAX_GREP_FILES:
         return f'Too many files ({len(accessible)}). Scope your search: grep "{pattern}" docs/ or grep "{pattern}" *.py'
-
-    from open_webui.models.files import Files
 
     results = []
     file_match_counts = []
@@ -813,7 +801,7 @@ async def _kb_grep(
     total_matches = 0
 
     for file_info in accessible:
-        f = await Files.get_file_by_id(file_info['id'])
+        f = await user['read_file'](file_info['id'])
         if not f or not f.data:
             continue
 
@@ -879,13 +867,13 @@ async def _kb_find(args: list[str], flags: set[str], user: dict, model_knowledge
         kb_ids = {fi['knowledge_id'] for fi in accessible if fi.get('knowledge_id')}
         target_dir_ids = set()
         for kb_id in kb_ids:
-            dir_id = await _resolve_dir_path(dir_scope, kb_id)
+            dir_id = await _resolve_dir_path(dir_scope, kb_id, user)
             if dir_id:
                 desc = await _get_descendant_dir_ids(dir_id, kb_id)
                 target_dir_ids.update(desc)
         accessible = [f for f in accessible if f.get('directory_id') in target_dir_ids]
 
-    matched = [f for f in accessible if fnmatch.fnmatch(f['filename'], pattern)]
+    matched = [f for f in distinct_files(accessible, user.get('__scope__')) if fnmatch.fnmatch(f['filename'], pattern)]
 
     if not matched:
         scope_str = f' under "{dir_scope}/"' if dir_scope else ''
@@ -1045,7 +1033,7 @@ async def _kb_tree(args: list[str], flags: set[str], user: dict, model_knowledge
     output = []
 
     for kb_id, kb_name, kb_desc in kb_ids:
-        tree = await _build_directory_tree(kb_id)
+        tree = await _build_directory_tree(kb_id, user.get('__scope__'))
         header = f'Knowledge Base: {kb_name} ({kb_id})'
         if kb_desc:
             header += f'\n  {kb_desc}'
@@ -1054,7 +1042,7 @@ async def _kb_tree(args: list[str], flags: set[str], user: dict, model_knowledge
         # Find root to start from
         root_dir_id = None
         if dir_scope:
-            root_dir_id = _resolve_path(dir_scope, tree)
+            root_dir_id = _resolve_path(dir_scope, tree, user.get('__scope__'))
             if root_dir_id is None:
                 output.append(f'  Directory not found: {dir_scope}')
                 output.append('')
@@ -1149,6 +1137,7 @@ async def kb_exec(
     __request__: Request = None,
     __user__: dict = None,
     __model_knowledge__: Optional[list[dict]] = None,
+    __scope__=None,
 ) -> str:
     """
     Run a filesystem command against the knowledge base.
@@ -1180,6 +1169,8 @@ async def kb_exec(
     :param command: A filesystem command string
     :return: Command output as text
     """
+    from open_webui.models.files import Files
+
     if not __user__:
         return 'Error: User context not available'
 
@@ -1193,13 +1184,20 @@ async def kb_exec(
 
         # One budget for the whole command: a per-search budget would multiply by segment count.
         with match_budget():
-            output = await _execute_pipeline(segments, __user__, __model_knowledge__)
+            read_file = __scope__.matching_file if __scope__ else Files.get_file_by_id
+            user = dict(__user__, __scope__=__scope__, read_file=read_file)
+            items = __scope__.items if __scope__ else __model_knowledge__
+            output = await _execute_pipeline(segments, user, items)
         if len(output) > KB_EXEC_MAX_OUTPUT_CHARS:
             output = output[:KB_EXEC_MAX_OUTPUT_CHARS] + (
                 f'\n[output truncated at {KB_EXEC_MAX_OUTPUT_CHARS:,} chars'
                 ' — narrow the command with a path, glob, head/tail/sed or grep]'
             )
         return output
+    except AmbiguousDirectory:
+        return 'Ambiguous directory. Use file IDs from ls -a.'
     except Exception as e:
+        if __scope__:
+            return 'Error: Knowledge unavailable'
         log.exception(f'kb_exec error: {e}')
         return f'Error: {e}'

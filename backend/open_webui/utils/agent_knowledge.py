@@ -25,6 +25,15 @@ READERS = frozenset(
 )
 
 
+def distinct_files(files, scope):
+    """Keep every library path until the directory filter runs, then count each scoped file once."""
+    return list({f['id']: f for f in files}.values()) if scope else files
+
+
+class AmbiguousDirectory(Exception):
+    """Several distinct directories in one library share the same display path."""
+
+
 @dataclass
 class RequestKnowledge:
     folder: FolderModel | None
@@ -43,6 +52,27 @@ class RequestKnowledge:
             text = '<attached_files>\n' + '\n'.join(tags) + '\n</attached_files>\n\n'
             body = message.get('content') or ''
             message['content'] = [dict(type='text', text=text), *body] if isinstance(body, list) else text + body
+
+    @staticmethod
+    def directory_id(path, display_paths):
+        ids = [key for key, display in display_paths.items() if display.strip('/') == path]
+        if len(ids) > 1:
+            raise AmbiguousDirectory
+        return next(iter(ids), None)
+
+    async def directory_files(self, library=None):
+        """Only metadata until commands finish filtering, disambiguation and limit checks."""
+        query = select(File.id, File.filename, File.meta, File.updated_at)
+        if library is None:
+            ids = [i['id'] for i in self.items if i['type'] == 'file']
+            query = query.where(File.id.in_(ids))
+        elif not any(i['type'] == 'collection' and i['id'] == library for i in self.items):
+            return []
+        else:
+            query = query.add_columns(KnowledgeFile.directory_id).join(KnowledgeFile)
+            query = query.where(KnowledgeFile.knowledge_id == library)
+        async with get_async_db_context() as db:
+            return [(row, None if library is None else row.directory_id) for row in await db.execute(query)]
 
     async def matching_file(self, file_id):
         query = select(File).where(File.id == file_id)
