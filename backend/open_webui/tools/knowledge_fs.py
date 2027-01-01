@@ -220,12 +220,13 @@ def _extract_numeric_flag(tokens: list[str]) -> tuple[Optional[int], list[str]]:
 # =============================================================================
 
 
-async def _build_directory_tree(knowledge_id: str) -> dict:
+async def _build_directory_tree(knowledge_id: str, scope) -> dict:
     """Build an in-memory directory tree for a KB. Returns {dirs, files, path_to_dir_id, dir_id_to_path}."""
     from open_webui.models.knowledge import Knowledges
 
     all_dirs = await Knowledges.get_all_directories(knowledge_id)
-    files_with_dirs = await Knowledges.get_files_with_directory_ids(knowledge_id)
+    entries = scope.directory_files if scope else Knowledges.get_files_with_directory_ids
+    files_with_dirs = await entries(knowledge_id)
 
     # Build dir_id -> dir info map
     dir_map = {}
@@ -352,7 +353,7 @@ async def _get_accessible_kb_ids(
                 return []
             attached_kb_ids = {knowledge_id}
         for kb_id in attached_kb_ids:
-            kb = await Knowledges.get_knowledge_by_id(kb_id)
+            kb = await Knowledges.get_knowledge_by_id(kb_id, strict=bool(scope))
             if kb and await _has_access(kb):
                 result.append((kb.id, kb.name, kb.description or ''))
     elif knowledge_id:
@@ -378,11 +379,13 @@ async def _get_accessible_files(
     """Get all files the user can access, with KB metadata and directory_id (no path computation)."""
     from open_webui.models.knowledge import Knowledges
 
+    scope = user.get('__scope__')
+    entries = scope.directory_files if scope else Knowledges.get_files_with_directory_ids
     kb_ids = await _get_accessible_kb_ids(user, model_knowledge, knowledge_id)
     files = []
 
     for kb_id, kb_name, _ in kb_ids:
-        kb_files = await Knowledges.get_files_with_directory_ids(kb_id)
+        kb_files = await entries(kb_id)
         for file_model, dir_id in kb_files:
             files.append(
                 {
@@ -397,12 +400,13 @@ async def _get_accessible_files(
                 }
             )
 
-    if model_knowledge and not (knowledge_id and user.get('__scope__')):
+    if model_knowledge and not (knowledge_id and scope):
         attached_file_ids = {item.get('id') for item in model_knowledge if item.get('type') == 'file'}
-        if user.get('__scope__'):
+        if scope:
             attached_file_ids.difference_update(f['id'] for f in files)
+            metadata = {f.id: f for f, _ in await entries()} if attached_file_ids else {}
         for fid in attached_file_ids:
-            f = await _read_file(fid, user)
+            f = metadata.get(fid) if scope else await _read_file(fid, user)
             if f:
                 files.append(
                     {
@@ -479,6 +483,7 @@ async def _resolve_file(ref: str, user: dict, model_knowledge: list[dict] | None
 
     # Try path match (e.g. "docs/api/auth.md") — lazy dir walk
     ref_clean = ref.strip('/')
+    paths = []
     if '/' in ref_clean:
         dir_path, filename = ref_clean.rsplit('/', 1)
         # Try resolving in each accessible KB
@@ -489,24 +494,19 @@ async def _resolve_file(ref: str, user: dict, model_knowledge: list[dict] | None
                 continue
             # Find file with that name in that directory
             matches = [fi for fi in accessible if fi['filename'] == filename and fi['directory_id'] == dir_id]
-            if len(matches) == 1:
+            if user.get('__scope__'):
+                paths.extend(fi for fi in matches if fi['knowledge_id'] == kb_id)
+            elif len(matches) == 1:
                 f = await _read_file(matches[0]['id'], user)
                 if f and f.data:
-                    return {
-                        'id': f.id,
-                        'filename': f.filename,
-                        'content': f.data.get('content', ''),
-                        'meta': f.meta,
-                        'updated_at': f.updated_at,
-                        'created_at': f.created_at,
-                        'knowledge_id': matches[0].get('knowledge_id'),
-                        'knowledge_name': matches[0].get('knowledge_name'),
-                    }
+                    paths = matches
+                    break
 
-    matches = [fi for fi in _distinct_files(accessible, user) if fi['filename'] == ref]
+    matches = _distinct_files(paths or [fi for fi in accessible if fi['filename'] == ref], user)
 
     if len(matches) == 1:
-        f = await _read_file(matches[0]['id'], user)
+        if not paths or user.get('__scope__'):
+            f = await _read_file(matches[0]['id'], user)
         if f and f.data:
             return {
                 'id': f.id,
@@ -519,8 +519,9 @@ async def _resolve_file(ref: str, user: dict, model_knowledge: list[dict] | None
                 'knowledge_name': matches[0].get('knowledge_name'),
             }
     elif len(matches) > 1:
+        hint = 'file ID' if paths else 'full path'
         return {
-            'error': f'Ambiguous filename "{ref}". Use full path to disambiguate:\n'
+            'error': f'Ambiguous filename "{ref}". Use {hint} to disambiguate:\n'
             + '\n'.join(f'  {m["id"]}  {m["filename"]}  ({m.get("knowledge_name", "direct")})' for m in matches)
         }
 
@@ -580,7 +581,7 @@ async def _kb_ls(args: list[str], flags: set[str], user: dict, model_knowledge: 
 
         if flat_mode:
             # Flat mode: build full tree (legitimate use)
-            tree = await _build_directory_tree(kb_id)
+            tree = await _build_directory_tree(kb_id, user.get('__scope__'))
             for f in tree['files']:
                 lines.append(f'  {f["id"]}  {f["path"]}  {_fmt_size(f)}  {_fmt_date(f)}')
             lines.append('')
@@ -1039,7 +1040,7 @@ async def _kb_tree(args: list[str], flags: set[str], user: dict, model_knowledge
     output = []
 
     for kb_id, kb_name, kb_desc in kb_ids:
-        tree = await _build_directory_tree(kb_id)
+        tree = await _build_directory_tree(kb_id, user.get('__scope__'))
         header = f'Knowledge Base: {kb_name} ({kb_id})'
         if kb_desc:
             header += f'\n  {kb_desc}'

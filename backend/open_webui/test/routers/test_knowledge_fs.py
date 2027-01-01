@@ -125,24 +125,6 @@ def test_one_file_does_not_expose_its_parent_or_siblings(world, retrieval, libra
     assert run(execute(command='cat file.txt')).startswith('server\n[output truncated at 6 chars')
 
 
-def test_command_failure_is_private_and_retry_uses_current_membership(world, agent, retrieval, libraries):
-    model, key, refs, _, _ = retrieval
-    _, _, member, _ = libraries
-    test_agents._save(world['caller'], agent.id, [refs[0]])
-    execute = _command(chat._payload(world, model)[1])
-
-    def fail(_conn, _cursor, sql, *_):
-        if 'FROM knowledge_directory' in sql:
-            raise RuntimeError('private failure')
-
-    with test_agents._observe(fail):
-        assert run(execute(command='tree')) == 'Error: Knowledge unavailable'
-    assert 'member.txt' in run(execute(command='tree'))
-    assert run(Knowledges.remove_file_from_knowledge_by_id(key, member))
-    assert run(execute(command=f'cat {member}')) == f'File not found: {member}'
-    assert 'server-library' not in run(execute(command='grep server'))
-
-
 def test_command_respects_folder_delegation_and_tool_switches(world, retrieval, libraries, request, monkeypatch):
     model, key, refs, owner, _ = retrieval
     chat._transfer(key, owner.id, Knowledge)
@@ -196,3 +178,64 @@ def test_overlapping_selections_count_one_file_once_but_keep_both_paths(world, a
     assert member not in run(execute(command=f'ls {key}'))
     ambiguous = run(execute(command='cat file.txt'))
     assert 'Ambiguous' in ambiguous and key in ambiguous and duplicate in ambiguous
+    for kb, file in ((key, duplicate), (library, key)):
+        directory = run(Knowledges.get_directories(kb))[0]
+        assert run(Knowledges.move_file_to_directory(kb, file, directory.id))
+        with engine.begin() as db:
+            db.execute(update(KnowledgeDirectory).filter_by(id=directory.id).values(name='docs'))
+    with chat._SelectRecorder() as recorder:
+        assert 'Use file ID' in run(execute(command='cat docs/file.txt'))
+    assert not any('file.data' in sql for sql in recorder.statements)
+    assert run(execute(command=f'cat {key}')) == 'server-file'
+    assert run(execute(command=f'cat {duplicate}')) == 'other-body'
+    with engine.begin() as db:
+        db.execute(update(KnowledgeDirectory).filter_by(knowledge_id=library, name='hidden').values(name='api'))
+    assert run(execute(command='cat docs/api/member.txt')) == 'server-library'
+
+
+@pytest.mark.parametrize('statement', ['FROM knowledge ', 'JOIN knowledge_file', 'FROM knowledge_directory'])
+def test_incomplete_library_is_not_a_unique_match(world, retrieval, libraries, statement):
+    model, key, refs, _, _ = retrieval
+    turn = dict(user_message=None, user_message_id=None, files=[refs[0], world['other']])
+    execute = _command(chat._payload(dict(world, turn=turn), model)[1])
+
+    def fail(_conn, _cursor, sql, params, *_):
+        if statement in sql and key in params:
+            raise RuntimeError('private library failure')
+
+    with test_agents._observe(fail):
+        for command in ('tree',) if 'directory' in statement else ('cat file.txt', 'tree', 'grep server'):
+            assert run(execute(command=command)) == 'Error: Knowledge unavailable'
+    assert 'Ambiguous' in run(execute(command='cat file.txt'))
+    assert run(execute(command='tree')).count('2 directories, 2 files') == 2
+
+
+@pytest.mark.parametrize('command', ['cat', 'grep'])
+def test_only_matching_files_are_opened_and_membership_is_rechecked(world, retrieval, libraries, monkeypatch, command):
+    model, key, refs, _, _ = retrieval
+    _, _, member, _ = libraries
+    turn = dict(user_message=None, user_message_id=None, files=[refs[0], refs[2]])
+    execute = _command(chat._payload(dict(world, turn=turn), model)[1])
+    monkeypatch.setattr(knowledge_fs, 'KB_EXEC_MAX_GREP_FILES', 1)
+    reads = []
+
+    def observe(_conn, _cursor, sql, params, *_):
+        if 'file.data' in sql:
+            reads.append(params)
+            if len(reads) == 2 and member in params:
+                with engine.begin() as db:
+                    db.execute(delete(KnowledgeFile).filter_by(knowledge_id=key, file_id=member))
+
+    with test_agents._observe(observe):
+        for name in ('ls -a', 'tree', 'find "*"'):
+            assert 'member.txt' in run(execute(command=name))
+        assert 'Too many files (3)' in run(execute(command='grep server')) and not reads
+        assert 'server-library' in run(execute(command='grep server docs/'))
+        query = f'cat {member}' if command == 'cat' else 'grep server docs/'
+        assert 'server-library' not in run(execute(command=query))
+    assert len(reads) == 2 and all(member in params for params in reads)
+    assert not run(Knowledges.has_file(key, member))
+    assert run(execute(command=f'cat {member}')) == f'File not found: {member}'
+    monkeypatch.setattr(knowledge_fs, 'KB_EXEC_MAX_GREP_FILES', 2)
+    assert 'server-library' not in run(execute(command='grep server'))
+    assert run(execute(command=f'cat {key}')) == 'server-file'
