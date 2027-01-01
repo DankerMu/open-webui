@@ -1,6 +1,8 @@
 from copy import deepcopy
 from dataclasses import dataclass
+from functools import partial
 from html import escape
+from types import SimpleNamespace
 
 from open_webui.internal.db import get_async_db_context
 from open_webui.models.chats import Chats
@@ -43,7 +45,6 @@ class RequestKnowledge:
             message['content'] = [dict(type='text', text=text), *body] if isinstance(body, list) else text + body
 
     async def matching_file(self, file_id):
-        # Apply the scope before loading the requested body, even when the user owns other files.
         query = select(File).where(File.id == file_id)
         if not any(item['type'] == 'file' and item['id'] == file_id for item in self.items):
             libraries = [item['id'] for item in self.items if item['type'] == 'collection']
@@ -75,40 +76,40 @@ class RequestKnowledge:
                 if item['type'] == 'note':
                     chunk = dict(type='note', note_id=item['id'], source=item['name'])
                 elif meta.get('external'):
-                    chunk = dict(
-                        type='external', knowledge_id=item['id'], file_id=f'external-{item["id"]}', source=item['name']
-                    )
+                    key = item['id']
+                    chunk = dict(type='external', knowledge_id=key, file_id=f'external-{key}', source=item['name'])
                 else:
                     chunk = dict(file_id=meta['file_id'], source=meta['source'])
                 if scores:
                     chunk['distance'] = scores[i]
                 (external if meta.get('external') else chunks).append(dict(chunk, content=doc))
         merged = merge_and_sort_query_results(ranked, count)
-        for doc, meta, score in zip(
-            merged['documents'][0], merged['metadatas'][0], merged['distances'][0], strict=True
-        ):
+        for doc, meta, score in zip(*(merged[k][0] for k in ('documents', 'metadatas', 'distances')), strict=True):
             chunks.append(dict(content=doc, file_id=meta['file_id'], source=meta['source'], distance=score))
         return (chunks + external)[:count]
 
-    async def current_hits(self, item, result, k, request, names, queries, embedding):
-        from open_webui.retrieval.utils import query_collection
+    def index(self, item, client):
+        async def read(operation, **kwargs):
+            method = getattr(client, operation)
+            # Only raw index pages signal exhaustion. Dedupe, BM25 and reranking must see valid rows only.
+            k = kwargs.get('limit')
+            while result := await method(**kwargs):
+                raw = result.model_dump()
+                hits = await self.current_hits(item, raw)
+                exhausted = not k or len((result.documents or [[]])[0]) < kwargs['limit']
+                if exhausted or (hits and len(hits['documents'][0]) >= k):
+                    clean = hits or {key: [[]] for key in raw}
+                    return result.model_copy(update={key: [rows[0][:k]] for key, rows in clean.items()})
+                kwargs['limit'] *= 2
+            return None
 
-        limit = k
-        while result:
-            hits = await self._members(item, result)
-            if not self.native or not names or len((result.get('documents') or [[]])[0]) < limit:
-                return hits
-            if hits and len(hits['documents'][0]) >= k:
-                return hits
-            limit *= 2
-            result = await query_collection(
-                request, collection_names=names, queries=queries, embedding_function=embedding, k=limit
-            )
-        return None
+        return SimpleNamespace(**{name: partial(read, name) for name in ('get', 'search', 'hybrid_search')})
 
-    async def _members(self, item, result):
+    async def current_hits(self, item, result):
         # A removal can commit before vector cleanup. Keep only provable, positionally aligned hits.
         fields = ('documents', 'metadatas', 'distances') if result.get('distances') else ('documents', 'metadatas')
+        if self.native and 'ids' in result:
+            fields += ('ids',)
         metadata = (result.get('metadatas') or [[]])[0]
         if not metadata or any(not result.get(field) or len(result[field][0]) != len(metadata) for field in fields):
             return None

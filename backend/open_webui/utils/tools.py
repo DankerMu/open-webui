@@ -207,7 +207,6 @@ async def get_async_tool_function_and_apply_extra_params(
         for name, value in kwargs.items():
             if name not in sig.parameters or value is None:
                 continue
-
             annotation = type_hints.get(name, sig.parameters[name].annotation)
             args = set(get_args(annotation))
             if isinstance(value, str) and (annotation is int or args == {int, type(None)}):
@@ -222,10 +221,13 @@ async def get_async_tool_function_and_apply_extra_params(
 
     extra_params = {k: v for k, v in extra_params.items() if k in sig.parameters}
     partial_func = partial(function, **extra_params)
-
     # Remove the 'frozen' keyword arguments from the signature
     # python-genai uses the signature to infer the tool properties for native function calling
-    parameters = [parameter for name, parameter in sig.parameters.items() if name not in extra_params]
+    parameters = []
+    for name, parameter in sig.parameters.items():
+        if name in extra_params:
+            continue
+        parameters.append(parameter)
     new_sig = inspect.Signature(parameters=parameters, return_annotation=sig.return_annotation)
 
     if inspect.iscoroutinefunction(function):
@@ -241,7 +243,6 @@ async def get_async_tool_function_and_apply_extra_params(
 
     update_wrapper(new_function, function)
     new_function.__signature__ = new_sig
-
     new_function.__function__ = function  # type: ignore
     new_function.__extra_params__ = extra_params  # type: ignore
 

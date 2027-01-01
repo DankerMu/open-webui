@@ -2961,10 +2961,9 @@ async def process_chat_payload(request, form_data, user, metadata, model):
             metadata['mcp_clients'] = mcp_clients
 
         native_scope = scope if restricted and scope.native else None
+        if use_builtin_tools and not restricted:
+            form_data['messages'] = await add_file_context(form_data.get('messages', []), chat_id, user)
         if use_builtin_tools and (not restricted or native_scope):
-            if not restricted:
-                form_data['messages'] = await add_file_context(form_data.get('messages', []), chat_id, user)
-
             if (model.get('info', {}).get('meta', {}).get('builtinTools') or {}).get('knowledge', True):
                 from html import escape
 
@@ -3000,7 +2999,8 @@ async def process_chat_payload(request, form_data, user, metadata, model):
                 is_note_chat=is_note_chat,
             )
             for name, tool_dict in builtin_tools.items():
-                tools_dict.setdefault(name, tool_dict)
+                if name not in tools_dict:
+                    tools_dict[name] = tool_dict
 
         if tools_dict:
             # Always store resolved tools in metadata so downstream consumers

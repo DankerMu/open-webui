@@ -2189,7 +2189,6 @@ async def search_knowledge_files(
     """
     if __request__ is None:
         return JSONCodec.dumps({'error': 'Request context not available'})
-
     if not __user__:
         return JSONCodec.dumps({'error': 'User context not available'})
 
@@ -2207,6 +2206,7 @@ async def search_knowledge_files(
             attached_kb_ids = {item.get('id') for item in __model_knowledge__ if item.get('type') == 'collection'}
             attached_file_ids = {item.get('id') for item in __model_knowledge__ if item.get('type') == 'file'}
             if __scope__:
+                attached_kb_ids, attached_file_ids = sorted(attached_kb_ids), sorted(attached_file_ids)
                 skip, count = max(0, skip), max(0, count)
                 if not count or (knowledge_id and knowledge_id not in attached_kb_ids):
                     return '[]'
@@ -2215,19 +2215,17 @@ async def search_knowledge_files(
                 if knowledge_id not in attached_kb_ids:
                     return JSONCodec.dumps({'error': f'Knowledge base {knowledge_id} is not attached to this model'})
                 attached_kb_ids = {knowledge_id}
-
             all_files = []
-
             # Search within attached KBs
-            for kb_id in sorted(attached_kb_ids) if __scope__ else attached_kb_ids:
+            for kb_id in attached_kb_ids:
                 knowledge = await Knowledges.get_knowledge_by_id(kb_id)
                 if not knowledge:
                     continue
 
                 if not (
-                    (__scope__ and ('collection', knowledge.id) in __scope__.delegated)
-                    or user_role == 'admin'
+                    user_role == 'admin'
                     or knowledge.user_id == user_id
+                    or (__scope__ and ('collection', knowledge.id) in __scope__.delegated)
                     or await AccessGrants.has_access(
                         user_id=user_id,
                         resource_type='knowledge',
@@ -2260,7 +2258,7 @@ async def search_knowledge_files(
             # Search within directly attached files (filename match)
             if not knowledge_id and attached_file_ids:
                 query_lower = query.lower() if query else ''
-                for file_id in sorted(attached_file_ids) if __scope__ else attached_file_ids:
+                for file_id in attached_file_ids:
                     file = await Files.get_file_by_id(file_id)
                     if file and (not query_lower or query_lower in file.filename.lower()):
                         all_files.append(
@@ -2652,10 +2650,8 @@ async def grep_knowledge_files(
     """
     if __request__ is None:
         return JSONCodec.dumps({'error': 'Request context not available'})
-
     if not __user__:
         return JSONCodec.dumps({'error': 'User context not available'})
-
     if not pattern or not pattern.strip():
         return JSONCodec.dumps({'error': 'Pattern is required'})
 
@@ -2667,17 +2663,12 @@ async def grep_knowledge_files(
         user_role = __user__.get('role', 'user')
         user_group_ids = [group.id for group in await Groups.get_groups_by_member_id(user_id)]
 
-        # Collect files to search
         files_to_search = []
-
-        if file_id and __scope__:
-            if file := await __scope__.matching_file(file_id):
-                files_to_search.append(file)
-        elif file_id:
+        if file_id:
             # Single file mode — verify access
-            file = await Files.get_file_by_id(file_id)
+            file = await (__scope__.matching_file(file_id) if __scope__ else Files.get_file_by_id(file_id))
             if file:
-                if not await _has_read_access_to_file(file, __user__, __model_knowledge__):
+                if not __scope__ and not await _has_read_access_to_file(file, __user__, __model_knowledge__):
                     return JSONCodec.dumps({'error': 'File not found'})
                 files_to_search.append(file)
         elif __model_knowledge__:
@@ -2699,9 +2690,9 @@ async def grep_knowledge_files(
                         continue
                     # Verify user can access this KB
                     if not (
-                        (__scope__ and ('collection', knowledge.id) in __scope__.delegated)
-                        or user_role == 'admin'
+                        user_role == 'admin'
                         or knowledge.user_id == user_id
+                        or (__scope__ and ('collection', knowledge.id) in __scope__.delegated)
                         or await AccessGrants.has_access(
                             user_id=user_id,
                             resource_type='knowledge',
@@ -3036,10 +3027,8 @@ async def list_knowledge(
     """
     if __request__ is None:
         return JSONCodec.dumps({'error': 'Request context not available'})
-
     if not __user__:
         return JSONCodec.dumps({'error': 'User context not available'})
-
     if not __model_knowledge__:
         return JSONCodec.dumps({'knowledge_bases': [], 'files': [], 'notes': []})
 
@@ -3056,7 +3045,6 @@ async def list_knowledge(
             count = 50
     if isinstance(knowledge_id, str) and knowledge_id.lower() in ('none', 'null', ''):
         knowledge_id = None
-
     count = min(count, 200)
 
     try:
@@ -3072,7 +3060,6 @@ async def list_knowledge(
         knowledge_bases = []
         files = []
         notes = []
-
         if __scope__:
             skip, count = max(0, skip), max(0, count)
         for item in __model_knowledge__:
@@ -3084,9 +3071,9 @@ async def list_knowledge(
             if item_type == 'collection':
                 knowledge = await Knowledges.get_knowledge_by_id(item_id)
                 if knowledge and (
-                    (__scope__ and ('collection', knowledge.id) in __scope__.delegated)
-                    or user_role == 'admin'
+                    user_role == 'admin'
                     or knowledge.user_id == user_id
+                    or (__scope__ and ('collection', knowledge.id) in __scope__.delegated)
                     or await AccessGrants.has_access(
                         user_id=user_id,
                         resource_type='knowledge',
@@ -3120,7 +3107,13 @@ async def list_knowledge(
             elif item_type == 'file':
                 file = await Files.get_file_by_id(item_id)
                 if file:
-                    files.append(dict(id=file.id, filename=file.filename, updated_at=file.updated_at))
+                    files.append(
+                        {
+                            'id': file.id,
+                            'filename': file.filename,
+                            'updated_at': file.updated_at,
+                        }
+                    )
 
             elif item_type == 'note':
                 note = await Notes.get_note_by_id(item_id)
@@ -3134,9 +3127,21 @@ async def list_knowledge(
                         permission='read',
                     )
                 ):
-                    notes.append(dict(id=note.id, title=note.title))
+                    notes.append(
+                        {
+                            'id': note.id,
+                            'title': note.title,
+                        }
+                    )
 
-        return JSONCodec.dumps(dict(knowledge_bases=knowledge_bases, files=files, notes=notes), ensure_ascii=False)
+        return JSONCodec.dumps(
+            {
+                'knowledge_bases': knowledge_bases,
+                'files': files,
+                'notes': notes,
+            },
+            ensure_ascii=False,
+        )
     except Exception as e:
         log.exception(f'list_knowledge error: {e}')
         return JSONCodec.dumps({'error': 'Knowledge unavailable' if __scope__ else str(e)})
@@ -3163,7 +3168,6 @@ async def query_knowledge_files(
     """
     if __request__ is None:
         return JSONCodec.dumps({'error': 'Request context not available'})
-
     if not __user__:
         return JSONCodec.dumps({'error': 'User context not available'})
 
@@ -3190,7 +3194,6 @@ async def query_knowledge_files(
         if __scope__:
             chunks = await __scope__.query(__request__, UserModel(**__user__), query, knowledge_ids, count)
             return JSONCodec.dumps(chunks, ensure_ascii=False)
-
         from open_webui.models.access_grants import AccessGrants
         from open_webui.models.files import Files
         from open_webui.models.knowledge import Knowledges

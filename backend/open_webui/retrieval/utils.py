@@ -300,17 +300,10 @@ class VectorSearchRetriever(BaseRetriever):
     collection_name: Any
     embedding_function: Any
     top_k: int
+    client: Any = None
 
     def _get_relevant_documents(self, query: str, *, run_manager: CallbackManagerForRetrieverRun) -> list[Document]:
-        """Get documents relevant to a query.
-
-        Args:
-            query: String to find relevant documents for.
-            run_manager: The callback handler to use.
-
-        Returns:
-            List of relevant documents.
-        """
+        """The async retriever alone resolves authorized candidates."""
         return []
 
     async def _aget_relevant_documents(
@@ -320,7 +313,7 @@ class VectorSearchRetriever(BaseRetriever):
         run_manager: CallbackManagerForRetrieverRun,
     ) -> list[Document]:
         embedding = await self.embedding_function(query, RAG_EMBEDDING_QUERY_PREFIX)
-        result = await ASYNC_VECTOR_DB_CLIENT.search(
+        result = await (self.client or ASYNC_VECTOR_DB_CLIENT).search(
             collection_name=self.collection_name,
             vectors=[embedding],
             limit=self.top_k,
@@ -428,16 +421,15 @@ async def query_doc_with_native_hybrid_search(
     k_reranker: int,
     r: float,
     hybrid_bm25_weight: float,
+    client=None,
 ) -> Optional[dict]:
     try:
         if not _supports_native_hybrid_search():
             return None
-
         query_vectors = []
         if hybrid_bm25_weight < 1:
             query_vectors = [await embedding_function(query, RAG_EMBEDDING_QUERY_PREFIX)]
-
-        result = await ASYNC_VECTOR_DB_CLIENT.hybrid_search(
+        result = await (client or ASYNC_VECTOR_DB_CLIENT).hybrid_search(
             collection_name=collection_name,
             query=query,
             vectors=query_vectors,
@@ -446,7 +438,6 @@ async def query_doc_with_native_hybrid_search(
         )
         if result is None:
             return None
-
         documents = _search_result_to_documents(result)
         if not documents:
             return {'distances': [[]], 'documents': [[]], 'metadatas': [[]]}
@@ -494,6 +485,7 @@ async def query_doc_with_hybrid_search(
     hybrid_bm25_weight: float,
     enable_enriched_texts: bool = False,
     native_hybrid_search: bool = True,
+    client=None,
 ) -> dict:
     try:
         if native_hybrid_search and not enable_enriched_texts:
@@ -506,13 +498,13 @@ async def query_doc_with_hybrid_search(
                 k_reranker=k_reranker,
                 r=r,
                 hybrid_bm25_weight=hybrid_bm25_weight,
+                client=client,
             )
             if native_result is not None:
                 return native_result
 
         if collection_result is None:
-            collection_result = await ASYNC_VECTOR_DB_CLIENT.get(collection_name=collection_name)
-
+            collection_result = await (client or ASYNC_VECTOR_DB_CLIENT).get(collection_name=collection_name)
         # First check if collection_result has the required attributes
         if (
             not collection_result
@@ -551,6 +543,7 @@ async def query_doc_with_hybrid_search(
             collection_name=collection_name,
             embedding_function=embedding_function,
             top_k=k,
+            client=client,
         )
 
         # Use CHUNK_HASH_KEY for dedup so enriched BM25 texts don't defeat RRF
@@ -700,6 +693,7 @@ async def query_collection(
     queries: list[str],
     embedding_function,
     k: int,
+    client=None,
 ) -> dict:
     config = await Config.get_many(
         'rag.enable_hybrid_search',
@@ -726,6 +720,7 @@ async def query_collection(
                 r=config.get('rag.relevance_threshold'),
                 hybrid_bm25_weight=config.get('rag.hybrid_bm25_weight'),
                 enable_enriched_texts=config.get('rag.enable_hybrid_search_enriched_texts'),
+                client=client,
             )
         except Exception as e:
             log.debug('Hybrid search failed, falling back to vector search: %s', e)
@@ -755,8 +750,11 @@ async def query_collection(
         log.warning('query_collection: all queries were None or empty, returning empty results')
         return {'distances': [[]], 'documents': [[]], 'metadatas': [[]]}
 
-    # Generate all query embeddings (in one call)
     query_embeddings = await embedding_function(queries, prefix=RAG_EMBEDDING_QUERY_PREFIX)
+    if client:
+        (name,) = collection_names  # Native tools authorize one collection per call and merge only after validation.
+        result = await client.search(collection_name=name, vectors=query_embeddings, limit=k)
+        return result.model_dump() if result else {}
     log.debug('query_collection: processing %s queries across %s collections', len(queries), len(collection_names))
 
     task_results = await asyncio.gather(
@@ -789,6 +787,7 @@ async def query_collection_with_hybrid_search(
     r: float,
     hybrid_bm25_weight: float,
     enable_enriched_texts: bool = False,
+    client=None,
 ) -> dict:
     results = []
     error = False
@@ -805,6 +804,7 @@ async def query_collection_with_hybrid_search(
                 k_reranker=k_reranker,
                 r=r,
                 hybrid_bm25_weight=hybrid_bm25_weight,
+                client=client,
             )
             return result
 
@@ -826,7 +826,7 @@ async def query_collection_with_hybrid_search(
 
     async def _fetch_collection(name: str):
         try:
-            return name, await ASYNC_VECTOR_DB_CLIENT.get(collection_name=name)
+            return name, await (client or ASYNC_VECTOR_DB_CLIENT).get(collection_name=name)
         except Exception as e:
             log.exception(f'Failed to fetch collection {name}: {e}')
             return name, None
@@ -849,6 +849,7 @@ async def query_collection_with_hybrid_search(
                 hybrid_bm25_weight=hybrid_bm25_weight,
                 enable_enriched_texts=enable_enriched_texts,
                 native_hybrid_search=False,
+                client=client,
             )
             return result, None
         except Exception as e:
@@ -1648,6 +1649,7 @@ async def get_sources_from_items(
                         queries=queries,
                         embedding_function=embedding_function,
                         k=k,
+                        client=scope.index(item, ASYNC_VECTOR_DB_CLIENT) if scope and scope.native else None,
                     )
             except Exception as e:
                 log.exception(e)
@@ -1656,9 +1658,7 @@ async def get_sources_from_items(
 
         if scope and query_result and item.get('type') in ('file', 'collection'):
             if item['type'] == 'file' or (knowledge_base.meta or {}).get('source') != 'external':
-                query_result = await scope.current_hits(
-                    item, query_result, k, request, collection_names, queries, embedding_function
-                )
+                query_result = await scope.current_hits(item, query_result)
         if query_result:
             item.pop('data', None)
             query_results.append({**query_result, 'file': item})

@@ -55,7 +55,6 @@ def _flags(monkeypatch, values):
 @pytest.fixture(params=[False, True])
 def kb_exec(request, monkeypatch):
     monkeypatch.setattr('open_webui.env.ENABLE_KB_EXEC', request.param)
-    return request.param
 
 
 def _entry(items, row):
@@ -696,13 +695,17 @@ def test_concurrent_legacy_attachments_are_request_local(world, retrieval):
     assert json.dumps(model) == before
 
 
+def _native_libraries(world, key, request):
+    kb, other = knowledge.Knowledges, world['other']['id']
+    assert run(kb.add_file_to_knowledge_by_id(other, key, world['caller'].id))
+    request.addfinalizer(lambda: run(kb.remove_file_from_knowledge_by_id(other, key)))
+    return other, run(kb.get_files_by_id(key))[0].id
+
+
 def test_native_tools_share_the_callers_scope(world, agent, retrieval, kb_exec, request):
     model, key, _, other, vector = retrieval
-    library, uid = world['other']['id'], world['caller'].id
-    member = run(knowledge.Knowledges.get_files_by_id(key))[0].id
+    library, member = _native_libraries(world, key, request)
     assert run(knowledge.Knowledges.remove_file_from_knowledge_by_id(library, member))
-    assert run(knowledge.Knowledges.add_file_to_knowledge_by_id(library, key, uid))
-    request.addfinalizer(lambda: run(knowledge.Knowledges.remove_file_from_knowledge_by_id(library, key)))
     grants = [('model', agent.id), ('model', agent.base_model_id), ('knowledge', key), ('knowledge', library)]
     for kind, target in grants:
         run(AccessGrants.set_access_grants(kind, target, [test_models_access_update._read(other.id)]))
@@ -725,32 +728,30 @@ def test_native_tools_share_the_callers_scope(world, agent, retrieval, kb_exec, 
         vector.side_effect = None
         hits = [{'file_id': denied}, {'file_id': file, 'source': 'forged'}]
         vector.return_value = dict(documents=[['stale', 'live']], metadatas=[hits], distances=[[1, 2]])
-        query_name = 'query_knowledge_files'
-        query = tools[query_name]['callable']
+        query = tools['query_knowledge_files']['callable']
         for targets in (None, [selected], [excluded], [selected, excluded]):
             vector.reset_mock()
             text = run(query(query='q', knowledge_ids=targets, __model_knowledge__=[], __scope__=None))
+            sources = mw.get_citation_source_from_tool_result('query_knowledge_files', {}, text)
             if targets == [excluded]:
-                assert not vector.await_count and not mw.get_citation_source_from_tool_result(query_name, {}, text)
+                assert not vector.await_count and not sources
                 continue
             assert vector.await_args.kwargs['collection_names'] == {selected}
             assert json.loads(text) == [dict(content='live', source=filename, file_id=file, distance=2)]
-            sources = mw.get_citation_source_from_tool_result('query_knowledge_files', {}, text)
             assert sources[0]['source'] == dict(id=file, name=filename, type='file') and 'stale' not in str(sources)
         vector.return_value['documents'] = [['wrong']]
         assert not json.loads(run(query(query='q')))
         vector.side_effect = RuntimeError('private')
         assert 'private' not in run(query(query='q'))
-        if not kb_exec:
-            listing = tools['list_knowledge']['callable']
+        if 'list_knowledge' in tools:
+            names = ('list_knowledge', 'search_knowledge_files', 'grep_knowledge_files')
+            listing, search, grep = (tools[name]['callable'] for name in names)
             entry = json.loads(run(listing(knowledge_id=selected, count='1')))['knowledge_bases']
             assert len(entry) == entry[0]['files_total'] == 1 and entry[0]['files'][0]['id'] == file
             assert not json.loads(run(listing(knowledge_id=excluded)))['knowledge_bases']
-            search = tools['search_knowledge_files']['callable']
             assert [f['id'] for f in json.loads(run(search(query='txt', count=1)))] == [file]
             assert json.loads(run(search(query='txt', skip=1))) == []
             assert excluded not in run(search(query='txt', knowledge_id=excluded))
-            grep = tools['grep_knowledge_files']['callable']
             assert filename in run(grep(pattern='server', file_id=file))
             assert 'server-' not in run(grep(pattern='server', file_id=denied))
             assert '[1 total matches]' in run(grep(pattern='server', count_only=True))
