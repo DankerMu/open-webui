@@ -129,6 +129,8 @@ async def _chat(world, model, chat_id='', mode='native', resume=False, **feature
     files = [world['other'], FILE] if chat_id else []
     meta = dict(model=model, user_id=world['caller'].id, chat_id=chat_id, message_id=None, session_id='session')
     meta.update(params=dict(function_calling=mode), files=files, user_message_id='next', user_message=dict(files=files))
+    meta.update(world.get('turn', {}))
+    files = meta['files']
     world['request'] = Request(dict(type='http', app=world['app'], headers=[], state={'metadata': meta}))
     form = dict(model=model['id'], metadata=meta, messages=[PROMPT.copy()], files=files, features=features)
     meta['assistant_message_id'] = 'more' if resume else None
@@ -465,3 +467,144 @@ def test_arena_cannot_use_a_cached_agent_after_loss_of_access(world, made, agent
     with pytest.raises(RuntimeError, match='unavailable'):
         _payload(world, arena)
     assert not seen and test_agents._stored(agent.id) == account
+
+
+@pytest.fixture
+def retrieval(world, agent, selection, monkeypatch):
+    from open_webui.retrieval import utils
+
+    owner, _, _, key, _, refs = selection
+    with engine.begin() as db:
+        db.execute(update(notes.Note).filter_by(id=key).values(data={'content': {'md': 'note-body'}}))
+        for table in (knowledge.Knowledge, notes.Note, File):
+            db.execute(update(table).filter_by(id=key).values(user_id=world['caller'].id))
+    _flags(monkeypatch, {'rag.bypass_embedding_and_retrieval': False, 'rag.full_context': False})
+    monkeypatch.setattr(world['app'].state, 'RERANKING_FUNCTION', None, raising=False)
+    monkeypatch.setattr(mw, 'generate_queries', AsyncMock(return_value=dict(choices=[dict(message=dict(content='q'))])))
+    vector = AsyncMock(return_value={'documents': [['vector-body']], 'metadatas': [[{}]]})
+    monkeypatch.setattr(utils, 'query_collection', vector)
+    monkeypatch.setattr(mw, 'get_sources_from_items', AsyncMock(wraps=utils.get_sources_from_items))
+    return _get(world)[agent.id], key, refs, owner, vector
+
+
+def _turn(world, model, expected, chat='', target=None, message=None, files=None, folder=None, mode='legacy'):
+    turn = dict(user_message_id=target, user_message=message, files=files, folder_id=folder)
+    mw.get_sources_from_items.reset_mock()
+    form, meta, events = _payload(dict(world, turn=turn), model, chat, mode)
+    assert mw.get_sources_from_items.await_count == int(bool(expected))
+    if expected:
+        assert mw.get_sources_from_items.await_args.kwargs['items'] == expected
+        assert [item['source'] for item in meta['sources']] == expected and events == [{'sources': meta['sources']}]
+    else:
+        assert not events and not meta['sources']
+    return json.dumps(form['messages'])
+
+
+def test_legacy_merges_real_sources_once_per_type_and_id(world, agent, retrieval, history):
+    model, key, refs, _, vector = retrieval
+    test_agents._save(world['caller'], agent.id, refs)
+    _turn(world, model, test_agents._named(refs))
+    vector.reset_mock()
+    caller = world['caller'].id
+    folder = run(chats.Chats.get_chat_folder_id(history, caller))
+    injected = [dict(r, name='fake', legacy=True, collection_names=['wrong']) for r in refs]
+    data = folders.FolderUpdateForm(data=dict(files=injected))
+    assert run(folders.Folders.update_folder_by_id_and_user_id(folder, caller, data))
+    assert run(chats.Chats.upsert_message_to_chat_by_id_and_message_id(history, 'next', {'files': injected}))
+    before = test_agents._stored(agent.id), json.dumps(model), run(chats.Chats.get_messages_map_by_chat_id(history))
+    text = _turn(world, model, test_agents._named(refs), history, 'next', files=[world['other']])
+    assert 'note-body' in text and 'vector-body' in text and 'fake' not in text
+    assert [call.kwargs['collection_names'] for call in vector.await_args_list] == [{key}, {f'file-{key}'}]
+    assert before == (
+        test_agents._stored(agent.id),
+        json.dumps(model),
+        run(chats.Chats.get_messages_map_by_chat_id(history)),
+    )
+
+
+def test_user_turn_not_leaf_or_cumulative_list_controls_retry_and_reattachment(world, agent, history, retrieval):
+    model, key, refs, owner, _ = retrieval
+    file = dict(refs[2], name='fake', context='full', file={'data': {'content': 'fake-body'}})
+    library = {k: world['other'][k] for k in ('type', 'id', 'name')}
+    fresh = test_agents._named(refs)[2]
+    assert run(chats.Chats.upsert_message_to_chat_by_id_and_message_id(history, 'first', {'files': [file]}))
+    assert run(chats.Chats.upsert_message_to_chat_by_id_and_message_id(history, 'next', PROMPT))
+    for target in ('first', 'next', 'missing', None, 'first'):
+        expected = [fresh, library] if target == 'first' else [library]
+        text = _turn(world, model, expected, history, target, files=[file])
+        assert 'fake' not in text
+        if target == 'next':
+            assert 'earlier' in text and 'again' in text and 'file.txt' not in text
+    assert run(chats.Chats.upsert_message_to_chat_by_id_and_message_id(history, 'next', {'files': [file]}))
+    _turn(world, model, [fresh, library], history, 'next')
+    with engine.begin() as db:
+        db.execute(update(File).filter_by(id=key).values(user_id=owner.id))
+    _turn(world, model, [library], history, 'next', files=[file])
+    _turn(world, model, [library], history, 'first', files=[file])
+    assert not test_agents._stored(agent.id)
+
+
+def test_folder_read_and_owner_delegation_are_both_required(world, agent, history, retrieval, request):
+    model, key, refs, owner, _ = retrieval
+    with engine.begin() as db:
+        db.execute(update(File).filter_by(id=key).values(user_id=owner.id))
+    folder = run(folders.Folders.insert_new_folder(owner.id, folders.FolderForm(name='shared', data={'files': refs})))
+    request.addfinalizer(lambda: run(folders.Folders.delete_folder_by_id_and_user_id(folder.id, owner.id)))
+    uid = world['caller'].id
+    run(AccessGrants.set_access_grants('folder', folder.id, [test_models_access_update._read(uid)]))
+    request.addfinalizer(lambda: run(AccessGrants.revoke_all_access('folder', folder.id)))
+    _turn(world, model, test_agents._named(refs)[2:], 'temporary:t', folder=folder.id)
+    with engine.begin() as db:
+        for table in (knowledge.Knowledge, notes.Note):
+            db.execute(update(table).filter_by(id=key).values(user_id=owner.id))
+    library, note, file = test_agents._named(refs)
+    _turn(world, model, [library, file], 'temporary:t', folder=folder.id)
+    run(AccessGrants.set_access_grants('note', key, [test_models_access_update._read(uid)]))
+    _turn(world, model, [library, note, file], 'temporary:t', folder=folder.id)
+    with engine.begin() as db:
+        db.execute(update(chats.Chat).filter_by(id=history).values(folder_id=None))
+    _turn(world, model, [], history, 'next', folder=folder.id)
+    with engine.begin() as db:
+        for table in (knowledge.Knowledge, notes.Note, File):
+            db.execute(update(table).filter_by(id=key).values(user_id=uid))
+    _turn(world, model, [], 'temporary:t', folder=folder.id)
+    with engine.begin() as db:
+        db.execute(update(File).filter_by(id=key).values(user_id=owner.id))
+    run(AccessGrants.revoke_all_access('folder', folder.id))
+    _turn(world, model, [], 'temporary:t', folder=folder.id)
+
+
+def test_direct_and_temporary_requests_recheck_explicit_attachments(world, agent, retrieval, denied):
+    model, key, refs, _, _ = retrieval
+    forged = dict(refs[0], name='fake', legacy=True, collection_names=[world['other']['id']])
+    files = [forged, *refs, None, {'type': [], 'id': key}, agent.meta.knowledge[0], {'collection_name': 'fake'}]
+    expected = test_agents._named(refs)
+    _turn(world, model, expected, files=files)
+    message = dict(PROMPT, id='q', files=files)
+    _turn(world, model, expected, 'temporary:t', 'q', message, [world['other']])
+    _turn(world, model, [], 'temporary:t', 'q', None, files)
+    _turn(world, model, [], 'temporary:t', 'q', message, files, mode='native')
+    denied['features', 'notes'] = False
+    with engine.begin() as db:
+        db.execute(update(File).filter_by(id=key).values(data={'status': 'pending'}))
+    _turn(world, model, expected[:1], files=files)
+    _turn(world, model, [], files=refs[1:])
+    model['info']['meta']['capabilities'] = {'file_context': False}
+    _turn(world, model, [], files=refs)
+
+
+def test_direct_chat_rechecks_attachment_before_filters_on_every_call(world, agent, retrieval, seen):
+    model, _, refs, _, _ = retrieval
+    payload = dict(model=model['id'], messages=[PROMPT], files=[refs[1]], params={'function_calling': 'legacy'})
+    response = _send(world['caller'], '/api/chat/completions', payload)
+    assert response.status_code == 200 and 'note-body' in json.dumps(world['upstream'].completions[-1]['messages'])
+    seen.clear()
+
+    def fail(_conn, _cursor, sql, *_):
+        if 'FROM note ' in ' '.join(sql.split()) + ' ':
+            raise RuntimeError('private failure')
+
+    with test_agents._observe(fail):
+        response = _send(world['caller'], '/api/chat/completions', payload)
+    assert response.status_code == 400 and 'private' not in response.text
+    assert not seen and len(world['upstream'].completions) == 1

@@ -1344,15 +1344,15 @@ async def get_sources_from_items(
     hybrid_search,
     full_context=False,
     user: UserModel | None = None,
+    *,
+    delegated=(),
 ):
     log.debug('items: %s %s %s %s %s', items, queries, embedding_function, reranking_function, full_context)
 
     bypass_embedding_and_retrieval = await Config.get('rag.bypass_embedding_and_retrieval')
     extracted_collections = []
     query_results = []
-    folder_items = set()
-    expanded_folders = set()
-
+    folder_items, expanded_folders = set(delegated), set()
     items = list(items)
     for item in items:
         if item.get('type') != 'folder' or not user:

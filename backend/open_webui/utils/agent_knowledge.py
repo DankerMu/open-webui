@@ -1,9 +1,15 @@
 from copy import deepcopy
+from dataclasses import dataclass
 
 from open_webui.models.chats import Chats
+from open_webui.models.folders import FolderModel, Folders
 from open_webui.models.models import Model, ModelMeta, uses_personal_knowledge
 from open_webui.models.users import UserModel
+from open_webui.utils.access_control.files import get_owner_accessible_folder_files
+from open_webui.utils.access_control.folders import has_folder_access
+from open_webui.utils.chat_id import is_saved_chat_id, is_temporary_chat_id
 from open_webui.utils.misc import get_output_text
+from pydantic import ValidationError
 from sqlalchemy import select
 
 READERS = frozenset(
@@ -13,38 +19,112 @@ READERS = frozenset(
 )
 
 
-async def _request_knowledge(model_id: str, user: UserModel):
+@dataclass
+class RequestKnowledge:
+    folder: FolderModel | None
+    items: list[dict]
+    delegated: set[tuple[str, str]]
+
+
+async def chat_folder(metadata, user, *, restricted=False, db=None):
+    chat_id = metadata.get('chat_id')
+    saved = is_saved_chat_id(chat_id)
+    folder_id = await Chats.get_chat_folder_id(chat_id, user.id, db=db) if user and saved else None
+    if not folder_id and (not restricted or is_temporary_chat_id(chat_id)):
+        folder_id = metadata.get('folder_id')
+    if user and folder_id:
+        folder = await Folders.get_folder_by_id(folder_id, db=db)
+        if folder and (user.role == 'admin' or await has_folder_access(user.id, folder, 'read', db=db)):
+            return folder
+    return None
+
+
+def _turn_files(form_data, metadata, history):
+    if history:
+        message = history[-1]
+    elif is_saved_chat_id(metadata['chat_id']):
+        return []
+    else:
+        message = metadata.get('user_message')
+        if message is None and not metadata['chat_id'] and not metadata.get('user_message_id'):
+            return form_data.get('files')
+    if (
+        isinstance(message, dict)
+        and message.get('role') == 'user'
+        and message.get('id') == metadata.get('user_message_id')
+    ):
+        return message.get('files')
+    return []
+
+
+def _references(files):
+    from open_webui.routers.agents import Reference
+
+    for item in files if isinstance(files, list) else ():
+        if isinstance(item, dict):
+            try:
+                yield Reference(type=item.get('type'), id=item.get('id'))
+            except ValidationError:
+                continue  # Malformed and non-knowledge attachments cannot establish a readable identity.
+
+
+async def _scope(choice, files, metadata, user, db):
+    from open_webui.routers.agents import read_attached_knowledge
+
+    folder = await chat_folder(metadata, user, restricted=True, db=db)
+    refs = dict.fromkeys(_references(files))
+    delegated = set()
+    if folder and folder.data:
+        clean = [r.model_dump() for r in dict.fromkeys(_references(folder.data.get('files')))]
+        checked = folder.model_copy(update={'data': {'files': clean}})
+        for ref in _references(await get_owner_accessible_folder_files(checked, db=db)):
+            refs[ref] = None
+            if ref.type != 'note':
+                delegated.add((ref.type, ref.id))
+    names = {(item.type, item.id): item.name for item in choice.knowledge}
+    if refs:
+        names.update(await read_attached_knowledge(list(refs), user, db, delegated))
+    items = [dict(type=kind, id=key, name=name) for (kind, key), name in names.items()]
+    return RequestKnowledge(folder, items, delegated.intersection(names))
+
+
+async def _request_knowledge(form_data, metadata, user, history):
     from open_webui.routers.agents import knowledge_snapshot, read_personal_knowledge
+
+    model_id = form_data['model']
 
     try:
         async with knowledge_snapshot() as db:
             row = (await db.execute(select(Model.base_model_id, Model.meta).filter_by(id=model_id))).first()
             if row is None or not uses_personal_knowledge(row.base_model_id, row.meta):
-                return row, None
+                return row, None, None
             _, choice = await read_personal_knowledge(model_id, user, db)
-            return row, [item.model_dump() for item in choice.knowledge]
+            scope = await _scope(choice, _turn_files(form_data, metadata, history), metadata, user, db)
+            return row, [item.model_dump() for item in choice.knowledge], scope
     except Exception as exc:
         # Chat forwards exception text to the caller. Never include SQL, private IDs or validation inputs.
         raise RuntimeError('Agent model unavailable') from exc
 
 
-async def prepare_agent_knowledge(form_data: dict, metadata: dict, model: dict, user: UserModel) -> tuple[dict, bool]:
-    row, choice = await _request_knowledge(form_data['model'], user)
+async def prepare_agent_knowledge(
+    form_data: dict, metadata: dict, model: dict, user: UserModel, history
+) -> tuple[dict, RequestKnowledge | None]:
+    row, choice, scope = await _request_knowledge(form_data, metadata, user, history)
     info = model.get('info') or {}
     if row is None and (info.get('base_model_id') or model.get('preset')):
         raise ValueError('Agent no longer available')
     if row is None or not row.base_model_id:
-        return model, False
+        return model, None
 
     meta = info.get('meta') or {}
     if choice is None and not uses_personal_knowledge(row.base_model_id, meta):
-        return model, False
+        return model, None
     meta = deepcopy({key: value for key, value in meta.items() if key != 'knowledge'})
     meta['knowledgeMode'] = row.meta.get('knowledgeMode', 'bundled')
     metadata['model'] = model = {**model, 'info': {**info, 'base_model_id': row.base_model_id, 'meta': meta}}
     if choice is None:
         meta['knowledge'] = ModelMeta.model_validate(row.meta).knowledge
-        return model, False
+        return model, None
 
     # An empty selection is still restricted. Keep the absent binding expected by existing filters.
     if choice:
@@ -56,7 +136,7 @@ async def prepare_agent_knowledge(form_data: dict, metadata: dict, model: dict, 
         metadata['user_message'] = without_attachments(metadata['user_message'])
     form_data.pop('files', None)
     form_data['metadata'] = metadata
-    return model, True
+    return model, scope
 
 
 def without_attachments(message: dict) -> dict:
