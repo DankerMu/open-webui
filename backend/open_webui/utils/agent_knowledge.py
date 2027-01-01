@@ -1,8 +1,11 @@
 from copy import deepcopy
 from dataclasses import dataclass
 
+from open_webui.internal.db import get_async_db_context
 from open_webui.models.chats import Chats
+from open_webui.models.files import File
 from open_webui.models.folders import FolderModel, Folders
+from open_webui.models.knowledge import KnowledgeFile
 from open_webui.models.models import Model, ModelMeta, uses_personal_knowledge
 from open_webui.models.users import UserModel
 from open_webui.utils.access_control.files import get_owner_accessible_folder_files
@@ -25,6 +28,26 @@ class RequestKnowledge:
     items: list[dict]
     delegated: set[tuple[str, str]]
 
+    @staticmethod
+    async def current_hits(library, result):
+        # A removal can commit before vector cleanup. Keep only provable, positionally aligned hits.
+        fields = ('documents', 'metadatas', 'distances') if result.get('distances') else ('documents', 'metadatas')
+        metadata = (result.get('metadatas') or [[]])[0]
+        if not metadata or any(not result.get(field) or len(result[field][0]) != len(metadata) for field in fields):
+            return None
+        ids = [m.get('file_id') if isinstance(m, dict) else None for m in metadata]
+        query = (
+            select(File.id)
+            .join(KnowledgeFile)
+            .where(KnowledgeFile.knowledge_id == library, File.id.in_({key for key in ids if isinstance(key, str)}))
+        )
+        async with get_async_db_context() as db:
+            members = set(await db.scalars(query))
+        keep = [i for i, key in enumerate(ids) if isinstance(key, str) and key in members]
+        if keep:
+            return {field: [[result[field][0][i] for i in keep]] for field in fields}
+        return None
+
 
 async def chat_folder(metadata, user, *, restricted=False, db=None):
     chat_id = metadata.get('chat_id')
@@ -40,30 +63,27 @@ async def chat_folder(metadata, user, *, restricted=False, db=None):
 
 
 def _turn_files(form_data, metadata, history):
-    if history:
-        message = history[-1]
-    elif is_saved_chat_id(metadata['chat_id']):
+    if not history and is_saved_chat_id(metadata['chat_id']):
         return []
-    else:
-        message = metadata.get('user_message')
-        if message is None and not metadata['chat_id'] and not metadata.get('user_message_id'):
-            return form_data.get('files')
-    if (
-        isinstance(message, dict)
-        and message.get('role') == 'user'
-        and message.get('id') == metadata.get('user_message_id')
-    ):
+    message = history[-1] if history else metadata.get('user_message')
+    target = metadata.get('user_message_id')
+    if message is None and not metadata['chat_id'] and not target:
+        return form_data.get('files')
+    if isinstance(message, dict) and message.get('role') == 'user' and message.get('id') == target:
         return message.get('files')
     return []
 
 
-def _references(files):
+def _references(files, full=None):
     from open_webui.routers.agents import Reference
 
     for item in files if isinstance(files, list) else ():
         if isinstance(item, dict):
             try:
-                yield Reference(type=item.get('type'), id=item.get('id'))
+                ref = Reference(type=item.get('type'), id=item.get('id'))
+                if full is not None and ref.type != 'note' and item.get('context') == 'full':
+                    full.add((ref.type, ref.id))
+                yield ref
             except ValidationError:
                 continue  # Malformed and non-knowledge attachments cannot establish a readable identity.
 
@@ -72,7 +92,8 @@ async def _scope(choice, files, metadata, user, db):
     from open_webui.routers.agents import read_attached_knowledge
 
     folder = await chat_folder(metadata, user, restricted=True, db=db)
-    refs = dict.fromkeys(_references(files))
+    full = set()
+    refs = dict.fromkeys(_references(files, full))
     delegated = set()
     if folder and folder.data:
         clean = [r.model_dump() for r in dict.fromkeys(_references(folder.data.get('files')))]
@@ -85,6 +106,9 @@ async def _scope(choice, files, metadata, user, db):
     if refs:
         names.update(await read_attached_knowledge(list(refs), user, db, delegated))
     items = [dict(type=kind, id=key, name=name) for (kind, key), name in names.items()]
+    for item in items:
+        if (item['type'], item['id']) in full:
+            item['context'] = 'full'
     return RequestKnowledge(folder, items, delegated.intersection(names))
 
 

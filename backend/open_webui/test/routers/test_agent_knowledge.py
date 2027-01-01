@@ -7,7 +7,7 @@ from open_webui.internal.db import engine
 from open_webui.models import chats, folders, knowledge, notes
 from open_webui.models.access_grants import AccessGrants
 from open_webui.models.config import Config
-from open_webui.models.files import File
+from open_webui.models.files import File, FileForm, Files
 from open_webui.models.models import Model
 from open_webui.test.ocu_harness import _SelectRecorder, _unique, get_client
 from open_webui.test.routers import test_agents, test_messages_model_access, test_models_access_update
@@ -478,13 +478,23 @@ def retrieval(world, agent, selection, monkeypatch):
         db.execute(update(notes.Note).filter_by(id=key).values(data={'content': {'md': 'note-body'}}))
         for table in (knowledge.Knowledge, notes.Note, File):
             db.execute(update(table).filter_by(id=key).values(user_id=world['caller'].id))
+        db.execute(update(File).filter_by(id=key).values(data={'status': 'completed', 'content': 'server-file'}))
+    data = {'status': 'completed', 'content': 'server-library'}
+    member = FileForm(id=_unique('member'), path='', filename='member.txt', data=data)
+    uid = world['caller'].id
+    assert run(Files.insert_new_file(uid, member))
+    for library in (key, world['other']['id']):
+        assert run(knowledge.Knowledges.add_file_to_knowledge_by_id(library, member.id, uid))
     _flags(monkeypatch, {'rag.bypass_embedding_and_retrieval': False, 'rag.full_context': False})
     monkeypatch.setattr(world['app'].state, 'RERANKING_FUNCTION', None, raising=False)
     monkeypatch.setattr(mw, 'generate_queries', AsyncMock(return_value=dict(choices=[dict(message=dict(content='q'))])))
-    vector = AsyncMock(return_value={'documents': [['vector-body']], 'metadatas': [[{}]]})
+    vector = AsyncMock(return_value={'documents': [['vector-body']], 'metadatas': [[{'file_id': member.id}]]})
     monkeypatch.setattr(utils, 'query_collection', vector)
     monkeypatch.setattr(mw, 'get_sources_from_items', AsyncMock(wraps=utils.get_sources_from_items))
-    return _get(world)[agent.id], key, refs, owner, vector
+    yield _get(world)[agent.id], key, refs, owner, vector
+    with engine.begin() as db:
+        db.execute(delete(knowledge.KnowledgeFile).filter_by(file_id=member.id))
+        db.execute(delete(File).filter_by(id=member.id))
 
 
 def _turn(world, model, expected, chat='', target=None, message=None, files=None, folder=None, mode='legacy'):
@@ -526,7 +536,7 @@ def test_user_turn_not_leaf_or_cumulative_list_controls_retry_and_reattachment(w
     model, key, refs, owner, _ = retrieval
     file = dict(refs[2], name='fake', context='full', file={'data': {'content': 'fake-body'}})
     library = {k: world['other'][k] for k in ('type', 'id', 'name')}
-    fresh = test_agents._named(refs)[2]
+    fresh = dict(test_agents._named(refs)[2], context='full')
     assert run(chats.Chats.upsert_message_to_chat_by_id_and_message_id(history, 'first', {'files': [file]}))
     assert run(chats.Chats.upsert_message_to_chat_by_id_and_message_id(history, 'next', PROMPT))
     for target in ('first', 'next', 'missing', None, 'first'):
@@ -608,3 +618,58 @@ def test_direct_chat_rechecks_attachment_before_filters_on_every_call(world, age
         response = _send(world['caller'], '/api/chat/completions', payload)
     assert response.status_code == 400 and 'private' not in response.text
     assert not seen and len(world['upstream'].completions) == 1
+
+
+@pytest.mark.parametrize('full', [False, True])
+def test_library_hits_require_current_membership(world, agent, retrieval, monkeypatch, full):
+    model, key, refs, _, vector = retrieval
+    test_agents._save(world['caller'], agent.id, refs[:1])
+    assert run(knowledge.Knowledges.add_file_to_knowledge_by_id(key, key, world['caller'].id))
+    assert run(knowledge.Knowledges.remove_file_from_knowledge_by_id(key, key))
+    member = vector.return_value['metadatas'][0][0]
+    hits = dict(documents=[['stale', 'live', 'unknown']], metadatas=[[{'file_id': key}, member, {}]])
+    if full:
+        _flags(monkeypatch, {'rag.full_context': True})
+        monkeypatch.setattr('open_webui.retrieval.utils.get_all_items_from_collections', lambda _: hits)
+    else:
+        vector.return_value = dict(hits, distances=[[1, 2, 3]])
+    source = dict(source=test_agents._named(refs)[0], document=['live'], metadata=[member])
+    if not full:
+        source['distances'] = [2]
+    for expected in ([source], []):
+        form, meta, events = _payload(world, model, mode='legacy')
+        assert meta['sources'] == expected and events == ([{'sources': expected}] if expected else [])
+        text = json.dumps(form['messages'])
+        assert ('live' in text) == bool(expected) and 'stale' not in text and 'unknown' not in text
+        if expected:
+            assert run(Files.delete_file_by_id(member['file_id']))
+
+
+@pytest.mark.parametrize('index,body', [(0, 'server-library'), (2, 'server-file')])
+def test_explicit_full_text_applies_only_to_this_turn(world, agent, retrieval, index, body):
+    model, _, refs, _, vector = retrieval
+    ref, named = refs[index], test_agents._named(refs)[index]
+    test_agents._save(world['caller'], agent.id, [ref])
+    full = dict(ref, context='full', file={'data': {'content': 'forged'}})
+    text = _turn(world, model, [dict(named, context='full')], files=[ref, full])
+    assert body in text and 'forged' not in text and not vector.await_count
+    assert 'vector-body' in _turn(world, model, [named], files=[dict(ref, context='FULL')])
+    assert 'vector-body' in _turn(world, model, [named])
+
+
+def test_concurrent_legacy_attachments_are_request_local(world, retrieval):
+    model, _, refs, _, _ = retrieval
+    before = json.dumps(model)
+
+    async def send(item):
+        message = dict(PROMPT, id='q', files=[item])
+        turn = dict(user_message_id='q', user_message=message)
+        _, meta, _ = await _chat(dict(world, turn=turn), model, 'temporary:' + item['type'], 'legacy')
+        return [s['source'] for s in meta['sources']]
+
+    async def together():
+        return await gather(send(dict(refs[2], context='full')), send(refs[1]))
+
+    _, note, file = test_agents._named(refs)
+    assert run(together()) == [[dict(file, context='full')], [note]]
+    assert json.dumps(model) == before

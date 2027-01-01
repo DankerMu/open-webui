@@ -2058,7 +2058,7 @@ async def chat_completion_files_handler(
             sources = await get_sources_from_items(
                 request=request,
                 items=files,
-                delegated=scope.delegated if scope is not None else (),
+                scope=scope,
                 queries=queries,
                 embedding_function=lambda query, prefix: request.app.state.EMBEDDING_FUNCTION(
                     query, prefix=prefix, user=user
