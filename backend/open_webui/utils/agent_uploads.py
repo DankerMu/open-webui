@@ -233,13 +233,11 @@ class Upload:
                 raise ValueError('Unexpected staged content')
 
     def _remember(self, record):
-        # Also repair a missing lookup on an authenticated same-key POST replay.
         path = _locator(*self.owner, str(record.file_id))
         value = self.token + _digest(self.tag, record.receipt)
-        if path.exists():
-            if path.read_text() != value:
-                raise ValueError('Invalid upload locator')
-        else:
+        if path.exists() and path.read_text() != value:
+            raise ValueError('Invalid upload locator')
+        if not path.exists():
             pending = path.with_suffix(f'.ref.{uuid4()}')
             try:
                 with pending.open('x') as stream:
@@ -383,10 +381,7 @@ class Upload:
 
 
 async def _settle(user_id, agent_id, hold=None):
-    # Keep the second lock through recovery after the database releases its writer.
     path = _locator(user_id, agent_id, None)
-    if not path.parent.exists():
-        return
     with ExitStack() as acquired:
         lock = (hold or acquired).enter_context(path.open('a'))
         while not _try_lock(lock):
@@ -402,8 +397,7 @@ def _locator(user_id, agent_id, file_id):
 
 
 def _finish(upload, locator):
-    # Keep the lookup until all private payload is gone. Only a confirmed File can resume cleanup.
-    try:
+    try:  # Keep the lookup for retries until all private payload is gone.
         for path in (upload.published / 'index', upload.published / 'original', locator):
             path.unlink(missing_ok=True)
     except OSError:
@@ -465,11 +459,10 @@ def _copy_file(upload, record, user, rollback):
 
 @asynccontextmanager
 async def publish_uploads(db, user, agent_id):
-    """Register new files inside the caller's locked selection transaction."""
     staged, rollback, guard = {}, ExitStack(), ExitStack()
 
     async def register(tag, ids):
-        if not ids:
+        if not ids or not (env.DATA_DIR / 'agent-uploads').exists():
             return
         existing = set(await db.scalars(select(File.id).where(File.id.in_(ids))))
         await _settle(user.id, agent_id, guard)
@@ -482,27 +475,37 @@ async def publish_uploads(db, user, agent_id):
                 staged[file.id, file.user_id, file.path] = upload, locator
         await db.flush()  # The normal resolver checks every file in this same snapshot.
 
+    with guard:
+        try:
+            yield register
+            await db.flush()
+            for upload, _ in staged.values():
+                upload.path.rename(upload.published)
+                rollback.callback(upload.published.rename, upload.path)
+            connection = (await db.connection()).sync_connection
+        except BaseException:
+            await Upload._wait(_recover_publication(db, staged, rollback))
+            raise
+        else:
+            await Upload._wait(_commit_publication(db, connection, staged, rollback))
+
+
+async def _commit_publication(db, connection, staged, rollback):
     try:
-        await db.begin()
-        yield register
-        await db.flush()
-        for upload, _ in staged.values():
-            upload.path.rename(upload.published)
-            rollback.callback(upload.published.rename, upload.path)
-        await Upload._wait(db.commit())
-    except BaseException:
-        await Upload._wait(_recover_publication(db, staged, rollback))
+        await db.commit()
+    except BaseException as exc:
+        driver = None if connection.closed or connection.invalidated else connection.connection.driver_connection
+        rejected = getattr(getattr(exc, 'orig', None), 'sqlstate', None) in ('40001', '23505')
+        if not rejected and getattr(driver, 'in_transaction', False) is not True:
+            rollback.pop_all()  # Unknown outcome. Missing rows can also mean a later deletion.
+        await _recover_publication(db, staged, rollback)
         raise
-    else:
-        for upload, locator in staged.values():
-            _finish(upload, locator)
-    finally:
-        guard.close()
+    for upload, locator in staged.values():
+        _finish(upload, locator)
 
 
 async def _recover_publication(db, staged, rollback):
     await db.rollback()
-    # A lost acknowledgement must not trigger deletion of an already committed original.
     ids = [file_id for file_id, _, _ in staged]
     async with db.begin():
         rows = set(await db.execute(select(File.id, File.user_id, File.path).where(File.id.in_(ids)))) if ids else set()
